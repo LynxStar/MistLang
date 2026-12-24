@@ -246,7 +246,7 @@ internal static class TypeMemberLookup
     {
         foreach(var field in FieldsOf(type))
         {
-            if(field.Name == request.Name && Admits(field.Modifiers, request, depth))
+            if(field.Name == request.Name && Admits(field.Modifiers, request, depth) && !PackedGroups.IsStorage(field))
             {
                 candidates.Add(new FieldResult(field, type, path), depth);
             }

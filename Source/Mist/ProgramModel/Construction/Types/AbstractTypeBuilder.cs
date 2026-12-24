@@ -83,6 +83,7 @@ internal sealed class AbstractTypeBuilder : MemberTypeBuilder
             case CastOperatorMemberMemberDeclarationNode:
             case OperatorMemberMemberDeclarationNode:
             case DefaultBlockMemberMemberDeclarationNode:
+            case PackedGroupMemberMemberDeclarationNode:
                 Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MemberNotAllowedOnAbstract, member, null);
                 break;
 

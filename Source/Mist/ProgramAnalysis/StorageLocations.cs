@@ -29,6 +29,8 @@ internal static class StorageLocations
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,
             InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
             InvocationExpression => "the result of a call",
+            PropertyReferenceExpression { Property: { Packed: not null } packed } => PackedGroups.AsPlace(packed),
+            MemberAccessExpression { Member: PropertyResult { Property: { Packed: not null } packed } } => PackedGroups.AsPlace(packed),
             PropertyReferenceExpression { Property: var property } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",

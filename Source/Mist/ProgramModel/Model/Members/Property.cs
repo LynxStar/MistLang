@@ -37,6 +37,8 @@ internal sealed class Property(
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
+    public PackedEntry? Packed { get; internal set; }
+
     public PropertyAccessor? Getter { get; init; }
 
     public PropertyAccessor? Setter { get; init; }
@@ -53,7 +55,7 @@ internal sealed class Property(
         return ReferenceEquals(type is IQualifiedType qualified ? qualified.ReferentType : type, slot);
     }
 
-    public bool HasBackingStorage => UsesBackingField || Getter is { IsAuto: true } || Setter is { IsAuto: true };
+    public bool HasBackingStorage => Packed is null && (UsesBackingField || Getter is { IsAuto: true } || Setter is { IsAuto: true });
 
     /// <summary>
     /// Settable for the same reason <see cref="Field.Initializer"/> is.

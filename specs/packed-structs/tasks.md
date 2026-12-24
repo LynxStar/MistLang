@@ -25,34 +25,38 @@ files; an existing file gets the smallest hook that reaches it.
   - [x] 1.2 `requirements.md`, `design.md` and this plan.
   - _Requirements: all_
 
-- [ ] 2. The grammar and the model
-  - [ ] 2.1 `PackedGroupDeclaration` and `PackedEntry` in the grammar; no token.
-  - [ ] 2.2 `PackedGroup` and its entries; `StructType.PackedGroups`; `Property.Packed`; the storage field that
+- [x] 2. The grammar and the model
+  - [x] 2.1 `PackedGroupDeclaration`, `PackedEntry` and `PackedWidth` in the grammar; no token.
+  - [x] 2.2 `PackedGroup` and its entries; `ConcreteType.PackedGroups`; `Property.Packed`; the storage field that
         no name reaches; `HasBackingStorage` false for a packed field.
-  - [ ] 2.3 `PackedGroupBuilder`: the two words checked, the group and its members built.
-  - [ ] 2.4 The pretty printer prints the form.
-  - [ ] 2.5 Tier 2: the form parses, prints and parses again; `packed` and `reserved` stay names; a misspelled
+  - [x] 2.3 `PackedGroupBuilder`: the two words checked, the group and its members built.
+  - [x] 2.4 The pretty printer prints the form.
+  - [x] 2.5 Tier 2: the form parses, prints and parses again; `packed` and `reserved` stay names; a misspelled
         word is reported; the built struct has one hidden field and a property for each packed field.
   - Files: `Grammar/Mist.storm`, `ProgramModel/Model/Members/PackedGroup.cs` (new),
-    `ProgramModel/Model/Members/Property.cs`, `ProgramModel/Model/Types/StructType.cs`,
+    `ProgramModel/PackedGroups.cs` (new), `ProgramModel/Model/Members/Property.cs`,
+    `ProgramModel/Model/Types/ConcreteType.cs`, `ProgramModel/Model/Scopes/TypeMemberLookup.cs`,
     `ProgramModel/Construction/Types/PackedGroupBuilder.cs` (new),
-    `ProgramModel/Construction/Types/ConcreteTypeBuilder.cs`, `Parsing/MistPrettyPrinter.Members.cs`, the
-    diagnostic descriptors.
-  - A program with a group is refused after this step, with a Mist error, until step 4 emits it.
+    `ProgramModel/Construction/Types/ConcreteTypeBuilder.cs` and `AbstractTypeBuilder.cs`,
+    `Parsing/MistPrettyPrinter.Packed.cs` (new), `Parsing/MistPrettyPrinter.Declarations.cs`,
+    `Common/Diagnostics/Descriptors/ProgramModelDiagnostics.Packed.cs` (new).
+  - Until step 4 a packed field is emitted as an ordinary property: nothing is packed yet and a default that
+    is not 0 is not yet right.
   - _Requirements: 1.1 to 1.4, 1.7, 1.10, 8.1_
 
-- [ ] 3. The layout and its refusals
-  - [ ] 3.1 `PackedSlot` and `PackedLayout`: offsets, needed widths, signed ranges, enums, defaults, which
+- [x] 3. The layout and its refusals
+  - [x] 3.1 `PackedSlot` and `PackedLayout`: offsets, needed widths, signed ranges, enums, defaults, which
         numbers are values.
-  - [ ] 3.2 `PackedGroupAnalyzer`: storage type, struct only, modifiers, no fixed width, width not written,
-        width too small, does not fit, no default, initializer not a constant.
-  - [ ] 3.3 `StorageLocations`: a packed field is not a storage location, in its own words.
-  - [ ] 3.4 Tier 1: every row of the design's testing table for the layout, the slot arithmetic and the
-        refusals.
+  - [x] 3.2 `PackedGroupAnalyzer`: storage type, struct only, modifiers, no fixed width, width not written,
+        width too small, width out of range, does not fit, no default, initializer not a constant.
+  - [x] 3.3 `StorageLocations`: a packed field is not a storage location, in its own words.
+  - [x] 3.4 Tier 1: every row of the design's testing table for the layout, the slot arithmetic and the
+        refusals. Tier 2: each refusal reported once, at its place, with its text.
   - Files: `ProgramAnalysis/Packed/PackedSlot.cs`, `ProgramAnalysis/Packed/PackedLayout.cs`,
     `ProgramAnalysis/Rules/PackedGroupAnalyzer.cs` (all new), `ProgramAnalysis/ProgramAnalysisRunner.cs`,
-    `ProgramAnalysis/StorageLocations.cs`, the diagnostic descriptors, `book/src/reference/diagnostics.md`
-    (generated).
+    `ProgramAnalysis/StorageLocations.cs`,
+    `Common/Diagnostics/Descriptors/ProgramAnalysisDiagnostics.Packed.cs` (new),
+    `book/src/reference/diagnostics.md` and the tests' `TextFreezeTable.cs` (both generated).
   - _Requirements: 1.5, 1.6, 1.8, 1.9, 2, 3, 4.5, 5.2, 5.3, 7_
 
 - [ ] 4. Emission of a group and its fields

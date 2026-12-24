@@ -257,6 +257,9 @@ public sealed partial class MistPrettyPrinter
             case DefaultBlockMemberMemberDeclarationNode defaultBlockMember:
                 EmitDefaultBlockDeclaration(defaultBlockMember.DefaultBlock);
                 break;
+            case PackedGroupMemberMemberDeclarationNode packedMember:
+                EmitPackedGroupDeclaration(packedMember.PackedGroup);
+                break;
             case NestedBodyTypeMemberMemberDeclarationNode nestedBodyMember:
                 EmitTypeBodyDeclaration(nestedBodyMember.NestedBody);
                 break;

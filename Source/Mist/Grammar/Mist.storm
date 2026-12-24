@@ -250,6 +250,7 @@ rule MemberDeclaration
     | property:PropertyDeclaration       as PropertyMember
     | indexer:IndexerDeclaration         as IndexerMember
     | defaultBlock:DefaultBlockDeclaration as DefaultBlockMember
+    | packedGroup:PackedGroupDeclaration as PackedGroupMember
     | field:FieldDeclaration             as FieldMember
     | nestedBody:TypeBodyDeclaration     as NestedBodyTypeMember
     | nestedEnum:EnumDeclaration         as NestedEnumMember
@@ -283,6 +284,17 @@ rule FieldDeclaration : HasModifiers = attributes:AttributeList*
     name:IDENTIFIER 
     initializer:(EQUAL Expression)? SEMICOLON
     ;
+
+rule PackedGroupDeclaration = word:IDENTIFIER LEFT_PARENTHESIS storage:TypeReference RIGHT_PARENTHESIS
+    LEFT_BRACE entries:PackedEntry* RIGHT_BRACE;
+
+rule PackedEntry
+    = modifiers:Modifier* ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:IDENTIFIER width:PackedWidth?
+      initializer:(EQUAL Expression)? SEMICOLON                    as PackedField : HasModifiers
+    | word:IDENTIFIER count:INTEGER_LITERAL SEMICOLON              as PackedGap
+    ;
+
+rule PackedWidth = COLON bits:INTEGER_LITERAL;
 
 rule PropertyDeclaration
     = attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER

@@ -156,6 +156,10 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 PropertyBuilder.Resolve(propertyMember.Property, typeDef);
                 break;
 
+            case PackedGroupMemberMemberDeclarationNode packedMember:
+                PackedGroupBuilder.Resolve(packedMember.PackedGroup, typeDef, Context, ScopeResolver);
+                break;
+
             case IndexerMemberMemberDeclarationNode indexerMember:
                 IndexerBuilder.Resolve(indexerMember.Indexer, typeDef);
                 break;

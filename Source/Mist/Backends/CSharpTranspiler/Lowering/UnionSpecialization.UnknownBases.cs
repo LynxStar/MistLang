@@ -16,17 +16,23 @@ internal sealed partial class UnionSpecialization
     private bool AddRespelled(ProgramModelClass model, HashSet<MemberType> respelled)
     {
         var before = respelled.Count;
+        respelled.UnionWith(Respelled(model));
+        return respelled.Count > before;
+    }
+
+    private List<MemberType> Respelled(ProgramModelClass model, bool converting = false)
+    {
         var deriving = model.TypesByFQN.Values.OfType<ConcreteType>()
             .Where(type => type is { OwesDeclarations: false, BaseType: not null, Assembly.Kind: not MistAssemblyKind.Ambient } && !types.ContainsKey(type));
-        respelled.UnionWith(deriving.SelectMany(RespelledAnswers.Abstracts).Where(type => !types.ContainsKey(type)));
+        var asked = deriving.SelectMany(type => RespelledAnswers.Abstracts(type, converting)).ToList();
 
         foreach(var instance in types.Values.SelectMany(instances => instances).Where(TypeParameterOccurrences.BearsUnknown))
         {
             using var copy = TypeEmitter.Specializing(instance);
-            respelled.UnionWith(RespelledAnswers.Abstracts(instance).Where(type => !types.ContainsKey(type)));
+            asked.AddRange(RespelledAnswers.Abstracts(instance, converting));
         }
 
-        return respelled.Count > before;
+        return [.. asked.Where(type => !types.ContainsKey(type)).Distinct()];
     }
 
     /// <summary>

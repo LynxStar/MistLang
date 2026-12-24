@@ -1298,6 +1298,12 @@ internal static partial class BodyEmitter
                 writer.Append($" ?? {demanded})");
                 break;
 
+            case MemberAccessExpression read when AwaitedVariant(read) is { } awaited:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {RenderAt(read.Receiver, PostfixPrecedence, diagnostics)}.{awaited})");
+                break;
+
             case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
                 break;
 

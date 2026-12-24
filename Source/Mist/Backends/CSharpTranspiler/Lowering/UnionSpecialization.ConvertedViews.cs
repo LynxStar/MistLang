@@ -19,6 +19,7 @@ internal sealed partial class UnionSpecialization
         var views = new ConvertedViews(model);
         var (plan, reported) = Attempt(model, diagnostics, respelled, constrained, views);
         var refused = new HashSet<MemberType>();
+        var opened = new HashSet<MemberType>();
         var together = true;
 
         while(!plan.unbounded && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
@@ -34,9 +35,11 @@ internal sealed partial class UnionSpecialization
 
             views.Withdraw(asked);
             refused.UnionWith(asked.Count == 1 ? asked : []);
+            opened.UnionWith(asked.Count == 1 ? widened.OpenedBeyond(plan, model) : []);
             together = false;
         }
 
+        plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
         return (plan, reported);
     }
 

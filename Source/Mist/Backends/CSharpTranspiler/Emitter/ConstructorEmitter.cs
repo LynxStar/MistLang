@@ -38,6 +38,12 @@ internal static class ConstructorEmitter
             return;
         }
 
+        if(UnionSpecialization.IsSharedBase(declaringType))
+        {
+            SharedBases.EmitConstructor(constructor, writer, diagnostics);
+            return;
+        }
+
         if(AsyncConstruction.Applies(constructor))
         {
             AsyncConstructorEmitter.Emit(constructor, (ConcreteType)declaringType, writer, diagnostics);

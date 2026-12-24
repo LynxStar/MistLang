@@ -83,6 +83,11 @@ internal static class RefStructPositions
         return access.Block?.ResolvedReceiverType is { } declared ? (access.BlockClosing ?? TypeSubstitution.Empty).Apply(declared, interner: null) : null;
     }
 
+    public static bool HoldsReceiver(FunctionReferenceExpression group)
+    {
+        return !group.Method.Modifiers.IsStatic && (group.Method.DeclaringType is not null || group.Method.ReceiverBlock is not null);
+    }
+
     public static bool Boxes(IMistType target)
     {
         var taken = Requirement.Unrefined(target);

@@ -49,6 +49,11 @@ internal static class RefStructDefaults
         var boxed = nodes.Where(node => Extended(node) is ThisExpression && !RunsOwn(receiver, closing, node, visited)).Select(Extended).OfType<ThisExpression>().FirstOrDefault()
             ?? nodes.OfType<ThisExpression>().FirstOrDefault(self => !confined.Contains(self));
 
+        if(boxed is null && nodes.OfType<FunctionReferenceExpression>().FirstOrDefault(group => group.Receiver is null or ThisExpression && RefStructPositions.HoldsReceiver(group)) is { } held)
+        {
+            return new Use(held, held.Type);
+        }
+
         return boxed is not null ? new Use(boxed, closing)
             : nodes.OfType<InvocationExpression>().Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null);
     }
@@ -154,5 +159,5 @@ internal static class RefStructDefaults
         return BodyWalker.DescendantsAndSelf(pattern).Any(node => node is TypeTestPattern);
     }
 
-    internal sealed record Use(ThisExpression Self, IMistType Abstract);
+    internal sealed record Use(Expression Self, IMistType Target);
 }

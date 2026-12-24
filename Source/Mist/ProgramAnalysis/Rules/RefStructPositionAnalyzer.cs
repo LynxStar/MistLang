@@ -106,7 +106,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case FunctionReferenceExpression reference:
-                    JudgeDefault(context, reference, reference.Method, reference.Receiver, reference.DefaultClosing);
+                    JudgeGroup(context, reference);
                     break;
 
                 case SwitchExpression switched when RefStructs.Is(switched.Scrutinee.Type):
@@ -122,14 +122,28 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeDefault(AnalysisContext context, Expression use, Method? selected, Expression? receiver, IMistType? closing)
     {
-        var held = receiver is null or ThisExpression ? context.OwnerOf(use) ?? receiver?.Type : receiver.Type;
+        var held = Held(context, use, receiver);
 
         if(RefStructDefaults.BoxedBy(selected, held, closing) is { } boxed)
         {
             context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
                 [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
-                DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Abstract));
+                DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Target));
         }
+    }
+
+    private static void JudgeGroup(AnalysisContext context, FunctionReferenceExpression group)
+    {
+        if(RefStructPositions.HoldsReceiver(group) && Held(context, group, group.Receiver) is { } held && RefStructs.Is(held))
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructBoxed, group.Node, group.Receiver is { } receiver ? [receiver] : [],
+                DiagnosticSnapshot.Type(held), DiagnosticSnapshot.Type(group.Type));
+        }
+    }
+
+    private static IMistType? Held(AnalysisContext context, Expression use, Expression? receiver)
+    {
+        return receiver is null or ThisExpression ? context.OwnerOf(use) ?? receiver?.Type : receiver.Type;
     }
 
     private static void JudgeExtended(AnalysisContext context, Expression use, Expression? receiver, IMistType? extended)

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -21,7 +22,7 @@ internal static class DynamicOperands
             MemberAccessExpression access => Is(access.Receiver),
             ExtensionPropertyAccessExpression access => Is(access.Receiver),
             IndexExpression index => Is(index.Receiver) || Is(index.Index),
-            InvocationExpression call => Dispatches(call),
+            InvocationExpression call => Dispatches(call) && !NamesReceiver(call),
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => false,
             BinaryExpression binary => Is(binary.Left) || Is(binary.Right),
             UnaryExpression unary => Is(unary.Operand),
@@ -44,6 +45,21 @@ internal static class DynamicOperands
     public static IMistType? ExtendedAs(Method? method, Expression receiver)
     {
         return method is { ClrReceiver.IsRef: false } && Is(receiver) && !Spells(receiver.Type) ? receiver.Type : null;
+    }
+
+    /// <summary>
+    /// Whether a .NET method called in a copy names the class of a receiver spelled <c>dynamic</c>, which is the class a creation
+    /// over the parameter makes there. C# finds no extension method on <c>dynamic</c> and gives a lambda handed to it no type.
+    /// </summary>
+    public static bool NamesReceiver(InvocationExpression call)
+    {
+        return call is { Receiver: MemberAccessExpression { Receiver.Type: { } viewed and not TypeParameter }, Method: { ClrReceiver: null or { IsRef: false }, Modifiers: { IsRef: false } and ({ IsClrProjected: true } or { IsIntrinsic: true }) } }
+            && call.Arguments.Any(OverloadPinning.LacksType) && TypeParameterReach.Carried(viewed).Count > 0 && Spells(viewed);
+    }
+
+    public static bool IsNamedClosing(Expression? expression)
+    {
+        return expression is InvocationExpression call && (NamesReceiver(call) || (call.Receiver is MemberAccessExpression access && IsNamedClosing(access.Receiver)));
     }
 
     public static bool Spells(IMistType type)

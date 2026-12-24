@@ -515,6 +515,47 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal($"Probe.{name}", self);
     }
 
+    [Theory]
+    [InlineData("an extension method", true, "((Probe.Shelf<dynamic>)l).Same(")]
+    [InlineData("a method", true, "((Probe.Shelf<dynamic>)l).Same(")]
+    [InlineData("an extension method", false, "l.Same(")]
+    public void ACopyNamesTheClassOfAReceiverItHandsALambda(string called, bool handsLambda, string expected)
+    {
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), parent.TypeParametersList[0]), "l");
+        var written = "";
+
+        _ = InTheCopy(() => written = BodyEmitter.Render(Projected(list, called, handsLambda), new DiagnosticBag()));
+
+        Assert.StartsWith(expected, written, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "var w = ")]
+    [InlineData(false, "Probe.ISight<Probe.Box<object>> w = ")]
+    public void ALocalHoldingWhatSuchACallAnswersTakesItsTypeFromTheCall(bool handsLambda, string expected)
+    {
+        var element = parent.TypeParametersList[0];
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var local = new LocalVariable("w", slots.Closed(Sight(), element));
+        var writer = new CSharpWriter();
+
+        _ = InTheCopy(() => BodyEmitter.EmitBlock(
+            HandBuiltModel.Block(new LocalDeclarationStatement(local, Projected(list, "an extension method", handsLambda, local.Type))), [], writer, new DiagnosticBag()));
+
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Projected(Expression receiver, string called, bool handsLambda, IMistType? answered = null)
+    {
+        var taken = new FunctionType([], slots.Int);
+        var method = new Method("Same", answered ?? slots.Int, handsLambda ? [new Parameter("f", taken)] : [], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Tool"),
+            ClrReceiver = called == "a method" ? null : default(ParameterModifier),
+        };
+        return Call(receiver, method, handsLambda ? [Lambda(HandBuiltModel.Literal(slots.Int, 1L), null)] : []);
+    }
+
     private string? InTheCopy(Action emit)
     {
         _ = Chain(parent, "tuple");

@@ -203,7 +203,8 @@ internal static partial class BodyEmitter
         var readonlyReference = keyword == "ref readonly ";
         var name = LocalNames.Identifier(local);
         var storage = SuspendedStorageType(local);
-        var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
+        var inferred = keyword.Length == 0 && receivers.Count == 0 && DynamicOperands.IsNamedClosing(declaration.Initializer) && !DynamicOperands.Spells(local.Type);
+        var type = storage ?? (inferred ? "var" : TypeNameEmitter.EmitInferable(local.Type));
         var scoped = LifetimeLowering.Active.RefScopes.RequiresScoped(local) ? "scoped " : "";
         var declared = $"{scoped}{keyword}{type} {name}";
         string? returnedState = null;

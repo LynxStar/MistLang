@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -8,7 +9,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// One value-routed slot of an ancestor a struct absorbs: the member the struct answers it with, and the value
 /// that member reads. <see cref="Written"/> is false when the struct already declares that member with that value.
 /// </summary>
-internal sealed record InheritedSlot(TypeParameter Slot, string Name, string Value, bool Written);
+internal sealed record InheritedSlot(TypeParameter Slot, string Name, string Value, bool Written)
+{
+    public IMistType? Witnessed { get; init; }
+}
 
 /// <summary>
 /// The members a flattened struct answers its ancestors' value-routed slots and closing witnesses with. An absorbed
@@ -30,6 +34,7 @@ internal static class InheritedSlots
         }
 
         var inherited = new List<(TypeParameter Slot, string Value)>();
+        var witnessed = new List<IMistType?>();
 
         foreach(var (ancestor, _) in DefaultSynthesis.FlattenedAncestors(flattened))
         {
@@ -40,15 +45,18 @@ internal static class InheritedSlots
                 var argument = closing is not null && slot.Ordinal < closing.TypeArguments.Count ? closing.TypeArguments[slot.Ordinal] : null;
                 var value = argument is null ? null : BodyEmitter.SlotValue(argument, diagnostics);
                 inherited.Add((slot, value ?? EmissionDiagnostics.Fallback("slot value", $"{TypeEmitter.DeclaredName(type)}.{slot.Name}", "default")));
+                witnessed.Add(null);
             }
 
-            foreach(var parameter in ClosingWitnesses.Stored(ancestor))
+            foreach(var parameter in ClosingWitnesses.Stored(ancestor).Except(ClosingWitnesses.Stored(type)))
             {
-                inherited.Add((parameter, BodyEmitter.Witness(SlotRoutes.Argument(closing, parameter) ?? parameter, diagnostics, slot: parameter)));
+                var argument = SlotRoutes.Argument(closing, parameter) ?? parameter;
+                inherited.Add((parameter, BodyEmitter.Witness(argument, diagnostics, slot: parameter)));
+                witnessed.Add(argument);
             }
         }
 
-        return Plan(SlotRoutes.Carried(type).Select(SlotRoutes.Hidden), inherited);
+        return [.. Plan(SlotRoutes.Carried(type).Select(SlotRoutes.Hidden), inherited).Zip(witnessed, (slot, argument) => slot with { Witnessed = argument })];
     }
 
     public static IReadOnlyList<InheritedSlot> Plan(IEnumerable<string> own, IReadOnlyList<(TypeParameter Slot, string Value)> inherited)

@@ -327,6 +327,29 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.DoesNotContain("class MistFactory", runtime, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(16, 0)]
+    [InlineData(40, 24)]
+    public void DefaultsOfClosingsThatNest_AreWrittenInlineSixteenDeepAndReadFromTheRegistryBeyond(int depth, int read)
+    {
+        var parameter = Keeper();
+        var holder = Holder();
+        IMistType held = Seven("Seven");
+
+        for(var level = 0; level < depth; level++)
+        {
+            held = Construct(holder, held);
+            _ = Close(parameter, held);
+        }
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        var supplied = runtime.Split('\n').Where(line => line.Contains("return (System.Func<", StringComparison.Ordinal)).ToList();
+        Assert.Equal(depth, supplied.Count);
+        Assert.Equal(read, supplied.Count(line => line.Contains(">>.Supplied));", StringComparison.Ordinal)));
+        Assert.InRange(supplied.Max(line => line.Split("() => ").Length - 1), 1, 18);
+    }
+
     [Fact]
     public void DefaultInAProgramWhoseStructsKeepNoWitness_CallsTheWitnessAlone()
     {

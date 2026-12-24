@@ -66,6 +66,7 @@ internal static class IdentifierBinder
             {
                 Paths = group.Paths,
                 EnclosingType = AccessSite.Of(ctx.Scope).Owner,
+                CallerConditions = AccessSite.Conditions(ctx.Scope),
             },
             NamespaceResult ns => new NamespaceReferenceExpression(node, ns.NamespaceName),
             AmbiguousResult ambiguous => ReportAmbiguous(node, name, ambiguous, context),
@@ -85,7 +86,12 @@ internal static class IdentifierBinder
 
         return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
             : IsWrittenThrough(group, ctx) ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression
-            : new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths, EnclosingType = AccessSite.Of(ctx.Scope).Owner };
+            : new MethodGroupExpression(node, null, name, group.Methods, null)
+            {
+                Paths = group.Paths,
+                EnclosingType = AccessSite.Of(ctx.Scope).Owner,
+                CallerConditions = AccessSite.Conditions(ctx.Scope),
+            };
     }
 
     /// <summary>

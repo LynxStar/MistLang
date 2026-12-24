@@ -725,8 +725,10 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
-            DefaultWitnesses.DefaultClosing(method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type, invocation.DefaultClosing));
+        var (witnessed, closed) = QualifiedCall.Witnessed(method, Operands.ReceiverOf(invocation), invocation.DefaultClosing, receiverType);
+        var witnesses = DefaultWitnesses.MethodArguments(witnessed, typeArguments, closed, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(witnessed, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type,
+                ReferenceEquals(witnessed, method) ? invocation.DefaultClosing : null));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -1778,7 +1780,7 @@ internal static partial class BodyEmitter
                     }
                 }
                 else if(functionRef.Receiver is { } closingTarget
-                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method, closingTarget, functionRef.ReceiverPath) is { } closingOwner)
+                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? ImplicitReceiver : closingTarget.Type, functionRef.Method, closingTarget, functionRef.ReceiverPath) is { } closingOwner)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwner)})");
@@ -1795,15 +1797,15 @@ internal static partial class BodyEmitter
                     EmitExpression(plainTarget, writer, diagnostics);
                     writer.Append(".");
                 }
-                else if((EnclosingType ?? OvertakenDefaults.AccessorOwner(functionRef.Method, functionRef.DefaultClosing)) is { } functionOwner
+                else if(ImplicitReceiver is { } functionOwner
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, BodyWriter)
+                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, ImplicitWriter)
                         ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method, spellsQualified: true)) is { } functionBase)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(functionBase)}){ReceiverSpelling.This}).");
                 }
-                else if(QualifiedCall.Through(EnclosingType, functionRef.Method) is { } closingOwnerForGroup)
+                else if(QualifiedCall.Through(ImplicitReceiver, functionRef.Method) is { } closingOwnerForGroup)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwnerForGroup)}){ReceiverSpelling.This}).");
@@ -2304,6 +2306,7 @@ internal static partial class BodyEmitter
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
+        var widened = WidenedArms.Of(switchExpression);
         writer.Append(" switch { ");
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
@@ -2315,7 +2318,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, widened.Contains(arm), writer, diagnostics);
             }
         });
 
@@ -2600,7 +2603,8 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append($"(null or {TypeNames.Of("Standard.Void")})");
+            var holdsUnit = heldSubject is { } held && OptionalUnion.IsVoid(Unaliased(TypeNameEmitter.Closed(held)));
+            writer.Append(holdsUnit ? TypeNames.Of("Standard.Void") : $"(null or {TypeNames.Of("Standard.Void")})");
             return;
         }
 

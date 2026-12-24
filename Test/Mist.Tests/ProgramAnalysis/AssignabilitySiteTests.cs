@@ -313,6 +313,17 @@ public sealed class AssignabilitySiteTests
     }
 
     [Fact]
+    public void ATupleOfARefinementIsAdmittedWhereItsSlotHoldsTheBase()
+    {
+        var types = new HandBuiltRefinements();
+        var small = types.Refine(types.Int, ComparisonKind.LessThan, 10L, "Small");
+        var stored = HandBuiltRefinements.Local(types.Built.Interner.GetOrCreateTupleType([small, types.String]));
+        var slot = types.Built.Interner.GetOrCreateTupleType([types.Int, types.String]);
+
+        Assert.Empty(types.Built.Analyze(new AssignabilityAnalyzer(), HandBuiltRefinements.Need(stored, slot)));
+    }
+
+    [Fact]
     public void AnAmbiguousConversionReportsAtItsOriginalOperand()
     {
         var input = new AssignabilityTypes();

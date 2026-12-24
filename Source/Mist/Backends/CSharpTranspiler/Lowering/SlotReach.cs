@@ -45,6 +45,7 @@ internal sealed class SlotReach : IDisposable
     private readonly string site;
     private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
@@ -269,6 +270,42 @@ internal sealed class SlotReach : IDisposable
 
             return false;
         }
+    }
+
+    public static bool LeftOutside(SlotCapture capture)
+    {
+        return Copy(capture) is not null;
+    }
+
+    public static string RefuseCapture(SlotCapture capture)
+    {
+        var copy = Copy(capture)!;
+        return RefuseCapture(copy.outside[capture], copy.site);
+    }
+
+    public static string RefuseCapture(TypeParameter slot, string site)
+    {
+        EmissionDiagnostics.Refuse(
+            BackendDiagnostics.ValueRoutedSlotOutOfReach, new NameValue(slot.Name), new NameValue(Owner(slot)), new EnumValue(site));
+        return "default";
+    }
+
+    public static IEnumerable<(TypeParameter Slot, SlotCapture Capture)> Captured(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type)
+            .SelectMany(closing => ((closing.Definition as IHasTypeParameters)?.TypeParametersList ?? []).Zip(closing.TypeArguments))
+            .Where(fill => fill.Second is CapturedValue).Select(fill => (fill.First, ((CapturedValue)fill.Second).Capture));
+    }
+
+    private static SlotReach? Copy(SlotCapture capture)
+    {
+        var reach = current;
+        while(reach is not null && !reach.outside.ContainsKey(capture))
+        {
+            reach = reach.enclosing;
+        }
+
+        return reach;
     }
 
     private static bool Finds(TypeParameter slot, out string? source)
@@ -603,6 +640,7 @@ internal sealed class SlotReach : IDisposable
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
         var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
+        var captured = arguments.SelectMany(Captured).ToList();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -644,7 +682,7 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        if(sources.Count == 0 && passed.Count == 0)
+        if(sources.Count == 0 && passed.Count == 0 && captured.Count == 0)
         {
             return (substitution, null);
         }
@@ -653,6 +691,11 @@ internal sealed class SlotReach : IDisposable
         foreach(var (parameter, types) in passed)
         {
             copy.passed[parameter] = types;
+        }
+
+        foreach(var (slot, capture) in captured)
+        {
+            copy.outside[capture] = slot;
         }
 
         return (substitution, copy);

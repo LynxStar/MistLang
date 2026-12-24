@@ -200,6 +200,38 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Fact]
+    public void AWitnessBuiltInAStructSuppliesTheDefaultOfAStructThatKeepsADefaultWitness()
+    {
+        var host = Top(holdsParameter: false);
+        var kept = Top(holdsParameter: false);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, host.TypeParametersList[0]]);
+        host.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        kept.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        var closed = slots.Closed(kept, host.TypeParametersList[0]);
+        using var within = BodyEmitter.Within(host);
+
+        Assert.Contains("=> Probe.Top<U>.__CreateDefault(", BodyEmitter.Witness(closed, null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARegisteredDefaultThatReadsACapturedValueIsRefused()
+    {
+        var top = Top(holdsParameter: false);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([top.TypeParametersList[0]]);
+        using var representation = StampRepresentation.Enter([t], holdsWitnesses: true);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics);
+
+        var runtime = Emit(slots.Closed(top, slots.Closed(cell, Capture(slots, Count(slots)).Value))).Runtime;
+
+        Assert.Contains("return default;", runtime, StringComparison.Ordinal);
+        var refusal = Assert.Single(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0499");
+        Assert.Contains("cannot be read in the starting value of 'Top<", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AWitnessOfAZeroDefaultCarriesNone()
     {
         using var routes = SlotRoutes.Enter([n]);

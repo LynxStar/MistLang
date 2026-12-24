@@ -267,7 +267,7 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed)) || (use == Use.Held && HoldsRefused(closed))
+        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.Supplies(closed)) || (use == Use.Held && HoldsRefused(closed))
             ? Build(closed, diagnostics, use)
             : DefaultSynthesis.StorageZero(closed) ?? (StorageStamping.IsHeld(closed) && Starts(use) ? StorageStamping.Held(closed) : null) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }

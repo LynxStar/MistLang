@@ -141,7 +141,7 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<ConstructorInput> WitnessStampInputs(object node)
     {
-        return WitnessArguments(node).Where(StructStamp.HoldsByValue)
+        return WitnessArguments(node).Where(argument => StructStamp.HoldsByValue(argument) || DeclaresDefault(Unaliased(TypeNameEmitter.Closed(argument))))
             .SelectMany(StructStamp.FactoryInputs);
     }
 

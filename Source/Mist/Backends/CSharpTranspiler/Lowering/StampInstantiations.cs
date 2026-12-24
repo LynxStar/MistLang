@@ -56,7 +56,7 @@ internal static class StampInstantiations
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
         Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.Supplies);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null

@@ -499,13 +499,13 @@ internal static partial class BodyEmitter
 
     private static string? WitnessDefault(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
-        if(!Stampability.IsStampable(type) || DeclaredZero.Holds(type) || StampRepresentation.KeepsFactory(type)
-            || (EnclosingType is StructType && TypeParameterReach.Collect(type).Any(DefaultWitnesses.IsWitnessed)))
-        {
-            return null;
-        }
+        return !DeclaresDefault(type) ? null : ReadingStored(layout, () => StructStamp.Of(type, diagnostics ?? new DiagnosticBag()) ?? StorageStamping.Declared(type));
+    }
 
-        return ReadingStored(layout, () => StructStamp.Of(type, diagnostics ?? new DiagnosticBag()) ?? StorageStamping.Declared(type));
+    private static bool DeclaresDefault(IMistType type)
+    {
+        return Stampability.IsStampable(type)
+            && (StampRepresentation.SuppliesWitnessed(type) || !(DeclaredZero.Holds(type) || StampRepresentation.KeepsFactory(type)));
     }
 
     private static string? ReadingStored(WitnessLayout layout, Func<string?> build)

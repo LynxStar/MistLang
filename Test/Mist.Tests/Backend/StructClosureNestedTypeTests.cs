@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -60,6 +61,20 @@ public sealed class StructClosureNestedTypeTests
         using var routes = SlotRoutes.Enter([capacity]);
 
         Assert.Equal([capacity], SlotReach.StructClosureSlots(inner, Returned(Lambda(Use(form, node)))));
+    }
+
+    [Fact]
+    public void AnAbsorbedClosureCopiesBothValuesOfAParameterTheTwoStructsCarry()
+    {
+        var ring = Ring(slots, out var capacity);
+        var basis = new StructType("Basis", "Probe", new Scope(ring.Scope), ring, null);
+        var derived = new StructType("Derived", "Probe", new Scope(ring.Scope), ring, null) { BaseType = new ConstructedType(basis, [], slots.Closed(ring, slots.Literal(7))) };
+        var body = Returned(Lambda(Use("call", slots.Closed(ring, capacity))));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(derived, new DiagnosticBag()));
+
+        Assert.Equal([capacity, capacity.Settled], SlotReach.StructClosureSlots(basis, body, derived));
+        Assert.Equal([capacity], SlotReach.StructClosureSlots(derived, body, derived));
     }
 
     [Fact]

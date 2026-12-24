@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -36,6 +38,8 @@ internal static partial class BodyEmitter
             }
             else
             {
+                writer.Append(initial is null && !TypeParameterOccurrences.BearsUnknown(tupleType) && DynamicOperands.Is(deconstruction.Initializer)
+                    ? $"({TypeNameEmitter.Emit(tupleType)})" : "");
                 EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
             }
 

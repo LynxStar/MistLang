@@ -211,6 +211,11 @@ internal static class TypeParameterConstruction
         return failed || PriorFailure.Of(bound) ? Reach.None : ReachOf(bound, target, context.ProgramModel.TypeInterner);
     }
 
+    internal static bool MayTake(Expression value, IMistType target, TypeInterner interner)
+    {
+        return ReachOf(value, target, interner) != Reach.None;
+    }
+
     private static Reach ReachOf(Expression value, IMistType target, TypeInterner interner)
     {
         if(Assignability.Boxing(value.Type, target, interner) is not null || FlagsConstruction.IsCombination(value, target, interner))

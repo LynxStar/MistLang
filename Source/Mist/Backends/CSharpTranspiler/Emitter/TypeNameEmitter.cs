@@ -50,7 +50,7 @@ internal static partial class TypeNameEmitter
     public static IDisposable Substituting(TypeSubstitution substitution, bool abstractSignature = false)
     {
         var enclosing = substituting;
-        substituting = new Frame(substitution.Settled(), enclosing, abstractSignature);
+        substituting = new Frame(UnionSpecialization.Shared(substitution).Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
     }
 
@@ -165,7 +165,7 @@ internal static partial class TypeNameEmitter
             return EmitOptional(bound);
         }
 
-        using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type));
+        using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type) && !UnionSpecialization.IsOverCopied(type));
         var closed = Closed(type);
         if(abstractSignature && !nominalArguments && !ReferenceEquals(type, closed) && EmitOpenStructure(type, closed) is { } spelling)
         {

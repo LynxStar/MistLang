@@ -43,7 +43,10 @@ internal static partial class UnionCarrierEmitter
             if(described is { } answer)
             {
                 writer.WriteBlankLine();
-                writer.WriteLine(answer.Member);
+                foreach(var member in answer.Members)
+                {
+                    writer.WriteLine(member);
+                }
             }
 
             if(union.Constituents.Any(StoredLocations.InCarrier))
@@ -365,13 +368,8 @@ internal static partial class UnionCarrierEmitter
 
     private static string PayloadPattern(UnionType union, IMistType constituent)
     {
-        if(!UnionStorage.Shared(union, constituent))
-        {
-            return ErasedShape.Tested(constituent);
-        }
-
         using var erased = TypeNameEmitter.Erasing();
-        return TypeNameEmitter.EmitAsPatternType(constituent);
+        return UnionStorage.Shared(union, constituent) ? TypeNameEmitter.EmitAsPatternType(constituent) : ErasedShape.Tested(constituent);
     }
 
     internal static bool AnswersForEveryEntry(UnionType union, IMistType constituent)

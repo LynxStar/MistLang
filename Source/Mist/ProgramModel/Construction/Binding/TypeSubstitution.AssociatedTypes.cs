@@ -54,7 +54,7 @@ internal sealed partial class TypeSubstitution
         return fillers.Count == 0 ? projected : projected.Extend(new TypeSubstitution(fillers));
     }
 
-    private static IMistType? Conformer(IMistType? source)
+    internal static IMistType? Conformer(IMistType? source)
     {
         return source switch
         {

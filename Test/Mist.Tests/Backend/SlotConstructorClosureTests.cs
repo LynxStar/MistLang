@@ -125,6 +125,69 @@ public sealed class SlotConstructorClosureTests
         Assert.Contains("return new Word((Probe.Held<int>)(object)arg0);", lines);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotWhoseBoundReachesASecondConstructorIsBuiltThroughTheConformersFactory(bool second)
+    {
+        var bound = new AbstractType("IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };
+        var held = Declare("Held<>");
+        _ = DeclarationFragments.Parameter(held, held.Scope, "X");
+        held.BaseAbstractTypes.Add(bound);
+        var holding = new TypeSlot("Hold<>", 0, contract.Scope, contract);
+        _ = DeclarationFragments.Parameter(holding, contract.Scope, "X");
+        holding.ConstraintsList.Add(new TypeConstraint(bound));
+        contract.TypeSlotsList.Insert(0, holding);
+        contract.TypeSlotsList[1].ConstraintsList.Clear();
+        contract.TypeSlotsList[1].ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [built.Type("Int32")])]));
+        word.ConstructorsList[0].ParametersList[0].Type = new ConstructedType(held, [built.Type("Int32")]);
+        if(second)
+        {
+            word.ConstructorsList.Add(new Constructor("Word", word, [new Parameter("n", bound)], DeclarationFragments.Public) { DeclaringType = word });
+        }
+
+        var words = Declare("Words");
+        Fill(words);
+        var alias = new TypeAlias("Hold<>", "Probe", new Scope(null), words, null!);
+        alias.AliasedType = new ConstructedType(held, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        words.NestedTypes.Add(alias);
+
+        using var witnesses = ClosingWitnesses.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(second, Emit(words).Exists(line => line.StartsWith("System.Func<Probe.IHeld, Probe.Word> ", StringComparison.Ordinal)
+            && line.EndsWith("((Probe.Held<int>)(object)__arg0_0);", StringComparison.Ordinal)));
+        Assert.Equal(!second, Emit(word).Contains("public static Word __New(Probe.IHeld arg0)"));
+    }
+
+    [Theory]
+    [InlineData("Item", true, true)]
+    [InlineData("Item", false, false)]
+    [InlineData("Item<>", true, true)]
+    [InlineData("Item<>", false, true)]
+    public void AFillerClosesItsOwnConstructorConstraint_AndOnlyAPlainSlotRefusesAForeignArgument(string slotName, bool declaredInMist, bool admitted)
+    {
+        contract.TypeSlotsList.Clear();
+        var slot = new TypeSlot(slotName, 0, contract.Scope, contract);
+        contract.TypeSlotsList.Add(slot);
+        var pair = Declare("Pair<>");
+        DeclarationFragments.Parameter(pair, pair.Scope, "K").ConstraintsList.Add(new ConstructorConstraint([built.Type("Int32")]));
+        var words = Declare("Words");
+        words.BaseAbstractTypes.Add(closed);
+        var alias = new TypeAlias(slotName, "Probe", new Scope(null), words, null!) { AliasedType = new ConstructedType(pair, [declaredInMist ? word : built.Type("String")]) };
+        words.NestedTypes.Add(alias);
+        if(slotName == "Item<>")
+        {
+            _ = DeclarationFragments.Parameter(slot, contract.Scope, "X");
+            _ = DeclarationFragments.Parameter(alias, alias.Scope, "Y");
+        }
+
+        var diagnostics = new DiagnosticBag();
+        var closures = ConstraintClosureMap.Build(built.Model, diagnostics);
+
+        Assert.Equal(declaredInMist ? 1 : 0, closures.For(word).Count);
+        Assert.Equal(admitted ? [] : ["MIST0016"], diagnostics.ToImmutableArray().Select(finding => finding.Number.Value));
+    }
+
     private ClassType Declare(string name)
     {
         var type = new ClassType(name, "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = source, Modifiers = DeclarationFragments.Public };

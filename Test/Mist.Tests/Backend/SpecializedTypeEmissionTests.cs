@@ -259,6 +259,23 @@ public sealed class SpecializedTypeEmissionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConformerRestatesAConditionedDefaultOnlyWhereItsClosingMeetsTheCondition(bool structure)
+    {
+        var contract = Abstract("IG<>");
+        var item = DeclarationFragments.Parameter(contract, contract.Scope, "U");
+        var show = QualifiedFixture.Default(contract, "Show", built.Type("Int32"));
+        var assumption = new TypeParameter("U", 0, show.Scope, contract) { EnclosingParameter = item };
+        assumption.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        show.EnclosingConditions.Add(assumption);
+        var box = Type("Box");
+        box.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(contract, [structure ? HandBuiltModel.Struct("Point") : Type("Word")]));
+
+        Assert.Equal(structure, Emit(box, instance: null).Contains("public int Show()", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("T", "T\u03bbown")]
     [InlineData("V", "V")]
     public void ARestatedDefaultsOwnTypeParameterDoesNotHideTheConformers(string own, string expected)

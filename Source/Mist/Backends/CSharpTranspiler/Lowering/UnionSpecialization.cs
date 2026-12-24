@@ -85,6 +85,7 @@ internal sealed partial class UnionSpecialization
     private readonly TypeInterner interner;
     private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
+    private SharedBases? shared;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
     private UnionSpecialization(
@@ -93,8 +94,10 @@ internal sealed partial class UnionSpecialization
         BlockMethods blocks,
         DispatchedMethods dispatched,
         TypeInterner interner,
+        IReadOnlyDictionary<(IMistType Definition, string Name), ConstructedType> unnamedCopies,
         bool unbounded)
     {
+        this.unnamedCopies = unnamedCopies;
         this.dispatched = dispatched;
         this.types = types;
         this.methods = methods;
@@ -109,31 +112,26 @@ internal sealed partial class UnionSpecialization
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var enclosing = active;
+        var shared = new SharedBases();
         try
         {
-            var respelled = new HashSet<MemberType>();
-            Withheld reported;
-            UnionSpecialization plan;
-            do
-            {
-                active = enclosing;
-                (plan, reported) = Plan(model, diagnostics, respelled);
-                active = plan;
-                plan.FindApart(model);
-                plan.dependencies = plan.Place(model);
-            }
-            while(!plan.unbounded && plan.AddRespelled(model, respelled));
-
+            var (plan, reported) = Converted(model, diagnostics, enclosing, shared);
+            active = plan;
             reported.Commit();
-            plan.dependencies.ReportConfinedStructs(diagnostics);
+            plan.dependencies!.ReportConfinedStructs(diagnostics);
         }
         catch
         {
+            shared.Dispose();
             active = enclosing;
             throw;
         }
 
-        return new Scope(() => active = enclosing);
+        return new Scope(() =>
+        {
+            shared.Dispose();
+            active = enclosing;
+        });
     }
 
     public static bool Specializes(IMistType definition)
@@ -141,9 +139,20 @@ internal sealed partial class UnionSpecialization
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
     }
 
+    public static bool IsSharedBase(MistType? type)
+    {
+        return active?.shared?.Declares(type) == true;
+    }
+
     public static bool Closes(AssociatedType slot)
     {
         return slot.Receiver is { DeclaringMethod: null, DeclaringType: { } owner } && Specializes(owner);
+    }
+
+    public static bool IsOverCopied(IMistType written)
+    {
+        return active is { types.Count: > 0 } && TypeParameterReach.Carried(written).Any(parameter =>
+            TypeParameterReach.Source(parameter) is { DeclaringMethod: null, DeclaringType: AbstractType owner } && Specializes(owner));
     }
 
     public static bool Specializes(Method method)
@@ -225,9 +234,13 @@ internal sealed partial class UnionSpecialization
 
     public static bool Admits(IMistType signature, Accessibility access, MemberType owner)
     {
-        var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance
+        return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, Place(owner)) != false;
+    }
+
+    public static IMistType Place(MemberType owner)
+    {
+        return current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance
             : TypeSubstitution.ForReceiver(current).Apply(owner, interner: null);
-        return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
     }
 
     public static (Accessibility Access, bool IsAssemblyOnly) InheritedAccess(IMistType signature, IMistType owner)
@@ -326,6 +339,11 @@ internal sealed partial class UnionSpecialization
     }
 
     public static string Name(ConstructedType instance)
+    {
+        return SpelledName(Shared(instance));
+    }
+
+    private static string SpelledName(ConstructedType instance)
     {
         return Name(MistType.StripArity(instance.Definition.Name), Normalized((instance.Definition as IHasTypeParameters)?.TypeParametersList, instance.TypeArguments));
     }
@@ -597,7 +615,7 @@ internal sealed partial class UnionSpecialization
 
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
-        var blocks = new BlockMethods(model, carried);
+        var blocks = new BlockMethods(model, carried, views);
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>(respelled);
@@ -667,6 +685,8 @@ internal sealed partial class UnionSpecialization
 
         var fillers = new CyclicSlotFillers(interner, calls.Select(call => (call.Method, call.Arguments)));
         var absent = new AbsentArguments(model, uses, NeedsSpecialization);
+        var slotCopies = new SlotCopies(model);
+        calls = [.. calls, .. slotCopies.Close(calls)];
         do
         {
             var before = -1;
@@ -674,6 +694,8 @@ internal sealed partial class UnionSpecialization
             while(requiredTypes.Count + requiredMethods.Count + blocks.Count != before)
             {
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
+                slotCopies.Intern(requiredTypes);
+                blocks.Reach(calls, parameter => methodOwners.TryGetValue(parameter, out var owner) && requiredMethods.Contains(owner) && views.AsksFrom(owner));
                 blocks.Require(requiredTypes, requiredMethods);
 
                 foreach(var constructed in interner.ConstructedTypes.ToList())
@@ -713,6 +735,7 @@ internal sealed partial class UnionSpecialization
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
+        var sharing = new SharedCopies(interner);
         var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
         var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried.Of, _ => false);
@@ -782,6 +805,11 @@ internal sealed partial class UnionSpecialization
                         substitution.Extend(TypeSubstitution.ForMethod(method, arguments)),
                         definition, method));
                 }
+            }
+
+            foreach(var unnamed in sharing.Admitted(candidate, list))
+            {
+                admitType(unnamed);
             }
         }
 
@@ -939,7 +967,12 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        return new UnionSpecialization(types, methods, blocks, dispatched, interner, growth.Unbounded);
+        foreach(var (definition, closings) in types)
+        {
+            _ = closings.RemoveAll(closing => sharing.Copies.ContainsKey((definition, SpelledName(closing))));
+        }
+
+        return new UnionSpecialization(types, methods, blocks, dispatched, interner, sharing.Copies, growth.Unbounded);
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

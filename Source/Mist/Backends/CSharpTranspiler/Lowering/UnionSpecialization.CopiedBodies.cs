@@ -24,13 +24,15 @@ internal sealed partial class UnionSpecialization
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, IReadOnlySet<Method>? superseded = null)
     {
-        private readonly Dictionary<MemberType, List<ConstructedType>> copied = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToDictionary();
+        private readonly Dictionary<MemberType, List<ConstructedType>> copied = Added(plan, generic, opens);
+
+        private List<IMistType>? answered;
 
         public bool KeepMeaning()
         {
-            return ClosesApart() && !NamesCopy()
+            return (opens ? KeepsOpened() : ClosesApart()) && !NamesCopy()
                 && copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
                     .All(type => KeepsDeclaredTypes(type) && (!TypeParameterOccurrences.BearsUnknown(closing) || KeepsMeaning(type))))))
                 && plan.methods.Keys.Where(IsCopied).All(KeepsMeaning)
@@ -64,13 +66,14 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaning(SourceRoot root)
         {
             var isCopied = IsCopied(root.Owner) || (root.Member is Method member && IsCopied(member));
-            return Closings(root).All(copy => Within(copy.Closing, () => isCopied ? KeepsMeaningInside(root, copy.BearsUnknown) : KeepsMeaningOutside(root)));
+            return Closings(root).Where(copy => !copy.BearsUnknown || !IsSuperseded(root.Member as Method))
+                .All(copy => Within(copy.Closing, () => isCopied ? KeepsMeaningInside(root, copy.BearsUnknown) : KeepsMeaningOutside(root)));
         }
 
         private IEnumerable<(TypeSubstitution Closing, bool BearsUnknown)> Closings(SourceRoot root)
         {
-            var owners = Copy(root.Owner, plan.types) is { } owner
-                ? plan.types[owner].Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
+            var owners = (Copy(root.Owner, plan.types) ?? Copy(root.Owner, copied)) is { } owner
+                ? (copied.GetValueOrDefault(owner) ?? plan.types[owner]).Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
                 : [(TypeSubstitution.Empty, false)];
             return root.Member is Method member && plan.methods.TryGetValue(member, out var copies)
                 ? owners.SelectMany(each => copies.Select(arguments => (each.Closing.Extend(TypeSubstitution.ForParameters(plan.blocks.ParametersOf(member), arguments)),
@@ -81,13 +84,30 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaningOutside(SourceRoot root)
         {
             var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
-            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !Rebinds(node, IsReadFromCopy));
         }
 
         private bool KeepsMeaningInside(SourceRoot root, bool bearsUnknown)
         {
-            return BodyWalker.DescendantsAndSelf(root.Root).All(node => KeepsTypes(node)
+            var nodes = BodyWalker.DescendantsAndSelf(root.Root).ToList();
+            var callees = nodes.OfType<InvocationExpression>().Where(RunsCopy).Select(call => call.Receiver).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+            return nodes.Where(node => !callees.Contains(node)).All(node => KeepsTypes(node)
                 && (!bearsUnknown || (!Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !Receives(node) && !NamesAbstractView(node))));
+        }
+
+        /// <summary>
+        /// Whether the node calls an extension that this plan copies. The call names the copy for its closing and hands it every
+        /// value at its parameter's C# type, so C# binds it at compile time, as it binds the call in the generic.
+        /// </summary>
+        private bool RunsCopy(object node)
+        {
+            var called = node switch
+            {
+                InvocationExpression { Receiver: MethodReferenceExpression or MemberAccessExpression { IsConditional: false } } call => call.Method,
+                ExtensionPropertyAccessExpression read => ExtensionPropertyCalls.Getter(read)?.Method,
+                _ => null,
+            };
+            return called is { ReceiverBlock: not null } && plan.blocks.CopiedParameters(called.SourceDeclaration ?? called) is not null && !StructReceivers.ByLocation(called);
         }
 
         private static MemberType? Copy(MistType? type, Dictionary<MemberType, List<ConstructedType>> copied)
@@ -116,9 +136,9 @@ internal sealed partial class UnionSpecialization
 
         private bool Rebinds(object node, Func<Expression, bool> isDynamic)
         {
-            return BodyWalker.ChildrenOf(node).OfType<Expression>().Any(value => isBound(value) && !IsMoved(node, value, isBound)) || node switch
+            return BodyWalker.ChildrenOf(node).OfType<Expression>().Any(value => isBound(value) && !RunsCopy(node) && !IsMoved(node, value, isBound) && !(superseded is not null && CallsOnlyOne(node, value))) || node switch
             {
-                InvocationExpression call => call.Arguments.Any(isBound) && IsRebound(call.Method, call.Arguments, call.ParameterTypes, isBound),
+                InvocationExpression call => call.Arguments.Any(isBound) && IsRebound(call.Method, call.Arguments, call.ParameterTypes, isBound, RunsCopy(call)),
                 NewExpression creation => creation.Arguments.Any(isBound) && IsRebound(creation.Constructor, creation.Arguments, creation.ParameterTypes, isBound),
                 ObjectInitializerAssignment { Add: { } add } entry => isBound(entry.Value) && IsRivalled(add, [entry.Value], isBound),
                 _ => false,
@@ -126,8 +146,21 @@ internal sealed partial class UnionSpecialization
 
             bool isBound(Expression value)
             {
-                return value is not (ThisExpression or TypeReferenceExpression or MethodReferenceExpression) && isDynamic(value);
+                return value is not (ThisExpression or TypeReferenceExpression or MethodReferenceExpression) && isDynamic(value) && (DynamicOperands.Spells(value.Type) || !RunsCopy(value));
             }
+        }
+
+        private bool CallsOnlyOne(object node, Expression value)
+        {
+            return node switch
+            {
+                MemberAccessExpression callee => callee is { IsConditional: false, Member: null or MethodGroupResult },
+                InvocationExpression { Receiver: MemberAccessExpression callee, Method: { } method } => ReferenceEquals(value, callee)
+                    && method is { DeclaringType: ClassType, DeclaringBlock: null, ClrReceiver: null, ReceiverBlock: null, TypeParametersList.Count: 0, Modifiers: { IsStatic: false, IsRef: false } }
+                    && !method.ParametersList.Exists(parameter => parameter.Modifier.IsRef || parameter.IsFlattened)
+                    && Rivals(method).DistinctBy(rival => rival.SourceDeclaration ?? rival).Count() == 1,
+                _ => false,
+            };
         }
 
         private static bool IsMoved(object node, Expression value, Func<Expression, bool> isBound)
@@ -162,10 +195,10 @@ internal sealed partial class UnionSpecialization
             return BodyWalker.DescendantsAndSelf(pattern).All(each => each is CatchAllPattern or TypeTestPattern or NegatedPattern or ConjunctionPattern or DisjunctionPattern);
         }
 
-        private bool IsRebound(Method? method, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? targets, Func<Expression, bool> isBound)
+        private bool IsRebound(Method? method, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? targets, Func<Expression, bool> isBound, bool runsCopy = false)
         {
             return arguments.Any(argument => OverloadPinning.LacksType(argument) || RefStructs.Is(argument.Type))
-                || (method is not null && (method is { ClrReceiver: not null } or { ReceiverBlock: not null } or { TypeParametersList.Count: > 0 } or { Modifiers.IsRef: true }
+                || (method is not null && ((!runsCopy && (method.ClrReceiver is not null || method.ReceiverBlock is not null || method.TypeParametersList.Count > 0)) || method.Modifiers.IsRef
                     || method.ParametersList.Exists(parameter => parameter.Modifier.IsRef) || RefStructs.Is(method.ReturnType)
                     || (EmittedType.IsForeign(method.DeclaringType) && arguments.Any(argument => isBound(argument) && Converts(argument.Type)))
                     || IsRivalled(method, arguments, isBound)))
@@ -195,7 +228,7 @@ internal sealed partial class UnionSpecialization
             return related.SelectMany(type => type.MethodsList).Where(each => each.Name == selected.Name);
         }
 
-        private static MemberType? Definition(IMistType? type)
+        public static MemberType? Definition(IMistType? type)
         {
             return type is null ? null : BodyEmitter.Unaliased(type) switch
             {
@@ -221,16 +254,57 @@ internal sealed partial class UnionSpecialization
                 && Deriving(declared, model).Prepend(declared).OfType<ConcreteType>().Any(type => type.CastOperatorsList.Exists(cast => cast.IsImplicit));
         }
 
+        private bool IsSuperseded(Method? slot)
+        {
+            return slot is not null && superseded?.Contains(slot.SourceDeclaration ?? slot) == true;
+        }
+
         private bool IsReadFromCopy(Expression expression)
         {
             return DynamicOperands.Is(expression)
-                && BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(read => Member(read) is var (owner, _) && IsCopied(owner) && DynamicOperands.Spells(read.Type));
+                && BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(read => Member(read) is var (owner, _) && IsCopied(owner) && !IsSuperseded(Called(read)?.Callee) && DynamicOperands.Spells(read.Type));
         }
 
         private bool Exposes(object node)
         {
-            return node is Expression read && Member(read) is var (owner, result) && IsCopied(owner)
-                && (HoldsContainer(result) || IsStructural(result) || (Called(read) is var (callee, arguments) && TakesOther(callee, arguments)));
+            if(node is not Expression read || Member(read) is not var (owner, result) || !IsCopied(owner))
+            {
+                return false;
+            }
+
+            var isTried = superseded is not null && owner is AbstractType;
+            return !(isTried && (IsReadThroughKnown(read) || IsSuperseded(Called(read)?.Callee)))
+                && ((!isTried && HoldsContainer(result)) || IsStructural(result) || (Called(read) is var (callee, arguments) && TakesOther(callee, arguments)));
+        }
+
+        private bool Delivers(object node)
+        {
+            answered ??= SupersededResults();
+            return answered.Count > 0 && ValueTargets.Of(node, model.TypeInterner).Any(each => IsAbstractView(each.To)
+                && Definition(Present(TypeNameEmitter.Closed(each.From))) is { } handed && answered.Exists(result => DeclaringConstruction(result, handed) is not null));
+        }
+
+        private List<IMistType> SupersededResults()
+        {
+            return [.. copied.SelectMany(entry => entry.Value).Where(TypeParameterOccurrences.BearsUnknown).SelectMany(closing => ((MemberType)closing.Definition).MethodsList
+                .Where(IsSuperseded).SelectMany(slot => held(TypeSubstitution.ForReceiver(closing).Apply(slot.ReturnType, interner: null))))];
+
+            static IEnumerable<IMistType> held(IMistType type)
+            {
+                return Present(type) is var present && present is ITupleType tuple ? tuple.ElementTypes.SelectMany(held) : present is ConstructedType ? [present] : [];
+            }
+        }
+
+        private static bool IsReadThroughKnown(Expression read)
+        {
+            var receiver = read switch
+            {
+                InvocationExpression call => Operands.ReceiverOf(call),
+                MemberAccessExpression access => access.Receiver,
+                IndexExpression index => index.Receiver,
+                _ => null,
+            };
+            return receiver is not null && !TypeParameterOccurrences.BearsUnknown(TypeNameEmitter.Closed(receiver.Type));
         }
 
         private bool TakesOther(Method callee, IReadOnlyList<Expression> arguments)
@@ -241,7 +315,7 @@ internal sealed partial class UnionSpecialization
 
         private bool Closes(object node)
         {
-            return Stated(node).Any(IsErased) || node switch
+            return Stated(node).Any(type => IsErased(type) && !(type is TypeParameter && RunsCopy(node))) || node switch
             {
                 NewExpression or ArrayCreationExpression or ArrayLiteralExpression => IsRespelled(((Expression)node).Type),
                 DefaultExpression { Type: not TypeParameter } absent => IsRespelled(absent.Type),
@@ -343,7 +417,7 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static bool NamesAbstractView(object node)
+        private bool NamesAbstractView(object node)
         {
             return node switch
             {
@@ -353,13 +427,13 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static bool IsAbstractView(IMistType type)
+        private bool IsAbstractView(IMistType type)
         {
             return Present(TypeNameEmitter.Closed(type)) switch
             {
                 ITupleType tuple => tuple.ElementTypes.Any(IsAbstractView),
                 IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(IsAbstractView),
-                ConstructedType { Definition: AbstractType } constructed => TypeParameterOccurrences.BearsUnknown(constructed),
+                ConstructedType { Definition: AbstractType definition } constructed => TypeParameterOccurrences.BearsUnknown(constructed) && !(superseded is not null && IsCopied(definition)),
                 _ => false,
             };
         }

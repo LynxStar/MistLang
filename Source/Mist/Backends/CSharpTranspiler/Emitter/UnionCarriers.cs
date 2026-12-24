@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -95,7 +96,9 @@ internal sealed class UnionCarriers
     {
         var (nested, container) = (Inside(type).Owner, Inside(outer).Owner);
         return !ReferenceEquals(nested, container) && IsWithin(nested, container) && (type is not ConstructedType instance || NestedUnionPlacement.For(instance) is null)
-            && hierarchy.Where(member => UnsafeReach.DerivesFrom(member, nested) && IsWithin(member, container)).SelectMany(Closings).All(member => isSheltered(member) || !exposes(member));
+            && hierarchy.Where(member => UnsafeReach.DerivesFrom(member, nested) && IsWithin(member, container)).SelectMany(Closings)
+                .All(member => isSheltered(member) || Naming(member, NestedUnionPlacement.SignatureTypes(Inside(member).Owner, exposedOnly: true), carrier) == 0
+                    || IsPrivatelyExposed(member, carrier, hierarchy));
 
         bool isSheltered(IMistType member)
         {
@@ -103,13 +106,86 @@ internal sealed class UnionCarriers
             return Enclosing(owner).Prepend(owner).TakeWhile(current => !ReferenceEquals(current, container))
                 .Any(current => Declarations.ModifiersOf(current)?.Accessibility is Accessibility.Private or Accessibility.Protected);
         }
+    }
 
-        bool exposes(IMistType member)
+    /// <summary>
+    /// The level C# takes in place of <c>protected</c> for a member typed by a carrier that is less visible than the member, or
+    /// null. A carrier confined to the assembly takes a member that is too, and one held by a class around the member's own takes
+    /// only a private member, which is enough where no other class derives from the member's (<see cref="IsPrivatelyExposed"/>).
+    /// </summary>
+    public static string? Narrowed(object member, MemberType owner)
+    {
+        if(active is not { } plan || !plan.placed.Exists(carrier => carrier.Site is { Access: Accessibility.Protected, AssemblyAccess: false }) || NativeSlotFills.Fills(member))
         {
-            var closing = TypeSubstitution.ForReceiver(member as ConstructedType);
-            return NestedUnionPlacement.SignatureTypes(Inside(member).Owner, exposedOnly: true).Select(named => closing.Apply(named, interner: null))
-                .SelectMany(NestedUnionDependencies.Unions).Any(union => UnionCarrierNames.CarrierName(union) == carrier.Name);
+            return null;
         }
+
+        var places = Around(UnionSpecialization.Place(owner)).ToList();
+        var sites = NestedUnionDependencies.Written(member).Select(TypeNameEmitter.Closed).SelectMany(NestedUnionDependencies.Unions)
+            .Select(UnionCarrierNames.CarrierName).Distinct(StringComparer.Ordinal).Select(name => plan.InReach(name, places))
+            .OfType<CarrierVisibility.Site>().Where(site => site is { Access: Accessibility.Protected, AssemblyAccess: false } && !IsSheltered(site, places)).ToList();
+        return sites.Exists(site => !IsHeldBy(places[0], site)) ? "private "
+            : sites.Exists(site => site.IsAssemblyOnly) ? "private protected " : null;
+    }
+
+    private CarrierVisibility.Site? InReach(string name, List<IMistType> places)
+    {
+        var named = placed.FindAll(carrier => carrier.Name == name && carrier.Site is not null);
+        return places.Select(place => named.Find(carrier => IsHeldBy(place, carrier.Site!))?.Site).FirstOrDefault(site => site is not null);
+    }
+
+    private static bool IsHeldBy(IMistType place, CarrierVisibility.Site site)
+    {
+        return site.IsOwnedBy(Inside(place).Owner, place as ConstructedType) || site.IsInheritedBy(place);
+    }
+
+    private static bool IsSheltered(CarrierVisibility.Site site, List<IMistType> places)
+    {
+        return places.Where((place, i) => !UnionSpecialization.GrantsAssemblyAccess(place) && Inside(place).Owner.Modifiers.Accessibility switch
+        {
+            Accessibility.Private => places.Skip(i + 1).Any(outer => IsHeldBy(outer, site)),
+            Accessibility.Protected => !site.IsAssemblyOnly && places.Skip(i + 1).Take(1).Any(outer => IsHeldBy(outer, site)),
+            _ => false,
+        }).Any();
+    }
+
+    private static IEnumerable<IMistType> Around(IMistType innermost)
+    {
+        for(var place = innermost; place is not null; place = (IMistType?)(place as ConstructedType)?.Enclosing ?? Inside(place).Owner.DeclaringType)
+        {
+            yield return place;
+        }
+    }
+
+    private static bool IsPrivatelyExposed(IMistType type, Carrier carrier, List<ClassType> hierarchy)
+    {
+        var owner = (ClassType)Inside(type).Owner;
+        return !IsDerivedFrom(owner, hierarchy)
+            && Naming(type, ProtectedTypes(owner, hierarchy), carrier) == Naming(type, NestedUnionPlacement.SignatureTypes(owner, exposedOnly: true), carrier);
+    }
+
+    private static bool IsDerivedFrom(ClassType owner, List<ClassType> hierarchy)
+    {
+        return hierarchy.Exists(member => !ReferenceEquals(member, owner) && UnsafeReach.DerivesFrom(member, owner));
+    }
+
+    private static IEnumerable<IMistType> ProtectedTypes(ClassType owner, List<ClassType> hierarchy)
+    {
+        IEnumerable<object> members = [.. owner.EnumerateDelegates().Where(method => isProtected(method.Modifiers)), .. owner.PropertiesList.Where(property => isProtected(property.Modifiers)),
+            .. owner.IndexersList.Where(indexer => isProtected(indexer.Modifiers)), .. owner.FieldsList.Where(field => isProtected(field.Modifiers))];
+        return members.SelectMany(NestedUnionDependencies.Written).Concat(owner.NestedTypes.OfType<ClassType>()
+            .Where(nested => nested.Modifiers.Accessibility != Accessibility.Private && !IsDerivedFrom(nested, hierarchy)).SelectMany(nested => ProtectedTypes(nested, hierarchy)));
+
+        static bool isProtected(MemberModifiers modifiers)
+        {
+            return modifiers.Accessibility == Accessibility.Protected;
+        }
+    }
+
+    private static int Naming(IMistType type, IEnumerable<IMistType> signature, Carrier carrier)
+    {
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        return signature.Select(named => closing.Apply(named, interner: null)).SelectMany(NestedUnionDependencies.Unions).Count(union => UnionCarrierNames.CarrierName(union) == carrier.Name);
     }
 
     private static IEnumerable<ClassType> Leaving(IMistType type, IMistType outer, List<ClassType> hierarchy)

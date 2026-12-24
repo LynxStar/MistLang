@@ -173,7 +173,7 @@ internal static class ConstructorEmitter
             writer.Append($" : {target}(");
             var targetType = constructor.ChainKind == ConstructorChainKind.This ? concrete : concrete?.BaseType;
             var targetDeclaration = targetType is null ? null : ProgramModel.Construction.Defaultability.DeclarationOf(targetType);
-            var forwarded = targetDeclaration is null ? [] : DefaultWitnesses.ConstructionArguments(targetDeclaration, targetType!);
+            var forwarded = targetDeclaration is null ? [] : DefaultWitnesses.ConstructionArguments(targetDeclaration, targetType!, forBase: constructor.ChainKind == ConstructorChainKind.Base);
             var throughBase = TypeSubstitution.ForReceiver(constructor.ChainKind == ConstructorChainKind.Base ? targetType as ConstructedType : null);
             forwarded?.AddRange(constructor.ChainedConstructor is { } reached
                 ? ContextKeyWitnesses.Arguments(reached, ContextBinding.TypesOf(reached, key => throughBase.Apply(key, interner: null)))
@@ -360,7 +360,7 @@ internal static class ConstructorEmitter
         var reached = ImplicitChains.Of(derived) as Constructor;
         var closing = TypeSubstitution.ForReceiver(baseType as ConstructedType);
         var forwarded = ProgramModel.Construction.Defaultability.DeclarationOf(baseType) is { } baseDeclaration
-            ? DefaultWitnesses.ConstructionArguments(baseDeclaration, baseType) ?? []
+            ? DefaultWitnesses.ConstructionArguments(baseDeclaration, baseType, forBase: true) ?? []
             : [];
         forwarded.AddRange(reached is null
             ? []

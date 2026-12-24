@@ -191,6 +191,44 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         Assert.Contains($"return new Widget({OverloadNames.MarkerArgument(marker)}, arg0);", Lines(EmitDeclaration(widget)));
     }
 
+    [Fact]
+    public void ConstraintsApartOnlyInWhatCSharpDrops_AskForAnInterfaceAndAFactoryEach()
+    {
+        foreach(var (name, required) in new (string, IMistType)[]
+        {
+            ("Three<>", SizedSequenceTypes.ArrayOf(integer, 3)), ("Four<>", SizedSequenceTypes.ArrayOf(integer, 4)),
+            ("Bare<>", text), ("Absent<>", SizedSequenceTypes.OptionalOf(text)),
+        })
+        {
+            _ = Overload(required);
+            built.Model.ConstructorConstraintClosures.RecordType(Requiring(name, [required]), [widget], HandBuiltModel.Node());
+        }
+
+        var lines = Lines(EmitDeclaration(widget));
+        var factories = lines.FindAll(line => line.StartsWith("public static Widget __New", StringComparison.Ordinal));
+
+        Assert.Equal(4, factories.Select(line => line[..line.IndexOf('(')]).Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains("public static Widget __New(string arg0)", factories);
+        Assert.Equal(4, Regex.Matches(Assert.Single(lines, line => line.StartsWith("public class Widget", StringComparison.Ordinal)), @"__IConstruct_\w+").DistinctBy(match => match.Value).Count());
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ACreationInStaticStorage_NamesTheMemberOfTheLengthItSelected(int length)
+    {
+        var sized = SizedSequenceTypes.ArrayOf(integer, length);
+        var product = Assert.Single(Requiring("Top<>", [SizedSequenceTypes.ArrayOf(integer, 3)], [SizedSequenceTypes.ArrayOf(integer, 4)]).TypeParametersList);
+        var creation = new NewExpression(HandBuiltModel.Node(), product, [new DefaultExpression(HandBuiltModel.Node(), sized)], null, [], [sized]);
+        var writer = new CSharpWriter();
+        using var native = ConstructorWitnesses.NativeScope();
+
+        BodyEmitter.EmitExpression(creation, writer, new DiagnosticBag());
+
+        Assert.Contains($"T.{ConstructorConstraintInterfaces.Member([sized])})(", writer.ToString());
+        Assert.NotEqual(ConstructorConstraintInterfaces.Member([SizedSequenceTypes.ArrayOf(integer, 7 - length)]), ConstructorConstraintInterfaces.Member([sized]));
+    }
+
     [Theory]
     [InlineData(true, "((System.Func<int, T>)T.__New)(7)")]
     [InlineData(false, "T.__New(7)")]
@@ -208,6 +246,15 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         BodyEmitter.EmitExpression(creation, writer, new DiagnosticBag());
 
         Assert.Equal(expected, writer.ToString());
+    }
+
+    private static ClassType Requiring(string name, params IMistType[][] signatures)
+    {
+        var declaration = HandBuiltModel.Class(name);
+        var product = new TypeParameter("T", 0, declaration.Scope, declaration);
+        product.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint(signature)));
+        declaration.TypeParametersList.Add(product);
+        return declaration;
     }
 
     private Constructor Overload(IMistType parameter)

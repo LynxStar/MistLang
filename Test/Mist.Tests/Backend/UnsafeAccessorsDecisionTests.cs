@@ -208,6 +208,33 @@ public sealed class UnsafeAccessorsDecisionTests
     }
 
     [Fact]
+    public void AVariadicMethod_IsHeldOncePerWidthUnderTheNameOfThatWidth()
+    {
+        var bag = HandBuiltModel.Class("Bag<>");
+        _ = DeclarationFragments.Parameter(bag, bag.Scope, "T1");
+        var many = Take(bag, Integer);
+        many.TypeParametersList.Add(new TypeParameter("Us", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed });
+
+        string reach(params IMistType[] elements)
+        {
+            return accessors.Method(many, new ConstructedType(bag, [Text]), typeArguments: [model.Interner.LiftPack(model.Type("Type"), new TypePackValue(elements))]);
+        }
+
+        Assert.Equal("__Out_Probe_Bag_Access<string>.__Take<int, string>", reach(Integer, Text));
+        Assert.Equal("__Out_Probe_Bag_Access<string>.__Take<string, int>", reach(Text, Integer));
+        Assert.Equal("__Out_Probe_Bag_Access<string>.__Take_2", reach());
+
+        Assert.Equal(
+            [
+                $"{Accessor}.Method, Name = \"Take_2\")]",
+                "public static extern int __Take<T2, T3>(Probe.Bag<T1> __target, int value);",
+                $"{Accessor}.Method, Name = \"Take_0\")]",
+                "public static extern int __Take_2(Probe.Bag<T1> __target, int value);",
+            ],
+            Assert.Single(accessors.Holders).Members);
+    }
+
+    [Fact]
     public void AccessorsWithNoHomeType_AreVisibleToTheWholeAssembly()
     {
         var shared = new UnsafeAccessors(home: null, "Initialize", diagnostics);

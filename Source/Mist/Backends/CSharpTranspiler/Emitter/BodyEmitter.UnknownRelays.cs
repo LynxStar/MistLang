@@ -78,6 +78,11 @@ internal static partial class BodyEmitter
         {
             writer.Append(HandedReceiver(methodRef, ReceiverSpelling.This) + ".");
         }
+        else if(EnclosingType is null && methodRef.Method.Modifiers.IsStatic && FieldReceiver.Emitting is { } emitting
+            && HiddenBaseCall.ReceiverType(emitting, methodRef.Method) is { } hiddenOwner)
+        {
+            writer.Append(TypeNameEmitter.Emit(hiddenOwner) + ".");
+        }
         else
         {
             writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic, methodRef.Method.Name));

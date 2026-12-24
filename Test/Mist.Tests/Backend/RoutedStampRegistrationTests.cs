@@ -151,8 +151,169 @@ public sealed class RoutedStampRegistrationTests
         ClosingWitnesses.Emit(closings);
         ClosingWitnesses.Reset();
 
-        Assert.Contains("return stamp == null ? Declared == null ? default(T) : Declared(Values) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
+        Assert.Contains("return Declared != null ? Declared(Values) : stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
         Assert.Contains("return stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "MistDefault<T>.Value")]
+    [InlineData(true, "(MistDefault<T>.Value, default(int))")]
+    public void AnElementHoldingAnUnwitnessedParameterKeepsItsDeclaredDefaultAroundTheHoldersValue(bool inTuple, string value)
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var closed = slots.Closed(NestedTop(), inTuple ? new TupleType([t, Number()]) : t);
+        var name = TypeNameEmitter.Emit(closed);
+
+        Assert.Equal($"{name}.__CreateDefault(__N, () => {value})", StructStamp.Of(closed, new DiagnosticBag()));
+        Assert.StartsWith($"{name}.__FromParts(__N, default(int), ", StructStamp.ForStaticStorage(closed, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnElementThatDeclaresNoDefaultStartsTheParametersPartFromTheHolder()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var pair = NestedTop(declares: false);
+
+        Assert.Contains(", MistDefault<T>.Value, ", StructStamp.Of(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains(", default(T), ", StructStamp.ForStaticStorage(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessDeclaresTheDefaultItsStampLeavesOutForStaticStorage()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var closed = slots.Closed(NestedTop(), t);
+        var name = TypeNameEmitter.Emit(closed);
+
+        var witness = BodyEmitter.Witness(closed, null);
+
+        Assert.Contains($"static __s => {name}.__FromParts(((int)__s[0]), default(int), default(T), ", witness, StringComparison.Ordinal);
+        Assert.EndsWith($"{{ Declared = __s => {name}.__CreateDefault(((int)__s[0]), () => MistDefault<T>.Value) }}", witness, StringComparison.Ordinal);
+        Assert.DoesNotContain("Declared", BodyEmitter.Witness(slots.Closed(NestedTop(), Number()), null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessBuiltInAStructSuppliesTheDefaultOfAStructThatKeepsADefaultWitness()
+    {
+        var host = Top(holdsParameter: false);
+        var kept = Top(holdsParameter: false);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, host.TypeParametersList[0]]);
+        host.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        kept.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        var closed = slots.Closed(kept, host.TypeParametersList[0]);
+        using var within = BodyEmitter.Within(host);
+
+        Assert.Contains("=> Probe.Top<U>.__CreateDefault(", BodyEmitter.Witness(closed, null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARegisteredDefaultThatReadsACapturedValueIsRefused()
+    {
+        var top = Top(holdsParameter: false);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([top.TypeParametersList[0]]);
+        using var representation = StampRepresentation.Enter([t], holdsWitnesses: true);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics);
+
+        var runtime = Emit(slots.Closed(top, slots.Closed(cell, Capture(slots, Count(slots)).Value))).Runtime;
+
+        Assert.Contains("return default;", runtime, StringComparison.Ordinal);
+        var refusal = Assert.Single(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0499");
+        Assert.Contains("cannot be read in the starting value of 'Top<", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareNestedStructsWitnessCarriesTheValuesItsEnclosingTypeLends(bool generic)
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = new StructType(generic ? "Slot<>" : "Slot", "Probe", new Scope(buffer.Scope), buffer, null) { Modifiers = cell.Modifiers };
+        _ = GenericDefaultShapes.Slot(nested, "K", held);
+        nested.TypeParametersList.AddRange(generic ? [new TypeParameter("U", 0, nested.Scope, nested)] : []);
+        IMistType bare = generic ? slots.Closed(nested, Number()) : nested;
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, held], lent: [held]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        Assert.EndsWith(".Plain", BodyEmitter.Witness(bare, null), StringComparison.Ordinal);
+
+        using var within = BodyEmitter.Within(buffer);
+        var witness = BodyEmitter.Witness(bare, null);
+
+        Assert.Contains("([..__closing_H.Values], ", witness, StringComparison.Ordinal);
+        Assert.Contains(".__closing_H.Same([..__closing_H.Values])", witness, StringComparison.Ordinal);
+        Assert.Contains(".__CreateDefault(__closing_H, () => __closing_H.Stamp())", witness, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StorageOfAnyStructNestedInALendingTypeKeepsTheWitnessItReads(bool mentions)
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, null) { Modifiers = cell.Modifiers };
+        _ = GenericDefaultShapes.Slot(nested, "J", Number(), HandBuiltModel.Literal(Number(), 7L));
+
+        if(mentions)
+        {
+            _ = GenericDefaultShapes.Slot(nested, "K", held);
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, held], lent: [held]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        using var within = BodyEmitter.Within(buffer);
+
+        var name = TypeNameEmitter.Emit(nested);
+        var witness = BodyEmitter.Witness(nested, null);
+
+        Assert.Contains($"__s => {name}.__FromParts(__closing_H, default(int), {(mentions ? "__closing_H.StaticStamp(), " : "")}", witness, StringComparison.Ordinal);
+        Assert.Contains($"{{ Declared = __s => {name}.__CreateDefault(__closing_H", witness, StringComparison.Ordinal);
+        Assert.StartsWith($"{name}.__CreateDefault(__closing_H", StructStamp.Of(nested, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStaticOfAStructThatKeepsAnotherWitnessStartsWithTheWitness()
+    {
+        var top = Top(holdsParameter: true);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, top.TypeParametersList[0]]);
+        using var representation = StampRepresentation.Enter([t], holdsWitnesses: true);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        var witness = BodyEmitter.Witness(slots.Closed(top, t), null);
+
+        Assert.Contains("__s => Probe.Top<T>.__FromParts(__closing_T, default(int), __closing_T.StaticStamp(), ", witness, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperatorOfANestedStructReadsALentWitnessFromItsOperand()
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, null);
+        var twice = new Method("Twice", slots.Int, [new Parameter("a", nested)], new MemberModifiers { IsStatic = true }) { DeclaringType = nested };
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([held], lent: [held]);
+
+        Assert.Equal("a.__closing_H", BodyEmitter.OperandRead(twice, held));
     }
 
     [Fact]
@@ -219,8 +380,7 @@ public sealed class RoutedStampRegistrationTests
         var top = HandBuiltModel.Struct("Top<>");
         var u = new TypeParameter("U", 0, top.Scope, top);
         top.TypeParametersList.Add(u);
-        var number = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsIntrinsic = true } };
-        _ = GenericDefaultShapes.Slot(top, "N", number, HandBuiltModel.Literal(number, 7L));
+        _ = GenericDefaultShapes.Slot(top, "N", Number(), HandBuiltModel.Literal(Number(), 7L));
 
         if(holdsParameter)
         {
@@ -228,6 +388,22 @@ public sealed class RoutedStampRegistrationTests
             _ = GenericDefaultShapes.Slot(top, "V", u);
         }
 
+        return top;
+    }
+
+    private static StructType Number()
+    {
+        return new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsIntrinsic = true } };
+    }
+
+    private StructType NestedTop(bool declares = true)
+    {
+        var top = new StructType("Top<>", "Probe", new Scope(cell.Scope), cell, null) { Modifiers = cell.Modifiers };
+        var u = new TypeParameter("U", 0, top.Scope, top);
+        u.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        top.TypeParametersList.Add(u);
+        _ = GenericDefaultShapes.Slot(top, "K", Number(), declares ? HandBuiltModel.Literal(Number(), 7L) : null);
+        _ = GenericDefaultShapes.Slot(top, "V", u);
         return top;
     }
 

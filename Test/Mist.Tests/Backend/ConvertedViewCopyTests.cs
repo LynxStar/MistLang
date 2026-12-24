@@ -584,9 +584,15 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ACopyHandsASequenceExtensionTheElementsOfAListAsItHoldsThem(bool handsLambda)
+    [InlineData("the parameter", true, "dynamic")]
+    [InlineData("the parameter", false, "dynamic")]
+    [InlineData("an array", true, "dynamic[]")]
+    [InlineData("an array of functions that answer", true, "System.Func<dynamic>[]")]
+    [InlineData("a function that answers", true, "System.Func<dynamic>")]
+    [InlineData("a sequence", true, "System.Collections.Generic.IEnumerable<Probe.Box<object>>")]
+    [InlineData("a function that takes", false, null)]
+    [InlineData("an array of functions that take", false, null)]
+    public void ACopyHandsASequenceExtensionTheElementsOfAListAsItHoldsThem(string held, bool handsLambda, string? expected)
     {
         var sequence = new AbstractType(WellKnownTypes.IEnumerable.Name, WellKnownTypes.IEnumerable.Namespace, new Scope(null), null, null);
         sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence));
@@ -594,14 +600,25 @@ public sealed partial class ConvertedViewCopyTests
         var source = new TypeParameter("TSource", 0, block.Scope, null);
         block.TypeParametersList.Add(source);
         block.ResolvedReceiverType = slots.Closed(sequence, source);
-        var element = parent.TypeParametersList[0];
+        var parameter = parent.TypeParametersList[0];
+        IMistType element = held switch
+        {
+            "an array" => SizedSequenceTypes.ArrayOf(parameter, null),
+            "an array of functions that answer" => SizedSequenceTypes.ArrayOf(new FunctionType([], parameter), null),
+            "a function that answers" => new FunctionType([], parameter),
+            "a sequence" => slots.Closed(sequence, parameter),
+            "a function that takes" => new FunctionType([parameter], slots.Int),
+            "an array of functions that take" => SizedSequenceTypes.ArrayOf(new FunctionType([parameter], slots.Int), null),
+            _ => parameter,
+        };
         var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
         var call = Projected(list, "an extension method", handsLambda, block: block, closing: TypeSubstitution.ForParameters([source], [element]));
         var written = "";
 
         _ = InTheCopy(() => written = BodyEmitter.Render(call, new DiagnosticBag()));
 
-        Assert.StartsWith("System.Linq.Enumerable.Same<dynamic>(System.Linq.Enumerable.Cast<dynamic>((System.Collections.IEnumerable)l)", written, StringComparison.Ordinal);
+        Assert.StartsWith(expected is null ? "System.Linq.Enumerable.Same(l"
+            : $"System.Linq.Enumerable.Same<{expected}>(System.Linq.Enumerable.Cast<{expected}>((System.Collections.IEnumerable)l)", written, StringComparison.Ordinal);
     }
 
     private InvocationExpression Projected(Expression receiver, string called, bool handsLambda, IMistType? answered = null, ExtensionBlock? block = null, TypeSubstitution? closing = null)

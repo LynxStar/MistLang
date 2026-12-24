@@ -112,13 +112,15 @@ internal static class UnknownEntries
     /// </summary>
     public static string? EnterExtended(string receiver, IMistType taken)
     {
-        if(!TypeParameterOccurrences.BearsUnknown(taken))
+        var closed = TypeNameEmitter.Closed(taken);
+        if(!TypeParameterOccurrences.BearsUnknown(closed))
         {
             return $"({TypeNameEmitter.Emit(taken)}){receiver}";
         }
 
         if(Present(taken) is not ConstructedType { TypeArguments: [var element] } sequence
-            || sequence.Definition.FullyQualifiedName != WellKnownTypes.IEnumerable.FullyQualifiedName || !(IsObject(element) || IsTuple(element)))
+            || sequence.Definition.FullyQualifiedName != WellKnownTypes.IEnumerable.FullyQualifiedName
+            || !(IsObject(element) || IsTuple(element) || (IsClosed(taken, closed) && ConvertsToSpelled(element))))
         {
             return null;
         }
@@ -126,6 +128,20 @@ internal static class UnknownEntries
         var (sequences, held) = (TypeNames.Of("System.Linq.Enumerable"), IsTuple(element) ? TypeNameEmitter.Dynamic : TypeNameEmitter.Emit(element));
         var boxed = $"{sequences}.Cast<{held}>(({TypeNames.Of("System.Collections.IEnumerable")}){receiver})";
         return IsTuple(element) ? $"{sequences}.Select({boxed}, __part0 => {Read("__part0", element, depth: 1)})" : boxed;
+    }
+
+    /// <summary>
+    /// Whether C# converts an object of the nominal closing by reference to the type a copy spells, so one cast reads a value made in the copy and one made outside it.
+    /// </summary>
+    private static bool ConvertsToSpelled(IMistType type)
+    {
+        var present = Present(type);
+        return !DynamicOperands.Respells(present) || present switch
+        {
+            IFunctionType called => ConvertsToSpelled(called.ReturnType) && !called.ParameterTypes.Any(DynamicOperands.Respells),
+            _ when Indexability.ArrayElement(present) is { } element => ConvertsToSpelled(element),
+            _ => DynamicOperands.Spells(present) && !TypeNameEmitter.IsValueKind(present),
+        };
     }
 
     private static string? Parts(string value, IMistType viewed, IMistType written, int depth)

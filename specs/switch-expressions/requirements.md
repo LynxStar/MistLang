@@ -113,13 +113,15 @@ The compiler parses and formats switch expressions, resolves arm results, checks
 
 ### Requirement 7: Unreachable Arm Detection
 
-**User Story:** As a Mist developer, I want the compiler to warn me when a switch arm can never be reached, so that I can identify dead code in my pattern matching logic.
+**User Story:** As a Mist developer, I want the compiler to refuse a switch arm that can never run, because I meant something to happen there and the compiler knows it never will.
 
 #### Acceptance Criteria
 
-1. WHEN a Switch_Arm's pattern is subsumed by a preceding arm's pattern (the preceding arm matches all values that the later arm would match), THE Type_Checker SHALL report a diagnostic warning indicating the arm is unreachable.
-2. WHEN a Catch_All_Arm (`_` or `var` pattern) appears before other arms, THE Type_Checker SHALL report a diagnostic warning for each subsequent arm indicating it is unreachable.
-3. WHEN a constant pattern arm appears after another arm with the same constant pattern, THE Type_Checker SHALL report a diagnostic warning indicating the duplicate arm is unreachable.
+1. WHEN a Switch_Arm's pattern is subsumed by a preceding arm's pattern (the preceding arm matches all values that the later arm would match), THE Type_Checker SHALL report a diagnostic error indicating the arm is unreachable.
+2. WHEN a Catch_All_Arm (`_` or `var` pattern) appears before other arms, THE Type_Checker SHALL report a diagnostic error for each subsequent arm indicating it is unreachable.
+3. WHEN a constant pattern arm appears after another arm with the same constant pattern, THE Type_Checker SHALL report a diagnostic error indicating the duplicate arm is unreachable.
+4. WHEN a Switch_Arm's pattern can match no value of the Scrutinee's type, THE Type_Checker SHALL report a diagnostic error at the pattern.
+5. WHEN a Switch_Arm in a generic declaration can never run whatever types the type parameters are closed with, THE Type_Checker SHALL report the same error, whether or not the program closes the declaration. An arm that some closing reaches SHALL be accepted, also in a program whose own closings never reach it.
 
 ### Requirement 8: When Guard Type Checking
 

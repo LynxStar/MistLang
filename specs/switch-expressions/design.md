@@ -177,9 +177,9 @@ The `TypeCheckerAnalyzer` is extended with the following checks for switch expre
 | Non-exhaustive switch | MIST_TC_0060 (historical) | Switch expression does not cover all possible values of the scrutinee type |
 | Incompatible arm types | MIST_TC_0061 (historical) | Switch arms have incompatible result types (no common type) |
 | Non-bool guard | MIST_TC_0062 (historical) | When guard expression does not evaluate to bool |
-| Unreachable arm | MIST_TC_0063 (historical) | Switch arm is unreachable (subsumed by preceding arm) — warning |
+| Unreachable arm | MIST_TC_0063 (historical) | Switch arm is unreachable (subsumed by preceding arm) |
 
-Note: Diagnostic IDs MIST_TC_0060 (historical)–0062 are errors; MIST_TC_0063 (historical) is a warning.
+All four are errors.
 
 The type checker processes switch expressions by:
 1. Walking each arm's guard (if present) and verifying it resolves to `bool`.
@@ -369,7 +369,7 @@ The "Other" category (relational, property, list, logical patterns) is conservat
 
 ### Property 5: Unreachable Arm Detection
 
-*For any* switch expression where an unguarded catch-all arm (`_` or `var`) appears at position `i`, the type checker SHALL emit an unreachable warning for every arm at position `j > i`. *For any* switch expression where a constant pattern arm at position `i` duplicates a preceding unguarded constant pattern arm at position `j < i`, the type checker SHALL emit an unreachable warning for the arm at position `i`.
+*For any* switch expression where an unguarded catch-all arm (`_` or `var`) appears at position `i`, the type checker SHALL emit an unreachable error for every arm at position `j > i`. *For any* switch expression where a constant pattern arm at position `i` duplicates a preceding unguarded constant pattern arm at position `j < i`, the type checker SHALL emit an unreachable error for the arm at position `i`.
 
 **Validates: Requirements 7.1, 7.2, 7.3**
 
@@ -412,7 +412,7 @@ The "Other" category (relational, property, list, logical patterns) is conservat
 | MIST_TC_0060 (historical) | Error | "Switch expression is not exhaustive. Missing cases: {cases}" |
 | MIST_TC_0061 (historical) | Error | "Switch arms have incompatible types: '{type1}' and '{type2}'" |
 | MIST_TC_0062 (historical) | Error | "When guard must be a boolean expression, got '{actualType}'" |
-| MIST_TC_0063 (historical) | Warning | "Switch arm is unreachable" |
+| MIST_TC_0063 (historical) | Error | "Switch arm is unreachable" |
 
 Each diagnostic includes:
 - The diagnostic ID

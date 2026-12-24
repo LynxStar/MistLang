@@ -45,7 +45,7 @@ This plan implements exhaustive switch expressions across the full Mist compiler
     - MIST_TC_0060 (historical) (Error): "Switch expression is not exhaustive. Missing cases: {cases}"
     - MIST_TC_0061 (historical) (Error): "Switch arms have incompatible types: '{type1}' and '{type2}'"
     - MIST_TC_0062 (historical) (Error): "When guard must be a boolean expression, got '{actualType}'"
-    - MIST_TC_0063 (historical) (Warning): "Switch arm is unreachable"
+    - MIST_TC_0063 (historical) (Error): "Switch arm is unreachable"
     - _Requirements: 6.6, 5.4, 8.2, 7.1_
   - [x] 5.2 Add when guard type validation to `TypeCheckerAnalyzer` in `Source/Mist/Analysis/Builtin/TypeCheckerAnalyzer.cs`
     - Walk each switch arm's guard expression and verify it resolves to `bool`

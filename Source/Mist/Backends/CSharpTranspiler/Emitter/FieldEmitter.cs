@@ -62,6 +62,11 @@ internal static class FieldEmitter
             modifiers with { Accessibility = UnionSpecialization.StorageAccessibility(field, modifiers.Accessibility) },
             emitReadonly: IsReadonly(field, inReadonlyType));
         var typeName = TypeNameEmitter.Emit(type);
+        if(PackedEmitter.Owns(field, modifiers))
+        {
+            PackedEmitter.EmitField(field, emittedModifiers, typeName, writer);
+            return;
+        }
 
         if(deferInitializer || field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))
         {

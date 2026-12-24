@@ -59,6 +59,7 @@ internal static class Stampability
         {
             StructType { IsRef: true } => "it is a ref struct",
             StructType { IsIntrinsic: true } => null,
+            StructType { Packed: not null } => null,
             _ => FieldsWhyNot(type, receiver, visiting),
         };
     }

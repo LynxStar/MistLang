@@ -21,6 +21,8 @@ internal static class StorageLocations
         return expression switch
         {
             _ when UnknownViewReferences.CopyOf(expression) is { } copy => copy,
+            _ when Packing.PackedConversions.FieldOf(expression) is { } packed
+                => $"packed field '{packed.Name}', which shares its storage with the other fields of '{packed.DeclaringType!.Name}'",
             LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
             MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
@@ -65,6 +67,9 @@ internal static class StorageLocations
         {
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
+            MemberAccessExpression access when Packing.PackedConversions.FieldOf(target) is not null
+                => NotAssignable(access.Receiver) is { } holder ? $"a field of {holder}" : null,
+            _ when Packing.PackedConversions.FieldOf(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
             SpreadExpression spread => NotAssignable(spread.Operand),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access

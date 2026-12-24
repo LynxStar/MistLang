@@ -1,0 +1,64 @@
+using Standard;
+
+namespace P1;
+
+public struct Permissions : byte
+{
+    public bool Read;
+    public bool Write;
+    public bool Execute;
+
+    public static readonly Permissions None = new Permissions();
+    public static readonly Permissions ReadWrite = new Permissions() { Read = true, Write = true };
+
+    public bool Has(Permissions all)
+    {
+        return (!all.Read || Read) && (!all.Write || Write) && (!all.Execute || Execute);
+    }
+}
+
+public class Program
+{
+    private static string Describe(Permissions p)
+    {
+        return p switch
+        {
+            { Read: true, Write: true, Execute: true } => "everything",
+            { Write: true } => "can write",
+            { Read: true } => "read only",
+            _ => "nothing useful"
+        };
+    }
+
+    public static void Main()
+    {
+        Permissions p = Permissions.ReadWrite;
+        Console.WriteLine($"start: {p}");
+
+        p.Execute = true;
+        Console.WriteLine($"turn execute on: {p}");
+
+        p.Write = false;
+        Console.WriteLine($"turn write off: {p}");
+
+        Console.WriteLine($"is read on: {p.Read}");
+        Console.WriteLine($"is write on: {p.Write}");
+        Console.WriteLine($"all of ReadWrite on: {p.Has(Permissions.ReadWrite)}");
+
+        p.Write = true;
+        Console.WriteLine($"all of ReadWrite on after write on: {p.Has(Permissions.ReadWrite)}");
+
+        Permissions q = new Permissions() { Execute = true, Write = true, Read = true };
+        Console.WriteLine($"same value built another way: {p == q}");
+        Console.WriteLine($"differs from ReadWrite: {p != Permissions.ReadWrite}");
+
+        Console.WriteLine($"switch: {Describe(p)}");
+        Console.WriteLine($"switch: {Describe(Permissions.ReadWrite)}");
+        Console.WriteLine($"switch: {Describe(new Permissions() { Read = true })}");
+        Console.WriteLine($"switch: {Describe(Permissions.None)}");
+
+        byte stored = (byte)p;
+        Console.WriteLine($"as a number: {stored}");
+        Console.WriteLine($"none prints: {Permissions.None}");
+    }
+}

@@ -156,6 +156,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 : null;
         }
 
+        if(Packing.PackedConversions.Kind(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return null;
+        }
+
         if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
             || ConstantConversion.Fits(cast.Operand, cast.TargetType)
             || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner))

@@ -1,0 +1,62 @@
+using Standard;
+
+namespace P2;
+
+public enum Mode { default Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public packed(ushort) struct DeviceBits
+{
+    public bool Enabled;
+    public bool Ready;
+    public Priority Level;
+    public Mode State;
+}
+
+// Form 1: the packed struct is a field. Its names are one step away.
+public struct DeviceState
+{
+    public DeviceBits Bits;
+    public int ErrorCount;
+}
+
+// Form 2: the packed struct is the base. Its names are the struct's own.
+public struct Device : DeviceBits
+{
+    public int ErrorCount;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var d = new DeviceState();
+        Console.WriteLine($"new: {d.Bits} errors={d.ErrorCount}");
+        d.Bits.Enabled = true;
+        d.Bits.Level = 5;
+        d.Bits.State = Mode.Paused;
+        d.ErrorCount = 3;
+        Console.WriteLine($"set: {d.Bits.Enabled} {d.Bits.Ready} {d.Bits.Level} {d.Bits.State} {d.ErrorCount}");
+        Console.WriteLine($"number: {(ushort)d.Bits}");
+        d.Bits.Level = 7;
+        d.Bits.Enabled = false;
+        Console.WriteLine($"neighbours kept: {d.Bits} number={(ushort)d.Bits}");
+        d.Bits.Level = 0;
+        d.Bits.Ready = true;
+        d.Bits.State = Mode.Idle;
+        Console.WriteLine($"neighbours kept: {d.Bits} number={(ushort)d.Bits}");
+
+        var e = new Device();
+        e.Enabled = true;
+        e.Level = 6;
+        e.State = Mode.Active;
+        e.ErrorCount = 9;
+        Console.WriteLine($"flat: {e.Enabled} {e.Ready} {e.Level} {e.State} {e.ErrorCount}");
+        DeviceBits only = e;
+        Console.WriteLine($"flat, its packed part: {only} number={(ushort)only}");
+
+        var made = new DeviceState() { Bits = new DeviceBits() { Ready = true, Level = 2 }, ErrorCount = 1 };
+        Console.WriteLine($"initializer: {made.Bits} errors={made.ErrorCount}");
+    }
+}

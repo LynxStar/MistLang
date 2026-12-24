@@ -159,6 +159,7 @@ rule TypeKeyword = CLASS as ClassKeyword | STRUCT as StructKeyword | ABSTRACT as
 
 rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? keyword:TypeKeyword name:IDENTIFIER
     typeParams:TypeParameterList?
+    packedOver:(COLON packedStorage:PrimitiveType)?
     baseClause:(COLON baseList:BaseList)?
     constraints:WhereClause*
     LEFT_BRACE members:MemberDeclaration* RIGHT_BRACE;
@@ -230,6 +231,7 @@ rule Modifier
     | RELEVANT   as RelevantModifier
     | ASYNC      as AsyncModifier
     | REF        as RefModifier
+    | PACKED LEFT_PARENTHESIS storage:PrimitiveType RIGHT_PARENTHESIS as PackedModifier
     ;
 
 // ─── Parser Rules — Ownership Specifiers ─────────────────────────────────────

@@ -131,6 +131,7 @@ internal static partial class TypeEmitter
             var deferInstanceInitializers = StructFieldInitializers.Deferred(concrete);
             if(flattened is not null)
             {
+                PackedEmitter.EmitStorage((StructType)type, flattened.Fields.Select(field => field.Field).Where(field => !field.Modifiers.IsStatic), writer);
                 if(!StaticHolders.Keeps(type))
                 {
                     StaticHolderEmitter.EmitNativeStructStorage((StructType)type, flattened, nativeStaticConstructor, inheritedSlots,

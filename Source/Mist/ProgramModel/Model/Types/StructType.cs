@@ -13,4 +13,6 @@ internal class StructType(
     /// A ref struct: stack-only.
     /// </summary>
     public bool IsRef => Modifiers.IsRef;
+
+    public PackedStorage? Packed { get; } = PackedStorage.Of(declarationNode);
 }

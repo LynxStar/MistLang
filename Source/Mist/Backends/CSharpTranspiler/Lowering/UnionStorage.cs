@@ -60,6 +60,17 @@ internal static class UnionStorage
         return [.. Members(union).Where(entry => UnionTypeKey.Of(entry.Member) != own && AbstractFamily(entry.Member) == family)];
     }
 
+    /// <summary>
+    /// Whether a test against a closing that leaves a dependent slot open admits several of the union's entries, so that
+    /// no entry's tag answers it and the object the union holds does (runtime-dependent-values Requirement 9.7).
+    /// </summary>
+    public static bool AsksObject(UnionType union, IMistType tested)
+    {
+        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType { Definition: MemberType definition } closing
+            && closing.TypeArguments.Zip(definition.TypeParametersList).Any(pair => pair.Second.IsDependent && pair.First is UnknownType or UnknownValueType)
+            && Members(union).Where(entry => entry.Constituents.Any(member => ConversionClassifier.AgreesUpToProof(closing, TypeNameEmitter.Closed(member)))).Skip(1).Any();
+    }
+
     public static bool HasSiblingClosings(UnionType union)
     {
         return Members(union).Any(entry => SiblingClosings(union, entry.Member).Count > 0);

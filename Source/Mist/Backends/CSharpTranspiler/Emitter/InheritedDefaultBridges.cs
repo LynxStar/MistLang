@@ -273,6 +273,7 @@ internal static class InheritedDefaultBridges
         using var closed = bound is null ? null : TypeNameEmitter.Substituting(bound);
         var getter = slot.Getter is null ? "" : ConstructionLowering.ForwardGetter(slot, source ?? slot, $"this.{target}") + " ";
         var setter = slot.Setter is null ? "" : ConstructionLowering.ForwardSetter(slot, source ?? slot, $"this.{target}") + " ";
-        writer.WriteLine($"{modifiers}{TypeNameEmitter.Emit(slot.Type)} {name} {{ {getter}{setter}}}");
+        var type = (declarer is null ? null : TupleNameBridgeEmitter.QualifiedType(slot, declarer)) ?? TypeNameEmitter.Emit(slot.Type);
+        writer.WriteLine($"{modifiers}{type} {name} {{ {getter}{setter}}}");
     }
 }

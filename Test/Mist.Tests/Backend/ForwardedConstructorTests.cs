@@ -57,6 +57,35 @@ public sealed class ForwardedConstructorTests
             made, offered, HandBuiltModel.Node(), TypeSubstitution.ForParameters([input, made], arguments))]));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("new(int)", true)]
+    [InlineData("new(Q)", false)]
+    public void ASlotIsBuiltThroughItsFactoryOnlyWhereTheParameterThatFillsItPromisesAnotherInterface(string offers, bool found)
+    {
+        var makes = source.Abstract("IMakes<>");
+        var written = DeclarationFragments.Parameter(makes, makes.Scope, "Z");
+        var slot = new TypeSlot("Item", 0, makes.Scope, makes);
+        _ = Constrain(slot, written);
+        IMistType closed = offers == "new(Q)" ? Parameter("Q") : Integer;
+        var closing = TypeSubstitution.ForParameters([written], [closed]);
+        var fill = new SlotFill(slot, Constrain(Parameter("R"), closed), type => closing.Apply(type, interner: null), HandBuiltModel.Node());
+
+        Assert.Equal(found ? [slot] : [], ForwardedConstructors.Of([], [], [fill]));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ASlotThatAFactoredParameterFillsIsFactoredToo()
+    {
+        var slot = Constrain(new TypeSlot("Item", 0, new Scope(null), null), Integer);
+        var offered = Constrain(Parameter("R"), Integer);
+        var fill = new SlotFill((TypeSlot)slot, offered, type => type, HandBuiltModel.Node());
+
+        Assert.Contains(slot, ClosingWitnesses.Factored([], [], new HashSet<TypeParameter>(), [offered], [fill]));
+        Assert.Empty(ClosingWitnesses.Factored([], [], new HashSet<TypeParameter>(), [], [fill]));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void AParameterThatAFactoredOneFillsIsFactoredToo()

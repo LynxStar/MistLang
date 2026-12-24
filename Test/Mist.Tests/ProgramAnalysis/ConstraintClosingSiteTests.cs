@@ -83,6 +83,7 @@ public sealed class ConstraintClosingSiteTests
     [Theory]
     [InlineData("a conformer", "Int32", true)]
     [InlineData("a conformer", "String", false)]
+    [InlineData("a conformer", "Int32 or String", false)]
     [InlineData("a value held as the abstract", "Int32", false)]
     public void ADefaultsConstructorConstraintOverASlotWithTypeParametersIsClosedOnWhatTheReceiverFillsTheSlotWith(string receiver, string taken, bool admitted)
     {
@@ -105,7 +106,8 @@ public sealed class ConstraintClosingSiteTests
         var alias = fragment.Alias("Held<>", box, conformer);
         alias.AliasedType = new ConstructedType(box, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
         var made = fragment.Class("Made");
-        made.ConstructorsList.Add(new Constructor("Made", made, [new Parameter("held", new ConstructedType(box, [fragment.Built.Type(taken)]))], DeclarationFragments.Public) { DeclaringType = made });
+        made.ConstructorsList.AddRange(taken.Split(" or ").Select(type =>
+            new Constructor("Made", made, [new Parameter("held", new ConstructedType(box, [fragment.Built.Type(type)]))], DeclarationFragments.Public) { DeclaringType = made }));
         var registry = fragment.Built.Model.ConstructorConstraintClosures;
 
         registry.RecordMethod(method, [made], TypeSubstitution.Empty.With(parameter, made), HandBuiltModel.Node(55), source: receiver == "a conformer" ? conformer : slotted);

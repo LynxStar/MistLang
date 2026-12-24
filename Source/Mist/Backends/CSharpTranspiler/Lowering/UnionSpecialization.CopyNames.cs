@@ -55,7 +55,7 @@ internal sealed partial class UnionSpecialization
 
         private bool PrintsCopy(IMistType type)
         {
-            return IsCopied(Definition(type));
+            return IsRespelledCopy(type);
         }
 
         private bool HoldsCopy(IMistType type)
@@ -71,7 +71,7 @@ internal sealed partial class UnionSpecialization
             }
 
             mentions[type] = false;
-            return mentions[type] = IsCopied(Definition(type)) || Parts(type).Any(MentionsCopy);
+            return mentions[type] = IsRespelledCopy(type) || Parts(type).Any(MentionsCopy);
         }
 
         private static IEnumerable<IMistType> Parts(IMistType type)

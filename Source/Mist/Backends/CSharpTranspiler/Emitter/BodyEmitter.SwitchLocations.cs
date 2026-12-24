@@ -114,7 +114,8 @@ internal static partial class BodyEmitter
             }
             else if(i == 0 && !live)
             {
-                EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
+                EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional,
+                    tested: arms.Select(each => each.Pattern));
                 writer.Append($" is var {subject} && ");
             }
 

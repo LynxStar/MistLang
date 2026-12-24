@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -143,6 +144,24 @@ public sealed class DynamicDispatchEmissionTests
             (true, false) => $"({wrapped}, 4)",
             (true, true) => $"((({pin}, int))({wrapped}, 4))",
         }, written);
+    }
+
+    [Theory]
+    [InlineData("Put", 1, false, "(object)(k)")]
+    [InlineData("Put", 1, true, "(object)(k)")]
+    [InlineData("Put", 2, false, "k")]
+    [InlineData("Other", 1, false, "k")]
+    public void AnExtensionWithAnOverloadBesideItIsHandedAViewAtTheTypeOfItsParameter(string rival, int taken, bool closed, string expected)
+    {
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode());
+        var put = new Method("Put", slots.Int, [new Parameter("u", UnknownType.Instance)], default) { DeclaringBlock = block };
+        block.MethodsList.AddRange([put, new Method(rival, slots.Int, [.. Enumerable.Range(0, taken).Select(i => new Parameter($"y{i}", slots.Int))], default) { DeclaringBlock = block }]);
+        var called = closed ? new Method("Put", slots.Int, put.ParametersList, default) { DeclaringBlock = block, SourceDeclaration = put } : put;
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([HandBuiltRefinements.Local(held, "k")], called.ParametersList, [UnknownType.Instance], writer, new DiagnosticBag(), called);
+
+        Assert.Equal(expected, writer.ToString());
     }
 
     [Theory]

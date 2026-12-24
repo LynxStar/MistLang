@@ -217,6 +217,13 @@ internal static class OverloadPinning
                 ?? (LacksType(access.Index) && RuntimeBinding.MayReach([access.Receiver]) ? CastForBinder(access.Index, target) : null);
     }
 
+    public static bool IsOverloadedInBlock(Method? callee, int arguments)
+    {
+        var selected = callee?.SourceDeclaration ?? callee;
+        return selected?.DeclaringBlock?.MethodsList.Exists(other => !ReferenceEquals(other, selected) && other.Name == selected.Name
+            && ValuePack.AcceptsCount(other.ParametersList, arguments)) == true;
+    }
+
     private static bool Overloaded(Indexer indexer)
     {
         var count = 0;

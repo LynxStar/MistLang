@@ -290,6 +290,16 @@ internal sealed partial class SlotRoutes : IDisposable
         };
     }
 
+    public static ConstructedType? Enclosed(IMistType bare)
+    {
+        return bare switch
+        {
+            ConstructedType { Definition: MemberType { DeclaringType: MemberType outer } definition } closing => new ConstructedType(definition, closing.TypeArguments, Own(outer)),
+            MemberType { DeclaringType: MemberType outer } nested => new ConstructedType(nested, nested.TypeParametersList, Own(outer)),
+            _ => null,
+        };
+    }
+
     private static ConstructedType? Own(IMistType? declaring)
     {
         if(declaring is not MemberType member)

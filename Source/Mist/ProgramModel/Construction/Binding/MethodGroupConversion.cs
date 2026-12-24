@@ -128,7 +128,7 @@ internal static class MethodGroupConversion
                 .ToList();
             return closings
                 .Where(match => !OverloadResolution.BreaksOverload(
-                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner))
+                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, group.CallerConditions))
                 .ToDictionary(match => match.Method);
         }
 

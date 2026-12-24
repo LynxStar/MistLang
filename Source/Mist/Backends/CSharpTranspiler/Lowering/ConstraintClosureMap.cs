@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -59,7 +60,10 @@ internal sealed class ConstraintClosureMap
             }
 
             map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected,
-                closure.Bounds, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType)));
+                closure.Bounds, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType))
+            {
+                Parameters = [.. closure.Parameters],
+            });
         }
 
         return map;
@@ -67,7 +71,19 @@ internal sealed class ConstraintClosureMap
 
     public IReadOnlyList<ConstructorWitness> For(MemberType type)
     {
-        return byDefinition.TryGetValue(type, out var witnesses) ? witnesses : [];
+        return byDefinition.TryGetValue(type, out var witnesses) ? witnesses.FindAll(witness => !witness.Parameters.TrueForAll(ClosingWitnesses.IsUnanswered)) : [];
+    }
+
+    /// <summary>
+    /// The parameters whose constraint no C# interface can answer, because a type closing them has two constructors for
+    /// one interface that some closing of the type makes the same (CS0695), as <c>Tw(X)</c> and <c>Tw(int)</c> are.
+    /// </summary>
+    public IEnumerable<TypeParameter> Unanswered()
+    {
+        return byDefinition.Values.SelectMany(witnesses => witnesses.SelectMany((left, i) => witnesses.Skip(i + 1)
+            .Where(right => ConstructorConstraintInterfaces.InterfaceName(left.Signature) == ConstructorConstraintInterfaces.InterfaceName(right.Signature)
+                && InheritedAbstracts.UnifyApart([.. left.Factory.Zip(right.Factory)]))
+            .SelectMany(right => left.Parameters.Concat(right.Parameters))));
     }
 
     private void Add(MemberType definition, ConstructorWitness witness)
@@ -78,8 +94,12 @@ internal sealed class ConstraintClosureMap
             byDefinition[definition] = witnesses;
         }
 
-        if(!witnesses.Any(existing => SameFactory(existing, witness)
-            && ConstructorConstraintInterfaces.InterfaceName(existing.Signature) == ConstructorConstraintInterfaces.InterfaceName(witness.Signature)))
+        if(witnesses.Find(existing => SameFactory(existing, witness)
+            && ConstructorConstraintInterfaces.InterfaceName(existing.Signature) == ConstructorConstraintInterfaces.InterfaceName(witness.Signature)) is { } same)
+        {
+            same.Parameters.AddRange(witness.Parameters);
+        }
+        else
         {
             witnesses.Add(witness);
         }
@@ -115,6 +135,8 @@ internal sealed record ConstructorWitness(
     IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null,
     IReadOnlyList<IMistType>? Bounds = null, TypeSubstitution? Closing = null)
 {
+    public List<TypeParameter> Parameters { get; init; } = [];
+
     public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
         !ConstructorConstraintInterfaces.IsOpen(type) ? AppliedSlotLifts.Erased(type) ?? Closed[i]
             : AppliedSlotLifts.Erased(type) is null || Bounds is null ? Declared[i]

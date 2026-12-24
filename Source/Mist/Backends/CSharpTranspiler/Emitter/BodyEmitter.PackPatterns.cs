@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
         }
 
         var matched = MatchedElements(tuple, matchedSubject);
-        var opened = OpenedTuple(tuple.TestedType, patternSubject);
+        var opened = OpenedTuple(tuple.TestedType, patternSubject ?? matchedSubject);
         using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);
 

@@ -29,6 +29,9 @@ internal static class UnknownClosings
     [ThreadStatic]
     private static bool exact;
 
+    [ThreadStatic]
+    private static bool implementing;
+
     [field: ThreadStatic]
     public static bool Used { get; private set; }
 
@@ -37,6 +40,7 @@ internal static class UnknownClosings
         Used = false;
         standIns = null;
         exact = false;
+        implementing = false;
     }
 
     public static string? StandIn(TypeParameter slot, IMistType argument)
@@ -124,6 +128,10 @@ internal static class UnknownClosings
             case ITupleType nested:
                 return Asked(nested);
 
+            case ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } based:
+                implementing = true;
+                return [$"{TypeNames.Of(Runtime)}.Implementing<{SlotBases.Spelled(based)}>"];
+
             case ConstructedType closing when TypeNameEmitter.HasView(closing) || Of(closing) is not null:
                 return Asked(closing);
 
@@ -189,12 +197,19 @@ internal static class UnknownClosings
 
         writer.WriteBlankLine();
         var itself = exact ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Exactly<>) ? held == asked.GetGenericArguments()[0] : " : "";
+        itself += implementing ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held) : " : "";
         writer.WriteLine($"private static bool Admits({type} held, {type} asked) => {itself}asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
 
         if(exact)
         {
             writer.WriteBlankLine();
             writer.WriteLine("public readonly struct Exactly<T>;");
+        }
+
+        if(implementing)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine("public readonly struct Implementing<T>;");
         }
 
         foreach(var kind in standIns ?? [])

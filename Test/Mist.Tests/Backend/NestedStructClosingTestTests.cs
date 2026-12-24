@@ -133,6 +133,48 @@ public sealed class NestedStructClosingTestTests
         Assert.Contains("Probe.Outer.Ring<Const_3>", asked(three), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnObjectHeldInATupleOrAListIsAskedForItsOwnTupleType(bool isOptional)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var open = new TupleType([slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        IMistType held = isOptional ? SizedSequenceTypes.OptionalOf(UnknownType.Instance) : UnknownType.Instance;
+        var pair = new TupleType([held, slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.Outer\.Ring<MistǀUnknownClosing\.AnyIntegral>";
+        Pattern whole = new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open));
+
+        foreach(var tested in new[] { whole, Elements(open) })
+        {
+            Assert.Matches(@"^\(x is \(\{ \} (__e\d+), int\) && .*" + asks, Emit(Elements(tested, held), pair));
+            Assert.Matches(@"^\(x is \[\{ \} (__e\d+)\] && .*" + asks,
+                Emit(new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(tested, IsSlice: false, held)], slots.Array), slots.Array));
+        }
+
+        Assert.Matches("!.*" + asks, Emit(new NegatedPattern(HandBuiltModel.Node(), pair, Elements(Elements(open), held)), pair));
+        Assert.Matches("!.*" + asks, Emit(Elements(new NegatedPattern(HandBuiltModel.Node(), held, Elements(open)), held), pair));
+    }
+
+    [Fact]
+    public void ATupleHoldingAStructReadThroughItsNominalBaseAsksForAnElementThatImplementsTheBase()
+    {
+        var top = Ring(new Scope(null), outer: null);
+        var open = new TupleType([slots.Closed(top, UnknownType.Instance), slots.Int]);
+        using var bases = SlotBases.Enter([top], []);
+
+        Assert.Matches(@"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<MistǀUnknownClosing\.Implementing<Probe\.Ringǀ1ǀAny>, MistǀUnknownClosing\.Exactly<int>>\)\)"
+            + @" \? \(\(Probe\.Ringǀ1ǀAny, int\)\?\)\(\(\(Probe\.Ringǀ1ǀAny\).*\1\)\[0\]\), ", Emit(Elements(open), UnknownType.Instance));
+
+        var runtime = new CSharpWriter();
+        UnknownClosings.Emit(runtime);
+
+        Assert.Contains("typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held)", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("public readonly struct Implementing<T>;", runtime.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {

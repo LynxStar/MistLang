@@ -20,10 +20,15 @@ internal static partial class BodyEmitter
 {
     internal static ITupleType? OpenedTuple(IMistType? tested, IMistType? subject)
     {
-        return subject is not null && Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(subject) ?? subject)) is UnknownType
+        return subject is not null && HoldsObject(subject)
             && tested is not null && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple && LeavesSlotOpen(tuple)
                 ? tuple
                 : null;
+    }
+
+    internal static bool HoldsObject(IMistType type)
+    {
+        return Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(type) ?? type)) is UnknownType;
     }
 
     private static bool LeavesSlotOpen(ITupleType tuple)
@@ -31,6 +36,7 @@ internal static partial class BodyEmitter
         return TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => ErasedShape.Unwrapped(element) switch
         {
             ITupleType nested => LeavesSlotOpen(nested),
+            ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } => true,
             ConstructedType { Definition: MemberType definition } closing => TypeNameEmitter.HasView(closing)
                 && closing.TypeArguments.Zip(definition.TypeParametersList)
                     .Any(pair => pair.Second.IsDependent && pair.First is UnknownType or UnknownValueType or CapturedValue),
@@ -59,7 +65,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitOpenedTupleTest(TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest.Refinement is not null || EmitOpenedTuple(OpenedTuple(typeTest.NarrowedType, patternSubject), typeTest.Node, hoisted, writer, diagnostics) is not { } rebuilt)
+        if(typeTest.Refinement is not null || EmitOpenedTuple(OpenedTuple(typeTest.NarrowedType, patternSubject ?? matchedSubject), typeTest.Node, hoisted, writer, diagnostics) is not { } rebuilt)
         {
             return false;
         }

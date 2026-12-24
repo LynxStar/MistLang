@@ -50,11 +50,13 @@ internal static class UnknownClosingRelays
             }
         }
 
-        var places = UnknownPlaceRelays.Enter(model.TypeInterner.ConstructedTypes.Any(UnknownViewPlaces.HoldsUnknown) ? bodies : []);
+        var viewing = model.TypeInterner.ConstructedTypes.Any(UnknownViewPlaces.HoldsUnknown) ? bodies : [];
+        var places = UnknownPlaceRelays.Enter(viewing);
         var nodes = bodies
             .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression or AssignmentExpression).ToList();
+        var classes = model.TypesByFQN.Values.OfType<ClassType>().Where(type => type is { OwesDeclarations: false, BaseType: not null }).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes, adopters), UnknownAccessorRelays.Enter(nodes), HandedTuples.Enter(nodes), places]);
+        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes, adopters, classes), UnknownAccessorRelays.Enter(nodes), HandedTuples.Enter(nodes), ViewConversions.Enter(viewing, model.TypeInterner.ConstructedTypes), places]);
     }
 
     private static string? Called(object node)

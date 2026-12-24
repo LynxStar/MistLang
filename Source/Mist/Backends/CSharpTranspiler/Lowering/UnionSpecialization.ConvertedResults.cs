@@ -1,4 +1,7 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -9,8 +12,10 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// The plan for the program, with a copy of each abstract that C# accepts without one but that a class closed with
     /// <c>unknown</c> then answers wrongly: C# converts the result of a forwarder to the nominal closing, which a view of
-    /// another closing is not. The one interface serves every program that hands it only nominal objects, so a copy is kept
-    /// only where <see cref="CopiedBodies"/> finds that every body means the same with it.
+    /// another closing is not, and runs a slot's default where the class's own member is spelled <c>dynamic</c>. The one
+    /// interface serves every program that hands it only nominal objects, so a copy is kept only where
+    /// <see cref="CopiedBodies"/> finds that every body means the same with it. A default that never ran in Mist has no
+    /// meaning to keep, so what reads such a slot is not asked.
     /// </summary>
     private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing)
     {
@@ -23,8 +28,9 @@ internal sealed partial class UnionSpecialization
         {
             var asked = together ? asking : asking.GetRange(0, 1);
             var widening = respelled.Concat(asked).ToHashSet();
+            var superseded = plan.Superseded(model);
             var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing);
-            if(widened.AnswersFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            if(widened.AnswersFor(plan, model, superseded) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported, respelled) = (widened, widenedReported, widening);
                 continue;
@@ -56,10 +62,25 @@ internal sealed partial class UnionSpecialization
         return (plan, reported);
     }
 
-    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model)
+    private HashSet<Method> Superseded(ProgramModelClass model)
+    {
+        var conformers = model.TypesByFQN.Values.OfType<ConcreteType>()
+            .Where(type => type is { OwesDeclarations: false, Assembly.Kind: not MistAssemblyKind.Ambient } && !types.ContainsKey(type)).ToList();
+        var kept = conformers.SelectMany(RespelledAnswers.KeptDefaults).ToHashSet();
+        foreach(var instance in types.Values.SelectMany(instances => instances))
+        {
+            using var copy = TypeEmitter.Specializing(instance);
+            kept.UnionWith(RespelledAnswers.KeptDefaults(instance));
+        }
+
+        return [.. model.TypesByFQN.Values.OfType<AbstractType>().Where(type => !type.OwesDeclarations)
+            .SelectMany(type => type.MethodsList).Where(slot => slot.Body is not null && !kept.Contains(slot))];
+    }
+
+    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model, IReadOnlySet<Method> superseded)
     {
         return !unbounded
             && !types.Where(entry => !generic.types.ContainsKey(entry.Key)).Any(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && new CopiedBodies(model, this, generic, readsAbstracts: true).KeepMeaning();
+            && new CopiedBodies(model, this, generic, superseded).KeepMeaning();
     }
 }

@@ -14,9 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The abstracts a class or struct answers with a member that a copy for a closing holding <c>unknown</c> spells
 /// <c>dynamic</c>, whether the copy is its own or that of a base it inherits the member from. One C# interface for every
 /// closing spells that slot with the nominal closing, which the member then does not answer, while a copy of the abstract
-/// spells it as the member does. C# accepts a slot the emitter forwards explicitly without a copy, so it asks only while
-/// converting, since a copied abstract refuses a method that recurses over a growing closing.
-/// A slot with a default body asks for none unless a qualified member fills it, since C# keeps the default where nothing matches.
+/// spells it as the member does. C# accepts a slot the emitter forwards explicitly without a copy, and one with a default body
+/// unless a qualified member fills it. These ask only while converting, since a copied abstract refuses a method that
+/// recurses over a growing closing.
 /// What the emitter forwards depends on the accessibility each copy is written with, so a finished plan is asked, and one
 /// that lacks an abstract is made again with it.
 /// </summary>
@@ -32,7 +32,7 @@ internal static class RespelledAnswers
         }
 
         var closing = TypeSubstitution.ForReceiver(conformer as ConstructedType);
-        var answers = new Answers(conformer, declared, ConformanceAnalyzer.Fillers(conformer).ToList(), AbsorbedAbstracts.Mappings(declared));
+        var answers = Answers.Of(conformer, declared);
         using var closed = TypeNameEmitter.Substituting(closing);
 
         return [.. AbstractInheritance.Reached(listed.Select(each => closing.Apply(each, interner: null)), interner: null)
@@ -43,6 +43,23 @@ internal static class RespelledAnswers
             .Select(each => each.Definition)];
     }
 
+    /// <summary>The slots with a default body that C# leaves to it at a closing holding <c>unknown</c>, or that a forwarder fills.</summary>
+    public static IEnumerable<Method> KeptDefaults(IMistType conformer)
+    {
+        if(SlotLift.Definition(conformer) is not ConcreteType declared)
+        {
+            return [];
+        }
+
+        var closing = TypeSubstitution.ForReceiver(conformer as ConstructedType);
+        var answers = Answers.Of(conformer, declared);
+        using var closed = TypeNameEmitter.Substituting(closing);
+
+        return [.. AbstractInheritance.Reached(SlotLift.Reached(declared).Select(each => closing.Apply(each, interner: null)), interner: null)
+            .Where(each => TypeParameterOccurrences.BearsUnknown(each.Type))
+            .SelectMany(each => each.Definition.MethodsList.Where(slot => slot.Body is not null && !answers.Supersedes(slot, each.Type, each.Substitution)))];
+    }
+
     private static bool IsRespelled(IMistType written, TypeSubstitution closing)
     {
         return !TypeParameterOccurrences.BearsUnknown(written) && DynamicOperands.Respells(closing.Apply(written, interner: null));
@@ -51,6 +68,16 @@ internal static class RespelledAnswers
     private sealed record Answers(
         IMistType Conformer, ConcreteType Declared, List<ConformanceAnalyzer.Filler> Fillers, IReadOnlyList<MemberMapping> Mappings)
     {
+        public static Answers Of(IMistType conformer, ConcreteType declared)
+        {
+            return new Answers(conformer, declared, ConformanceAnalyzer.Fillers(conformer).ToList(), AbsorbedAbstracts.Mappings(declared));
+        }
+
+        public bool Supersedes(Method slot, IMistType reached, TypeSubstitution closing)
+        {
+            return Answer(slot, reached, closing) is { IsForwarded: false, IsQualified: false } answer && UnionSpecialization.Specializes(answer.Member.DeclaringType!);
+        }
+
         public bool Mismatches(Method slot, IMistType reached, TypeSubstitution closing)
         {
             return IsAnsweredRespelled(slot, closing) && Answer(slot, reached, closing) is { IsForwarded: false } answer
@@ -60,8 +87,8 @@ internal static class RespelledAnswers
         public bool Converts(Method slot, IMistType reached, TypeSubstitution closing)
         {
             return IsAnsweredRespelled(slot, closing) && !SlotLift.ErasesResult(TaskResult.Of(slot.ReturnType) ?? slot.ReturnType)
-                && Answer(slot, reached, closing) is { IsForwarded: true } answer
-                && IsRespelled(slot.ReturnType, closing) && !TypeParameterOccurrences.BearsUnknown(answer.Member.ReturnType)
+                && Answer(slot, reached, closing) is { } answer
+                && (answer.IsForwarded ? IsRespelled(slot.ReturnType, closing) && !TypeParameterOccurrences.BearsUnknown(answer.Member.ReturnType) : slot.Body is not null && !answer.IsQualified)
                 && UnionSpecialization.Specializes(answer.Member.DeclaringType!) && UnionSpecialization.CopiesOf(slot, answer.Member).Any();
         }
 

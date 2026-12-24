@@ -450,15 +450,18 @@ public sealed class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData("method", "nothing", false)]
-    [InlineData("parameter", "nothing", false)]
+    [InlineData("method", "nothing", true)]
+    [InlineData("parameter", "nothing", true)]
+    [InlineData("method", "no member", false)]
+    [InlineData("parameter", "no member", false)]
+    [InlineData("method", "tuple closing", false)]
     [InlineData("method", "forwarded slot", true)]
     [InlineData("parameter", "forwarded slot", true)]
     [InlineData("method", "growing closing", false)]
     [InlineData("parameter", "growing closing", false)]
     [InlineData("parameter", "required slot", true)]
     [InlineData("qualified", "nothing", true)]
-    public void ASlotWithADefaultBodyAsksForNoCopyOfItsAbstractUnlessAQualifiedMemberFillsIt(string slot, string beside, bool copied)
+    public void ASlotWithADefaultBodyHasItsAbstractCopiedWhereAMemberOfTheCopyAnswersIt(string slot, string beside, bool copied)
     {
         Answers(slot);
         var promised = sight.MethodsList[0];
@@ -469,6 +472,12 @@ public sealed class UnknownClosingCopyTests
 
         switch(beside)
         {
+            case "no member":
+                parent.MethodsList.Clear();
+                break;
+            case "tuple closing":
+                _ = slots.Closed(sight, new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
+                break;
             case "forwarded slot":
                 Method(sight, "Item", sight.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
                 Method(parent, "Item", parent.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["x", "y"]));
@@ -488,6 +497,57 @@ public sealed class UnknownClosingCopyTests
         Assert.True(Copied(parent, diagnostics));
         Assert.Equal(copied, Copied(sight));
         Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("member", true)]
+    [InlineData("default", false)]
+    public void ADefaultThatCreatesOverTheParameterKeepsTheAbstractGenericWhereAClassKeepsIt(string answeredBy, bool copied)
+    {
+        _ = slots.Refinements.Built.Model.RegisterType(sight);
+        var element = sight.TypeParametersList[0];
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(box, element), [], null, [], null);
+        sight.MethodsList.Add(new Method("All", slots.Closed(box, element), [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sight,
+            Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
+        });
+        Method(parent, "All", slots.Closed(box, parent.TypeParametersList[0]));
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(slots.Closed(sight, answeredBy == "default" ? Named("view") : slots.Int));
+        _ = slots.Refinements.Built.Model.RegisterType(other);
+        Runs();
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData("sound", false)]
+    [InlineData("local", true)]
+    public void AnAnsweredDefaultKeepsTheAbstractGenericWhereItsResultBecomesAView(string target, bool copied)
+    {
+        var sound = new AbstractType("ISound<>", "Probe", new Scope(null), null, null) { Assembly = sight.Assembly };
+        sound.TypeParametersList.Add(new TypeParameter("T", 0, sound.Scope, sound));
+        box.BaseAbstractTypes.Add(slots.Closed(sound, box.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Model.RegisterType(sight);
+        var element = sight.TypeParametersList[0];
+        sight.MethodsList.Add(new Method("All", slots.Closed(box, element), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = sight, Body = HandBuiltModel.Block() });
+        Method(parent, "All", slots.Closed(box, parent.TypeParametersList[0]));
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        var result = slots.Closed(box, Named("view"));
+        var read = Call(HandBuiltRefinements.Local(slots.Closed(sight, Named("view")), "s"), sight.MethodsList[0], result);
+        Runs(HandBuiltRefinements.Need(read, target == "sound" ? slots.Closed(sound, Named("view")) : result));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
     }
 
     [Theory]

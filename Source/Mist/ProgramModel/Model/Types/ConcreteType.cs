@@ -85,6 +85,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         }
     } = [];
 
+    public List<PackedGroup> PackedGroups { get; } = [];
+
     public StorageLayout? ImportedStorage
     {
         get

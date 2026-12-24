@@ -13,6 +13,12 @@ internal static class PropertyEmitter
         Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics,
         bool hides = false, bool deferInitializer = false, StructType? self = null)
     {
+        if(property.Packed is not null || property.PackedRaw is not null)
+        {
+            PackedEmitter.EmitProperty(property, writer);
+            return;
+        }
+
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
             IntrinsicCloneEmitter.EmitProperty(property, writer);

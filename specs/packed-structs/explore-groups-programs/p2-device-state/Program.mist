@@ -1,0 +1,63 @@
+using Standard;
+
+namespace P2DeviceState;
+
+public enum Mode { Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct DeviceState
+{
+    packed(ushort) Word
+    {
+        public bool Enabled;
+        public bool Ready;
+        public Priority Level : 3;
+        public Mode State : 2;
+    }
+
+    public int ErrorCount;
+}
+
+public class Program
+{
+    private static void Show(string label, DeviceState d)
+    {
+        Console.WriteLine($"{label}: enabled {d.Enabled}, ready {d.Ready}, level {d.Level}, state {d.State}, errors {d.ErrorCount}, word {d.Word}");
+    }
+
+    public static void Main(string[] args)
+    {
+        var d = new DeviceState();
+        Show("new", d);
+
+        d.Level = 7;
+        Show("level 7", d);
+        d.State = Mode.Paused;
+        Show("paused", d);
+        d.Enabled = true;
+        d.Ready = true;
+        d.ErrorCount = 41;
+        Show("all set", d);
+
+        d.Level = 0;
+        Show("level 0", d);
+        d.State = Mode.Idle;
+        d.Level = 5;
+        Show("idle, level 5", d);
+        d.Enabled = false;
+        Show("disabled", d);
+
+        var made = new DeviceState { Ready = true, Level = 3, State = Mode.Active, ErrorCount = 2 };
+        Show("initializer", made);
+
+        var copy = made;
+        copy.Level = 1;
+        Show("copy changed", copy);
+        Show("original", made);
+
+        Priority next = made.Level;
+        Mode mode = made.State;
+        Console.WriteLine($"read back: {next} {mode}");
+    }
+}

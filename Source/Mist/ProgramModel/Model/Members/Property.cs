@@ -37,6 +37,10 @@ internal sealed class Property(
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
+    public PackedEntry? Packed { get; init; }
+
+    public PackedGroup? PackedRaw { get; init; }
+
     public PropertyAccessor? Getter { get; init; }
 
     public PropertyAccessor? Setter { get; init; }

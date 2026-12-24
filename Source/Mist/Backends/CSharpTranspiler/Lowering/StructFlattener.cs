@@ -169,7 +169,7 @@ internal sealed class StructFlattener
     /// </summary>
     internal static Property Inheritable(Property property, StructType? absorbing)
     {
-        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null)
+        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null || property.PackedRaw is not null)
         {
             return property;
         }

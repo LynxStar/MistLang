@@ -252,6 +252,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic PackedGroup = new(
+        DiagnosticNumber.Mint("MIST0724"),
+        Title: "Packed group",
+        Template: "{text}",
+        Description: "Exploration (MIST-4210): every refusal of a packed group shares this number.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("text", SlotKind.Text)]);
+
     public static readonly MistDiagnostic EmptyAccessorList = new(
         DiagnosticNumber.Mint("MIST0311"),
         Title: "Empty accessor list",

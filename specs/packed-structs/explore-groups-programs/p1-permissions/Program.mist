@@ -1,0 +1,79 @@
+using Standard;
+
+namespace P1Permissions;
+
+public struct Permissions
+{
+    packed(byte) Bits
+    {
+        public bool Read;
+        public bool Write;
+        public bool Execute;
+    }
+
+    public static readonly Permissions None = new Permissions();
+    public static readonly Permissions ReadWrite = new Permissions { Read = true, Write = true };
+
+    public bool HasAll(Permissions wanted)
+    {
+        return (Read || !wanted.Read) && (Write || !wanted.Write) && (Execute || !wanted.Execute);
+    }
+
+    public string Describe()
+    {
+        return $"{Mark(Read, "r")}{Mark(Write, "w")}{Mark(Execute, "x")}";
+    }
+
+    private static string Mark(bool on, string letter)
+    {
+        if (on)
+        {
+            return letter;
+        }
+
+        return "-";
+    }
+}
+
+public class Program
+{
+    private static string Kind(Permissions p)
+    {
+        return p switch {
+            { Read: false, Write: false, Execute: false } => "nothing",
+            { Write: true } => "can change it",
+            { Execute: true } => "can run it",
+            _ => "can only look",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        var p = Permissions.ReadWrite;
+        Console.WriteLine($"start: {p.Describe()} bits {p.Bits}");
+
+        p.Execute = true;
+        Console.WriteLine($"execute on: {p.Describe()} bits {p.Bits}");
+
+        p.Write = false;
+        Console.WriteLine($"write off: {p.Describe()} bits {p.Bits}");
+
+        Console.WriteLine($"read is on: {p.Read}");
+        Console.WriteLine($"has all of ReadWrite: {p.HasAll(Permissions.ReadWrite)}");
+        p.Write = true;
+        Console.WriteLine($"after write on, has all of ReadWrite: {p.HasAll(Permissions.ReadWrite)}");
+        if (p is { Read: true, Write: true })
+        {
+            Console.WriteLine("a property pattern sees read and write");
+        }
+
+        var q = new Permissions { Read = true, Write = true, Execute = true };
+        Console.WriteLine($"same as q: {p.Bits == q.Bits}");
+        Console.WriteLine($"same as ReadWrite: {p.Bits == Permissions.ReadWrite.Bits}");
+        Console.WriteLine($"printed: {p}");
+        Console.WriteLine($"None: {Kind(Permissions.None)}");
+        Console.WriteLine($"ReadWrite: {Kind(Permissions.ReadWrite)}");
+        Console.WriteLine($"only execute: {Kind(new Permissions { Execute = true })}");
+        Console.WriteLine($"only read: {Kind(new Permissions { Read = true })}");
+    }
+}

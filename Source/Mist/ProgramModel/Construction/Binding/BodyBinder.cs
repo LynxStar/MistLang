@@ -175,7 +175,7 @@ internal static class BodyBinder
         Scope typeScope,
         BuilderContext context)
     {
-        if(accessor is null || accessor.IsAuto)
+        if(accessor is null || accessor.IsAuto || owningProperty is { Packed: not null } or { PackedRaw: not null })
         {
             return;
         }

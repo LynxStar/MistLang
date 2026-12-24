@@ -35,11 +35,11 @@ internal static partial class BodyEmitter
         using var apart = EvaluateApart(loop.Collection, writer, diagnostics);
 
         var elementType = conversion?.Operand.Type ?? (enters ? yielded! : loop.Variable.Type);
-        var opened = DynamicOperands.Is(loop.Collection) && UnknownUnions.ReadingView(elementType) is not null ? TemporaryName() : null;
+        var opened = DynamicOperands.Is(loop.Collection) && (UnknownEntries.IsTuple(elementType) || UnknownUnions.ReadingView(elementType) is not null) ? TemporaryName() : null;
 
         using(EmitHoisted(loop.Collection, writer, diagnostics))
         {
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(elementType)} {opened ?? element} in ");
+            writer.Write($"foreach ({(opened is null ? TypeNameEmitter.EmitInferable(elementType) : TypeNameEmitter.Dynamic)} {opened ?? element} in ");
             EmitLoopSource(loop.Collection, writer, diagnostics);
             writer.Append(")");
             writer.AppendLine();

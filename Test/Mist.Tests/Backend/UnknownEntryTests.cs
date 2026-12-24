@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -195,6 +196,24 @@ public sealed class UnknownEntryTests
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, Answered(DeclarationFragments.Method(box, "Make", made), made), made);
 
         Assert.Equal("view.Pair = view.Make()", Handed(assignment));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALoopOverTuplesTheRuntimeBinderAnswersRebuildsEachOne(bool isAnswered)
+    {
+        var pair = new TupleType([UnknownType.Instance, shape.Integer]);
+        var items = HandBuiltModel.Class("Items");
+        Expression collection = isAnswered ? Answered(DeclarationFragments.Method(box, "Items", items), items) : Local("items", items);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitStatement(new ForEachStatement(new LocalVariable("p", pair), collection, HandBuiltModel.Block()), writer, new DiagnosticBag());
+
+        Assert.Contains(isAnswered ? "foreach (dynamic __e1 in view.Items())" : $"foreach ({Viewed} p in items)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal(isAnswered, writer.ToString().Contains(
+            $"{Viewed} p = MistUnknown.Enter<dynamic, {Viewed}>((object)__e1, __part0 => ((object)__part0.Item1, ({Integer})__part0.Item2));", StringComparison.Ordinal));
     }
 
     private InvocationExpression Answered(Method make, IMistType made)

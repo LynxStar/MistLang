@@ -138,6 +138,11 @@ internal static class CastLowering
             return UnknownUnions.Widening(value.Type, parameter, operand) ?? $"({TypeNameEmitter.EmitOptional(parameter)})({operand})";
         }
 
+        if(called is not null && OperatorMethods.Applies(called) && OperatorMethods.IsDynamic(called.SourceParameter.Type))
+        {
+            return $"(object)({Step(value.Type, parameter, operand)})";
+        }
+
         return called is { Modifiers.IsIntrinsic: false } && (OverloadPinning.CastFor(value, parameter, overloaded: true)
                 ?? (value is ThisExpression ? InheritedStructOperands.Conversion(value, parameter) : null)) is { } pinned
             ? $"({pinned})({operand})"

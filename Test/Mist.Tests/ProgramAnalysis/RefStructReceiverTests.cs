@@ -64,12 +64,22 @@ public sealed class RefStructReceiverTests
     }
 
     [Theory]
-    [InlineData("ToString", 0)]
-    [InlineData("GetHashCode", 0)]
-    [InlineData("Equals", 1)]
-    public void AnExtensionShapedLikeAMemberOfObject_IsLeftToTheMemberTheReceiverHas(string name, int parameters)
+    [InlineData("ToString", 0, true, null)]
+    [InlineData("ToString", 0, false, "unknown")]
+    [InlineData("GetHashCode", 0, true, null)]
+    [InlineData("GetHashCode", 0, false, "unknown")]
+    [InlineData("Equals", 1, true, null)]
+    [InlineData("Equals", 1, false, "unknown")]
+    public void AnExtensionShapedLikeAMemberOfObject_IsLeftToTheMemberTheReceiverHas(string name, int parameters, bool hasMember, string? target)
     {
-        AssertBoxed(Call(Leaf(isRef: true), Extension(UnknownType.Instance, name, parameters: parameters)), null);
+        var receiver = Leaf(isRef: true);
+        var extension = Extension(UnknownType.Instance, name, parameters: parameters);
+        if(hasMember)
+        {
+            receiver.MethodsList.Add(new Method(name, Integer, [.. extension.ParametersList], DeclarationFragments.Public) { DeclaringType = receiver });
+        }
+
+        AssertBoxed(Call(receiver, extension), target);
     }
 
     [Fact]

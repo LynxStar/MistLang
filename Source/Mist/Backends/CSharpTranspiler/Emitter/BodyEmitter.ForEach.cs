@@ -63,6 +63,7 @@ internal static partial class BodyEmitter
             }
 
             CapturedReceivers.EmitBinding(loop.Variable, name, writer);
+            LocalNames.EmitBoundCell(loop.Variable, writer);
             EmitBlock(loop.Body, writer, diagnostics);
         }
     }

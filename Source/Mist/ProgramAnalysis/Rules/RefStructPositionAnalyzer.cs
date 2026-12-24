@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -104,10 +105,12 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                 case InvocationExpression call:
                     JudgeDefault(context, call, call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
                     JudgeExtended(context, call, Operands.ReceiverOf(call), RefStructPositions.Extended(call.Method));
+                    JudgeExtension(context, call, Operands.ReceiverOf(call));
                     break;
 
                 case ExtensionPropertyAccessExpression access:
                     JudgeExtended(context, access, access.Receiver, RefStructPositions.Extended(access));
+                    JudgeReceiver(context, access, access.Receiver, access.Block ?? access.Property.DeclaringBlock, access.BlockClosing);
                     break;
 
                 case FunctionReferenceExpression reference:
@@ -201,6 +204,31 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             && Assignability.Boxing(receiver.Type, extended, context.Model.TypeInterner) is { } boxed)
         {
             context.Report(boxed, use.Node, [receiver], Assignability.Reported(boxed, receiver.Type, extended, context.Model.TypeInterner));
+        }
+    }
+
+    private static void JudgeExtension(AnalysisContext context, InvocationExpression call, Expression? receiver)
+    {
+        if(receiver is not null && RefStructDefaults.RunsObjectMember(call, receiver.Type))
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructBoxed, call.Node, [receiver],
+                DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(UnknownType.Instance));
+        }
+        else if(call.Method is { } method && !RefStructDefaults.IsObjectMember(method))
+        {
+            JudgeReceiver(context, call, receiver, method.DeclaringBlock, method.BlockClosing);
+        }
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, Expression use, Expression? receiver, ExtensionBlock? block, TypeSubstitution? closing)
+    {
+        if(block?.TypeParametersList.Select(parameter => closing?.Bindings.GetValueOrDefault(parameter)).FirstOrDefault(argument => argument is not null && RefStructs.Is(argument)) is { } held)
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructTypeArgument, use.Node, [], DiagnosticSnapshot.Type(held));
+        }
+        else if(receiver is not null && RefStructPositions.Receiver(receiver.Type, block, context.Model.TypeInterner) is { } boxed)
+        {
+            context.Report(boxed, use.Node, [receiver], DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(block!.ResolvedReceiverType!));
         }
     }
 

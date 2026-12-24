@@ -78,6 +78,7 @@ internal static partial class TypeEmitter
         {
             foreach(var instance in UnionSpecialization.InstancesInScope(member))
             {
+                using var opening = TypeNameEmitter.Opening(UnionSpecialization.OpenedIn(instance));
                 using var specializing = Specializing(instance);
                 EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }

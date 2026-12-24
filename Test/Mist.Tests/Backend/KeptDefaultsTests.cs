@@ -164,6 +164,30 @@ public sealed class KeptDefaultsTests
         Assert.Equal($"return {kept}();", lines[lines.FindIndex(line => line.EndsWith("int Go()", StringComparison.Ordinal)) + 2]);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADefaultAnotherAbstractsTiesWithOnTheDerivedStruct_IsKeptForTheBaseWithTheTiedOnesItCalls()
+    {
+        var other = new AbstractType("IOther", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        var tail = Declare(hold, "Tail", Number());
+        var put = Declare(hold, "Put", CloneFragments.Call(tail, receiver: null, 40));
+        var rivals = new[] { Declare(other, "Tail", Number()), Declare(other, "Put", Number()) };
+        var root = Struct("Root", null, hold);
+        _ = Declare(root, "Go", CloneFragments.Call(put, receiver: null, 50));
+        var leaf = Struct("Leaf", root, other);
+        leaf.Modifiers = leaf.Modifiers with { IsReadonly = true };
+        var copies = DefaultMemberDuplication.For(leaf, leaf.MethodsList);
+        var kept = Assert.Single(copies, entry => ReferenceEquals(entry.Method, put));
+        var called = Assert.Single(copies, entry => ReferenceEquals(entry.Method, tail));
+
+        var lines = Emit(leaf).Split('\n', StringSplitOptions.TrimEntries).ToList();
+
+        Assert.Equal([root], kept.CalledFrom!);
+        Assert.DoesNotContain(copies, entry => rivals.Contains(entry.Method));
+        Assert.Equal($"return {kept.GeneratedName}();", lines[lines.FindIndex(line => line.EndsWith("int Go()", StringComparison.Ordinal)) + 2]);
+        Assert.Equal($"return {called.GeneratedName}();", lines[lines.FindIndex(line => line.EndsWith($"int {kept.GeneratedName}()", StringComparison.Ordinal)) + 2]);
+    }
+
     private (StructType Root, Method Add) Calling()
     {
         var add = Declare(hold, "Add", Number(), null, new Parameter("by", model.Type("Int64")));

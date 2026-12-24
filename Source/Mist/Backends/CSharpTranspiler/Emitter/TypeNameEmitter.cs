@@ -16,7 +16,13 @@ internal static partial class TypeNameEmitter
     private static Frame? substituting;
 
     [ThreadStatic]
+    private static Dictionary<string, string>? opened;
+
+    [ThreadStatic]
     private static bool keying;
+
+    [ThreadStatic]
+    private static bool filing;
 
     [ThreadStatic]
     private static bool oblivious;
@@ -55,6 +61,21 @@ internal static partial class TypeNameEmitter
         var enclosing = substituting;
         substituting = new Frame(UnionSpecialization.Shared(substitution).Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
+    }
+
+    /// <summary>
+    /// Spells each of <paramref name="parts"/> as the type parameter the declaration being written has in its place.
+    /// </summary>
+    public static IDisposable Opening(IReadOnlyList<IMistType> parts)
+    {
+        var outer = opened;
+        opened = parts.Count == 0 ? outer : parts.Index().ToDictionary(part => part.Item.FullyQualifiedName, part => $"ǀConfined{part.Index}", StringComparer.Ordinal);
+        return new OpeningScope(outer);
+    }
+
+    public static bool IsOpened(IMistType part)
+    {
+        return opened?.ContainsKey(part.FullyQualifiedName) == true;
     }
 
     public static IDisposable Unsubstituted()
@@ -191,6 +212,11 @@ internal static partial class TypeNameEmitter
         }
 
         type = closed;
+        if(opened?.GetValueOrDefault(type.FullyQualifiedName) is { } parameter)
+        {
+            return parameter;
+        }
+
         if(readingErased && IsReshaped(type))
         {
             return Dynamic;
@@ -289,6 +315,22 @@ internal static partial class TypeNameEmitter
     /// is identical to its required form.
     /// </summary>
     public static string EmitContextKey(IMistType type)
+    {
+        var outer = filing;
+        filing = true;
+
+        try
+        {
+            using var nominal = new NominalArgumentsScope(required: true);
+            return EmitKeyed(type);
+        }
+        finally
+        {
+            filing = outer;
+        }
+    }
+
+    internal static string EmitKeyed(IMistType type)
     {
         var outer = keying;
         keying = true;
@@ -496,6 +538,14 @@ internal static partial class TypeNameEmitter
         public void Dispose()
         {
             substituting = enclosing;
+        }
+    }
+
+    private sealed class OpeningScope(Dictionary<string, string>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            opened = outer;
         }
     }
 

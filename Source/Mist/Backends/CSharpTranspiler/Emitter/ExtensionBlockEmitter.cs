@@ -93,6 +93,11 @@ internal static class ExtensionBlockEmitter
                 }
             }
 
+            if(holder is null)
+            {
+                UnknownLocationRelays.Emit(block, writer, diagnostics);
+            }
+
             HiddenSlotRelays.Emit(writer);
         }
 
@@ -233,11 +238,25 @@ internal static class ExtensionBlockEmitter
 
         if(!isStatic)
         {
-            var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
-            parts.Insert(0, $"{(isNested || spelled == TypeNameEmitter.Dynamic ? "" : "this ")}{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            var isDynamic = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) == TypeNameEmitter.Dynamic : DynamicOperands.Spells(receiver);
+            parts.Insert(0, $"{(isNested || isDynamic ? "" : "this ")}{Receiver(block, receiver, located)}");
         }
 
         return string.Join(", ", parts);
+    }
+
+    private static string Receiver(ExtensionBlock block, IMistType receiver, bool located)
+    {
+        var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
+        return $"{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}";
+    }
+
+    internal static (string Declared, string Forwarded)? Receiver(ExtensionBlock? block, Method method, ClassType? viewed = null)
+    {
+        var located = StructReceivers.ByLocation(method);
+        return method.Modifiers.IsStatic || block?.ResolvedReceiverType is not { } receiver ? null
+            : (Receiver(block, viewed is null ? receiver : new ConstructedType(viewed, [.. viewed.TypeParametersList]), located),
+                $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}");
     }
 
     internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method method, ExtensionBlock block)

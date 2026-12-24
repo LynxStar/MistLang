@@ -421,6 +421,22 @@ public sealed class ZeroedFactoryEmissionTests
             runtime, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "(MistStaticFactory<System.Func<T>>.Supplied ?? (() => throw ")]
+    [InlineData(true, "__construct_T_0()")]
+    public void StaticStorageBuildingAParameterNoConstraintAnswers_ReadsTheRegistryUnlessAHolderCarriesTheFactory(bool inHolder, string expected)
+    {
+        var parameter = SelfBuilding();
+        _ = Close(parameter, shapes.Type("Pen"));
+        using var witnesses = ClosingWitnesses.Enter([], factoredParameters: [parameter]);
+        using var holder = inHolder ? StaticHolders.Building((ConcreteType)parameter.DeclaringType!) : null;
+
+        var (built, runtime) = EmitInStaticStorage(Creation(parameter));
+
+        Assert.StartsWith(expected, built, StringComparison.Ordinal);
+        Assert.Equal(!inHolder, runtime.Contains("return (System.Func<Pen>)(() => new Pen());", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void StaticStorageWhoseProductsTheRuntimeTypeDoesNotTellApart_KeepsTheConstraint()
     {

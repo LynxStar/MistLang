@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -170,6 +171,47 @@ public sealed class UnknownInferenceRelayTests
         Assert.Equal(
             $"public {TypeNameEmitter.Emit(shape.Integer)} {UnknownLocationRelays.Of(call)?.Name}<{own}>({taken} view, {item} item, {mine} mine) => {target}.Use<{own}>(view, {entered}, {forwarded});",
             Emit(hammer));
+    }
+
+    [Theory]
+    [InlineData(true, "view.__closing_V")]
+    [InlineData(false, "MistClosing<T>.Hidden")]
+    public void AWitnessOfAClosingAViewHidesIsReadBehindTheView(bool stored, string witness)
+    {
+        via.ParametersList.Add(new Parameter("view", new ConstructedType(box, [element])));
+        var call = Call([UnknownType.Instance], Local("view", View(box)));
+        using var witnesses = ClosingWitnesses.Enter(stored ? [element, box.TypeParametersList[0]] : [element]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        Assert.NotNull(name);
+        Assert.Equal($"{name}(view)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.EndsWith($"{name}<T>({TypeNameEmitter.Emit(new ConstructedType(box, [element]))} view) => Via<T>({witness}, view);", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AViewOfAViewKeepsNoWitnessOfTheInnerClosing()
+    {
+        via.ParametersList.Add(new Parameter("view", new ConstructedType(box, [new ConstructedType(box, [element])])));
+        var call = Call([UnknownType.Instance], Local("view", new ConstructedType(box, [View(box)])));
+        using var witnesses = ClosingWitnesses.Enter([element, box.TypeParametersList[0]]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith("=> Via<T>(MistClosing<T>.Hidden, view);", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessOfAStatedParameterIsPassedByTheCall()
+    {
+        var stated = DeclarationFragments.Parameter(via, tool.Scope, "U");
+        via.ParametersList.Add(new Parameter("view", new ConstructedType(box, [element])));
+        var call = Call([UnknownType.Instance, shape.Integer], Local("view", View(box)));
+        using var witnesses = ClosingWitnesses.Enter([element, stated, box.TypeParametersList[0]]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith($"MistClosing<{TypeNameEmitter.Emit(shape.Integer)}>.Plain, view)", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.EndsWith("Via<T, U>(view.__closing_V, __closing_U, view);", Emit(), StringComparison.Ordinal);
     }
 
     [Theory]

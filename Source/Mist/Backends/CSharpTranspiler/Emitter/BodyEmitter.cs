@@ -2018,6 +2018,10 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(EmitViewedExtension(invocation, writer, diagnostics) is { } viewed)
+        {
+            marker = viewed;
+        }
         else if(invocation.Receiver is MemberAccessExpression extended
             && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
         {
@@ -3379,7 +3383,7 @@ internal static partial class BodyEmitter
         {
             if(memberAccess is { Receiver: ThisExpression, IsConditional: false } && slot.DeclaringType is StructType)
             {
-                writer.Append(SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
+                writer.Append((SlotReach.IsContested(slot) ? SlotReach.Typed(slot, ProjectedValue(closing, slot, diagnostics)) : null) ?? SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
                 return;
             }
 

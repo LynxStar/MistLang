@@ -54,6 +54,22 @@ public sealed class ClosingWitnessDecisionTests
     }
 
     [Fact]
+    public void AMethodCalledOnAViewTakesTheWitnessTheClassBehindItKeeps()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var stored = Parameter(box, "V");
+        var derived = HandBuiltModel.Class("Derived<>");
+        var forwarded = Parameter(derived, "D");
+        var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings = [(box, [forwarded]), (derived, [union])];
+        var sensitivity = SlotSensitivity.Discover([TestOf(t)], [], closings);
+
+        Assert.Empty(ClosingWitnesses.Decide(sensitivity, closings, []));
+        Assert.Equal([derived.Name, box.Name, tester.Name], ClosingWitnesses.Decide(sensitivity, closings, [], viewed: [(t, stored)])
+            .Select(parameter => parameter.DeclaringType!.Name).OrderBy(name => name == tester.Name).ThenByDescending(name => name));
+    }
+
+    [Fact]
     public void AUnionOfPlainTypesCarriesAWitness()
     {
         var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);

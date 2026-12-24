@@ -47,7 +47,7 @@ internal static partial class TypeEmitter
         {
             AbstractType => "interface",
             StructType => "struct",
-            ClassType => "class",
+            ClassType => UnionSpecialization.IsSharedBase(type) ? "abstract class" : "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
@@ -510,7 +510,7 @@ internal static partial class TypeEmitter
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, reimplemented);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
                     concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],

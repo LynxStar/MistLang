@@ -129,6 +129,7 @@ internal static partial class BodyEmitter
         var call = track ? TemporaryName() : null;
         using var construction = EnterConstructionCall(call);
         using var lifetimes = EnterLifetimes(lambda);
+        using var spelled = SpellingResults(lambda);
         using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
         blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;

@@ -47,9 +47,11 @@ internal static partial class BodyEmitter
             : relay?.Exact.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
             : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
-        var bindsLate = LendsReadonly(parameters) && receiver is not null && DynamicOperands.Is(receiver);
-        var casts = initializes || (!bindsLate && BindsAtCompileTime(parameters, callee));
-        var isTyped = !initializes && relay is null && (receiver is null or TypeReferenceExpression || !DynamicOperands.Is(receiver));
+        var received = receiver is not null && DynamicOperands.Is(receiver);
+        var bindsLate = LendsReadonly(parameters) && (received || relay?.Stated is not null);
+        var expands = collected is not null && !packs && !received && relay is null && !UnknownEntries.IsArray(CollectionType(parameters!, parameterTypes));
+        var casts = initializes || (!bindsLate && (expands || BindsAtCompileTime(parameters, callee)));
+        var isTyped = !initializes && relay is null && (receiver is TypeReferenceExpression || !received);
         var isBoundLate = isTyped && !casts && arguments.Any(DynamicOperands.Is);
         var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType)
             && (isBoundLate || RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver)));

@@ -59,6 +59,12 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        EmitReceiverLoan(plan, type, writer, diagnostics);
+        return true;
+    }
+
+    private static void EmitReceiverLoan(LenderPlan.Leaf plan, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         writer.Append($"new {AsyncLoanRuntime.PlainType(TypeNameEmitter.EmitInferable(type))}(");
         if(plan.Storage!.Element is null && ResumableLocationRoot(plan.Operand) is null && ReferenceEquals(plan.Storage.Place.Root, BodyView.ThisRoot))
         {
@@ -70,7 +76,6 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(")");
-        return true;
     }
 
     private static LenderPlan.Leaf? PlanReceiverLoan(Expression location, IMistType type, object member)
@@ -100,7 +105,7 @@ internal static partial class BodyEmitter
         {
             LocalVariable local => LocalNames.HasCell(local),
             var root => ReferenceEquals(root, BodyView.ThisRoot)
-                && (ReceiverSpelling.HasCell || (EnclosingType is ClassType && !ReceiverSpelling.Carries)),
+                && (ReceiverSpelling.HasCell || (ImplicitReceiver is ClassType && !ReceiverSpelling.Carries)),
         };
         return isStable ? new LenderPlan.Leaf(operand, HasLender: true, PatternBinding: false, storage) : null;
     }

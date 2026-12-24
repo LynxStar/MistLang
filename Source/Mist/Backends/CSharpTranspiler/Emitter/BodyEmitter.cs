@@ -3188,7 +3188,7 @@ internal static partial class BodyEmitter
     {
         var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
-        if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
+        if((ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) ?? BoxedSlotName(method, receiverType, receiverExpression)) is { } relay)
         {
             return relay;
         }

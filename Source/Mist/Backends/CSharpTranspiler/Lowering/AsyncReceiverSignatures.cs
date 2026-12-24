@@ -156,6 +156,7 @@ internal static class AsyncReceiverSignatures
             _ = losses.Add((entry.Restated.Method, entry.Receiver));
         }
 
+        SlotWriters.InScope = SlotWriters.Of(model);
         lent = AsyncReceiverLoans.Of(model);
         return scope;
     }
@@ -163,7 +164,7 @@ internal static class AsyncReceiverSignatures
     internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures,
         IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null, IReadOnlySet<(object Member, StructType Receiver)>? losses = null)
     {
-        var scope = new Scope(inScope, rebinding, losing, lent, StoredDefaults.InScope, writingDefaults);
+        var scope = new Scope(inScope, rebinding, losing, lent, StoredDefaults.InScope, writingDefaults, SlotWriters.InScope);
         inScope = signatures;
         writingDefaults = signatures.Where(entry => entry.Value).Select(entry => entry.Key.Member)
             .Where(member => member is Method { DeclaringType: AbstractType }).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -171,6 +172,7 @@ internal static class AsyncReceiverSignatures
         losing = losses;
         lent = null;
         StoredDefaults.InScope = null;
+        SlotWriters.InScope = null;
         return scope;
     }
 
@@ -195,7 +197,7 @@ internal static class AsyncReceiverSignatures
 
     private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
         IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<(object Member, StructType Receiver)>? outerLosing,
-        IReadOnlyDictionary<object, bool>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored, IReadOnlySet<object>? outerDefaults) : IDisposable
+        IReadOnlyDictionary<object, bool>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored, IReadOnlySet<object>? outerDefaults, SlotWriters.Uses? outerWritten) : IDisposable
     {
         public void Dispose()
         {
@@ -205,6 +207,7 @@ internal static class AsyncReceiverSignatures
             lent = outerLent;
             StoredDefaults.InScope = outerStored;
             writingDefaults = outerDefaults;
+            SlotWriters.InScope = outerWritten;
         }
     }
 }

@@ -44,6 +44,7 @@ internal static class AsyncReceiverLoans
             wanted.UnionWith(Uses(source.Root, owner: null).Where(use => use.Receiver is { } receiver && NamesInnerStorage(receiver)).Select(use => use.Member));
         }
 
+        wanted.UnionWith(SlotWriters.Lending());
         foreach(var stored in StoredDefaults.InScope ?? [])
         {
             roots.Add(stored.Member, stored.Member.Body!);
@@ -71,6 +72,15 @@ internal static class AsyncReceiverLoans
 
     private static bool HoldsReceiver(object member, object body, MemberType? owner)
     {
+        if(SlotWriters.CellDefaultsOf(member) is { Count: > 0 } cells)
+        {
+            return cells.Exists(cell =>
+            {
+                using var stating = cell.Restating();
+                return HoldsReceiver(body, cell.Owner);
+            });
+        }
+
         using var restating = StoredDefaults.Of(member)?.Restating();
         return HoldsReceiver(body, owner, StoredDefaults.Synchronous(member as Method) is not null);
     }
@@ -185,6 +195,15 @@ internal static class AsyncReceiverLoans
 
     private static IReadOnlyList<object> PassedTo(object member, object body, MemberType? owner)
     {
+        if(SlotWriters.CellDefaultsOf(member) is { Count: > 0 } cells)
+        {
+            return [.. cells.SelectMany(cell =>
+            {
+                using var stating = cell.Restating();
+                return PassedTo(body, cell.Owner).SelectMany(StoredDefaults.Alternatives).ToList();
+            }), .. BodyWalker.DescendantsAndSelf(body).Select(DefaultMemberDuplication.NamedOnThis).OfType<Method>().Where(called => SlotWriters.CellDefaultsOf(called).Count > 0)];
+        }
+
         using var restating = StoredDefaults.Of(member)?.Restating();
         return [.. PassedTo(body, owner).SelectMany(StoredDefaults.Alternatives)];
     }
@@ -222,7 +241,7 @@ internal static class AsyncReceiverLoans
         }
     }
 
-    private static bool NamesInnerStorage(Expression receiver)
+    internal static bool NamesInnerStorage(Expression receiver)
     {
         return !LendingConvention.Located(receiver.Type) && Operands.Unwrapped(receiver) is FieldReferenceExpression
             or MemberAccessExpression { IsConditional: false, Member: FieldResult } or IndexExpression { Indexer: null, Slice: null };

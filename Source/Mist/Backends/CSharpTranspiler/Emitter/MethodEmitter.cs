@@ -65,7 +65,8 @@ internal static class MethodEmitter
             fills = false;
         }
 
-        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills,
+                MemberAccessibility.Spell(declared.Accessibility, self, method))
             + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
             + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
@@ -138,6 +139,11 @@ internal static class MethodEmitter
         if(promoted is { Slot: var awaited } && self is ConcreteType completer)
         {
             EmitCompletedForm(completer, method, awaited, hidden!, copy, declared.Accessibility, receiver is null && emitReadonly, writer, diagnostics);
+        }
+
+        if(self is ConcreteType holding)
+        {
+            ConfinedDefaultRelays.EmitQualified(holding, method, writer, diagnostics);
         }
 
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)

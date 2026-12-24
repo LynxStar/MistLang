@@ -14,12 +14,14 @@ internal static class DuplicateNames
 {
     public static IEnumerable<NameRepeat> InType(MemberType type)
     {
-        var fields = (type as ConcreteType)?.FieldsList.Select(field => (field.Name, Node: field.DeclarationNode, IsMethod: false)) ?? [];
+        var fields = (type as ConcreteType)?.FieldsList.Select(field => (field.Name, Node: field.DeclarationNode, IsMethod: false, IsType: false)) ?? [];
         var declared = fields
             .Concat(type.PropertiesList.Where(property => property.ImplementedClosing is null)
-                .Select(property => (property.Name, Node: property.DeclarationNode, IsMethod: false)))
+                .Select(property => (property.Name, Node: property.DeclarationNode, IsMethod: false, IsType: false)))
             .Concat(type.MethodsList.Where(method => method.ImplementedClosing is null)
-                .Select(method => (method.Name, Node: method.DeclarationNode, IsMethod: true)));
+                .Select(method => (method.Name, Node: method.DeclarationNode, IsMethod: true, IsType: false)))
+            .Concat(type.NestedTypes.OfType<DeclaredType>().Where(nested => nested is not TypeAlias)
+                .Select(nested => (Name: MistType.StripArity(nested.Name), Node: Declaration(nested), IsMethod: false, IsType: true)));
 
         foreach(var named in declared.Where(member => member.Node is not null).GroupBy(member => member.Name, StringComparer.Ordinal))
         {
@@ -27,7 +29,7 @@ internal static class DuplicateNames
             for(var i = 1; i < members.Count; i++)
             {
                 var later = members[i];
-                var earlier = members.Take(i).FirstOrDefault(member => !member.IsMethod || !later.IsMethod);
+                var earlier = members.Take(i).FirstOrDefault(member => (!member.IsMethod || !later.IsMethod) && (!member.IsType || !later.IsType));
                 if(earlier.Node is not null)
                 {
                     yield return new NameRepeat(named.Key, later.Node!, earlier.Node);
@@ -59,6 +61,17 @@ internal static class DuplicateNames
                 yield return new NameRepeat(named.Key, later.DeclarationNode!, named.First().DeclarationNode);
             }
         }
+    }
+
+    /// <summary>The builder wraps a nested type's body in a declaration node that carries no position, so the body itself is named.</summary>
+    private static SyntaxNode? Declaration(DeclaredType nested)
+    {
+        return nested switch
+        {
+            ConcreteType { NewtypeDeclaration: { } newtype } => newtype,
+            MemberType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody: { } body } } => body,
+            _ => Declarations.NodeOf(nested),
+        };
     }
 
     private static SyntaxNode? Declaration(Method method, int ordinal)

@@ -21,26 +21,21 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class AppliedSlotConstraints
 {
     public static TypeParameterConstraint Closed(
-        TypeParameterConstraint constraint, IMistType filler, IMistType closing, TypeSubstitution substitution, ConcreteType conformer, TypeInterner interner)
+        TypeParameterConstraint constraint, IMistType filler, IMistType closing, TypeSubstitution substitution, IMistType conformer, TypeInterner interner)
     {
-        if(constraint is not ConstructorConstraint { ParameterTypes: var written } || !written.Any(AppliesSlot))
+        if(constraint is not ConstructorConstraint { ParameterTypes: var written } || !written.Any(TypeSlots.IsApplied))
         {
             return constraint;
         }
 
-        var filled = written.Select(type => AppliesSlot(type)
+        var filled = written.Select(type => TypeSlots.IsApplied(type)
             ? TypeSlots.Applied(substitution.Apply(type, interner), closing, conformer) : substitution.Apply(type, interner)).ToList();
         var spelled = written.Select(type => TypeSlots.Bound(type) ?? type).ToList();
         var isAnswered = spelled.TrueForAll(IsNameable) && (filler is TypeParameter
             ? spelled.Zip(filled).All(pair => ConversionRelation.IsIdentity(pair.First, pair.Second))
-            : HasOneConstructor(filler, filled, [.. written.Select(type => AppliesSlot(type) ? substitution.Apply(TypeSlots.Bound(type) ?? type, interner) : null)], interner));
+            : HasOneConstructor(filler, filled, [.. written.Select(type => TypeSlots.IsApplied(type) ? substitution.Apply(TypeSlots.Bound(type) ?? type, interner) : null)], interner));
 
         return isAnswered ? new ConstructorConstraint(filled) : constraint;
-    }
-
-    private static bool AppliesSlot(IMistType type)
-    {
-        return type is ConstructedType { Definition: TypeSlot };
     }
 
     private static bool IsNameable(IMistType spelled)

@@ -213,6 +213,41 @@ public sealed class ConstructorFactoryClosingTests
         Assert.Equal($"(__arg0_0) => {created}", factory);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("the abstract's parameter", false, false)]
+    [InlineData("the abstract's parameter", false, true)]
+    [InlineData("the abstract's parameter", true, false)]
+    [InlineData("the abstract's parameter", true, true)]
+    [InlineData("a plain slot", false, false)]
+    [InlineData("a plain slot", false, true)]
+    public void ADefaultsFactoryIsClosedOnWhatTheCallsReceiverFillsItsAbstractWith(string second, bool hasTwoClosings, bool isGroup)
+    {
+        var integer = built.Type("Int32");
+        var (owner, slot, box, _) = Slotted(isBoundGeneric: false);
+        var key = DeclarationFragments.Parameter(owner, owner.Scope, "K");
+        var plain = new TypeSlot("Plain", 1, owner.Scope, owner);
+        owner.TypeSlotsList.Add(plain);
+        var method = new Method("Make", integer, [], DeclarationFragments.Public) { DeclaringType = owner, Scope = new MethodScope(owner.Scope), Body = HandBuiltModel.Block() };
+        DeclarationFragments.Parameter(method, owner.Scope, "U").ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(slot, [integer]), second == "a plain slot" ? plain : key]));
+        var made = new ClassType("Made", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        made.ConstructorsList.Add(new Constructor("Made", made, [new Parameter("held", new ConstructedType(box, [integer])), new Parameter("second", integer)], DeclarationFragments.Public) { DeclaringType = made });
+        var conformer = new ClassType("Conformer", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        var closing = new ConstructedType(owner, [integer]);
+        conformer.BaseAbstractTypes.AddRange(hasTwoClosings ? [new ConstructedType(owner, [built.Type("String")]), closing] : [closing]);
+        conformer.NestedTypes.Add(new TypeAlias("Plain", "Probe", conformer.Scope, conformer, DeclarationFragments.At<TypeAliasDeclarationNode>()) { AliasedType = integer });
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("made", conformer));
+        var selected = hasTwoClosings ? closing : null;
+
+        var arguments = isGroup
+            ? RespelledGroups.Arguments(
+                new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, new FunctionType([], made)) { TypeArguments = [made], DefaultClosing = selected }, [], "made", conformer)
+            : [BodyEmitter.Render(
+                new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Make", made, [made]), [], made, method, []) { DefaultClosing = selected }, new DiagnosticBag())];
+
+        Assert.Contains("(__arg0_0, __arg0_1) => new Probe.Made((Probe.Box<int>)__arg0_0, __arg0_1)", Assert.Single(arguments));
+    }
+
     private static (AbstractType Owner, TypeSlot Slot, ClassType Filler, AbstractType Bound) Slotted(bool isBoundGeneric)
     {
         var bound = new AbstractType(isBoundGeneric ? "IHeld<>" : "IHeld", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = Source, Modifiers = DeclarationFragments.Public };

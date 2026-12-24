@@ -54,4 +54,29 @@ public sealed class AliasConstructorClosingTests
             Assert.Same(integer, Assert.Single(witness.Closed));
         }
     }
+
+    [Theory]
+    [InlineData("a declaration", true)]
+    [InlineData("another alias", false)]
+    [InlineData("nothing", false)]
+    public void ATargetWithoutParametersSuppliesItsWitnessOnlyWhereADeclarationNamesTheAlias(string naming, bool supplies)
+    {
+        var widget = HandBuiltModel.Class("Widget");
+        var product = HandBuiltModel.Class("Product<>");
+        var item = DeclarationFragments.Parameter(product, product.Scope, "T");
+        var alias = new TypeAlias("Alias", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = new ConstructedType(product, [widget]) };
+        var registry = new ConstraintClosureRegistry();
+        registry.RecordType(product, [widget], HandBuiltModel.Node());
+        item.ConstraintsList.Add(new ConstructorConstraint([HandBuiltModel.Struct("Int32")]));
+
+        if(naming != "nothing")
+        {
+            registry.RecordType(alias, [], HandBuiltModel.Node(), boundIn: naming == "another alias" ? new TypeScope(null, alias) : new Scope(null));
+        }
+
+        var kept = new ConstraintClosureRegistry();
+        kept.Absorb(registry);
+
+        Assert.Equal(supplies ? [widget] : [], kept.Closures.Select(closure => closure.TypeArgument));
+    }
 }

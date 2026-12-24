@@ -467,7 +467,7 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return QueriedValues.Named(type, DefaultConstraintWitness.DelegateType(type), () => NestedFactories.Of(type, () => RestatedSource(type)
+        return QueriedValues.Named(() => DefaultConstraintWitness.DelegateType(type), () => NestedFactories.Of(type, () => RestatedSource(type)
             ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? HeldFactories.Apart(type, DefaultConstraintWitness.DelegateType(type), $"() => {value}") : StructStamp.Supplied(TypeNameEmitter.Closed(type)))));
     }
 

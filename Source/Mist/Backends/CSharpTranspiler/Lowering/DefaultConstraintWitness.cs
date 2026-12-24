@@ -88,7 +88,7 @@ internal static class DefaultConstraintWitness
     private static string? Supplied(IMistType argument, bool typed)
     {
         var product = DelegateType(TypeNameEmitter.Closed(argument));
-        var factory = QueriedValues.Named(argument, product, () => SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value
+        var factory = QueriedValues.Named(() => product, () => SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value
             ? HeldFactories.Apart(argument, product, $"() => {value}") : null));
         return typed && factory is not null ? $"({product})({factory})" : factory;
     }

@@ -60,7 +60,7 @@ public sealed class QueriedValuesTests
         var emitted = Emit(Query("System.Linq.IQueryable", created));
 
         Assert.EndsWith("switch { var __e1ǀqueried => source.Select((int x) => new Probe.Split<(int, C)>(__e1ǀqueried)) })", emitted, StringComparison.Ordinal);
-        Assert.Contains(".At([..(MistAbsence.Within(\"1.\", __closing_C.Lengths))]) switch {", emitted, StringComparison.Ordinal);
+        Assert.Contains(".At([..(MistAbsence.Within(\"1.\", __closing_C.Lengths))])) switch {", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -70,14 +70,17 @@ public sealed class QueriedValuesTests
             Emit(Query("System.Collections.Generic.IEnumerable", Create(Close(caller)))));
     }
 
-    [Fact]
-    public void AWitnessThatReadsACapturedValue_StaysInTheLambdaThatMayHoldTheValue()
+    [Theory]
+    [InlineData("n")]
+    [InlineData("x")]
+    public void AWitnessThatReadsACapturedValue_IsMadeByADelegateTheLambdaPassesTheValueTo(string name)
     {
-        var capture = new SlotCapture("n", shapes.Integer, shapes.Integer, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", shapes.Integer)), 0);
+        var capture = new SlotCapture(name, shapes.Integer, shapes.Integer, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, shapes.Integer)), 0);
 
         var emitted = Emit(Query("System.Linq.IQueryable", Create(Construct(split, slots.ArrayOf(capture.Value)))));
 
-        Assert.StartsWith("source.Select((int x) => new Probe.Split<int[]>(", emitted, StringComparison.Ordinal);
+        Assert.Equal("((System.Func<int, MistClosing<int[]>>)((int __c0ǀqueried) => MistClosing<int[]>.Plain.At([(int)(__c0ǀqueried)])) switch { var __e1ǀqueried => "
+            + $"source.Select((int x) => new Probe.Split<int[]>(__e1ǀqueried({name}))) }})", emitted);
     }
 
     private ConstructedType Close(IMistType argument)

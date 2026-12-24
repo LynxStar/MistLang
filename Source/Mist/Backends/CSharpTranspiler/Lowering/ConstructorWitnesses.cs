@@ -418,7 +418,7 @@ internal static partial class ConstructorWitnesses
             var (product, signature, forwarded) = Bind(witness, substitution);
             var spelled = Spelled(witness, signature, type => substitution.Apply(type, interner: null));
             var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature)
-                    ?? QueriedValues.Named(product, DelegateType(product, signature), () => HeldFactory(product, signature, visiting, depth, witnessReceiver))!, depth)
+                    ?? QueriedValues.Named(() => DelegateType(product, signature), () => HeldFactory(product, signature, visiting, depth, witnessReceiver))!, depth)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {

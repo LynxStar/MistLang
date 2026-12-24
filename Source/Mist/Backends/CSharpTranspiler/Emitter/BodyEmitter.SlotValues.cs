@@ -114,7 +114,8 @@ internal static partial class BodyEmitter
         {
             LiftedType lifted => DependentCarrierNames.Literal(lifted.Value),
             TypeParameter parameter => DependentCarrierNames.ValueRead(parameter),
-            CapturedValue captured => Evaluation(captured.Capture, AssignmentPrecedence, diagnostics ?? new DiagnosticBag()),
+            CapturedValue captured => QueriedValues.Captured(
+                captured.Capture, Keyword(captured.Capture), Evaluation(captured.Capture, AssignmentPrecedence, diagnostics ?? new DiagnosticBag())),
             _ => null,
         };
     }

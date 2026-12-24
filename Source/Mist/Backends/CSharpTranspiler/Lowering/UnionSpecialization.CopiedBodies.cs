@@ -101,7 +101,12 @@ internal sealed partial class UnionSpecialization
             return method is { DeclaringType: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient }, ClrReceiver: null, ReceiverBlock: null, TypeParametersList.Count: 0, ParametersList.Count: 0 }
                 && method.Modifiers is { Accessibility: Accessibility.Public, IsStatic: false, IsRef: false }
                 && ContextBinding.TypesOf(method).Count == 0 && !AsyncPromotion.IsPromoted(method) && !RefStructs.Is(method.ReturnType)
-                && (OptionalUnion.IsVoid(method.ReturnType) || IsExact(method.ReturnType)) && Rivals(method).All(rival => ReferenceEquals(rival, method) || !ValuePack.AcceptsCount(rival.ParametersList, 0));
+                && (OptionalUnion.IsVoid(method.ReturnType) || IsExact(method.ReturnType) || IsText(method.ReturnType)) && Rivals(method).All(rival => ReferenceEquals(rival, method) || !ValuePack.AcceptsCount(rival.ParametersList, 0));
+        }
+
+        private static bool IsText(IMistType type)
+        {
+            return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
         }
 
         private bool KeepsMeaningInside(SourceRoot root, bool bearsUnknown)
@@ -196,6 +201,7 @@ internal sealed partial class UnionSpecialization
         {
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
                 && rival.ParametersList.Zip(arguments).Index().Any(each => isBound(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
+                    && !(IsText(each.Item.Second.Type) && each.Index < selected.ParametersList.Count && IsText(selected.ParametersList[each.Index].Type))
                     && (each.Index >= selected.ParametersList.Count || !ConversionRelation.IsIdentity(each.Item.First.Type, selected.ParametersList[each.Index].Type))));
         }
 

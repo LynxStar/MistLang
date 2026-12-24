@@ -45,6 +45,7 @@ public sealed partial class ConvertedViewCopyTests
 
     [Theory]
     [InlineData("answers a number", true)]
+    [InlineData("answers text", true)]
     [InlineData("answers a class", false)]
     [InlineData("is not public", false)]
     [InlineData("takes an argument", false)]
@@ -55,7 +56,13 @@ public sealed partial class ConvertedViewCopyTests
         var derived = Chain(parent, "tuple");
         HoldAnother(true);
         var argument = HandBuiltModel.Literal(slots.Int, 1L);
-        var called = Calling(box, method == "answers a class" ? HandBuiltModel.Class("An") : HandBuiltModel.Struct("Number"), method == "is not public" ? Accessibility.Internal : Accessibility.Public);
+        var answered = method switch
+        {
+            "answers text" => slots.Refinements.String,
+            "answers a class" => HandBuiltModel.Class("An"),
+            _ => HandBuiltModel.Struct("Number"),
+        };
+        var called = Calling(box, answered, method == "is not public" ? Accessibility.Internal : Accessibility.Public);
 
         if(method == "takes an argument")
         {
@@ -69,6 +76,21 @@ public sealed partial class ConvertedViewCopyTests
         }
 
         Runs(derived, Call(Held(parent.TypeParametersList[0]), called, method == "takes an argument" ? [argument] : []));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("text", true)]
+    [InlineData("an object", false)]
+    public void TextReadFromACopyKeepsTheCopyWhereTheOverloadItIsHandedToTakesText(string taken, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var text = Call(Held(parent.TypeParametersList[0]), Calling(box, slots.Refinements.String, Accessibility.Public));
+        var (selected, rival) = taken == "text" ? (slots.Refinements.String, (IMistType)UnknownType.Instance) : (UnknownType.Instance, slots.Refinements.String);
+
+        Runs(derived, Call(null, Overloaded(HandBuiltModel.Class("Writer"), selected, rival), text));
 
         Assert.Equal(copied, Copied(parent));
     }

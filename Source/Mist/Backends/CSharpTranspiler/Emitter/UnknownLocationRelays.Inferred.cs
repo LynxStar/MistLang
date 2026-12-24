@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static partial class UnknownLocationRelays
 {
-    private static UnknownLocationRelay? Inferring(InvocationExpression call)
+    private static UnknownLocationRelay? Inferring(InvocationExpression call, UnknownLocationRelay? lending)
     {
         if(call is not { DefaultClosing: null, Method: { DeclaringType: ConcreteType owner, ClosedBlock: null, TypeParametersList: { Count: > 0 } declared } method }
             || method.Modifiers is { IsIntrinsic: true } or { IsClrProjected: true } or { IsRef: true }
@@ -42,6 +43,13 @@ internal static partial class UnknownLocationRelays
             .Where(each => each.Collected is not null || TypeParameterOccurrences.In(each.parameter.Type).Any(opened.Contains))
             .Select(each => new LentParameter(each.parameter, viewedBy.Apply(each.Collected ?? each.parameter.Type, interner: null), each.Collected is not null))
             .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing: null)).ToList();
+        if(lending is not null)
+        {
+            var received = Viewed((ClassType)lending.Owner, (ConstructedType)DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type))!;
+            lent = [.. lending.Lent.Select(each => each with { Viewed = viewedBy.Apply(each.Viewed, interner: null) }),
+                .. lent.Where(each => !lending.Lends(each.Parameter)).Select(each => each with { Viewed = received.Apply(each.Viewed, interner: null) })];
+        }
+
         return new UnknownLocationRelay(owner, method, Closing: null, lent, UnknownReturn.Declared, "") { Stated = declared.FindAll(parameter => !opened.Contains(parameter)) };
     }
 

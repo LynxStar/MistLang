@@ -53,7 +53,7 @@ internal static partial class UnknownLocationRelays
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Method: { } method } call && (Lending(call) ?? Inferring(call)) is { } lending && Find(relays, lending) is null)
+            if(node is InvocationExpression { Method: { } method } call && Relaying(call) is { } lending && Find(relays, lending) is null)
             {
                 relays.Add(lending with { Name = IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}") });
             }
@@ -65,7 +65,7 @@ internal static partial class UnknownLocationRelays
 
     public static UnknownLocationRelay? Of(InvocationExpression call)
     {
-        return current is { Count: > 0 } relays && (Lending(call) ?? Inferring(call)) is { } lending ? Find(relays, lending) : null;
+        return current is { Count: > 0 } relays && Relaying(call) is { } lending ? Find(relays, lending) : null;
     }
 
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
@@ -93,6 +93,12 @@ internal static partial class UnknownLocationRelays
     internal static IMistType Written(IMistType? closing, IMistType type)
     {
         return closing is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
+    }
+
+    private static UnknownLocationRelay? Relaying(InvocationExpression call)
+    {
+        var lending = Lending(call);
+        return Inferring(call, lending) ?? lending;
     }
 
     private static UnknownLocationRelay? Lending(InvocationExpression call)

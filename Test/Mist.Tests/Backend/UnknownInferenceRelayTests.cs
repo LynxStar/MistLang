@@ -54,6 +54,26 @@ public sealed class UnknownInferenceRelayTests
         Assert.Contains("<T, U>(System.Runtime.CompilerServices.StrongBox<U> ", Emit(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AMemberOfAViewThatTakesAnotherViewInfersItAndEntersTheValuesOfBoth()
+    {
+        var pal = shape.Fragment.Class("Pal");
+        var held = DeclarationFragments.Parameter(pal, pal.Scope, "S");
+        var mix = DeclarationFragments.Method(pal, "Mix", shape.Integer);
+        var other = DeclarationFragments.Parameter(mix, pal.Scope, "U");
+        mix.ParametersList.AddRange([new Parameter("item", held), new Parameter("view", new ConstructedType(box, [other])), new Parameter("value", other)]);
+        var call = Member(View(pal), mix, Local("mine", UnknownType.Instance), Local("view", View(box)), Local("its", UnknownType.Instance));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        Assert.NotNull(name);
+        Assert.Equal($"holder.{name}(mine, view, its)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal(
+            $"public {TypeNameEmitter.Emit(shape.Integer)} {name}<U>(object item, {TypeNameEmitter.Emit(new ConstructedType(box, [other]))} view, object value) => this.Mix<U>((S)item, view, (U)value);",
+            Emit(pal));
+    }
+
     [Theory]
     [InlineData("optional")]
     [InlineData("abstract")]
@@ -97,11 +117,17 @@ public sealed class UnknownInferenceRelayTests
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), via, closing), arguments, shape.Integer, via, parameterTypes: null);
     }
 
-    private string Emit()
+    private InvocationExpression Member(IMistType receiver, Method method, params Expression[] arguments)
+    {
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("holder", receiver), method.Name, shape.Integer, [UnknownType.Instance]);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, parameterTypes: null);
+    }
+
+    private string Emit(ConcreteType? type = null)
     {
         var writer = new CSharpWriter();
         var emitted = false;
-        UnknownLocationRelays.Emit(tool, writer, new DiagnosticBag(), ref emitted);
+        UnknownLocationRelays.Emit(type ?? tool, writer, new DiagnosticBag(), ref emitted);
         return writer.ToString().Trim();
     }
 }

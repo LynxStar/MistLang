@@ -41,11 +41,11 @@ internal static class AsyncConstructorEmitter
         var routed = SlotRoutes.Carried(owner);
         var hidden = string.Concat(SlotRoutes.HiddenParameters(routed).Select(parameter => $", {parameter}"));
         var handed = string.Concat(SlotRoutes.HiddenNames(routed).Select(slot => $", {slot}"));
-        var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.SlotValues(owner.BaseType, diagnostics) : [];
+        var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.BaseSlotValues(owner.BaseType, diagnostics) : [];
         var allocationChain = asyncChain && constructor.ChainKind != ConstructorChainKind.This
             ? $" : base({string.Join(", ", inheritedSlots.Prepend($"default(__Allocation_{AsyncConstruction.Suffix(chained!)})"))})"
             : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}){handed})"
-            : inheritedSlots.Count > 0 ? $" : base({string.Join(", ", inheritedSlots)})" : "";
+            : ImplicitChain(owner, diagnostics);
         if(routed.Count == 0 || constructor.ChainKind == ConstructorChainKind.This)
         {
             writer.WriteLine($"{inherited} {name}({marker} _{hidden}) {allocationChain}{{ }}");
@@ -130,6 +130,17 @@ internal static class AsyncConstructorEmitter
                 writer.WriteLine("return this;");
             }
         }
+    }
+
+    private static string ImplicitChain(ConcreteType owner, DiagnosticBag diagnostics)
+    {
+        var chain = new CSharpWriter();
+        if(owner is ClassType { BaseType: { } baseType })
+        {
+            ConstructorEmitter.EmitImplicitChain(owner, baseType, chain, diagnostics);
+        }
+
+        return chain.ToString();
     }
 
     private static void EmitAllocation(List<ChainOperands.Owed> owed, string type, string value, CSharpWriter writer)

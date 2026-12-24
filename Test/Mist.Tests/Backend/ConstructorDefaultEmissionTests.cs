@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -209,6 +210,29 @@ public sealed class ConstructorDefaultEmissionTests
 
         Assert.Contains("this.Inherited = Inner.__CreateDefault();", Emit(constructor, child, new Dictionary<StructType, string>()),
             StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "this.Item = __default_T();")]
+    [InlineData(false, "this.Item = Point.__CreateDefault();")]
+    public void ACopiedClassDefaultsItsParametersStorageAsTheArgumentAllows(bool constructed, string expected)
+    {
+        var holder = shapes.Type("Holder");
+        var parameter = Parameter(holder);
+        _ = Slot(holder, "Item", parameter);
+        var point = shapes.Type("Point", isStruct: true);
+        _ = Slot(point, "X", shapes.Integer);
+        _ = constructed ? Constructor(point, shapes.Integer) : null;
+
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [point])))
+        {
+            DefaultEmitter.Emit(holder, writer, new DiagnosticBag(), ref anyEmitted);
+        }
+
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -44,7 +44,10 @@ internal static partial class BodyEmitter
             }
             else
             {
-                if(!EmitReceiverEntering(callee.Receiver, ExtensionCalls.Extended(call.Method), writer, diagnostics)
+                var extended = ExtensionCalls.Extended(call.Method);
+                var bound = extended is not null && UnionSpecialization.BlockCopyParameters(call.Method) is not null
+                    ? DynamicOperands.StaticType(callee.Receiver, call.Method.BlockClosing.Apply(extended, interner: null)) : null;
+                if(!EmitReceiverEntering(callee.Receiver, extended, writer, diagnostics, bound)
                     && ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
                 {
                     writer.Append("!");
@@ -205,7 +208,7 @@ internal static partial class BodyEmitter
         EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments);
     }
 
-    private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics, string? bound = null)
     {
         if((EnteringBase(receiver.Type, extended) ?? UnknownUnions.Reading(receiver, extended)) is var (opening, closing))
         {
@@ -215,7 +218,9 @@ internal static partial class BodyEmitter
             return true;
         }
 
+        writer.Append(bound is null ? "" : $"({bound})(");
         EmitExpression(receiver, writer, diagnostics);
+        writer.Append(bound is null ? "" : ")");
         return false;
     }
 }

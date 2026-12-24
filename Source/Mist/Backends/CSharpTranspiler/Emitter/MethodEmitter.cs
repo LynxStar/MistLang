@@ -354,10 +354,6 @@ internal static class MethodEmitter
         {
             name = UnionSpecialization.Name(method, copied);
         }
-        else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
-        {
-            name = renamed;
-        }
         else if(AbstractDispatch.DistinctName(method) is { } distinct)
         {
             name = distinct;

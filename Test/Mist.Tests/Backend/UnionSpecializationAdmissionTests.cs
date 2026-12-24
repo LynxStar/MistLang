@@ -499,7 +499,8 @@ public sealed class UnionSpecializationAdmissionTests
 
         using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
         {
-            Assert.Equal("Take__o1", UnionSpecialization.CollidingName(byNumber, closed));
+            using var names = OverloadNames.Enter([], [lifted, derived, closed]);
+            Assert.Equal("Take\u01C0int", OverloadNames.Of(byNumber));
         }
     }
 
@@ -526,8 +527,10 @@ public sealed class UnionSpecializationAdmissionTests
 
         using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
         {
-            Assert.Null(UnionSpecialization.CollidingName(byKey, instance));
-            Assert.Equal("Take__o1", UnionSpecialization.CollidingName(byNumber, instance));
+            using var names = OverloadNames.Enter([], [filler]);
+            Assert.Contains(instance, UnionSpecialization.InstancesOf(filler));
+            Assert.Null(OverloadNames.Of(byKey));
+            Assert.Equal("Take\u01C0int", OverloadNames.Of(byNumber));
         }
     }
 
@@ -552,8 +555,10 @@ public sealed class UnionSpecializationAdmissionTests
 
         using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
         {
-            Assert.Null(UnionSpecialization.CollidingName(byKey, instance));
-            Assert.Equal("Take__o1", UnionSpecialization.CollidingName(byNumber, instance));
+            using var names = OverloadNames.Enter([], [filler]);
+            Assert.Contains(instance, UnionSpecialization.InstancesOf(filler));
+            Assert.Null(OverloadNames.Of(byKey));
+            Assert.Equal("Take\u01C0int", OverloadNames.Of(byNumber));
         }
     }
 

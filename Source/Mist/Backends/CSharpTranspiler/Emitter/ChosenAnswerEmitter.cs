@@ -85,7 +85,7 @@ internal static class ChosenAnswerEmitter
         {
             var matching = link.Type.MethodsList
                 .Where(method => method is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
-                    && Declared(method) == name && !AsyncPromotion.IsPromoted(method) && Signature(method, link.Substitution) == wanted)
+                    && OverloadNames.Spelled(method) == name && !AsyncPromotion.IsPromoted(method) && Signature(method, link.Substitution) == wanted)
                 .Concat(link.Copies
                     .Where(copy => OverloadNames.Spelled(copy.Method) == name
                         && Signature(copy.Method, link.Substitution.Extend(DefaultMemberDuplication.Closing(link.Type, copy))) == wanted)
@@ -99,11 +99,6 @@ internal static class ChosenAnswerEmitter
         }
 
         return false;
-    }
-
-    private static string Declared(Method method)
-    {
-        return UnionSpecialization.Current() is { } copy && UnionSpecialization.CollidingName(method, copy) is { } renamed ? renamed : OverloadNames.Spelled(method);
     }
 
     private static string Signature(Method method, TypeSubstitution substitution)

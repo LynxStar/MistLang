@@ -2323,9 +2323,13 @@ internal static partial class BodyEmitter
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         var widened = WidenedArms.Of(switchExpression);
         writer.Append(" switch { ");
-        EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
+        var arms = PackTuplePatterns.Reached(switchExpression).ToList();
+        var unsettled = !live && LeavesRefStructUnmatched(switchExpression);
+        EmitList.Separated(arms, ", ", writer, arm =>
         {
-            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
+            var settles = unsettled && arm.Guard is null && ReferenceEquals(arm, arms[^1]);
+            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live,
+                emitGuard: settles ? lead => writer.Append($"{lead}true is var _") : null, forceGuard: settles);
             writer.Append(" => ");
             if(construction)
             {
@@ -2337,7 +2341,7 @@ internal static partial class BodyEmitter
             }
         });
 
-        if(live)
+        if(live || unsettled)
         {
             writer.Append($", _ => throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}()");
         }

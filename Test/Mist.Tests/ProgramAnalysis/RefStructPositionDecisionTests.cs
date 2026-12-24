@@ -207,6 +207,19 @@ public sealed class RefStructPositionDecisionTests
         Assert.Null(Assignability.Boxing(conversion.From, conversion.To, model.Interner));
     }
 
+    [Theory]
+    [InlineData("base")]
+    [InlineData("base of the base")]
+    public void ARefStructCopiedToAStructItInheritsBoxesNothing(string target)
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        cursor.BaseType = middle;
+
+        Assert.Null(Assignability.Boxing(cursor, target == "base" ? middle : root, model.Interner));
+    }
+
     private static ConstructedType SpanOf(IMistType element)
     {
         var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };

@@ -531,8 +531,8 @@ already is, so there is one model.
 
 **Emitting a set enum as a C# enum.** The right representation, and not built: it needs every place in the
 emitter that treats a Mist enum as an object to learn a second kind. A search found six places that tell a
-.NET enum from a Mist one; there may be more. The rough version keeps the object shape instead, which is why its memory was not
-measured.
+.NET enum from a Mist one; there may be more. The rough version keeps the object shape instead, which is why
+its memory was not measured.
 
 **The member form.** Kept. It costs almost nothing and reads as the owner's note asks.
 

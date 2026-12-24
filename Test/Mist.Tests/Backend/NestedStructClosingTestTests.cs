@@ -113,6 +113,26 @@ public sealed class NestedStructClosingTestTests
         Assert.DoesNotContain("UnknownClosing", Emit(Elements(open), open), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnElementHoldingOneClosingIsTestedThroughTheInterfaceOfItsStruct(bool isUnion)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var (three, open) = (slots.Closed(ring, slots.Literal(3)), slots.Closed(ring, UnknownType.Instance));
+        var union = isUnion ? new UnionType([three, slots.Refinements.String]) : null;
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        string asked(IMistType tested)
+        {
+            return Emit(Elements(new TypeTestPattern(HandBuiltModel.Node(), tested, null, union is null ? null : three) { UnionInput = union }, tested), new TupleType([union ?? (IMistType)three, slots.Int]));
+        }
+
+        Assert.Equal(isUnion ? "x is ({ AsRing_1_Int32OrNull: Probe.Outer.Ringǀ }, int)" : "x is (Probe.Outer.Ringǀ, int)", asked(open));
+        Assert.Contains("Probe.Outer.Ring<Const_3>", asked(three), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {
@@ -156,6 +176,12 @@ public sealed class NestedStructClosingTestTests
     private static TuplePattern Elements(TupleType tested)
     {
         return new TuplePattern(HandBuiltModel.Node(), [.. tested.ElementTypes.Select(element => new TypeTestPattern(HandBuiltModel.Node(), element, null))], tested, tested, binding: null);
+    }
+
+    private TuplePattern Elements(Pattern first, IMistType held)
+    {
+        var pair = new TupleType([held, slots.Int]);
+        return new TuplePattern(HandBuiltModel.Node(), [first, new TypeTestPattern(HandBuiltModel.Node(), slots.Int, null)], pair, testedType: null, binding: null);
     }
 
     private ConjunctionPattern Conjoined(StructType ring, Field read, IMistType? constituent)

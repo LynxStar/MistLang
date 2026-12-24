@@ -60,7 +60,7 @@ internal static partial class BodyEmitter
         return (subject ?? matchedSubject) is not { } held
             || (Unaliased(TypeNameEmitter.Closed(held)) is UnionType union && !OptionalUnion.IsOptional(union)
                 ? union.Constituents.Any(constituent => Held(constituent, closing) && TypeNameEmitter.Emit(constituent) == TypeNameEmitter.Emit(closing))
-                : subject is null && Held(held, closing));
+                : subject is null && Held(held, closing) && TypeNameEmitter.Emit(OptionalUnion.InnerType(held) ?? held) == TypeNameEmitter.Emit(closing));
     }
 
     private static bool Held(IMistType? subject, ConstructedType closing)

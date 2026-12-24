@@ -1506,6 +1506,11 @@ internal static partial class BodyEmitter
                 EmitAs(asExpression, writer, diagnostics);
                 break;
 
+            case AssignmentExpression { IsCoalescing: true } assignment when IsClosedPresent(assignment.Target.Type):
+                writer.Append("_ = ");
+                EmitExpression(assignment.Target, writer, diagnostics);
+                break;
+
             case AssignmentExpression assignment
                 when ReachedAssignment(assignment, diagnostics) is { } written:
                 writer.Append(written);

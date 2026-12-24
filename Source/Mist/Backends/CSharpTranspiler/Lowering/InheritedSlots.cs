@@ -44,7 +44,7 @@ internal static class InheritedSlots
 
             foreach(var parameter in ClosingWitnesses.Stored(ancestor))
             {
-                inherited.Add((parameter, BodyEmitter.Witness(SlotRoutes.Argument(closing, parameter) ?? parameter, diagnostics)));
+                inherited.Add((parameter, BodyEmitter.Witness(SlotRoutes.Argument(closing, parameter) ?? parameter, diagnostics, slot: parameter)));
             }
         }
 

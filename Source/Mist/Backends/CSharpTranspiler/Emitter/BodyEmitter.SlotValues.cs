@@ -161,8 +161,8 @@ internal static partial class BodyEmitter
         {
             var argument = WitnessArgument(constructed, parameter);
             values.Add(receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && ClosingWitnesses.IsWitnessed(carried)
-                ? $"{receiver}.{ClosingWitnesses.Name(carried)}"
-                : Witness(argument, diagnostics));
+                ? ClosingWitnesses.Passed($"{receiver}.{ClosingWitnesses.Name(carried)}", carried, parameter)
+                : Witness(argument, diagnostics, slot: parameter));
         }
 
         return values;
@@ -259,11 +259,11 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
             hidden.Add(Witness(argument, diagnostics, captured => invocation.Captures.Contains(captured.Capture)
                 ? null
-                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture)));
+                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -324,9 +324,9 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
-            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture)));
+            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;

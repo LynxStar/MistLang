@@ -327,7 +327,7 @@ internal sealed class ZeroedFactories : IDisposable
         private static string Witnesses(IMistType holder)
         {
             return string.Join(", ", ClosingWitnesses.Stored(holder)
-                .Select(parameter => BodyEmitter.Witness(SlotRoutes.Argument(holder, parameter) ?? parameter, diagnostics: null)));
+                .Select(parameter => BodyEmitter.Witness(SlotRoutes.Argument(holder, parameter) ?? parameter, diagnostics: null, slot: parameter)));
         }
 
         private List<FactorySupply> Supplies(IReadOnlyList<IMistType> from, bool nameable)

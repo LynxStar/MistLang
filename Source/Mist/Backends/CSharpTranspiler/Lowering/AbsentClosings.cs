@@ -17,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class AbsentClosings
 {
-    private const string Runtime = "MistAbsence";
+    public const string Runtime = "MistAbsence";
 
     public static bool IsErased(IMistType type)
     {

@@ -70,6 +70,65 @@ public sealed class AbsentClosingTests
     }
 
     [Fact]
+    public void AnAbsenceThatCannotBeHeldLeavesTheTypeSplitForItsLengths()
+    {
+        var slots = new HandBuiltSlots();
+        var holder = shapes.Type("Holder", isStruct: true);
+        var h = Parameter(holder, "S");
+        var stamped = shapes.Type("Stamped");
+        Parameter(stamped, "B").ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        _ = Close(h);
+        _ = model.TypeInterner.GetOrCreateConstructedType(stamped, [model.TypeInterner.GetOrCreateConstructedType(holder, [Optional(shapes.String)])]);
+        Declare(Close(slots.ArrayOf(slots.Literal(3))), Close(slots.ArrayOf(slots.Literal(5))), Close(shapes.String), Close(Optional(shapes.String)));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter(model, new DiagnosticBag());
+
+        Assert.True(ClosingWitnesses.IsWitnessed(t));
+        Assert.False(ClosingWitnesses.HoldsAbsences);
+        Assert.DoesNotContain("MistAbsence", Emit(Read(Optional(shapes.String))), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypeThatAStructBuildsThroughAStoredFactoryIsLeftWhole(bool isStruct)
+    {
+        var maker = shapes.Type("Maker", isStruct);
+        var m = Parameter(maker, "M");
+        m.ConstraintsList.Add(new ConstructorConstraint([]));
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills =
+            [(registry, [shapes.String]), (registry, [Optional(shapes.String)]), (maker, [Construct(registry, shapes.String)])];
+        var sensitivity = SlotSensitivity.Discover([], [registry], fills, null);
+
+        Assert.Equal(isStruct ? [] : [t], ClosingWitnesses.Sized(sensitivity, fills, [], [], [], _ => [t]));
+    }
+
+    [Fact]
+    public void ATypeSplitOnlyByLengthsIsHandedNoAbsence()
+    {
+        var u = Parameter(shapes.Type("Outer"), "U");
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([t, u], sizedParameters: [t], plainParameters: [t, u], placedParameters: [u]);
+
+        Assert.Equal("Probe.Registry<string>.__StaticsOf(MistClosing<string>.Plain).Shared", Emit(Read(Optional(shapes.String))).Replace("?", "", StringComparison.Ordinal));
+        Assert.Equal("Probe.Registry<U>.__StaticsOf(__closing_U.Unplaced()).Shared", Emit(Read(u)));
+    }
+
+    [Fact]
+    public void StaticStorageOfASplitStructStartsFromTheZeroAndNotFromItsDeclaredDefault()
+    {
+        var own = shapes.Type("Own", isStruct: true);
+        var o = Parameter(own, "O");
+        _ = Slot(own, "Count", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 5));
+        var closing = Construct(own, shapes.String);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([o], plainParameters: [o], placedParameters: [o]);
+
+        Assert.Contains("__FromParts(MistClosing<string>.Plain, default(int), ", StructStamp.ForStaticStorage(closing, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains("__CreateDefault(", StructStamp.Of(closing, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AStaticIsFoundByThePlaceOfEachOptionalCSharpDrops()
     {
         using var routes = SlotRoutes.Enter([]);
@@ -133,7 +192,7 @@ public sealed class AbsentClosingTests
     [InlineData(false)]
     public void TheRuntimeHoldsAbsencesOnlyWhereATypeIsSplitByOne(bool split)
     {
-        using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], holdsAbsences: split);
+        using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], placedParameters: split ? [t] : []);
         var writer = new CSharpWriter();
 
         ClosingWitnesses.Emit(writer);
@@ -163,7 +222,7 @@ public sealed class AbsentClosingTests
 
     private static IDisposable Entered(params TypeParameter[] parameters)
     {
-        return ClosingWitnesses.Enter(parameters, sizedParameters: parameters, plainParameters: parameters, holdsAbsences: true);
+        return ClosingWitnesses.Enter(parameters, sizedParameters: parameters, plainParameters: parameters, placedParameters: parameters);
     }
 
     private ConstructedType Close(IMistType argument)

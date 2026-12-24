@@ -80,10 +80,12 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
+                var retupled = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution);
+                var renamed = retupled || MemberAccessibility.Confines(source, type)
                     || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null);
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && (!renamed || relisted.Exists(entry => ReferenceEquals(entry.Type, reached))) && (SamePassing(slot, source)
+                var kept = relisted.Exists(entry => ReferenceEquals(entry.Type, reached)) && !(retupled && ReferenceEquals(source.DeclaringType, type));
+                if(same && (!renamed || kept) && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;

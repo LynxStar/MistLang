@@ -47,6 +47,11 @@ internal static partial class TypeEmitter
             using var specializing = Specializing(instance);
             EmitDeclaration((MemberType)instance.Definition, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
+
+        foreach(var block in UnionSpecialization.BlocksHeldBy(owner))
+        {
+            ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted, uses, owner);
+        }
     }
 
     /// <summary>

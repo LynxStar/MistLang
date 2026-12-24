@@ -17,10 +17,10 @@ internal sealed partial class UnionSpecialization
     /// <see cref="CopiedBodies"/> finds that every body means the same with it. A default that never ran in Mist has no
     /// meaning to keep, so what reads such a slot is not asked.
     /// </summary>
-    private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing)
+    private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing, SharedBases shared)
     {
         var requests = new Requests();
-        var (plan, reported) = Settled(model, diagnostics, requests, enclosing);
+        var (plan, reported) = Settled(model, diagnostics, requests, enclosing, shared);
         var refused = new HashSet<MemberType>();
         var together = true;
 
@@ -29,7 +29,7 @@ internal sealed partial class UnionSpecialization
             var asked = together ? asking : asking.GetRange(0, 1);
             var widening = requests.With(asked);
             var superseded = plan.Superseded(model);
-            var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing);
+            var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing, shared);
             if(widened.AnswersFor(plan, model, superseded) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported, requests) = (widened, widenedReported, widening);
@@ -45,7 +45,7 @@ internal sealed partial class UnionSpecialization
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Settled(
-        ProgramModelClass model, DiagnosticBag diagnostics, Requests requests, UnionSpecialization? enclosing)
+        ProgramModelClass model, DiagnosticBag diagnostics, Requests requests, UnionSpecialization? enclosing, SharedBases shared)
     {
         Withheld reported;
         UnionSpecialization plan;
@@ -54,8 +54,14 @@ internal sealed partial class UnionSpecialization
             active = enclosing;
             (plan, reported) = Plan(model, diagnostics, requests.Types, requests.Methods);
             active = plan;
+            plan.shared = shared;
             plan.FindApart(model);
             plan.dependencies = plan.Place(model);
+            if(shared.Insert(model, plan.dependencies.Divided))
+            {
+                plan.dependencies = null;
+                plan.dependencies = plan.Place(model);
+            }
         }
         while(plan.unbounded ? requests.Withdraw() : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
 

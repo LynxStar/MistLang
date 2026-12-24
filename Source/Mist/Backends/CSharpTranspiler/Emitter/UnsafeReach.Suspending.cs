@@ -52,8 +52,7 @@ internal sealed partial class UnsafeReach
             return null;
         }
 
-        var name = reach.accessors.Method(method, Owner(method.DeclaringType!, isStatic: false, reach.Held(receiver), reach.result), celled: true);
-        var arguments = typeArguments.Count == 0 ? "" : $"<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>";
-        return $"{name}{arguments}({Leading(method.DeclaringType, isStatic: true, null)}, ";
+        var name = reach.accessors.Method(method, Owner(method.DeclaringType!, isStatic: false, reach.Held(receiver), reach.result), celled: true, typeArguments: typeArguments);
+        return $"{name}({Leading(method.DeclaringType, isStatic: true, null)}, ";
     }
 }

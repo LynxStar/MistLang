@@ -1,6 +1,9 @@
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -9,6 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
+    private static readonly ConditionalWeakTable<ConstructedType, object> Plain = [];
+
     private static string Unspelled => signing ? Emit(UnknownType.Instance) : Dynamic;
 
     /// <summary>
@@ -55,7 +60,7 @@ internal static partial class TypeNameEmitter
             return SlotBases.Spelled(based);
         }
 
-        if((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed))
+        if(!IsPlain(constructed) && ((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed)))
         {
             return Unspelled;
         }
@@ -81,6 +86,31 @@ internal static partial class TypeNameEmitter
         var args = Spelled(constructed);
 
         return Qualify(constructed.Definition, baseName, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+    }
+
+    public static ConstructedType ErasingViews(ConstructedType closing)
+    {
+        return new ConstructedType(closing.Definition, [.. closing.TypeArguments.Select(ErasedView)], closing.Enclosing is { } enclosing ? ErasingViews(enclosing) : null, closing.ClrNonVectorArrayRank);
+    }
+
+    private static IMistType ErasedView(IMistType type)
+    {
+        return Unaliased(type) switch
+        {
+            var plain when !TypeParameterOccurrences.BearsUnknown(plain) => type,
+            ConstructedType view when Emit(view) == Dynamic => UnknownType.Instance,
+            ConstructedType { Definition: not AbstractType } constructed => ErasingViews(constructed),
+            ITupleType tuple => new TupleType([.. tuple.ElementTypes.Select(ErasedView)]),
+            FunctionType function => new FunctionType([.. function.ParameterTypes.Select(ErasedView)], ErasedView(function.ReturnType), function.IsPure, function.ClrDelegateType),
+            UnionType optional when OptionalUnion.IsOptional(optional) => new UnionType([.. optional.Constituents.Select(ErasedView)]),
+            _ => type,
+        };
+    }
+
+    private static bool IsPlain(IMistType type)
+    {
+        return type is MemberType || (type is ConstructedType constructed
+            && (bool)Plain.GetValue(constructed, closing => closing.TypeArguments.All(IsPlain)));
     }
 
     /// <summary>
@@ -227,12 +257,15 @@ internal static partial class TypeNameEmitter
 
     public static string EmitView(ConstructedType closing)
     {
+        var enclosing = closing.Enclosing is { } outer ? EmitNamed(outer) : null;
+
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
-            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.ViewSuffix(closing.Definition));
+            return SpellSpecialization(closing, specializedName, [], enclosing, SlotAnchors.ViewSuffix(closing.Definition));
         }
 
-        if(MonomorphReference.EmitView(closing, Emit) is { } specialized)
+        if(MonomorphReference.EmitView(closing, Emit,
+            enclosing ?? (closing.Definition is MemberType { DeclaringType: MemberType owner } ? Qualified(owner) : null)) is { } specialized)
         {
             return specialized;
         }
@@ -249,7 +282,8 @@ internal static partial class TypeNameEmitter
 
         args.AddRange(Fillers(closing));
         var name = SlotAnchors.ViewName((MemberType)closing.Definition);
-        return Qualify(closing.Definition, name, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+        var arguments = args.Count == 0 ? "" : $"<{string.Join(", ", args)}>";
+        return enclosing is null ? Qualify(closing.Definition, name, arguments) : $"{enclosing}.{IdentifierSpelling.Of(name)}{arguments}";
     }
 
     private static bool IsValueRouted(IMistType definition, int ordinal)

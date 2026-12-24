@@ -138,7 +138,7 @@ internal static partial class BodyEmitter
             if((borrowed ?? SelectedOptionalPayload(operand)) is { } payload)
             {
                 var loan = CaptureBorrow(operand, payload, writer);
-                var lent = reached is null ? $"{loan}.Member" : $"{loan}.Member.{IdentifierSpelling.Of(reached.MemberName)}";
+                var lent = reached is null ? $"{loan}.Member" : $"{loan}.Member.{IdentifierSpelling.Of(TupleMemberNames.For(reached))}";
                 chooseEither($"{loan}.Value is not null", borrowed is null ? lent : loan);
                 return;
             }
@@ -152,7 +152,7 @@ internal static partial class BodyEmitter
             if(reached is not null)
             {
                 var receiver = unwrap ? $"({present})" : $"{carrier}!";
-                present = $"{receiver}.{IdentifierSpelling.Of(reached.MemberName)}";
+                present = $"{receiver}.{IdentifierSpelling.Of(TupleMemberNames.For(reached))}";
             }
 
             chooseEither($"{carrier} is not null", present);

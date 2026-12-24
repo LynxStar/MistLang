@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -98,6 +100,18 @@ internal static class StorageStamping
         };
     }
 
+    public static bool IsHeld(IMistType part)
+    {
+        return TypeParameterReach.Collect(part).Count > 0 && Stampability.IsStampable(part);
+    }
+
+    public static string Held(IMistType part)
+    {
+        (open ??= []).Add(part);
+        used = true;
+        return $"{TypeNames.Of("MistDefault")}<{TypeNameEmitter.Emit(part)}>.Value";
+    }
+
     public static void ReadsUnwitnessed(TypeParameter element)
     {
         (witnessed ??= []).Add(element);
@@ -112,6 +126,18 @@ internal static class StorageStamping
     {
         (statics ??= []).Add(type);
         used |= SlotRoutes.RoutesAny;
+    }
+
+    public static string? RegisteredStatic(IMistType type)
+    {
+        if(program is null || !SlotRoutes.RoutesAny || SlotSensitivity.MentionsRouted(type))
+        {
+            return null;
+        }
+
+        statics ??= [];
+        used = true;
+        return $"{TypeNames.Of("MistStamp")}.Static(typeof({TypeNameEmitter.Emit(type)}))";
     }
 
     public static bool StampsStatics()
@@ -147,7 +173,7 @@ internal static class StorageStamping
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
     {
-        var registrations = Registered(body, enclosing)
+        var registrations = Registered(body, enclosing).Where(type => ReadsWithin(body, type))
             .Select(type => (Type: TypeNameEmitter.Emit(type), Factory: Factory(type, enclosing ?? FieldReceiver.Emitting)))
             .Where(stamp => stamp.Factory is not null)
             .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure({stamp.Factory});")
@@ -156,6 +182,13 @@ internal static class StorageStamping
 
         used |= registrations.Count > 0;
         return registrations;
+    }
+
+    private static bool ReadsWithin(object body, IMistType type)
+    {
+        var captured = SlotReach.Captured(type).Select(fill => fill.Capture).Where(BodyEmitter.ReadsItsBody).ToList();
+        return captured.Count == 0 || captured.All(BodyWalker.DescendantsAndSelf(body).SelectMany(SlotCapture.Of).Contains)
+            || !BodyEmitter.OutsideBody(() => Value(type) ?? "").Captures.Any(captured.Contains);
     }
 
     public static void Emit(CSharpWriter writer)
@@ -254,7 +287,7 @@ internal static class StorageStamping
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"return {(BodyEmitter.Unaliased(type) is ITupleType ? $"({TypeNameEmitter.Emit(type)})" : "")}{Value(type)};");
+                    writer.WriteLine($"return {(BodyEmitter.Unaliased(type) is ITupleType ? $"({TypeNameEmitter.Emit(type)})" : "")}{RegistryValue(type)};");
                 }
 
                 writer.WriteBlankLine();
@@ -267,7 +300,7 @@ internal static class StorageStamping
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
         return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
-            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
+            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.Supplies(type)) || HoldsRouted(type))
             && Value(type) is not null)];
     }
 
@@ -278,8 +311,27 @@ internal static class StorageStamping
 
     private static string? Value(IMistType type)
     {
-        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
+        return StampRepresentation.Supplies(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
             : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    public static bool ReadsCapture(IMistType type)
+    {
+        using var unreported = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return BodyEmitter.OutsideBody(() => Value(type) ?? "").Captures.Count > 0;
+    }
+
+    private static string RegistryValue(IMistType type)
+    {
+        var (value, captures) = BodyEmitter.OutsideBody(() => Value(type)!);
+        var lost = SlotReach.Captured(type).FirstOrDefault(fill => captures.Contains(fill.Capture) && BodyEmitter.ReadsItsBody(fill.Capture));
+        if(lost.Capture is null)
+        {
+            return value;
+        }
+
+        using var written = EmissionDiagnostics.Enter(EmissionDiagnostics.Ambient, lost.Capture.Initializer.Node);
+        return SlotReach.RefuseCapture(lost.Slot, $"the starting value of '{TypeDisplay.Mist(type)}'");
     }
 
     internal static string? Declared(IMistType type)

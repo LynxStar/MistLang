@@ -141,9 +141,9 @@ internal static class MonomorphReference
         return Emit(constructed, emitType, enclosing, view: false);
     }
 
-    public static string? EmitView(ConstructedType constructed, Func<IMistType, string> emitType)
+    public static string? EmitView(ConstructedType constructed, Func<IMistType, string> emitType, string? enclosing = null)
     {
-        return Emit(constructed, emitType, enclosing: null, view: true);
+        return Emit(constructed, emitType, enclosing, view: true);
     }
 
     private static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType, string? enclosing, bool view)
@@ -196,7 +196,7 @@ internal static class MonomorphReference
             }
         }
 
-        var name = $"{MonomorphSet.SpecializedName(definition.Name, widths)}{(view ? SlotAnchors.Stored : "")}";
+        var name = $"{MonomorphSet.SpecializedName(definition.Name, widths)}{(view ? SlotAnchors.ViewSuffix(definition) : "")}";
         var qualified = enclosing is null ? TypeNames.Of(NamespaceOf(definition), name) : $"{enclosing}.{name}";
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }

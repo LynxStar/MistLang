@@ -50,6 +50,25 @@ public sealed class QualifiedBoundedReceiverTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void AQualifiedPropertySharesItsHiddenNameWithNoQualifiedMethodOfItsName()
+    {
+        var shape = Shape();
+        var other = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Count", shape.Integer);
+        var alone = QualifiedCall.HiddenName(other);
+        object[] members =
+        [
+            QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Pick", shape.Integer),
+            QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfText, "Pick", shape.Integer),
+            QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer),
+            QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Pick", shape.Integer),
+        ];
+
+        Assert.Distinct(members.Select(QualifiedCall.HiddenName));
+        Assert.Equal(alone, QualifiedCall.HiddenName(other));
+    }
+
+    [Fact]
     public void AParameterAlsoBoundedByTheAbstractDispatchesThroughIt()
     {
         var shape = Shape();

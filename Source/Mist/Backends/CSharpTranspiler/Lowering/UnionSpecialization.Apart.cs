@@ -10,7 +10,6 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed partial class UnionSpecialization
 {
     private readonly HashSet<object> apart = new(ReferenceEqualityComparer.Instance);
-    private readonly List<ConcreteType> clones = [];
 
     public static Accessibility StorageAccessibility(object member, Accessibility declared)
     {
@@ -22,11 +21,6 @@ internal sealed partial class UnionSpecialization
         return active?.apart ?? [];
     }
 
-    internal static IReadOnlyCollection<ConcreteType> ClonesApart()
-    {
-        return active?.clones ?? [];
-    }
-
     private void FindApart(ProgramModelClass model)
     {
         if(types.Count == 0)
@@ -34,9 +28,9 @@ internal sealed partial class UnionSpecialization
             return;
         }
 
-        clones.AddRange(model.TypesByFQN.Values.OfType<ConcreteType>()
-            .Where(type => type.Scope.Parent is CloneScope { Enclosing: not null } && IsWithinSpecialized(type)));
-        apart.UnionWith(clones.SelectMany(SourceBodies.OfMembers)
+        apart.UnionWith(model.TypesByFQN.Values.OfType<ConcreteType>()
+            .Where(type => type.Scope.Parent is CloneScope { Enclosing: not null } && IsWithinSpecialized(type))
+            .SelectMany(SourceBodies.OfMembers)
             .SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root))
             .Select(StaticMember)
             .OfType<object>());

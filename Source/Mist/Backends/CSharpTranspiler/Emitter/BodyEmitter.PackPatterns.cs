@@ -17,9 +17,26 @@ internal static partial class BodyEmitter
         }
 
         var matched = MatchedElements(tuple, matchedSubject);
+        var opened = OpenedTuple(tuple.TestedType, patternSubject ?? matchedSubject);
         using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);
 
+        if(!widthMissed && EmitOpenedTuple(opened, tuple.Node, hoisted, writer, diagnostics) is { } rebuilt)
+        {
+            var (inner, nested) = (new CSharpWriter(), new List<HoistedTest>());
+            EmitTupleElements(tuple, tested: null, widthMissed, matched, nested, inner, diagnostics);
+            hoisted!.Add(new HoistedTest($"({rebuilt} is {inner})"));
+            hoisted.AddRange(nested);
+            return;
+        }
+
+        EmitTupleElements(tuple, tested, widthMissed, matched, hoisted, writer, diagnostics);
+    }
+
+    private static void EmitTupleElements(
+        TuplePattern tuple, IMistType? tested, bool widthMissed, IReadOnlyList<IMistType>? matched,
+        List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(widthMissed)
         {
             writer.Append("(object and ");

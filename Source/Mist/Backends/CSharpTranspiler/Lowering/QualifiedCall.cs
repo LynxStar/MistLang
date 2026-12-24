@@ -76,7 +76,8 @@ internal static class QualifiedCall
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
-                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
+                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing)
+                ?? OvertakenDefaults.Name(receiver, selected, selectedClosing);
         }
 
         if(AbstractDispatch.RouteName(selected as Method, target) is not null)
@@ -88,7 +89,7 @@ internal static class QualifiedCall
         {
             return copied.Restated ?? copied.Answer switch
             {
-                { Qualified: true } qualified => CallName(qualified.Member),
+                { Qualified: true } qualified => CallName(qualified.Member, receiver),
                 { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
                 { Mapping: not null, Member: Property mapped } => IdentifierSpelling.Of(mapped.Name),
                 { } => CopyName(StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)),
@@ -100,7 +101,7 @@ internal static class QualifiedCall
         {
             return within switch
             {
-                { Qualified: true } => CallName(within.Member),
+                { Qualified: true } => CallName(within.Member, receiver),
                 { Member: Method { DeclaringType: not AbstractType } } => MappedName(within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => IdentifierSpelling.Of(mapped.Name),
                 _ => CopyName(StructRestatement(receiver, within.Member, within.Closing)),
@@ -127,7 +128,7 @@ internal static class QualifiedCall
         return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
             ? only switch
             {
-                { Qualified: true } => CallName(only.Member),
+                { Qualified: true } => CallName(only.Member, type),
                 { Member: Method { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
                 { Member: Property { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
                 _ => InheritedDefaultName(emitted, selected),
@@ -135,11 +136,16 @@ internal static class QualifiedCall
             : InheritedDefaultName(emitted, selected) ?? PlainName(receiver, selected);
     }
 
-    private static string? PlainName(IMistType? receiver, object? selected)
+    public static string? PlainName(IMistType? receiver, object? selected)
     {
-        return selected is Method method && !AbstractDispatch.Dispatched(method) && RestatedReach(receiver, selected) is { Substitution: { } substitution }
-            ? OverloadNames.Of(Plain(restating!.Value.Type, method, substitution))
-            : null;
+        if(selected is not Method method || AbstractDispatch.Dispatched(method) || RestatedReach(receiver, selected) is not { Substitution: { } substitution })
+        {
+            return null;
+        }
+
+        var plain = Plain(restating!.Value.Type, method, substitution);
+        return OverloadNames.Of(plain)
+            ?? (plain is { DeclaringType: ConcreteType } && OverloadNames.Of(method) is not null ? OverloadNames.Spelled(plain) : null);
     }
 
     private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)
@@ -201,6 +207,30 @@ internal static class QualifiedCall
         return ReferenceEquals(Callee(selected, target, selectedClosing: null), own)
             || (AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
                 && Name(type, selected, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name)));
+    }
+
+    /// <summary>
+    /// The method whose hidden witnesses a call supplies, with the receiver that closes it. A restated default's call on
+    /// <c>this</c> by name runs the type's own answer, which may require less than its slot promises.
+    /// </summary>
+    public static (Method Method, IMistType? Receiver) Witnessed(Method selected, Expression? target, IMistType? selectedClosing, IMistType? receiver)
+    {
+        return selected.TypeParametersList.Count > 0 && RestatesOn(target) && RestatedAnswer(selected) is Method own
+            && !Witnesses(selected).SequenceEqual(Witnesses(own))
+            && NamesAnswer(selected, target, selectedClosing) ? (own, restating!.Value.Type) : (selected, receiver);
+    }
+
+    private static IEnumerable<(bool Default, int Factories)> Witnesses(Method method)
+    {
+        return method.TypeParametersList.Select(parameter => (DefaultConstraintWitness.Constrains(parameter), ConstructorWitnesses.Of([parameter]).Count));
+    }
+
+    private static bool NamesAnswer(Method selected, Expression? target, IMistType? selectedClosing)
+    {
+        var type = restating!.Value.Type;
+        return AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
+            && ThroughSelectedDefault(type, selected, selectedClosing, target: target) is null
+            && Name(type, selected, selectedClosing, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name));
     }
 
     public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
@@ -394,6 +424,8 @@ internal static class QualifiedCall
         }
 
         return RestatedInCopy(type, closed, found.Substitution, reached, answer)
+            ?? (selected is Method renamed && OverloadNames.Of(renamed) is { } distinct && Plain(type, renamed, found.Substitution) is { DeclaringType: ConcreteType } own
+                && OverloadNames.Of(own) != distinct ? new Constrained(type, reached, found.Substitution, answer, OverloadNames.Spelled(own)) : null)
             ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
     }
 
@@ -562,7 +594,7 @@ internal static class QualifiedCall
     {
         return receiver is not null && selected is not null
             && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
-            ? CallName(answer.Member) : null;
+            ? CallName(answer.Member, receiver) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
@@ -641,9 +673,9 @@ internal static class QualifiedCall
     /// A call by name sees the slot, whose result is no task, so where the member was promoted to async the call names a form
     /// that completes it, as the explicit implementation of the closing does.
     /// </summary>
-    private static string CallName(object member)
+    private static string CallName(object member, IMistType? receiver)
     {
-        return member is Method method && AsyncPromotion.IsPromoted(method) ? CompletedName(method) : HiddenName(member);
+        return ConfinedDefaultRelays.QualifiedName(receiver, member) is { } relay ? relay : member is Method method && AsyncPromotion.IsPromoted(method) ? CompletedName(method) : HiddenName(member);
     }
 
     public static string CompletedName(Method method)
@@ -656,11 +688,17 @@ internal static class QualifiedCall
         var (name, owner, index) = member switch
         {
             Method method => (method.Name, method.DeclaringType, method.DeclaringType?.MethodsList.FindAll(each => each.ImplementedClosing is not null).IndexOf(method) ?? 0),
-            Property property => (property.Name, property.DeclaringType, property.DeclaringType?.PropertiesList.FindAll(each => each.ImplementedClosing is not null).IndexOf(property) ?? 0),
+            Property property => (property.Name, property.DeclaringType, (property.DeclaringType?.PropertiesList.FindAll(each => each.ImplementedClosing is not null).IndexOf(property) ?? 0) + MethodsBeside(property)),
             _ => throw new ArgumentException("A qualified member is a method or a property.", nameof(member)),
         };
 
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
+    }
+
+    private static int MethodsBeside(Property property)
+    {
+        var methods = property.DeclaringType?.MethodsList.FindAll(each => each.ImplementedClosing is not null) ?? [];
+        return methods.Exists(method => method.Name == property.Name) ? methods.Count : 0;
     }
 
     private sealed record Constrained(MemberType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer,

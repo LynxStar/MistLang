@@ -47,6 +47,21 @@ public sealed class TupleNameBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData(true, "(int a, int b) Probe.IPair.Read() => this.Read();")]
+    [InlineData(false, "")]
+    public void AnInterfaceListedAgainForCSharp_IsBridgedOnlyToTheClasssOwnMember(bool declares, string expected)
+    {
+        var parent = HandBuiltModel.Class("Beside");
+        parent.BaseAbstractTypes.Add(contract);
+        conformer.BaseAbstractTypes.Clear();
+        conformer.BaseType = parent;
+        Method(contract, Tuple("a", "b"));
+        Method(declares ? conformer : parent, Tuple("x", "y"));
+
+        Assert.Equal(expected, Methods(contract));
+    }
+
+    [Theory]
     [InlineData("x", true, "(int a, int b) Probe.IPair.Both { get => this.Both; set => this.Both = value; }")]
     [InlineData("x", false, "(int a, int b) Probe.IPair.Both { get => this.Both; }")]
     [InlineData("a", true, "")]
@@ -160,11 +175,11 @@ public sealed class TupleNameBridgeEmissionTests
         type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Probe", [mapping], [], HandBuiltModel.Node(40)));
     }
 
-    private string Methods()
+    private string Methods(params IMistType[] reimplemented)
     {
         var writer = new CSharpWriter();
         var anyEmitted = false;
-        ConstraintSlotBridgeEmitter.Emit(conformer, writer, new DiagnosticBag(), ref anyEmitted);
+        ConstraintSlotBridgeEmitter.Emit(conformer, writer, new DiagnosticBag(), ref anyEmitted, reimplemented: reimplemented);
         return writer.ToString().Trim();
     }
 

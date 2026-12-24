@@ -255,8 +255,8 @@ internal static class ConversionRelation
 
     private static bool SameName(IMistType left, IMistType right, bool anonymousMember = false)
     {
-        left = Structural(left);
-        right = Structural(right);
+        left = TypeIdentity.AsItsBodyNamesIt(Structural(left));
+        right = TypeIdentity.AsItsBodyNamesIt(Structural(right));
 
         if(left is AssociatedType || right is AssociatedType)
         {
@@ -314,7 +314,9 @@ internal static class ConversionRelation
 
     private static bool SameEnclosing(ConstructedType? left, ConstructedType? right, bool anonymousMember)
     {
-        return left is null ? right is null : right is not null && SameName(left, right, anonymousMember);
+        return left is null || right is null
+            ? TypeIdentity.IsSelfClosed(left ?? right)
+            : SameName(left, right, anonymousMember);
     }
 
     private static bool SameNames(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, bool anonymousMember)

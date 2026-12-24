@@ -248,6 +248,24 @@ public sealed class UnknownLocationRelayTests
         Assert.EndsWith($"{name}(object items) => this.Count([.. (System.Array.ConvertAll(({integer}[])items, __part0 => __part0))]);", Emit(box), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "(object)(held)")]
+    [InlineData(false, "held")]
+    public void AViewPassedBesideAParamsCollectionIsCastWhereTheRuntimeBinderCannotExpandIt(bool isList, string passed)
+    {
+        var list = new AbstractType("IReadOnlyList<>", "System.Collections.Generic", new Scope(null), null, null);
+        var tool = shape.Fragment.Class("Tool");
+        var count = DeclarationFragments.Method(tool, "Count", shape.Integer);
+        count.ParametersList.AddRange(
+            [
+                new Parameter("held", View(Box(out _, out _))),
+                new Parameter("items", isList ? new ConstructedType(list, [shape.Integer]) : SizedSequenceTypes.ArrayOf(shape.Integer, null)) { IsFlattened = true },
+            ]);
+        var call = Call(tool, count, [Local("held", count.ParametersList[0].Type), Local("one", shape.Integer), Local("two", shape.Integer)]);
+
+        Assert.Equal($"view.Count({passed}, one, two)", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
     [Fact]
     public void AParamsArrayTheClosingDoesNotTypeIsLeftToTheRuntimeBinder()
     {
@@ -284,6 +302,38 @@ public sealed class UnknownLocationRelayTests
         Assert.Contains($" {completing}this.BumpLater({held});", written, StringComparison.Ordinal);
         Assert.Contains($"if (!ReferenceEquals({held}, item) && ", written, StringComparison.Ordinal);
         Assert.Contains($"{{ item.Value = {held}.Value; }}", written, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a deriving class", "Go", 1, true)]
+    [InlineData("a deriving class", "Other", 1, false)]
+    [InlineData("a deriving class", "Go", 2, false)]
+    [InlineData("an unrelated class", "Go", 1, false)]
+    [InlineData("the viewed class", "Go", 1, false)]
+    public void ACallAnOverloadOfADerivingClassCouldAnswerNamesTheMemberItSelects(string declaring, string name, int taken, bool relayed)
+    {
+        var box = Box(out _, out _);
+        var go = Taking(box, "Go", UnknownType.Instance);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = View(box);
+        var rival = declaring switch
+        {
+            "a deriving class" => derived,
+            "the viewed class" => box,
+            _ => shape.Fragment.Class("Other"),
+        };
+        _ = Taking(rival, name, [.. Enumerable.Repeat(shape.Integer, taken)]);
+        var bounded = DeclarationFragments.Parameter(derived, derived.Scope, "K");
+        bounded.ConstraintsList.Add(new TypeConstraint(View(box)));
+        var calls = new[] { View(box), (IMistType)bounded }.Select(receiver => Call(receiver, go, [HandBuiltModel.Literal(shape.Integer, 5L)])).ToList();
+        using var relays = UnknownLocationRelays.Enter(calls, classes: [box, derived, rival]);
+
+        var written = calls.ConvertAll(call => BodyEmitter.Render(call, new DiagnosticBag()));
+        var called = UnknownLocationRelays.Of(calls[0])?.Name;
+
+        Assert.Equal(relayed, called is not null);
+        Assert.All(written, call => Assert.Equal($"view.{called ?? "Go"}(5)", call));
+        Assert.Equal(relayed ? $"public {TypeNameEmitter.Emit(shape.Integer)} {called}(object item0) => this.Go(item0);" : "", Emit(box));
     }
 
     private string Carrier()
@@ -330,6 +380,13 @@ public sealed class UnknownLocationRelayTests
     private static LocalReferenceExpression Local(string name, IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type));
+    }
+
+    private Method Taking(ClassType declaring, string name, params IMistType[] types)
+    {
+        var method = DeclarationFragments.Method(declaring, name, shape.Integer);
+        method.ParametersList.AddRange(types.Select((type, i) => new Parameter($"item{i}", type)));
+        return method;
     }
 
     private InvocationExpression Call(IMistType receiver, Method method)

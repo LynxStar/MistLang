@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
         writer.Append("(");
         if(storage is null)
         {
-            EmitScrutinee(choice.Scrutinee, RelationalPrecedence + 1, writer, diagnostics);
+            EmitScrutinee(choice.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, tested: choice.Arms.Select(arm => arm.Pattern));
             writer.Append($" is var {located.Location} && ");
         }
 

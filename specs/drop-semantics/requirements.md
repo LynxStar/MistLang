@@ -76,6 +76,29 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 **User Story:** As a Mist developer, I want the compiler to automatically insert `Drop()` calls for linear and relevant types when they fall out of scope, so that I get deterministic cleanup without manual calls.
 
+#### Fresh relevant receivers (MIST-4417)
+
+When a receiver expression produces a fresh relevant value for a member access or call, the compiler SHALL account for that value like a local of its original type in the enclosing scope. Evaluate the receiver once, in its original place in the evaluation order, and establish the cleanup obligation when construction succeeds. A path that skips construction or leaves before construction succeeds acquires no obligation.
+
+Each evaluation of a loop condition or increment SHALL have its own cleanup scope for fresh relevant receivers. That scope ends when the evaluation completes or exits early, before control enters the body, starts the next evaluation, or leaves the loop. Fresh receivers evaluated in a loop body use that iteration's scope.
+
+The enclosing scope SHALL discharge that obligation once on every exit, including `!` propagation and exceptional exits, unless an existing cleanup contract proves that another scope has taken over that obligation. Apply ordinary local cleanup ordering. A method that was never entered cannot take over cleanup.
+
+Returning or storing an ordinary alias SHALL preserve the original scope's obligation and cleanup point. This includes aliases carried by an interface, array, tuple, optional, union, or Result. A relevant receiver remains aliasable, and any independent cleanup obligations follow the ordinary rules. The compiler SHALL decide this receiver's cleanup from the construction site, the enclosing scope, and any locally proven handoff. It SHALL NOT require a borrow or track where the receiver's aliases escape.
+
+In the following example, `View()` returns an ordinary alias to the fresh receiver. Its receiver has the same cleanup lifetime as `receiver` in the expanded form.
+
+```mist
+var view = new R().View();
+view.Show();
+```
+
+```mist
+var receiver = new R();
+var view = receiver.View();
+view.Show();
+```
+
 #### Acceptance Criteria
 
 1. WHEN a local variable of a **linear** type reaches scope exit without having been explicitly dropped, moved, or returned, THE Compiler SHALL insert a call to `Drop()` at the scope exit point.

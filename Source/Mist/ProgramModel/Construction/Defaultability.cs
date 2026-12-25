@@ -184,6 +184,7 @@ internal static class Defaultability
         }
 
         return !type.IsIntrinsic
+            && !NeedsWholePack(type)
             && StatesAZero(type)
             && !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance))
             && BaseHasDefault(type, arguments, assumed)
@@ -245,7 +246,6 @@ internal static class Defaultability
         {
             ConstructedType constructed => RefinementClosings.UnspecifiedSlot(constructed) is null
                 && DeclarationOf(constructed) is { } declaration
-                && !NeedsWholePack(declaration)
                 && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
             ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
             _ => false,

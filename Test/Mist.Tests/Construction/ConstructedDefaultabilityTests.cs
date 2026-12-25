@@ -297,6 +297,7 @@ public sealed class ConstructedDefaultabilityTests
 
         Assert.Equal(storage == "optional", Defaultability.HasDefault(Construct(owner, Closing(shapes.Integer, shapes.String))));
         Assert.Empty(Defaultability.ZeroNeeded(owner));
+        Assert.Equal(storage == "optional", Defaultability.IsDefaultable(owner));
     }
 
     [Theory]

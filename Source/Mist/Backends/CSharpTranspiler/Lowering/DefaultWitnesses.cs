@@ -47,9 +47,14 @@ internal static partial class DefaultWitnesses
     {
         var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
-            .SelectMany<TypeParameter, TypeParameter>(parameter => parameter.IsPack && parameter.PackLength is { } length
-                ? Enumerable.Range(0, length).Select(parameter.ElementAt)
-                : new[] { parameter }));
+            .SelectMany(parameter => ConstrainedElements(parameter, TypeSubstitution.Empty)));
+    }
+
+    private static IEnumerable<TypeParameter> ConstrainedElements(TypeParameter parameter, TypeSubstitution substitution)
+    {
+        var width = parameter.PackLength ?? MonomorphReference.Width(TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)));
+        return parameter.IsPack && width is { } count
+            ? Enumerable.Range(0, count).Select(parameter.ElementAt) : [parameter];
     }
 
     private static bool Encloses(MistType? owner, MemberType declaration)
@@ -327,7 +332,7 @@ internal static partial class DefaultWitnesses
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
 
-        foreach(var parameter in parameters)
+        foreach(var parameter in parameters.SelectMany(parameter => ConstrainedElements(parameter, substitution)))
         {
             var product = substitution.Apply(parameter, interner: null);
             var argument = Argument(product, witnessReceiver);

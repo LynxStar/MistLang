@@ -197,7 +197,7 @@ internal static partial class BodyEmitter
         }
 
         var shape = PackedShape.Of(TypeNameEmitter.Closed(root.Type));
-        var measured = PackedComponents.Member(root) is ProgramModel.Model.Members.Field { StorageSource: not null } ? 2 : 1;
+        var measured = PackedComponents.Member(root) is ProgramModel.Model.Members.Field { StorageSource: not null } or ProgramModel.Model.Members.Property { StorageSource: not null } ? 2 : 1;
         var direct = measured == 1 || PackedEmitter.Flattens(shape.Type);
         for(var index = measured; index < path.Count; index++)
         {

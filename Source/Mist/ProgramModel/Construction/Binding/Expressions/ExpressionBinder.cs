@@ -565,14 +565,14 @@ internal static class ExpressionBinder
     /// <summary>
     /// The selection on a type declaring no instance constructor: its implicit parameterless one
     /// (defaultability Requirement 4.1), left unnamed so the emitter writes a bare construction, and
-    /// refused any argument. Only a source declaration is known to declare none -- an Ambient or
-    /// intrinsic type's list can omit constructors its projection has, and a clone takes its source's. A scalar's
-    /// projection has none, but the wrapper of a newtype over one takes the value.
+    /// refused any argument. Only a source declaration, or a clone of one, is known to declare none -- an Ambient or
+    /// intrinsic type's list can omit constructors its projection has. A scalar's projection has none, but the
+    /// wrapper of a newtype over one takes the value.
     /// </summary>
     private static OverloadChoice<Constructor> ImplicitConstruction(
         ConcreteType definition, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, BuilderContext context, IMistType written)
     {
-        var declaresNone = definition is { IsIntrinsic: false, CloneSource: null, Assembly.Kind: not MistAssemblyKind.Ambient }
+        var declaresNone = definition is { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient, CloneSource: null or { Assembly.Kind: not MistAssemblyKind.Ambient } }
             || (definition.IsIntrinsic && Scalars.Contains(written.FullyQualifiedName));
         var lacksParameterless = LacksParameterlessConstructor(definition);
         var choice = new OverloadChoice<Constructor> { Selected = null, NoArityMatch = arguments.Count > 0 ? declaresNone : lacksParameterless };

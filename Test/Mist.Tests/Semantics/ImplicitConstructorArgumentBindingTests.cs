@@ -19,6 +19,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
     [InlineData("class")]
     [InlineData("struct")]
     [InlineData("static-constructor")]
+    [InlineData("clone")]
     public void ArgumentsToASourceTypeDeclaringNoInstanceConstructor_AreRefusedAtTheSource(string shape)
     {
         var f = new BindingFragments();
@@ -53,7 +54,7 @@ public sealed class ImplicitConstructorArgumentBindingTests
     [Theory]
     [InlineData("ambient")]
     [InlineData("intrinsic")]
-    [InlineData("clone")]
+    [InlineData("ambient-clone")]
     public void ArgumentsToATypeWhoseConstructorsTheModelMayNotList_AreLeftToTheTarget(string shape)
     {
         var f = new BindingFragments();
@@ -340,6 +341,11 @@ public sealed class ImplicitConstructorArgumentBindingTests
 
             case "clone":
                 bag.CloneSource = HandBuiltModel.Class("Source");
+                break;
+
+            case "ambient-clone":
+                bag.CloneSource = HandBuiltModel.Class("Source");
+                bag.CloneSource.Assembly = MistAssembly.Ambient;
                 break;
         }
 

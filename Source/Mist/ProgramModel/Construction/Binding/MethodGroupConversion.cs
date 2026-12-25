@@ -230,9 +230,20 @@ internal static class MethodGroupConversion
     }
 
     internal static bool Accepts(MethodGroupExpression group, IMistType parameterType, TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask = null)
+        Func<IMistType, IMistType>? constructTask = null, Action<EnumBoundRefusal>? admitRefusal = null)
     {
-        return Convert(group, parameterType, interner, out _, constructTask) is FunctionReferenceExpression;
+        if(Convert(group, parameterType, interner, out _, constructTask) is FunctionReferenceExpression)
+        {
+            return true;
+        }
+
+        if(admitRefusal is null || RefusedEnum(group, parameterType, interner, constructTask) is not { } refusal)
+        {
+            return false;
+        }
+
+        admitRefusal(refusal);
+        return true;
     }
 
     internal static IReadOnlyList<Expression> Settle(

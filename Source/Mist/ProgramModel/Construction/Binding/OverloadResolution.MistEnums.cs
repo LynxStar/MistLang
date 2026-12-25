@@ -44,17 +44,30 @@ internal static partial class OverloadResolution
     }
 
     private static EnumBoundRefusal? RefusedGroup<T>(
-        IEnumerable<Applicant<T>> candidates, IReadOnlyList<Expression> arguments, Predicate<Applicant<T>> fitsOtherwise,
-        TypeInterner interner, Func<IMistType, IMistType>? constructTask)
+        IEnumerable<Applicant<T>> candidates, IReadOnlyList<Expression> arguments,
+        Func<Applicant<T>, Action<EnumBoundRefusal>, bool> fitsOtherwise)
         where T : class, IOverload
     {
-        return arguments.Any(argument => argument is MethodGroupExpression)
-            ? candidates.Where(candidate => fitsOtherwise(candidate))
-                .SelectMany(candidate => arguments.Index().Select(argument => argument.Item is MethodGroupExpression group
-                    ? MethodGroupConversion.RefusedEnum(group, ParameterType(candidate, argument.Index, arguments, interner), interner, constructTask)
-                    : null))
-                .FirstOrDefault(refusal => refusal is not null)
-            : null;
+        if(!arguments.Any(hasGroup))
+        {
+            return null;
+        }
+
+        foreach(var candidate in candidates)
+        {
+            EnumBoundRefusal? first = null;
+            if(fitsOtherwise(candidate, refusal => first ??= refusal) && first is not null)
+            {
+                return first;
+            }
+        }
+
+        return null;
+
+        static bool hasGroup(Expression argument)
+        {
+            return argument is MethodGroupExpression || (argument is TupleLiteralExpression tuple && tuple.Elements.Any(hasGroup));
+        }
     }
 
     internal static EnumBoundRefusal? RefusedEnum(Method method, TypeSubstitution substitution, TypeInterner interner)

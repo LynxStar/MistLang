@@ -154,6 +154,30 @@ public sealed class MethodGroupBindingRefusalTests
         Assert.Same(group.Node, choice.RefusedEnum?.Node);
     }
 
+    [Theory]
+    [InlineData(true, "it is computed", true)]
+    [InlineData(false, "it is computed", true)]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, true)]
+    [InlineData(true, "it is computed", false)]
+    [InlineData(false, "it is computed", false)]
+    public void TupleGroupRefusalRequiresTheOtherElementToFit(bool stated, string? obstacle, bool fits)
+    {
+        var f = new BindingFragments();
+        var (text, number) = (f.Built.Type("String"), f.Built.Type("Int32"));
+        var (mode, group) = EnumGroup(f, obstacle, stated);
+        var value = HandBuiltModel.Literal(fits ? number : text);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [group, value], [null, null], new TupleType([group.Type, value.Type]));
+        var takeMode = f.Function("Take", text, new TupleType([new FunctionType([mode], text), number]));
+        var takeNumber = f.Function("Take", text, new TupleType([new FunctionType([number], text), number]));
+
+        var choice = OverloadResolution.Select([takeNumber, takeMode], [tuple], null, null, f.Built.Interner);
+
+        Assert.Same(obstacle is null ? takeMode : null, choice.Selected);
+        Assert.Equal(fits ? obstacle : null, choice.RefusedEnum?.Reason);
+        Assert.Same(fits && obstacle is not null ? group.Node : null, choice.RefusedEnum?.Node);
+    }
+
     private static (EnumType Mode, MethodGroupExpression Group) EnumGroup(BindingFragments f, string? obstacle, bool stated)
     {
         var mode = HandBuiltModel.Enum("Mode", f.Built.Type("Int32"));

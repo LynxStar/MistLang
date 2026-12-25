@@ -223,7 +223,7 @@ internal static partial class OverloadResolution
                          where substitution is not null
                          select new Applicant<T>(candidate, substitution, FormOf(candidate, substitution, arguments, interner, retypesArrays));
             return RefusedGroup(closed.Concat(taught), arguments,
-                candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admitsRefusedEnum: true), interner, constructTask);
+                (candidate, admit) => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admit));
         }
     }
 
@@ -577,7 +577,7 @@ internal static partial class OverloadResolution
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
         Func<IMistType, IMistType>? constructTask,
-        bool admitsRefusedEnum = false)
+        Action<EnumBoundRefusal>? admitRefusal = null)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -596,8 +596,7 @@ internal static partial class OverloadResolution
             // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
             {
-                if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask)
-                    && !(admitsRefusedEnum && MethodGroupConversion.RefusedEnum(group, parameter, interner, constructTask) is not null))
+                if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask, admitRefusal))
                 {
                     return false;
                 }
@@ -627,7 +626,7 @@ internal static partial class OverloadResolution
 
             if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask),
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask) { AdmitRefusal = admitRefusal },
                     targetIsFailed: lambdas is null && declared.IsFailed))
                 {
                     return false;

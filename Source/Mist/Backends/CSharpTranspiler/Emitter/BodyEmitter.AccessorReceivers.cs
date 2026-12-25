@@ -38,7 +38,7 @@ internal static partial class BodyEmitter
         Block block, StructType? owner, StructType? declaring, bool isReadonly, IEnumerable<string> parameterNames, CSharpWriter writer,
         DiagnosticBag diagnostics, bool unit = false)
     {
-        void EmitAccessorBody()
+        void emitAccessorBody()
         {
             if(unit)
             {
@@ -58,7 +58,7 @@ internal static partial class BodyEmitter
 
         if(owner is null || !LocalReceiverReach.HasReceivers)
         {
-            EmitAccessorBody();
+            emitAccessorBody();
             return;
         }
 
@@ -72,7 +72,7 @@ internal static partial class BodyEmitter
 
         try
         {
-            EmitAccessorBody();
+            emitAccessorBody();
         }
         finally
         {

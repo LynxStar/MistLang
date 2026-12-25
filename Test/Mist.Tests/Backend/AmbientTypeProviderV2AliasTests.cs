@@ -51,6 +51,7 @@ public sealed class AmbientTypeProviderV2AliasTests : IDisposable
         { "System", "Void" },
         { "System", "Index" },
         { "System", "Range" },
+        { "System", "Type" },
         { "System.Threading.Tasks", "Task" },
         { "System.Threading.Tasks", "ValueTask" },
     };

@@ -19,10 +19,11 @@ public static class CliHelp
         output.WriteLine("  steering           Install Mist steering files");
         output.WriteLine("  inspect <TypeName> Inspect a CLR type's projected and hidden members");
         output.WriteLine("  restore            Resolve packages, framework references and C# project references without building");
-        output.WriteLine("  clean --generators Remove cached generators and runs");
+        output.WriteLine("  clean              Remove project outputs or the generator cache");
         output.WriteLine("  version            Print the compiler version");
         output.WriteLine();
         output.WriteLine("Options:");
+        output.WriteLine("  --generators       With clean, remove cached generators and runs");
         output.WriteLine("  --backend <id>     Backend to use (default: csharp)");
         output.WriteLine("  --output <dir>     Output directory for emitted files");
         output.WriteLine("  --bin <dir>        Binary output directory");

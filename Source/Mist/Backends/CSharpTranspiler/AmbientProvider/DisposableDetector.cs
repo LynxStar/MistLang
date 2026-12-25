@@ -1,5 +1,5 @@
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 

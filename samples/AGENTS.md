@@ -43,6 +43,7 @@ the record of which samples run.
 | `ClosedOperators` | Written 2026-10-13, after classic was retired. |
 | `SliceableTypes` | Written 2026-10-14, after classic was retired. |
 | `GenericSelfReceivers` | Written 2026-10-15, after classic was retired. |
+| `TypeReflection`, `SourceGeneration`, `TextCapabilities` | V2-only output checked against the reflection calls, generated return value and text operations. |
 | `NumericArrays` | V2-ONLY: numeric and array capability contracts, including union and optional search results, added after classic was retired; captured from v2 and checked against the program by hand. |
 | `TypeValues` | Written 2026-10-22, after classic was retired; banks a declared type and a type parameter named as a `Type` value. |
 | `ClrSlotFilling` | Written 2026-10-30, after classic was retired; banks Mist members filling CLR class slots (`Collection<int>.InsertItem`, `KeyedCollection.GetKeyForItem`, `Attribute.IsDefaultAttribute`, `ToString`, `Exception.Message`) read through the base type. |

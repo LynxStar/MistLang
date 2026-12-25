@@ -16,6 +16,29 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class WholeDeclarationClosingTests
 {
+    [Fact]
+    public void SurveyingAnArrayStillChecksFindWithoutPublishingAnOptionalForTheEnclosingParameter()
+    {
+        var built = new HandBuiltModel();
+        var array = built.Type("Array<,>");
+        array.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        var element = DeclarationFragments.Parameter(array, array.Scope, "Element");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "Length");
+        var unit = built.Type("Void");
+        _ = DeclarationFragments.Method(array, "Find", new UnionType([element, unit]));
+        var holder = HandBuiltModel.Class("Holder<>");
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        var integer = built.Type("Int32");
+        var values = new ConstructedType(array, [parameter, integer]);
+        _ = DeclarationFragments.Method(holder, "Values", values);
+        var seed = new TypeUse(new ConstructedType(holder, [integer]), HandBuiltModel.Node(), null);
+
+        var reached = new DeclarationClosings(new ClosingDependencies([]), built.Interner).Reach([seed]).ToList();
+
+        Assert.Contains(reached, use => use.Type is UnionType union && union.Constituents.Contains(integer));
+        Assert.DoesNotContain(built.Interner.UnionTypes, union => union.Constituents.Contains(parameter));
+    }
+
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]

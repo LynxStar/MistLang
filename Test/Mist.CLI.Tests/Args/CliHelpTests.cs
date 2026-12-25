@@ -10,7 +10,7 @@ namespace Mist.CLI.Tests.Args;
 [Trait("Tier", "1")]
 public sealed class CliHelpTests
 {
-    private static readonly string[] BookCommands = ["build", "run", "test", "restore", "inspect", "steering", "version"];
+    private static readonly string[] BookCommands = ["build", "run", "test", "clean", "restore", "inspect", "steering", "version"];
 
     [Fact]
     public void ListsExactlyTheBookCommands()
@@ -37,6 +37,7 @@ public sealed class CliHelpTests
     }
 
     [Theory]
+    [InlineData("--generators")]
     [InlineData("--backend")]
     [InlineData("--output")]
     [InlineData("--bin")]

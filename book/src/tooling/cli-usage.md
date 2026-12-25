@@ -23,6 +23,7 @@ Build options require a command or project folder. For example, `mist --quiet` a
 | `build` | Yes | — | Compiles the project and produces output artifacts. |
 | `run` | Yes | Runs the artifact with `dotnet` | Compiles, then executes the resulting binary. Executable projects only: a project with `output_type = "library"` is refused before compiling. |
 | `test` | Yes | Runs `dotnet test` on the emitted `.csproj` | Compiles, then runs the project's tests. Warns with `MIST0102` when it finds test-attributed methods but no test framework package. |
+| `clean` | No | — | Removes project output and binary directories. Use `mist clean --generators` to clear cached generators and runs instead. |
 | `restore` | No | — | Resolves `[packages]` and `[framework_references]` only, and always prints the resolver's detail and summary. It never lexes, type-checks or emits. |
 | `inspect <TypeName>` | No | — | Resolves the same assemblies a build would and prints a CLR type's projected and hidden members. It prints the same dependency diagnostics a build does to standard error, once each, and exits 1 without a report when one is an error. |
 | `steering` | No | — | Installs the bundled Mist agent references into the project's `.mist/agents/` directory and adds a Mist block pointing at them to `AGENTS.md`, and to an existing `CLAUDE.md` that does not import `AGENTS.md`. |
@@ -36,6 +37,7 @@ Build options require a command or project folder. For example, `mist --quiet` a
 
 | Flag | Short | Value | Default | Description |
 |------|-------|-------|---------|-------------|
+| `--generators` | — | — | off | Only for `clean`. Removes the `generators` directory under `MIST_CACHE_ROOT` or the default per-user Mist cache. Requires no project. |
 | `--backend` | — | `<id>` | `csharp` | Selects the code generation backend. Currently only `csharp` is available; another value fails compilation with `MIST0099`. |
 | `--output` | — | `<dir>` | `<project>/out` | Sets the directory where transpiled source files are written. |
 | `--bin` | — | `<dir>` | `<project>/bin` | Sets the directory where compiled binary artifacts are placed. |

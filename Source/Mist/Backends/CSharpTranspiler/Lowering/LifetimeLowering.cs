@@ -134,6 +134,7 @@ internal static partial class LifetimeLowering
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         constructed = [];
+        started = [];
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         apart = new Dictionary<Expression, List<Expression>>(ReferenceEqualityComparer.Instance);
@@ -273,6 +274,11 @@ internal static partial class LifetimeLowering
         if(!Active.HoldsOperand(value) && DeclareConstruction(value, writer) is { } state)
         {
             constructed![temp] = state;
+        }
+
+        if(Active.TaskOf(value) is { } task)
+        {
+            started![temp] = (task, EndedValues.OwesResult(value));
         }
 
         lent![value] = (temp, flag);
@@ -980,6 +986,7 @@ internal static partial class LifetimeLowering
             flags = null;
             lent = null;
             constructed = null;
+            started = null;
             lending = null;
             renewed = null;
             apart = null;

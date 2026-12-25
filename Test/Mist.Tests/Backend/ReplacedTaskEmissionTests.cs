@@ -78,6 +78,8 @@ public sealed class ReplacedTaskEmissionTests
     [InlineData("handed on", null)]
     [InlineData("handed on in a branch", null)]
     [InlineData("handed on, then replaced", HeldTask.Unread)]
+    [InlineData("passed to a call still running", HeldTask.Watched)]
+    [InlineData("passed to a call awaited in place", HeldTask.Read)]
     public void AReplacedTaskIsOwedByWhatMayHaveBecomeOfIt(string between, object? expected)
     {
         var declaration = Declare(held, Started("First"));
@@ -90,6 +92,8 @@ public sealed class ReplacedTaskEmissionTests
             "captured" => Run(f.Lambda(HandBuiltModel.Block(Run(Ref(held))))),
             "handed on in a lambda" => Run(f.Lambda(HandBuiltModel.Block(handing))),
             "handed on" => handing,
+            "passed to a call still running" => Run(Watching(Ref(held))),
+            "passed to a call awaited in place" => Run(DropOf(Watching(Ref(held)))),
             "handed on in a branch" => f.If(HandBuiltModel.Block(handing)),
             "handed on, then replaced" => HandBuiltModel.Block(handing, Run(Assign(held, Started("Third")))),
             _ => Run(f.Call(f.Risky)),
@@ -139,10 +143,31 @@ public sealed class ReplacedTaskEmissionTests
         return emitted;
     }
 
+    [Fact]
+    public void AReplacedTaskACallStillWatchesIsAwaitedWithoutItsFault()
+    {
+        var emitted = EmitSuspending(Declare(held, Started("First")), Run(Assign(held, Watching(Ref(held)))));
+
+        AssertInOrder(emitted, "MistTasks.Replacing", "(Watch(t), t, __e1, static ", "System.Threading.Tasks.Task.WhenAny(", "await t;", "WhenAll(__e1);");
+    }
+
+    private InvocationExpression Watching(Expression passed)
+    {
+        var method = new Method("Watch", f.Task, [new Parameter("p", passed.Type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [passed], f.Task, method, [passed.Type])
+        {
+            InAsyncContext = true,
+        };
+    }
+
     private InvocationExpression Started(string name, params Expression[] arguments)
     {
         var parameters = arguments.Select((argument, index) => new Parameter($"p{index}", argument.Type)).ToArray();
-        var method = new Method(name, f.Task, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var method = new Method(name, f.Task, [.. parameters], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = parameters.Length > 0 ? HandBuiltModel.Block(Return(Ref(parameters[0]))) : null,
+        };
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, f.Task, method,
             [.. arguments.Select(argument => argument.Type)])
         {

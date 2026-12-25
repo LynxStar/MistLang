@@ -594,7 +594,7 @@ internal static partial class DropInsertion
             {
                 ReturnStatement { Value: { } returned } => IsReference(returned, isTarget),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget)),
+                NewExpression creation => creation.Arguments.Where((argument, i) => IsReference(argument, isTarget) && !PassedTasks.Keeps(creation, i)).Any(),
                 _ => false,
             };
 
@@ -627,7 +627,7 @@ internal static partial class DropInsertion
 
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
-            if(!IsReference(invocation.Arguments[i], isTarget))
+            if(!IsReference(invocation.Arguments[i], isTarget) || PassedTasks.Keeps(invocation, i))
             {
                 continue;
             }

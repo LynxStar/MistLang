@@ -126,7 +126,8 @@ internal static partial class BodyEmitter
         writer.Append($", out {flag})");
     }
 
-    private static (string Receiver, string Capture, string Value, string Flag)? CaptureConstructionReceiver(Expression place, string storage)
+    private static (string Receiver, string Capture, string Value, string Flag)? CaptureConstructionReceiver(
+        Expression place, string storage, string? savedReceiver = null)
     {
         if(ConstructionField(place) is not { } field || IsStructField(field))
         {
@@ -140,7 +141,7 @@ internal static partial class BodyEmitter
         }
 
         var receiver = storage[..separator];
-        if(receiver is "this" or "base"
+        if(receiver is "this" or "base" || receiver == savedReceiver
             || (!receiver.Contains('(') && !ConstructionLowering.TracksInstance(field, TypeNameEmitter.Closed(place.Type))))
         {
             return null;
@@ -152,7 +153,7 @@ internal static partial class BodyEmitter
     }
 
     private static string? ConstructedLocation(
-        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedArray = null)
+        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedRoot = null)
     {
         if(ConstructionReferenceCall(place) is { Method.Modifiers.ReturnsReadonlyRef: false } call)
         {
@@ -166,12 +167,12 @@ internal static partial class BodyEmitter
 
         if(ReferenceEquals(place, savedIndex))
         {
-            return $"{ConstructionLowering.Runtime()}.Element({savedArray}.Array, {savedArray}.Index)";
+            return $"{ConstructionLowering.Runtime()}.Element({savedRoot}.Array, {savedRoot}.Index)";
         }
 
         if(place is MemberAccessExpression { Receiver: var owner } && owner is not ThisExpression
             && ConstructionField(place) is { Modifiers.IsReadonly: false } field && IsStructField(field)
-            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedArray) is { } enclosing)
+            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedRoot) is { } enclosing)
         {
             var ownerType = TypeNameEmitter.Emit(owner.Type);
             var fieldType = TypeNameEmitter.Emit(place.Type);
@@ -190,7 +191,7 @@ internal static partial class BodyEmitter
         }
 
         var runtime = ConstructionLowering.Runtime();
-        return CaptureConstructionReceiver(place, storage) is { } held
+        return CaptureConstructionReceiver(place, storage, savedRoot) is { } held
             ? $"({held.Receiver} is var {held.Capture} ? {runtime}.Locate(ref {held.Value}, ref {held.Flag}) : default)"
             : $"{runtime}.Locate(ref {storage}, ref {flag})";
     }

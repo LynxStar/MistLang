@@ -301,7 +301,7 @@ internal static class StaticHolderEmitter
             writer.WriteLine($"internal {typeName} {storage};");
         }
 
-        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && !TrackedPropertyEmitter.Replaces(property) && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             var accessors = new List<string>(2);
 
@@ -342,7 +342,7 @@ internal static class StaticHolderEmitter
 
             if(property.Setter is { } setter)
             {
-                if(tracked && setter.IsAuto)
+                if(setter.IsAuto && (tracked || TrackedPropertyEmitter.Replaces(property)))
                 {
                     var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, access.Setter);
                     TrackedPropertyEmitter.EmitSetter(header, property, storage ?? "field", writer);

@@ -1,10 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -12,6 +15,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static Expression? constructorTarget;
+
     private static void EmitSwap(SwapExpression swap, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var left = RenderLocation(swap.Left, diagnostics);
@@ -80,19 +86,66 @@ internal static partial class BodyEmitter
         var slot = RenderLocation(target, diagnostics);
         var value = new CSharpWriter();
         EmitEntering(assignment.Value, target.Type, value, diagnostics);
+        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
+        var take = Operands.Unwrapped(assignment.Value) is ReplaceExpression { IsTake: true };
+        var store = ReplacementStore(slot, value.ToString(), target.Type, flag, take);
+        writer.Append(test is null ? store : ExchangeLowering.Conditional(test, store, TypeNameEmitter.Emit(assignment.Type)));
+    }
+
+    internal static string ReplacementStore(string slot, string value, IMistType type, string? flag = null, bool take = false)
+    {
         var old = TemporaryName();
-        var release = DropInsertion.EndChain(old, target.Type, blocking: true);
-        var slotType = TypeNameEmitter.Closed(target.Type);
+        var release = DropInsertion.EndChain(old, type, blocking: true);
+        var slotType = TypeNameEmitter.Closed(type);
         if(TypeNameEmitter.IsReferenceKind(slotType) && !TaskResult.IsValueTask(slotType))
         {
             // Even a non-optional reference slot can initially hold CLR null before its first store.
             release = $"if ({old} is not null) {{ {release} }}";
         }
 
-        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
-        var take = Operands.Unwrapped(assignment.Value) is ReplaceExpression { IsTake: true };
-        var store = ExchangeLowering.Assign(slot, value.ToString(), TypeNameEmitter.Emit(target.Type), old, release, flag, take);
-        writer.Append(test is null ? store : ExchangeLowering.Conditional(test, store, TypeNameEmitter.Emit(assignment.Type)));
+        return ExchangeLowering.Assign(slot, value, TypeNameEmitter.Emit(type), old, release, flag, take);
+    }
+
+    private static bool EmitConstructorStorage(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var written = expression switch
+        {
+            AssignmentExpression assignment => assignment.Target,
+            CompoundAssignmentExpression compound => compound.Target,
+            _ => null,
+        };
+        if(written is not null && !ReferenceEquals(written, constructorTarget) && ReplacementLifetimes.ConstructorStorage(written) is not null)
+        {
+            var outer = constructorTarget;
+            constructorTarget = written;
+            EmitExpression(expression, writer, diagnostics);
+            constructorTarget = outer;
+            return true;
+        }
+
+        if(constructorTarget is null || !ReferenceEquals(expression, constructorTarget) || ReplacementLifetimes.ConstructorStorage(expression) is not { } property)
+        {
+            return false;
+        }
+
+        writer.Append(ConstructorSlot(expression, property, diagnostics));
+        return true;
+    }
+
+    private static string ConstructorSlot(Expression target, Property property, DiagnosticBag diagnostics)
+    {
+        if(AbsorbedStorage.Declared(property) is { } absorbed)
+        {
+            return absorbed;
+        }
+
+        var outer = constructorTarget;
+        constructorTarget = null;
+        var access = Render(target, diagnostics);
+        constructorTarget = outer;
+        var name = new[] { property.Name, BackingStorage.MemberName(property) }.Select(IdentifierSpelling.Of)
+            .First(name => access == name || access.EndsWith("." + name, StringComparison.Ordinal));
+        return access[..^name.Length] + BackingStorage.Slot(property);
     }
 
     private static string RenderLocation(Expression location, DiagnosticBag diagnostics)

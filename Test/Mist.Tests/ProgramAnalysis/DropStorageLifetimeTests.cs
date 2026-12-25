@@ -272,6 +272,31 @@ public sealed class DropStorageLifetimeTests
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(field));
     }
 
+    [Theory]
+    [InlineData("forward", true)]
+    [InlineData("conditional", true)]
+    [InlineData("refill", false)]
+    public void AWrittenLambdaParameterReplacesOnlyAValueItStillHolds(string path, bool replaces)
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+        var forward = Run(f.Call(TakeShared(), Ref(parameter)));
+        var assignment = Assign(parameter, Made(f.Shared));
+        var write = Run(assignment);
+        var body = path switch
+        {
+            "conditional" => HandBuiltModel.Block(write, f.If(HandBuiltModel.Block(forward))),
+            "refill" => HandBuiltModel.Block(forward, write),
+            _ => HandBuiltModel.Block(write, forward),
+        };
+        var type = f.Model.Interner.GetOrCreateFunctionType([parameter.Type], f.Void);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], null, body, false, type);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("action", type), lambda)));
+
+        Assert.Equal(replaces, plan.Replaces(assignment, out _));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
+    }
+
     private Method TakeShared()
     {
         return new Method("Take", f.Void, [new Parameter("value", f.Optional(f.Shared))], new MemberModifiers { IsStatic = true });

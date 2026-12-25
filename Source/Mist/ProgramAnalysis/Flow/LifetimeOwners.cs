@@ -210,6 +210,15 @@ internal sealed class LifetimeOwners
 
                     break;
 
+                case LambdaExpression lambda when(lambda.Body ?? (object?)lambda.Result) is { } body:
+                    foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.IsRelevant(parameter.Type) && WrittenIn(parameter, body)))
+                    {
+                        _ = owners.aliasable.Add(parameter);
+                        owners.homes[parameter] = body;
+                    }
+
+                    break;
+
                 case LocalFunctionStatement function:
                     foreach(var parameter in function.Function.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
                     {
@@ -238,6 +247,16 @@ internal sealed class LifetimeOwners
         return owners;
     }
 
+    private static bool WrittenIn(LocalVariable parameter, object body)
+    {
+        return PurityJudge.ScopeNodes(body).Any(node => ReferenceEquals(parameter, node switch
+        {
+            AssignmentExpression { Target: LocalReferenceExpression target } => target.Local,
+            ReplaceExpression { Slot: LocalReferenceExpression slot } => slot.Local,
+            _ => null,
+        }));
+    }
+
     public bool Owns(object owner)
     {
         return homes.ContainsKey(owner);
@@ -246,7 +265,7 @@ internal sealed class LifetimeOwners
     public object? AliasableAt(Expression operand)
     {
         return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter
-            : Operands.Unwrapped(operand) is LocalReferenceExpression { Local: var local } && tasks.ContainsKey(local) ? local
+            : Operands.Unwrapped(operand) is LocalReferenceExpression { Local: var local } && aliasable.Contains(local) ? local
             : StorageOf(operand) is { } slot && aliasable.Contains(slot) ? slot : null;
     }
 
@@ -302,7 +321,7 @@ internal sealed class LifetimeOwners
         return expression switch
         {
             _ when heldOperands.Contains(expression) => expression,
-            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
+            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !aliasable.Contains(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             ThisExpression => Receiver,

@@ -631,7 +631,7 @@ internal static partial class BodyEmitter
         var end = "null";
         if(LifetimeLowering.Active.Replaces(assignment, out var owner) || releasesClosedStatic)
         {
-            end = ConstructionRelease(closed, owner is Field ? LifetimeLowering.FlagOf(owner) : null);
+            end = ConstructionRelease(closed, owner is Field || (owner is LocalVariable && LifetimeLowering.Active.Follows(owner)) ? LifetimeLowering.FlagOf(owner) : null);
         }
         else if(staticField && closed is TypeParameter)
         {

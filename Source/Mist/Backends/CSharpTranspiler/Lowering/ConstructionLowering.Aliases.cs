@@ -53,7 +53,8 @@ internal static partial class ConstructionLowering
 
     public static bool MayHoldAlias(Expression target)
     {
-        return target is LocalReferenceExpression { Local.Parameter: { } parameter } && !Carries(parameter.Type) && TracksParameter(parameter);
+        return target is LocalReferenceExpression { Local: var local } && !Carries(local.Type)
+            && (local.Parameter is { } parameter ? TracksParameter(parameter) : PassesAliases(local.Type) && FlagOf(local) is not null);
     }
 
     /// <summary>
@@ -127,10 +128,12 @@ internal static partial class ConstructionLowering
         {
             SwitchExpression choice => choice.Arms.Aggregate(false, (any, arm) => RecordAlias(arm.Result, views) || any),
             CoalesceExpression coalesce => RecordAlias(coalesce.Left, views) | RecordAlias(coalesce.Right, views),
-            IndexExpression { Indexer: null or { Modifiers.IsIntrinsic: true } } or LocalReferenceExpression { Local.IsIterationVariable: true }
+            IndexExpression { Indexer: null or { Modifiers.IsIntrinsic: true } or { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient } }
+                or LocalReferenceExpression { Local.IsIterationVariable: true }
                 => PassesAliases(bare.Type) && !HoldsPayload(bare.Type) && aliasReads!.TryAdd(bare, null),
             LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } => PassesAliases(parameter.Type),
-            ReplaceExpression { Slot: LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } } => PassesAliases(parameter.Type),
+            ReplaceExpression { Slot: LocalReferenceExpression { Local: var local } } =>
+                (local.Parameter is { Modifier.IsRef: false } || ReferenceEquals(views.GetValueOrDefault(local), local)) && PassesAliases(local.Type),
             LocalReferenceExpression { Local: var local } when views.TryGetValue(local, out var source) =>
                 (source is null || PassesAliases(source.Type)) && aliasReads!.TryAdd(bare, source),
             _ => ReadsSlot(bare) && aliasReads!.TryAdd(bare, null),

@@ -174,18 +174,62 @@ public sealed class SlotHandoffEmissionTests
         var binding = f.Local("held", f.Shared);
         var forward = Run(f.Call(Take(), Ref(pattern ? binding : parameter)));
         Statement body = pattern ? new IfStatement(f.Is(Ref(parameter), binding), HandBuiltModel.Block(forward), null, conditionBinds: true) : forward;
+        var emitted = EmitLambda(parameter, body);
+
+        Assert.Matches(@"var (?<state>\S+) = \S+\.HasArgument\(0, item\);[\s\S]*Take\(.*\.Argument\(0, .*Read<.*>\(.*?, \k<state>\)", emitted);
+    }
+
+    [Fact]
+    public void AssigningALambdaParameterForwardsTheNewState()
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+        var emitted = EmitLambda(parameter, Run(Assign(parameter, Made(f.Shared))), Run(f.Call(Take(), Ref(parameter))));
+
+        Assert.Matches(@"Assign\(.*Locate\(ref item, ref (?<state>\w+)\), .*Read<.*>\(new .*Shared\(\), true\)[\s\S]*Take\(.*Read<.*>\(MistOwnership.Handed\(item, ref (?<held>\w+)\), \k<state>\)[\s\S]*finally[\s\S]*if \(\k<held>\)", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplacingALambdaParameterForwardsTheDisplacedStateAndGuardsTheReplacement(bool refill)
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+        var replace = refill ? new ReplaceExpression(HandBuiltModel.Node(), Ref(parameter), Made(f.Shared), parameter.Type) : Emptied(Ref(parameter));
+        var emitted = EmitLambda(parameter, Run(f.Call(Take(), replace)));
+
+        Assert.Matches(@"Take\(.*\.Argument\(0, .*MistConstruction\.Replace\(.*Locate\(ref item, ref (?<state>\w+)\)\)[\s\S]*finally[\s\S]*if \(\k<state>\) \{ item\?\.Drop\(\);", emitted);
+        Assert.DoesNotMatch(@"Replace\(.*Locate\(ref item, ref \w+\)\)\.Value", emitted);
+    }
+
+    [Fact]
+    public void AnExpressionLambdaReleasesTheReplacementAfterAnExplicitHandoff()
+    {
+        var type = f.Optional(f.Shared);
+        var parameter = f.Local("item", type);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(parameter), Made(f.Shared), type);
+        var emitted = EmitLambda(parameter, Emptied(Slot(false, type)()), f.Call(Take(), replace), null);
+
+        Assert.Matches(@"Take\(.*Replace[\s\S]*finally[\s\S]*item\?\.Drop\(\);", emitted);
+    }
+
+    private string EmitLambda(LocalVariable parameter, params Statement[] body)
+    {
+        return EmitLambda(parameter, Slot(false, parameter.Type)(), null, HandBuiltModel.Block(body));
+    }
+
+    private string EmitLambda(LocalVariable parameter, Expression argument, Expression? result, Block? body)
+    {
+        var type = parameter.Type;
         var function = new FunctionType([type], f.Void);
         var action = f.Local("action", function);
-        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], null, HandBuiltModel.Block(body), false, function);
-        var invoke = new InvocationExpression(HandBuiltModel.Node(), Ref(action), [Slot(false, type)()], f.Void, null, [type]);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], result, body, false, function);
+        var invoke = new InvocationExpression(HandBuiltModel.Node(), Ref(action), [argument], f.Void, null, [type]);
         var caller = Hosted(Declare(action, lambda), Run(invoke));
         f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
         using var construction = ConstructionLowering.Enter();
         ConstructionLowering.DiscoverCalls(f.Model.Model);
 
-        var emitted = EmittedMethod(caller);
-
-        Assert.Matches(@"var (?<state>\S+) = \S+\.HasArgument\(0, item\);[\s\S]*Take\(.*\.Argument\(0, .*Read<.*>\(.*?, \k<state>\)", emitted);
+        return EmittedMethod(caller);
     }
 
     [Fact]
@@ -225,6 +269,28 @@ public sealed class SlotHandoffEmissionTests
         var emitted = EmittedMethod(caller);
 
         Assert.Matches(@"items\.Add\(MistConstruction\.PassToClr\(MistConstruction\.Read<.*>\(box\.Kept, false\)\)\.Value\)", emitted);
+    }
+
+    [Fact]
+    public void AnAmbientIndexerReadsTheStateRecordedByTheCollectionCall()
+    {
+        var type = f.Optional(f.Shared);
+        var collection = new ClassType("Collection", "Native", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var items = f.Local("items", collection);
+        var add = new Method("Add", f.Void, [new Parameter("item", type)], default) { DeclaringType = collection };
+        var element = new IndexExpression(HandBuiltModel.Node(), Ref(items), HandBuiltModel.Literal(f.Int32, 0), type)
+        {
+            Indexer = new Indexer(type, [new Parameter("index", f.Int32)], default) { DeclaringType = collection },
+        };
+        var caller = Hosted(Run(Invoke(Ref(items), add, Slot(false, type)(), type)), Run(f.Call(Take(), element)));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Matches(@"items\.Add\(.*PassToClr\(.*Read<.*>\(box\.Kept, false\)", emitted);
+        Assert.Matches(@"Take\(.*\.Argument\(0, MistConstruction.ReadFromClr<.*>\(items\[0\]\)", emitted);
     }
 
     [Theory]

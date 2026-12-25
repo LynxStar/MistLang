@@ -16,7 +16,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// A guarded local's flag changes inside the expression, for the reason <see cref="LifetimePlan"/> gives.
 /// </summary>
-internal static class LifetimeLowering
+internal static partial class LifetimeLowering
 {
     [ThreadStatic]
     private static LifetimePlan? active;
@@ -133,6 +133,7 @@ internal static class LifetimeLowering
         active = plan;
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
+        constructed = [];
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         apart = new Dictionary<Expression, List<Expression>>(ReferenceEqualityComparer.Instance);
@@ -167,6 +168,11 @@ internal static class LifetimeLowering
             unheld.AddRange(owed);
         }
 
+        if(statement is ForStatement { Iterator: { } step } && FreshReceivers.Within(step).ToList() is { Count: > 0 } stepped)
+        {
+            apart![step] = [.. stepped, .. (OwedApart(step) ?? []).Except(stepped)];
+        }
+
         var held = once.Where(value => !unheld.Contains(value))
             .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
@@ -198,7 +204,7 @@ internal static class LifetimeLowering
 
     public static bool Lends(Expression root)
     {
-        return LentValues.Within(root).Count > 0 || LentValues.HeldWithin([root]).Any(Active.HoldsOperand);
+        return LentValues.Within(root).Count > 0 || LentValues.HeldWithin([root]).Any(Active.HoldsOperand) || FreshReceivers.Within(root).Any();
     }
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
@@ -217,7 +223,7 @@ internal static class LifetimeLowering
         }
 
         var switchOwners = SwitchFieldOwners(root);
-        return [.. LentValues.Within(root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
+        return [.. HoldFresh(FreshReceivers.Within(root), writer), .. LentValues.Within(root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
     }
@@ -264,13 +270,23 @@ internal static class LifetimeLowering
         var flag = BodyEmitter.TemporaryName();
         writer.WriteLine($"{TypeNameEmitter.EmitInferable(value.Type)} {temp} = default!;");
         writer.WriteLine($"var {flag} = false;");
+        if(!Active.HoldsOperand(value) && DeclareConstruction(value, writer) is { } state)
+        {
+            constructed![temp] = state;
+        }
+
         lent![value] = (temp, flag);
         flags![value] = flag;
         return (temp, flag, value.Type);
     }
 
-    public static void AdoptLent(Expression value, string temp, string flag)
+    public static void AdoptLent(Expression value, string temp, string flag, string? construction = null)
     {
+        if(construction is not null)
+        {
+            constructed![temp] = construction;
+        }
+
         used = true;
         lent![value] = (temp, flag);
         flags![value] = flag;
@@ -963,6 +979,7 @@ internal static class LifetimeLowering
             active = null;
             flags = null;
             lent = null;
+            constructed = null;
             lending = null;
             renewed = null;
             apart = null;

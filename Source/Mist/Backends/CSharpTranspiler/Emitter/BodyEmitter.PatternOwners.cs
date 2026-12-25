@@ -132,17 +132,17 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            EmitPatternRound(loop, loop.Condition, () => EmitBlock(loop.Body, writer, diagnostics), writer, diagnostics);
+            EmitPatternRound(loop, loop.Condition, loop.Body, () => EmitBlock(loop.Body, writer, diagnostics), writer, diagnostics);
         }
     }
 
-    internal static void EmitPatternRound(object loop, Expression condition, Action body, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitPatternRound(object loop, Expression condition, Block loopBody, Action body, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitWithPatternOwners(LifetimeLowering.Active.Bound(loop), () =>
+        EmitRound(condition, loopBody, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(loop), () =>
         {
             GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
             body();
-        }, writer);
+        }, writer), writer);
     }
 
     private static void EmitWithPatternOwners(IReadOnlyList<PatternLifetime> owners, Action body, CSharpWriter writer)

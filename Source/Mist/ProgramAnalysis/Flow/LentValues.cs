@@ -95,8 +95,9 @@ internal static class LentValues
 
     private static bool IsHeldTemporary(Expression value)
     {
-        return PatternBindings.Temporary(value)
-            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null);
+        return (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(value.Type))
+            || (PatternBindings.Temporary(value)
+                && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null));
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)

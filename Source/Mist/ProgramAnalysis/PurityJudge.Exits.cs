@@ -190,6 +190,14 @@ internal static partial class PurityJudge
             }
         }
 
+        foreach(var receiver in nodes.SelectMany(FreshReceivers.At).Concat(chain is null ? [] : FreshReceivers.Within(chain)).Where(lent.Add))
+        {
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            {
+                yield return new ExitDrop("fresh receiver", drop, receiver.Node, isAwait);
+            }
+        }
+
         HashSet<Expression>? exposed = null;
         var offsets = new ProvenOffsets(start);
         foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)

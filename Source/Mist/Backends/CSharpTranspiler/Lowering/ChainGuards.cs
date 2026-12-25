@@ -199,7 +199,7 @@ internal sealed partial class ChainGuards : IDisposable
     private static bool Holds(Constructor constructor, Func<IMistType, bool> counts)
     {
         var held = ChainLifetimes.Of(constructor)?.AtBody;
-        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Any(found => counts(found.Value.Type)))
+        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Select(found => found.Value).Concat(FreshReceivers.Within(call)).Any(value => counts(value.Type)))
             || constructor.ParametersList.Exists(parameter => counts(parameter.Type) && (LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
                 ? LifetimeOwners.AutomaticallyDrops(parameter) && held?.GetValueOrDefault(parameter, Holding.Owned) != Holding.Unowned
                 : DropInsertion.ReleasedAheadOf(constructor, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter))));

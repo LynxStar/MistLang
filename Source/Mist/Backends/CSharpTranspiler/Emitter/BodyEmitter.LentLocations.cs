@@ -714,16 +714,16 @@ internal static partial class BodyEmitter
 
         LifetimeLowering.RequireRuntime();
         writer.Append($"{TypeNames.Of("MistOwnership")}.Lent(ref {temp}, ");
-        EmitLentValue(value, writer, diagnostics, rendered);
+        EmitLentValue(value, temp, writer, diagnostics, rendered);
         writer.Append($", ref {flag})");
         return true;
     }
 
-    private static void EmitLentValue(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
+    private static void EmitLentValue(Expression value, string temp, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
     {
         if(rendered is null)
         {
-            EmitMarked(value, writer, diagnostics);
+            EmitHeldValue(value, temp, writer, diagnostics);
         }
         else
         {

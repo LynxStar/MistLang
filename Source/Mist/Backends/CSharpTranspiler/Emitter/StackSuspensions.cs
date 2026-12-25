@@ -253,6 +253,11 @@ internal static class StackSuspensions
                     record(declaration.Local, declaration.Local.DeclarationNode ?? declaration.Initializer?.Node ?? block.Node,
                         $"'{declaration.Local.Name}'", "its scope releases it after the await");
                 }
+
+                foreach(var receiver in block.Statements.SelectMany(FreshReceivers.In).Where(receiver => state.Lost.Contains(receiver)))
+                {
+                    record(receiver, receiver.Node, $"this '{TypeDisplay.Mist(receiver.Type)}'", "its scope releases it after the await");
+                }
             }
         });
 

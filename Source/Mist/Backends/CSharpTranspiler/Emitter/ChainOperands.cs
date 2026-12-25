@@ -56,6 +56,50 @@ internal static class ChainOperands
         return captured;
     }
 
+    /// <summary>
+    /// The fresh relevant receivers an argument uses, which end with the constructor's own scope and not as its body begins.
+    /// </summary>
+    public static List<Captured> Receivers(Expression argument, Constructor constructor)
+    {
+        var index = constructor.ChainArgumentsList.FindIndex(passed => BodyWalker.DescendantsAndSelf(passed).Contains(argument, ReferenceEqualityComparer.Instance));
+        return [.. FreshReceivers.Within(argument)
+            .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName()) { IsScoped = true })];
+    }
+
+    public static List<Captured> DeclareReceivers(Constructor constructor, CSharpWriter writer)
+    {
+        var receivers = ChainCalls.Of(constructor) is null ? [] : constructor.ChainArgumentsList.SelectMany(argument => Receivers(argument, constructor)).ToList();
+        for(var i = 0; i < receivers.Count; i++)
+        {
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(receivers[i].Value.Type)} {receivers[i].Name} = default!;");
+            writer.WriteLine($"var {receivers[i].Flag} = false;");
+            receivers[i] = receivers[i] with { Construction = LifetimeLowering.DeclareConstruction(receivers[i].Value, writer) };
+        }
+
+        return receivers;
+    }
+
+    public static void EmitScoped(IReadOnlyList<Captured> receivers, CSharpWriter writer, Action emit)
+    {
+        if(receivers.Count == 0)
+        {
+            emit();
+            return;
+        }
+
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            EmitScoped([.. receivers.Skip(1)], writer, emit);
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            EmitEnds([receivers[0]], [], writer);
+        }
+    }
+
     public static List<Captured> EndedBy(Expression argument, Constructor constructor, List<Captured> captured)
     {
         var index = constructor.ChainArgumentsList.IndexOf(argument);
@@ -248,7 +292,7 @@ internal static class ChainOperands
 
     private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
-        return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, null)))
+        return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, operand.Construction)))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)
@@ -277,5 +321,10 @@ internal static class ChainOperands
 
     internal sealed record Located(Parameter Parameter, int Index);
 
-    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null);
+    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null)
+    {
+        public bool IsScoped { get; init; }
+
+        public string? Construction { get; init; }
+    }
 }

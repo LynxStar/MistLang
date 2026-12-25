@@ -430,7 +430,10 @@ internal static partial class BodyEmitter
         try
         {
             using var emitting = Emitting(lift.Operand);
-            EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            if(!EmitScopedLift(lift, constructs: true, writer, diagnostics))
+            {
+                EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            }
         }
         finally
         {

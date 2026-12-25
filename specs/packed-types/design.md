@@ -408,8 +408,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     closing: it is the pack's first element, or `bool` when the pack is empty. `Item1` keeps the spread `Ts...` as
     its type there, and reads and assignments carry the value between it and the first element of the same pack.
     An exchange has to name the location, so `:=:`, `=:` and `:=` refuse `Item1` and every element after the pack with
-    `MIST0516`, as an operand and on the path to one. The value that `=:` stores is only read, so it can be such an
-    element. Through the tuple, `a.Item.Item1 :=: b.Item.Item1` swaps two references without writing their type and is
+    `MIST0516`, as an operand and on the path to one. The value that `=:` stores can read `a.Item1`. A projection
+    such as `a.Item2` always names the second slot. If the declared `bool` lands elsewhere, using that projection
+    as the `bool` in a replacement is `MIST0516` in that closing. An existing slot can still be read directly
+    into an `object`, which accepts any element.
+    Through the tuple, `a.Item.Item2` names the declared `bool`. Its position follows the expanded pack, even
+    when that pack is empty. Reads, writes and packed exchange slots all count the expanded prefix.
+    Only a position naming the spread itself can be missing. `a.Item.Item1 :=: b.Item.Item1` swaps two references without writing their type and is
     admitted in ordinary storage. In packed storage, and for `=:` and `:=`, it is `MIST0516` too.
     C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
     it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,

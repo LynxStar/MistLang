@@ -182,7 +182,19 @@ internal static partial class BodyEmitter
                 member = spread;
             }
 
-            path.Insert(0, at is BackingFieldReferenceExpression backing ? BackingStorage.Slot(backing.Property) : member switch { ProgramModel.Model.Members.Field field => field.Name, ProgramModel.Model.Members.Property property => property.Name, _ => "" });
+            path.Insert(0, at switch
+            {
+                BackingFieldReferenceExpression backing => BackingStorage.Slot(backing.Property),
+                MemberAccessExpression { Receiver.Type: TupleType tuple } positionAccess when tuple.ElementTypes.Any(type => type is SpreadType)
+                    => TupleMemberNames.For(positionAccess),
+                _ => member switch
+                {
+                    ProgramModel.Model.Members.Field field => field.Name,
+                    ProgramModel.Model.Members.Property property => property.Name,
+                    _ => "",
+                },
+            });
+
             if(ReferenceEquals(at, root))
             {
                 break;

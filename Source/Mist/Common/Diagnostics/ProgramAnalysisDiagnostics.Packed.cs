@@ -11,4 +11,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("reason", SlotKind.Text)]);
+
+    public static readonly MistDiagnostic LegacyFlagsSyntax = new(
+        DiagnosticNumber.Mint("MIST0731"),
+        Title: "Replaced flags syntax",
+        Template: "{reason}.",
+        Description: "Flags values use bitwise operators and member patterns rather than brackets or array literals.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
 }

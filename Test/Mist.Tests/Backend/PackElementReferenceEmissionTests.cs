@@ -123,18 +123,41 @@ public sealed class PackElementReferenceEmissionTests
     [InlineData(3, true)]
     public void AReplacementNeedsTheDeclaredElementAtTheProjectedPosition(int width, bool refused)
     {
+        var (packParameter, access) = TrailingProjection();
+        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        _ = BodyEmitter.Render(Exchange("replace", target, access), diagnostics);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void AReadInsideALargerValueIsNotASideOfTheReplacement(int width)
+    {
+        var (packParameter, access) = TrailingProjection();
+        var text = HandBuiltModel.Class("Text");
+        var value = new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(access)], text);
+        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", text));
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        MissingPackElements.Refuse(Exchange("replace", target, value), diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private (TypeParameter Pack, MemberAccessExpression Access) TrailingProjection()
+    {
         var (open, element) = OpenPack();
         var packParameter = new TypeParameter("Us", 0, bag.Scope, bag) { PackKind = TypePackKind.Unbracketed };
         var arguments = new TypePackValue([new SpreadType(packParameter), number]);
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", new ConstructedType(open, [new LiftedType(number, arguments)])));
         var projected = new Field("Item2", number, default, default) { StorageSource = element.StorageSource, StorageElementIndex = 1 };
-        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
-        var diagnostics = new DiagnosticBag();
-
-        using var closing = Monomorph.For([packParameter], [width])!.Enter();
-        _ = BodyEmitter.Render(Exchange("replace", target, Access(receiver, projected)), diagnostics);
-
-        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
+        return (packParameter, Access(receiver, projected));
     }
 
     [Theory]

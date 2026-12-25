@@ -47,7 +47,7 @@ internal static partial class DefaultWitnesses
     {
         var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
-            .SelectMany(ConstrainedElements));
+            .Where(parameter => !parameter.IsPack || !UnionSpecialization.Specializes(declaration)).SelectMany(ConstrainedElements));
     }
 
     private static bool Encloses(MistType? owner, MemberType declaration)

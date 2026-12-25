@@ -20,7 +20,7 @@ internal static class MissingPackElements
     {
         if(expression is ReplaceExpression { IsTake: false } replace)
         {
-            foreach(var access in BodyWalker.DescendantsAndSelf(replace.Value).OfType<MemberAccessExpression>())
+            for(var access = Operands.Unwrapped(replace.Value) as MemberAccessExpression; access is not null; access = access.Receiver as MemberAccessExpression)
             {
                 if(Displaced(access, replace))
                 {

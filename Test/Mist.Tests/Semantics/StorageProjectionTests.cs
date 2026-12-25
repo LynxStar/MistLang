@@ -1,9 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -14,6 +16,24 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class StorageProjectionTests
 {
+    [Theory]
+    [InlineData("Item1")]
+    [InlineData("Slot1")]
+    public void ABareOpenProjectionUsesTheConstructedInstance(string name)
+    {
+        var (bundle, pack, _) = Bundle();
+        _ = PropertyPack(bundle, pack);
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), NullAmbientTypeProvider.Instance);
+        var body = new BindingContext(new BodyScope(new MethodScope(bundle.Scope)), null);
+
+        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier(name), body, context);
+
+        var access = Assert.IsType<MemberAccessExpression>(bound);
+        _ = Assert.IsType<ThisExpression>(access.Receiver);
+        Assert.Same(pack.ElementAt(0), access.Type);
+    }
+
     [Theory]
     [InlineData("Item1", 0, "Int32")]
     [InlineData("Item2", 1, "String")]

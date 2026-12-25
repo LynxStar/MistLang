@@ -53,6 +53,11 @@ internal static class TypeBaseList
             bases.Add(SlotAnchors.ViewDeclared(type));
         }
 
+        if(DropInsertion.DispatchesStoredDrop(type))
+        {
+            bases.Add($"{StoredLists.RuntimeType()}.IEnds");
+        }
+
         return bases.Count > 0 ? $" : {string.Join(", ", bases.Distinct(StringComparer.Ordinal))}" : "";
     }
 }

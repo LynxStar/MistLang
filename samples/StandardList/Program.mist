@@ -37,6 +37,8 @@ public class Program
         Console.WriteLine("optional"); Optional();
         Console.WriteLine("field"); Fielded();
         Throwing();
+        DerivedCleanup();
+        RecursiveList();
     }
 
     private static void Stored()
@@ -225,6 +227,40 @@ public class Program
     private static int ClearThrowing() { var xs = Faults(); xs.Clear(); return 0; }
     private static int RemoveThrowing() { var xs = Faults(); xs.RemoveAt(1); return 0; }
     private static int EndThrowing() { var xs = Faults(); return xs.Count; }
+
+    private static void DerivedCleanup()
+    {
+        Console.WriteLine("derived cleanup");
+        var xs = new RelevantShelf();
+        xs.Add(new Rel(110));
+        xs.Trim();
+        xs.Add(new Rel(111));
+        if (xs.Count > 0) { xs[0] = new Rel(112); }
+        System.Action clear = xs.Clear;
+        clear();
+        xs.Add(new Rel(113));
+        ClearShelf<RelevantShelf>(xs);
+        xs.Add(new Rel(114));
+        Console.WriteLine($" derived end {Failed(EndDerived)}");
+    }
+
+    private static void ClearShelf<L>(L xs) where L : List<Rel> { xs.Clear(); }
+
+    private static owned List<Faulty> AsBase()
+    {
+        var xs = new FaultyShelf();
+        xs.Add(new Faulty(2));
+        xs.Add(new Faulty(3));
+        return xs;
+    }
+
+    private static int EndDerived() { var xs = AsBase(); return xs.Count; }
+
+    private static void RecursiveList()
+    {
+        var tree = new Branch();
+        tree.Add(new Leaf());
+    }
 }
 
 public linear class Holder
@@ -237,4 +273,24 @@ public linear class Holder
 public class Queue : List<int>
 {
     public int Newest() { var held = this.ToArray(); if (held.Length > 0) { return held[^1]; } return 0; }
+}
+
+public relevant class RelevantShelf : List<Rel>
+{
+    public RelevantShelf() : base() { }
+    public void Trim() { RemoveAt(0); }
+}
+
+public linear class FaultyShelf : List<Faulty>
+{
+    private Lin marker;
+    public FaultyShelf() : base() { this.marker = new Lin(115); }
+}
+
+public relevant class Branch : List<Branch> { public Branch() : base() { } }
+
+public relevant class Leaf : Branch
+{
+    public Leaf() : base() { }
+    public void Drop() { Console.WriteLine("  drop leaf"); }
 }

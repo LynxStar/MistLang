@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -45,7 +46,7 @@ public sealed class StoredListDecisionTests
     [InlineData("Insert")]
     public void AMemberThatEndsAnElementTakesTheReleaseAListOfLinearElementsOwes(string member)
     {
-        Assert.Equal("static __e1 => { __e1.Drop(); }", StoredLists.Ending(Member(source, member), Of(source, f.Token)));
+        Assert.Equal("static __e1 => { __e1.Drop(); }", StoredLists.Ending(Member(source, member), Of(source, f.Token))?.Release);
     }
 
     [Theory]
@@ -76,10 +77,50 @@ public sealed class StoredListDecisionTests
     }
 
     [Fact]
-    public void AListThatEndsReleasesEveryElementThroughTheStepArraysUse()
+    public void AListThatEndsSuppliesItsElementReleaseToTheListCleanup()
     {
-        Assert.Equal("MistOwnership.EndedEach(xs.ToArray(), __e1 => { __e1.Drop(); })", DropInsertion.ScopeExitChain("xs", Of(source, f.Token)));
+        Assert.Equal("MistList.End(xs, __e1 => { __e1.Drop(); })", DropInsertion.ScopeExitChain("xs", Of(source, f.Token)));
         Assert.Null(DropInsertion.ExitAction(Of(Projection(OwnershipKind.Borrowed, false), f.Token)));
+    }
+
+    [Theory]
+    [InlineData(false, OwnershipKind.Owned, true)]
+    [InlineData(true, OwnershipKind.Owned, true)]
+    [InlineData(false, OwnershipKind.Borrowed, false)]
+    [InlineData(true, OwnershipKind.Borrowed, false)]
+    public void InheritanceAndConstraintsKeepTheClosedBaseProjection(bool constrained, OwnershipKind mode, bool releases)
+    {
+        var list = Projection(mode, undisciplined: false);
+        var shelf = new ClassType("Shelf<>", "Probe", null, null, null);
+        shelf.BaseType = Of(list, Slot(shelf));
+        var derived = Of(shelf, f.Token);
+        var parameter = new TypeParameter("L", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(derived));
+        var receiver = constrained ? (IMistType)parameter : derived;
+
+        Assert.Equal(releases ? f.Token : null, StoredLists.OwnedElement(receiver));
+        Assert.Equal(releases, StoredLists.Ending(Member(list, "Clear"), receiver) is not null);
+    }
+
+    [Fact]
+    public void AParameterConstrainedDirectlyToAListReleasesItsElements()
+    {
+        var parameter = new TypeParameter("L", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(Of(source, f.Token)));
+
+        Assert.Equal("static __e1 => { __e1.Drop(); }", StoredLists.Ending(Member(source, "RemoveAt"), parameter)?.Release);
+    }
+
+    [Fact]
+    public void AListSubclassHoldingItsOwnTypeHasADropEntryPoint()
+    {
+        var branch = new ClassType("Branch", "Probe", null, null, null)
+        {
+            Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant },
+        };
+        branch.BaseType = Of(Projection(OwnershipKind.Unrestricted, undisciplined: false), branch);
+
+        Assert.True(DropInsertion.SynthesizesDrop(branch));
     }
 
     [Theory]

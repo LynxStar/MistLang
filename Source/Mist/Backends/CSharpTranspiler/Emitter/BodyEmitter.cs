@@ -1249,7 +1249,7 @@ internal static partial class BodyEmitter
                     writer.Append(IntrinsicCalls.Rewrite(
                         respelled.Method!,
                         access is null ? null : RenderAt(access.Receiver, PostfixPrecedence, diagnostics),
-                        access?.Receiver.Type,
+                        StoredLists.IsMember(respelled.Method) ? StoredLists.Receiver(access?.Receiver) : access?.Receiver.Type,
                         [.. respelled.Arguments.Select(argument => RenderAt(argument, PostfixPrecedence, diagnostics))],
                         access is { IsConditional: true }));
                     break;
@@ -2040,9 +2040,17 @@ internal static partial class BodyEmitter
         }
 
         var constrained = construction is not null && EmitConstrainedConstructionCallee(invocation, writer, diagnostics);
+        var access = invocation.Receiver as MemberAccessExpression;
+        var ending = StoredLists.Ending(invocation.Method, StoredLists.Receiver(access?.Receiver));
         if(constrained)
         {
             writer.Append(", ");
+        }
+        else if(ending is { } stored)
+        {
+            var conditional = access is { IsConditional: true };
+            EmitListReceiver(stored.Storage, access?.Receiver, conditional, writer, diagnostics);
+            writer.Append($"{(conditional ? "?." : ".")}{invocation.Method!.Name}");
         }
         else if(invocation.Receiver is MemberAccessExpression copied
             && CopiedStaticReceiver(invocation.Method, copied.Receiver) is { } copiedReceiver)
@@ -2150,9 +2158,9 @@ internal static partial class BodyEmitter
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null || constrained);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
             relay: relay, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
-        if(StoredLists.Ending(invocation.Method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type) is { } ending)
+        if(ending is { Release: var release })
         {
-            writer.Append(invocation.Arguments.Count == 0 ? ending : $", {ending}");
+            writer.Append(invocation.Arguments.Count == 0 ? release : $", {release}");
         }
 
         writer.Append(capturesResult ? "))" : ")");

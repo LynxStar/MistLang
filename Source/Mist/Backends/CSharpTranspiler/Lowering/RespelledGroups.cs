@@ -40,7 +40,7 @@ internal static class RespelledGroups
             || (reference.Receiver is { } extended && (ConvertedReceivers.Of(reference.Method, extended.Type) is not null || TakesValue(reference.Method)))
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
-            || StoredLists.Ending(reference.Method, reference.Receiver?.Type) is not null
+            || StoredLists.Ending(reference.Method, StoredLists.Receiver(reference.Receiver)) is not null
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
     }
 
@@ -160,9 +160,11 @@ internal static class RespelledGroups
             target = null;
         }
 
-        if(StoredLists.Ending(method, receiverType) is { } ending)
+        var storedReceiver = receiverType ?? StoredLists.Receiver(reference.Receiver);
+        var ending = StoredLists.Ending(method, storedReceiver);
+        if(ending is { Release: var release })
         {
-            callArguments = callArguments.Append(ending);
+            callArguments = callArguments.Append(release);
         }
 
         var carrier = ExtensionCalls.Carrier(method);
@@ -195,8 +197,13 @@ internal static class RespelledGroups
             }
         }
 
+        if(ending is { Storage: var storage })
+        {
+            target = $"(({TypeNameEmitter.Emit(storage)}){target})";
+        }
+
         var call = IntrinsicCalls.Respells(method)
-            ? IntrinsicCalls.Rewrite(method, captured, receiverType, arguments)
+            ? IntrinsicCalls.Rewrite(method, captured, StoredLists.IsMember(method) ? storedReceiver : receiverType, arguments)
             : carrier is null && InvariantCulture.FormatsItself(method) && receiverType is not null && !InvariantCulture.Fixes(receiverType)
                 ? InvariantCulture.ObjectText(captured ?? ReceiverSpelling.This, receiverType)
                 : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference, throughClosing)}({string.Join(", ", callArguments)})";

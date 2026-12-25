@@ -2,7 +2,9 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -28,9 +30,16 @@ internal static class StoredLists
         Used = false;
     }
 
+    public static string RuntimeType()
+    {
+        Used = true;
+        LifetimeLowering.RequireRuntime();
+        return TypeNames.Of(Runtime);
+    }
+
     public static bool Is(IMistType type)
     {
-        return Definition(type) is { IsTargetStored: true };
+        return Storage(type) is not null;
     }
 
     public static bool IsMember(Method? method)
@@ -40,29 +49,37 @@ internal static class StoredLists
 
     public static IMistType? OwnedElement(IMistType type)
     {
-        return Definition(type) is { IsTargetStored: true, IsOrdinaryProjection: false, ProjectionMode: OwnershipKind.Owned or OwnershipKind.Unrestricted }
-            ? ClassType.DisciplineArgument(Present(type)) : null;
+        return Storage(type) is { } list && SlotLift.Definition(list) is ClassType
+        { IsOrdinaryProjection: false, ProjectionMode: OwnershipKind.Owned or OwnershipKind.Unrestricted }
+                ? ClassType.DisciplineArgument(list) : null;
     }
 
-    public static string? Ending(Method? method, IMistType? receiver)
+    public static IMistType? Receiver(Expression? receiver)
     {
-        if(receiver is null || !IsMember(method) || method is not { Name: "RemoveAt" or "Clear" or "Remove" or "Insert" })
+        return receiver is null or ThisExpression ? BodyEmitter.ImplicitReceiver ?? receiver?.Type : receiver.Type;
+    }
+
+    public static (IMistType Storage, string Release)? Ending(Method? method, IMistType? receiver)
+    {
+        if(receiver is null || !IsMember(method) || method is not { Name: "RemoveAt" or "Clear" or "Remove" or "Insert" }
+            || Storage(receiver) is not { } list)
         {
             return null;
         }
 
-        return method.Name == "Insert" && Definition(receiver) is { ProjectionMode: OwnershipKind.Unrestricted } ? null : Release(receiver);
+        return (method.Name != "Insert" || SlotLift.Definition(list) is not ClassType { ProjectionMode: OwnershipKind.Unrestricted })
+            && Release(list) is { } release ? (list, release) : null;
     }
 
     public static string? Store(IndexExpression target, string position, string value)
     {
-        return target.Indexer is not null && Release(target.Receiver.Type) is { } release
+        return target.Indexer?.DeclaringType is ConcreteType { IsTargetStored: true } && Release(Receiver(target.Receiver)!) is { } release
             ? $".Set({position}, {value}, {release})" : null;
     }
 
     private static string? Release(IMistType list)
     {
-        if(OwnedElement(list) is not { } element || !EndedValues.Owes(element))
+        if(OwnedElement(list) is not { } element || (!EndedValues.Owes(element) && !(Is(element) && DropInsertion.Releases(element))))
         {
             return null;
         }
@@ -74,19 +91,36 @@ internal static class StoredLists
             return null;
         }
 
-        Used = true;
-        LifetimeLowering.RequireRuntime();
+        _ = RuntimeType();
         return $"{BodyEmitter.StaticUnlessOwing(release)}{item} => {{ {release} }}";
     }
 
-    private static ClassType? Definition(IMistType type)
+    internal static IMistType? Storage(IMistType type, HashSet<IMistType>? seen = null)
     {
-        return SlotLift.Definition(Present(type)) as ClassType;
+        type = Present(type);
+        var definition = SlotLift.Definition(type);
+        if(definition is ClassType { IsTargetStored: true })
+        {
+            return type;
+        }
+
+        if(definition is ClassType { BaseType: { } parent })
+        {
+            return Storage(type is ConstructedType closing ? TypeSubstitution.ForReceiver(closing).Apply(parent, interner: null) : parent, seen);
+        }
+
+        if(definition is TypeParameter parameter && (seen ??= []).Add(parameter))
+        {
+            return parameter.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => Storage(constraint.ConstraintType, seen)).FirstOrDefault(list => list is not null);
+        }
+
+        return null;
     }
 
     private static IMistType Present(IMistType type)
     {
-        var closed = BodyEmitter.Unaliased(type);
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
         return OptionalUnion.InnerType(closed) is { } inner ? BodyEmitter.Unaliased(inner) : closed;
     }
 
@@ -94,16 +128,22 @@ internal static class StoredLists
     {
         var list = TypeNames.Of("System.Collections.Generic.List");
         var action = TypeNames.Of("System.Action");
+        var ownership = TypeNames.Of("MistOwnership");
+        writer.WriteLine("#nullable enable annotations");
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine($"internal static class {Runtime}");
         using(writer.Block())
         {
+            writer.WriteLine("internal interface IEnds { void End(); }");
+            member($"void End<T>({list}<T>? list, {action}<T> end)",
+                "if (list is IEnds derived) { derived.End(); }",
+                $"else if (list is not null) {{ {ownership}.EndedEach(list.ToArray(), end); }}");
             member($"void RemoveAt<T>(this {list}<T> list, int index, {action}<T> end)",
                 "var item = list[index];", "list.RemoveAt(index);", "end(item);");
             member($"bool Remove<T>(this {list}<T> list, T item, {action}<T> end)",
                 "var index = list.IndexOf(item);", "if (index >= 0) { list.RemoveAt(index, end); }", "return index >= 0;");
             member($"void Clear<T>(this {list}<T> list, {action}<T> end)",
-                "var items = list.ToArray();", "list.Clear();", $"{TypeNames.Of("MistOwnership")}.EndedEach(items, end);");
+                "var items = list.ToArray();", "list.Clear();", $"{ownership}.EndedEach(items, end);");
             member($"void Insert<T>(this {list}<T> list, int index, T item, {action}<T> end)",
                 "try { list.Insert(index, item); }", "catch { end(item); throw; }");
             member($"T Set<T>(this {list}<T> list, {TypeNames.Of("System.Index")} index, T value, {action}<T> end)",

@@ -45,11 +45,6 @@ internal static partial class DropInsertion
             return "Drop";
         }
 
-        if(StoredLists.Is(type) && Optional(type) is null)
-        {
-            return StoredLists.OwnedElement(type) is { } stored && Droppable(stored) ? "Drop" : null;
-        }
-
         if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
@@ -65,7 +60,7 @@ internal static partial class DropInsertion
             return "Dispose";
         }
 
-        return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
+        return HasEmittedDrop(type) || StoredElementToDrop(type) is not null ? "Drop" : null;
     }
 
     private static IMistType? ArrayPayload(IMistType type)
@@ -128,7 +123,7 @@ internal static partial class DropInsertion
         }
 
         type = TypeNameEmitter.Closed(type);
-        if(IsDroppableParameter(type) || IsOwnedParameter(type))
+        if((IsDroppableParameter(type) || IsOwnedParameter(type)) && StoredElementToDrop(type) is null)
         {
             return LifetimeLowering.Release(receiver, ConstructionLowering.CarriesFieldState(type) ? construction : null);
         }
@@ -146,17 +141,14 @@ internal static partial class DropInsertion
             return LifetimeLowering.EndEach(source, item, release);
         }
 
+        if(!HasEmittedDrop(type) && StoredElementToDrop(type) is { } stored)
+        {
+            return StoredDrop(receiver, type, stored, absentable);
+        }
+
         if(ExitAction(type) is not { } action)
         {
             return receiver;
-        }
-
-        if(StoredLists.OwnedElement(type) is { } stored)
-        {
-            var item = BodyEmitter.TemporaryName();
-            var release = TaskResult.Awaits(stored) ? TaskReleases.Completion(item, stored, blocking: true) : $"{HeldChain(item, stored, null)};";
-            var items = absentable ? $"({receiver}?.ToArray() ?? [])" : $"{receiver}.ToArray()";
-            return LifetimeLowering.EndEach(items, item, release);
         }
 
         if(StructDrop(type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
@@ -186,6 +178,35 @@ internal static partial class DropInsertion
         var returned = TaskOfDrop(type) is { } task ? CompleteTask(ref call, task, type, awaits && !absentable) : DropReturns(type);
 
         return returned is not null && Owes(returned) ? EndReturned(call, type, returned, absentable) : call;
+    }
+
+    private static bool HasEmittedDrop(IMistType type)
+    {
+        return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null;
+    }
+
+    private static IMistType? StoredElementToDrop(IMistType type)
+    {
+        return StoredLists.OwnedElement(type) is { } stored && OwnedTypes.DisciplineOf(stored) != SubstructuralDiscipline.Affine
+            && Droppable(stored) ? stored : null;
+    }
+
+    private static string StoredDrop(string receiver, IMistType type, IMistType element, bool absentable, bool dispatch = true)
+    {
+        if(StoredLists.Storage(type) is { } list && !ReferenceEquals(type, list))
+        {
+            receiver = $"(({TypeNameEmitter.Emit(list)}{(absentable ? "?" : "")}){receiver})";
+        }
+
+        var item = BodyEmitter.TemporaryName();
+        var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{HeldChain(item, element, null)};";
+        if(dispatch)
+        {
+            return $"{StoredLists.RuntimeType()}.End({receiver}, {item} => {{ {release} }})";
+        }
+
+        var items = absentable ? $"({receiver}?.ToArray() ?? [])" : $"{receiver}.ToArray()";
+        return LifetimeLowering.EndEach(items, item, release);
     }
 
     private static bool HidesDispose(IMistType type)

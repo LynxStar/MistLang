@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,7 +15,17 @@ internal static partial class DropInsertion
 {
     public static bool SynthesizesDrop(IMistType type)
     {
-        return !Declares(type) && Definition(type) is ConcreteType { IsTargetStored: false } concrete && DropSynthesis.Synthesizes(concrete);
+        return !Declares(type) && Definition(type) is ConcreteType { IsTargetStored: false } concrete
+            && (DropSynthesis.Synthesizes(concrete) || SynthesizesStoredDrop(concrete));
+    }
+
+    private static bool SynthesizesStoredDrop(ConcreteType type)
+    {
+        return type is ClassType { BaseType: { } parent }
+            && Definition(BodyEmitter.Unaliased(parent)) is ClassType { IsTargetStored: true }
+            && StoredLists.OwnedElement(parent) is { } element
+            && (DropsAtScopeExit(element) || IsOwnedParameter(element) || IsDroppableParameter(element))
+            && OwnedTypes.DisciplineOf(element) != SubstructuralDiscipline.Affine;
     }
 
     /// <summary>
@@ -45,7 +57,35 @@ internal static partial class DropInsertion
 
     public static bool ChainsBaseDrop(Method method)
     {
-        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring } && InheritedDrop(declaring) is not null;
+        return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ClassType declaring }
+            && (InheritedDrop(declaring) is not null || StoredBase(declaring) is not null);
+    }
+
+    public static string? BaseDrop(ConcreteType type, bool awaits)
+    {
+        if(type is not ClassType)
+        {
+            return null;
+        }
+
+        if(InheritedDrop(type) is not null)
+        {
+            return awaits ? "await base.Drop();" : "base.Drop();";
+        }
+
+        if(StoredBase(type) is not { } stored)
+        {
+            return null;
+        }
+
+        var receiver = $"(({TypeNameEmitter.Emit(stored.List)}){ReceiverSpelling.This})";
+        var release = StoredDrop(receiver, stored.List, stored.Element, absentable: false, dispatch: false);
+        return awaits ? $"await {TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => {{ {release}; }});" : $"{release};";
+    }
+
+    private static (IMistType List, IMistType Element)? StoredBase(ConcreteType type)
+    {
+        return type.BaseType is { } parent && StoredLists.Storage(parent) is { } list && StoredElementToDrop(list) is { } element ? (list, element) : null;
     }
 
     private static bool Extended(ConcreteType type)
@@ -76,7 +116,13 @@ internal static partial class DropInsertion
 
     public static bool OwnsDrop(ConcreteType type)
     {
-        return Declares(type) || DropSynthesis.Synthesizes(type);
+        return Declares(type) || SynthesizesDrop(type);
+    }
+
+    public static bool DispatchesStoredDrop(MemberType type)
+    {
+        // The CLR List base has no Drop slot. The first Mist Drop supplies dispatch for releases through that base.
+        return type is ClassType declaring && StoredLists.Is(type) && OwnsDrop(declaring) && InheritedDrop(declaring) is null;
     }
 
     private static bool ReturnsValue(ConcreteType type)

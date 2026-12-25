@@ -122,7 +122,7 @@ internal static partial class DropInsertion
             return $"await {TypeNames.Of("MistOwnership")}.EndedEachAsync({value}, static async {item} => {{ {AwaitedDrop(item, TypeNameEmitter.Closed(element))} }});";
         }
 
-        if(IsDroppableParameter(type) || IsOwnedParameter(type))
+        if((IsDroppableParameter(type) || IsOwnedParameter(type)) && StoredElementToDrop(type) is null)
         {
             LifetimeLowering.RequireRuntime();
             return $"await {TypeNames.Of("MistOwnership")}.ReleasedAsync({value});";

@@ -22,7 +22,6 @@ internal static class DropEmitter
 
         anyEmitted = true;
 
-        var inherited = DropInsertion.InheritedDrop(type) is not null && type is not StructType;
         var tracked = ConstructionLowering.TracksStructFields(type);
         var task = DropInsertion.TaskOfDrop(type);
         const string state = "ǀconstruction";
@@ -39,14 +38,37 @@ internal static class DropEmitter
 
         using(writer.Block())
         {
-            foreach(var release in Released(type, tracked ? state : null, task is not null))
+            var releases = Released(type, tracked ? state : null, task is not null);
+            var baseDrop = DropInsertion.BaseDrop(type, task is not null);
+            if(baseDrop is not null && StoredLists.Is(type))
             {
-                writer.WriteLine(release);
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    writeReleases();
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine(baseDrop);
+                }
+            }
+            else
+            {
+                writeReleases();
+                if(baseDrop is not null)
+                {
+                    writer.WriteLine(baseDrop);
+                }
             }
 
-            if(inherited)
+            void writeReleases()
             {
-                writer.WriteLine(task is null ? "base.Drop();" : "await base.Drop();");
+                foreach(var release in releases)
+                {
+                    writer.WriteLine(release);
+                }
             }
         }
     }

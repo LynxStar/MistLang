@@ -399,6 +399,12 @@ internal static partial class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
+            if(DropInsertion.DispatchesStoredDrop(type))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                writer.WriteLine($"void {StoredLists.RuntimeType()}.IEnds.End() => {DropInsertion.ScopeExitChain(ReceiverSpelling.This, type)};");
+            }
+
             if(DropInsertion.EmitsReturnStep(type))
             {
                 SeparateMember(writer, ref anyEmitted);

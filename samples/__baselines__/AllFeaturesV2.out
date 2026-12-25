@@ -3681,3 +3681,14 @@ throwing
   drop faulty 3
   drop faulty 4
  end True
+derived cleanup
+  drop rel 110
+  drop rel 111
+  drop rel 112
+  drop rel 113
+  drop lin 115
+  drop faulty 2
+  drop faulty 3
+ derived end True
+  drop rel 114
+  drop leaf

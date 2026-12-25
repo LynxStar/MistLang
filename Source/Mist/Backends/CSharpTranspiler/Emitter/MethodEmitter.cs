@@ -115,7 +115,8 @@ internal static class MethodEmitter
             using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
             StaticHolderEmitter.Touch(StaticHolders.MethodEntryHolder(method, owner, absorbing), writer, absorbing);
 
-            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
+            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method)
+                && DropInsertion.BaseDrop((ConcreteType)method.DeclaringType!, DropInsertion.TaskOfDrop(drop) is not null) is { } baseDrop)
             {
                 writer.WriteLine("try");
                 using(writer.Block())
@@ -126,7 +127,7 @@ internal static class MethodEmitter
                 writer.WriteLine("finally");
                 using(writer.Block())
                 {
-                    writer.WriteLine(DropInsertion.TaskOfDrop(drop) is null ? "base.Drop();" : "await base.Drop();");
+                    writer.WriteLine(baseDrop);
                 }
             }
             else if(method.Body is not null)

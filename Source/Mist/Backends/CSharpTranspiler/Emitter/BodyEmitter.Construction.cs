@@ -333,7 +333,7 @@ internal static partial class BodyEmitter
             var argument = TemporaryName();
             writer.Append($"{ConstructionLowering.Runtime()}.ReadField(");
             EmitConstructionValue(owner, owner.Type, writer, diagnostics);
-            writer.Append($", {ConstructionLowering.FieldKey(field)}, static {argument} => ");
+            writer.Append($", {ConstructionLowering.FieldKey(field)}, {argument} => ");
             using var bound = new BoundCallScope(new() { [owner] = argument });
             EmitEntering(value, type, writer, diagnostics);
             writer.Append(")");
@@ -478,7 +478,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitConstructionAssignment(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(TryEmitDropPropertyStore(assignment, writer, diagnostics))
+        if(TryEmitUntrackedDropPropertyStore(assignment, writer, diagnostics))
         {
             return true;
         }
@@ -503,6 +503,17 @@ internal static partial class BodyEmitter
         if(assignment.IsCoalescing)
         {
             return false;
+        }
+
+        if(DropPropertyStore(target) is var (stored, held))
+        {
+            if(!ConstructionLowering.TracksPropertyStorage(stored))
+            {
+                return false;
+            }
+
+            EmitPropertyStorageStore(assignment, target, stored, writer, diagnostics, replace: true, flag: held);
+            return true;
         }
 
         if(TryEmitConstructedSetter(assignment, target, writer, diagnostics)

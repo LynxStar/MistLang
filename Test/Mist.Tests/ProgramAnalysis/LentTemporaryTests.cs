@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -40,6 +42,36 @@ public sealed class LentTemporaryTests
         { DeclaringType = f.Sink };
 
         Assert.Equal(lent ? [array] : [], LentValues.Of(f.Call(callee, array)).Select(item => item.Value));
+    }
+
+    [Theory]
+    [InlineData("wrapped", OwnershipKind.Frozen, true)]
+    [InlineData("wrapped", OwnershipKind.Borrowed, true)]
+    [InlineData("wrapped", OwnershipKind.Owned, false)]
+    [InlineData("rewrapped", OwnershipKind.Frozen, true)]
+    [InlineData("wrapped selection", OwnershipKind.Frozen, true)]
+    [InlineData("selected wrapper", OwnershipKind.Frozen, true)]
+    [InlineData("selected wrapper", OwnershipKind.Owned, false)]
+    public void AFreshPayloadWrappedInAResultStaysTheCallersOnlyWhereTheResultIsLent(string made, OwnershipKind ownership, bool lent)
+    {
+        var shapes = new ResultModel();
+        var fresh = f.New(1);
+        var argument = Wrapping(made, fresh, shapes);
+
+        Assert.Equal(lent ? [fresh] : [], LentValues.Of(f.Call(Reading(argument.Type, ownership), argument)).Select(item => item.Value));
+    }
+
+    [Theory]
+    [InlineData("wrapped")]
+    [InlineData("rewrapped")]
+    [InlineData("wrapped selection")]
+    [InlineData("selected wrapper")]
+    public void ANamedPayloadWrappedInALentResultStaysWithItsLocal(string made)
+    {
+        var shapes = new ResultModel();
+        var argument = Wrapping(made, Ref(f.Local("named")), shapes);
+
+        Assert.Empty(LentValues.Of(f.Call(Reading(argument.Type, OwnershipKind.Frozen), argument)));
     }
 
     [Fact]
@@ -312,62 +344,31 @@ public sealed class LentTemporaryTests
         }
     }
 
-    [Theory]
-    [InlineData("named", null)]
-    [InlineData("fresh", ThisTier.Owned)]
-    public void ANamedRelevantReceiverOrAConsumedOneIsNotHeld(string made, ThisTier? tier)
+    private Method Reading(IMistType type, OwnershipKind ownership)
     {
-        var receiver = made == "named" ? Ref(f.Local("shared", f.Shared)) : (Expression)f.New(1, f.Shared);
-        var call = CallOn(receiver, new Method("Close", f.Void, [], default) { DeclaringType = f.Shared, DeclaredThisTier = tier });
-
-        Assert.Empty(LentValues.HeldReceiver(call));
-        Assert.Empty(LentValues.HeldReceiver(DropOf(receiver)));
+        return new Method("Read", f.Void, [new Parameter("r", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
     }
 
-    [Fact]
-    public void AReadThroughARelevantPartHoldsTheFreshWholeOnlyAtTheUseThatEndsIt()
+    private Expression Wrapping(string made, Expression payload, ResultModel shapes)
     {
-        var made = f.New(1, f.Shared);
-        var field = new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared };
-        var part = new MemberAccessExpression(HandBuiltModel.Node(), made, field.Name, f.Shared, member: new FieldResult(field, f.Shared, []));
-        var call = CallOn(part, new Method("Count", f.Int32, [], default) { DeclaringType = f.Shared });
-
-        Assert.Empty(LentValues.HeldReceiver(part));
-        Assert.Equal([made], LentValues.HeldReceiver(call));
-    }
-
-    [Theory]
-    [InlineData("interface", true)]
-    [InlineData("array", true)]
-    [InlineData("tuple", true)]
-    [InlineData("nested", true)]
-    [InlineData("result", true)]
-    [InlineData("optional", true)]
-    [InlineData("union", true)]
-    [InlineData("task", true)]
-    [InlineData("number", false)]
-    [InlineData("scalar result", false)]
-    [InlineData("scalar aggregate", false)]
-    public void AnAnswerCanHideTheReceiverBehindAnInterface(string shape, bool expected)
-    {
-        var contract = new AbstractType("ILook", "Probe", null, null, null);
-        var shapes = new ResultModel();
-        var type = shape switch
+        return made switch
         {
-            "interface" => contract,
-            "array" => new ConstructedType(f.Model.Type("Array<,>"), [contract]),
-            "tuple" => new TupleType([f.Int32, contract]),
-            "nested" => new ConstructedType(f.Model.Type("Array<,>"), [new TupleType([f.Int32, contract])]),
-            "result" => shapes.Result(contract, shapes.Text),
-            "optional" => new UnionType([contract, f.Void]),
-            "union" => new UnionType([contract, f.Int32, shapes.Text]),
-            "task" => new PendingTaskFragments().TaskOf(contract),
-            "scalar result" => shapes.Result(f.Int32, shapes.Text),
-            "scalar aggregate" => new ConstructedType(f.Model.Type("Array<,>"), [new TupleType([f.Int32, shapes.Text])]),
-            _ => f.Int32,
+            "rewrapped" => new ResultIdentityExpression(HandBuiltModel.Node(), wrap(payload)),
+            "wrapped selection" => wrap(select(payload)),
+            "selected wrapper" => select(wrap(payload)),
+            _ => wrap(payload),
         };
 
-        Assert.Equal(expected, YieldedReceivers.CanHideReceiver(type));
+        Expression select(Expression value)
+        {
+            return f.Selected("switch", value, Ref(f.Local("other", value.Type)));
+        }
+
+        Expression wrap(Expression value)
+        {
+            return new ResultConstructionExpression(HandBuiltModel.Node(), value, shapes.Result(value.Type, shapes.Text), ResultCase.Success);
+        }
     }
 
     private static InvocationExpression CallOn(Expression receiver, Method method)

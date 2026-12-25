@@ -36,13 +36,13 @@ internal static partial class BodyEmitter
         };
 
         var evaluated = roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
-            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement, awaits)));
+            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement, awaits, LoopClauses(statement).Contains(root))));
         var whole = statement switch
         {
             ExpressionStatement { Expression: var expression } => RegionsApart(expression, DropInsertion.IsDiscardedTask(expression)),
             ReturnStatement { Value: { } value } => RegionsApart(value),
             ForStatement { Iterator: { } step } when awaits && LifetimeLowering.Active.Bound(step).Count == 0
-                => [(step, StackOnlyWithin(step, isCondition: true, awaits))],
+                => [(step, StackOnlyWithin(step, isCondition: true, awaits, isClause: true))],
             _ => [],
         };
 
@@ -62,8 +62,18 @@ internal static partial class BodyEmitter
     internal static IEnumerable<Expression> HeldAroundLoop(Statement loop)
     {
         return loop is WhileStatement or ForStatement && ContainsAwait(loop)
-            ? LentValues.Repeated(loop).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
+            ? LentValues.Repeated(loop).Concat(LoopClauses(loop).SelectMany(FreshReceivers.Within)).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
             : [];
+    }
+
+    private static IEnumerable<Expression> LoopClauses(Statement loop)
+    {
+        return (loop switch
+        {
+            WhileStatement repeated => [repeated.Condition],
+            ForStatement counted => [counted.Condition, counted.Iterator],
+            _ => (Expression?[])[],
+        }).OfType<Expression>();
     }
 
     private static bool EndsApart(Expression condition, bool awaits)
@@ -91,11 +101,11 @@ internal static partial class BodyEmitter
             || (RefStructs.Is(local.Type) && RefStructs.Is(taker.Type));
     }
 
-    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits)
+    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits, bool isClause)
     {
         var receivers = (isCondition ? LentValues.Receivers(root).Concat(awaits ? LentValues.Arguments(root) : []) : LentValues.InitializerReceivers(root))
             .Where(receiver => RefStructs.Is(receiver.Type));
-        return [.. receivers.Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
+        return [.. (isClause ? FreshReceivers.Within(root) : []).Where(receiver => RefStructs.Is(receiver.Type)).Concat(receivers).Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
     }
 
     private static IEnumerable<Expression> ConditionsApart(IfStatement chain)

@@ -24,7 +24,7 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration, tiers);
             var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            var receivers = declaration.Initializer is { } initializer ? LifetimeLowering.StatementReceivers(initializer).ToList() : [];
+            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
@@ -389,7 +389,7 @@ internal static partial class BodyEmitter
     {
         if(initializer is not null)
         {
-            EndLentValues(LifetimeLowering.StatementReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
+            EndLentValues(LentValues.InitializerReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
         }
     }
 

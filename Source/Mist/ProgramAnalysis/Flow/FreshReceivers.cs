@@ -1,0 +1,92 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.ProgramAnalysis.Flow;
+
+/// <summary>
+/// The fresh relevant values made only to be used as a receiver. Each is owed like a local of its own type declared
+/// where it is made (drop-semantics Requirement 4), so what the use returns never matters: an alias neither takes the
+/// release nor moves it, and a relevant local is released even after an explicit <c>Drop</c>.
+/// </summary>
+internal static class FreshReceivers
+{
+    /// <summary>
+    /// What the statement leaves its enclosing scope, in the order it is made. A loop's condition and step are absent,
+    /// because each of their evaluations is a scope of its own.
+    /// </summary>
+    public static IEnumerable<Expression> In(Statement statement)
+    {
+        return statement switch
+        {
+            WhileStatement => [],
+            ForStatement loop => loop.Initializer is { } initializer ? In(initializer) : [],
+            _ => Within(statement),
+        };
+    }
+
+    public static IEnumerable<Expression> Within(object root)
+    {
+        var found = new List<Expression>();
+        Collect(root, found);
+        return found.Distinct<Expression>(ReferenceEqualityComparer.Instance);
+    }
+
+    public static IEnumerable<Expression> At(object node)
+    {
+        var receiver = node switch
+        {
+            MemberAccessExpression access when !ReadsPattern(access) => access.Receiver,
+            IndexExpression element => element.Receiver,
+            FunctionReferenceExpression function => function.Receiver,
+            MethodGroupExpression group => group.Receiver,
+            ExtensionPropertyAccessExpression property => property.Receiver,
+            CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => copy.Source,
+            _ => null,
+        };
+
+        return receiver is null ? [] : Fresh(receiver);
+    }
+
+    private static void Collect(object node, List<Expression> found)
+    {
+        if(node is Block or LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true })
+        {
+            return;
+        }
+
+        foreach(var child in BodyWalker.ChildrenOf(node))
+        {
+            Collect(child, found);
+        }
+
+        found.AddRange(At(node));
+    }
+
+    // A payload pattern reads a Result through a Value the source never wrote, so its subject is matched, not a receiver.
+    private static bool ReadsPattern(MemberAccessExpression access)
+    {
+        return ReferenceEquals(access.Node, access.Receiver.Node) && ResultPatterns.Matched(access) is not null;
+    }
+
+    private static IEnumerable<Expression> Fresh(Expression value)
+    {
+        var made = Operands.Unwrapped(value);
+        return made switch
+        {
+            SwitchExpression or CoalesceExpression => Operands.Selected(made).SelectMany(Fresh),
+            ResultConstructionExpression construction => Fresh(construction.Payload),
+            ResultIdentityExpression identity => Fresh(identity.Operand),
+            ResultPropagationExpression propagation when !HeldOperands.IsFreshElement(propagation) => Fresh(propagation.Operand),
+            _ when LocalLifetimes.IsRelevant(made.Type) => IsMade(made) ? [made] : [],
+            _ => LocalLifetimes.IsRelevant(value.Type) && IsMade(made) ? [value] : [],
+        };
+    }
+
+    private static bool IsMade(Expression value)
+    {
+        return EndedValues.IsTemporary(value) || value is ArrayLiteralExpression or DefaultExpression or ReplaceExpression { DisplacesLoan: false }
+            || YieldedReads.Yields(value);
+    }
+}

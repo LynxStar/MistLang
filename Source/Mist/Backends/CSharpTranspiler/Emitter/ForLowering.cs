@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -28,6 +29,7 @@ internal static class ForLowering
             || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
             || initializer
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
+            || (loop.Condition is { } tested && FreshReceivers.Within(tested).Any())
             || new[] { loop.Condition, loop.Iterator }.OfType<Expression>().Any(clause => LifetimeLowering.OwedApart(clause) is not null)
             || (loop.Iterator is { } iterator && BodyEmitter.NeedsStatements(iterator, discarded: true))
             || (!initialized && loop.Initializer is ExpressionStatement && BodyEmitter.OwnsCaptures(loop.Initializer))
@@ -49,13 +51,18 @@ internal static class ForLowering
             {
                 if(loop.Condition is { } owned && LifetimeLowering.Active.Bound(loop).Count > 0)
                 {
-                    BodyEmitter.EmitPatternRound(loop, owned, emitBody, writer, diagnostics);
+                    BodyEmitter.EmitPatternRound(loop, owned, loop.Body, emitBody, writer, diagnostics);
                     return;
                 }
 
                 if(loop.Condition is { } condition)
                 {
-                    BodyEmitter.EmitLoopTest(condition, loop.Body, writer, diagnostics);
+                    BodyEmitter.EmitRound(condition, loop.Body, () =>
+                    {
+                        BodyEmitter.EmitLoopTest(condition, loop.Body, writer, diagnostics);
+                        emitBody();
+                    }, writer);
+                    return;
                 }
 
                 emitBody();

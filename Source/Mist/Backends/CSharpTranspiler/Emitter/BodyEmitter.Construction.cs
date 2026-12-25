@@ -292,14 +292,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var answers = ReceiverAnswers.At(value, constructed: true);
-        ReceiverAnswers.Open(answers, writer);
-        EmitUnansweredConstruction(value, type, writer, diagnostics);
-        ReceiverAnswers.Close(answers, writer);
-    }
-
-    private static void EmitUnansweredConstruction(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
         if(value is CoalesceExpression coalesce)
         {
             EmitConstructionCoalesce(coalesce, writer, diagnostics);
@@ -498,7 +490,10 @@ internal static partial class BodyEmitter
         try
         {
             using var emitting = Emitting(lift.Operand);
-            EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            if(!EmitScopedLift(lift, constructs: true, writer, diagnostics))
+            {
+                EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            }
         }
         finally
         {

@@ -79,12 +79,10 @@ internal static class LentValues
             _ => (null, null),
         };
 
-        if(receiver is null || (method is not null && TakesThis(method, signatures)) || (node is Expression use && YieldedReceivers.Escapes(use, receiver)))
+        if(receiver is null || (method is not null && TakesThis(method, signatures)))
         {
             return [];
         }
-
-        receiver = YieldedReceivers.Origin(receiver);
 
         return Operands.Unwrapped(receiver) switch
         {
@@ -97,8 +95,9 @@ internal static class LentValues
 
     private static bool IsHeldTemporary(Expression value)
     {
-        return HeldOperands.IsFresh(value)
-            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || LocalLifetimes.IsRelevant(value.Type) || ResultCarrierOf(propagated) is not null);
+        return (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(value.Type))
+            || (PatternBindings.Temporary(value)
+                && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null));
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)
@@ -125,7 +124,7 @@ internal static class LentValues
             _ => [],
         };
 
-        return Nodes(roots).SelectMany(node => HeldReceiver(node)).Distinct();
+        return Nodes(roots).SelectMany(node => HeldReceiver(node));
     }
 
     public static IEnumerable<Expression> HeldReceiversAt(object node, object root)
@@ -202,7 +201,7 @@ internal static class LentValues
     private static IEnumerable<Expression> ReceiversOf(Expression initializer)
     {
         var kept = Kept(initializer);
-        return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept)).Distinct();
+        return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept));
     }
 
     private static IEnumerable<Expression> InitializerReceiver(object node, HashSet<Expression> kept)
@@ -212,10 +211,6 @@ internal static class LentValues
             InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
             IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(element),
-            Expression use when !kept.Contains(use) && use is InvocationExpression { Method.Modifiers.IsRef: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } or IndexExpression { Indexer.Modifiers.IsRef: true }
-                => HeldReceiver(use).Where(receiver => LocalLifetimes.IsRelevant(receiver.Type)),
-            IndexExpression { Indexer: null } element when LocalLifetimes.IsRelevant(element.Receiver.Type) => HeldReceiver(element),
             CloneExpression copy => HeldReceiver(copy),
             _ => [],
         });
@@ -241,7 +236,7 @@ internal static class LentValues
             var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
             for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
             {
-                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true } && !LocalLifetimes.IsRelevant(read.Receiver.Type);
+                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
                 if(keeps)
                 {
                     _ = kept.Add(read);
@@ -290,7 +285,7 @@ internal static class LentValues
 
     private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
-        return Operands.Selected(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
+        return Operands.SelectedPayloads(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
             : yieldedOwners ? PatternBindings.YieldedOwners(value, leaf) : []);
 
         bool fresh(Expression leaf)

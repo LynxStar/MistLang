@@ -272,7 +272,13 @@ internal static partial class OperatorBinder
                         return new AsyncExpression(node, operand, task, isLift: false);
                     }
 
-                    var lifted = context.Resolver.ConstructTask(operand.Type);
+                    var held = operand.Type;
+                    if(OptionalUnion.InnerType(held) is TypeAlias alias && TaskResult.Unaliased(alias) is ConstructedType inner && TaskResult.IsTask(inner))
+                    {
+                        held = OptionalLifting.Lift(inner, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+                    }
+
+                    var lifted = context.Resolver.ConstructTask(held);
                     return new AsyncExpression(node, operand, lifted, isLift: true) { IsTargetTyped = Gives(target, lifted) };
                 }
 

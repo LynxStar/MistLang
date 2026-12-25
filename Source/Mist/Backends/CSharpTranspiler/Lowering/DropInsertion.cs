@@ -269,6 +269,15 @@ internal static partial class DropInsertion
         return released;
     }
 
+    public static List<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
+    {
+        var fields = ReleasedFields(drop, type, lifetimes);
+        var released = InstanceStorage.Of(type).Where(slot => slot.Field is not null)
+            .SelectMany(slot => fields.Where(owed => ReferenceEquals(owed.Field, slot.Field)).Select(owed => (slot, owed.Release)))
+            .Concat(PropertiesOwedBy(drop, type).Select(slot => (slot, LifetimeRelease.AtExit)));
+        return [.. InDeclarationOrder(released, owed => owed.slot)];
+    }
+
     public static List<Field> FieldsOwedBy(Method drop, ConcreteType type)
     {
         return drop.Body is { } body
@@ -287,14 +296,7 @@ internal static partial class DropInsertion
             return [];
         }
 
-        return [.. DroppableStorage(type).Where(slot => slot.Property is { } property && !HandsOn(body, slot.Type, Property(property)))];
-    }
-
-    private static bool HandsOn(Block body, IMistType type, Func<Expression, bool> named)
-    {
-        return LocalLifetimes.IsTracked(type) || TaskResult.Awaits(type) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
-            ? HandedThroughout.Holds(body, statement => Moves(statement, named))
-            : body.Statements.Any(statement => Moves(statement, named));
+        return [.. DroppableStorage(type).Where(slot => slot.Property is { } property && !HandedThroughout.HandsOn(body, property))];
     }
 
     /// <summary>
@@ -512,16 +514,6 @@ internal static partial class DropInsertion
         {
             FieldReferenceExpression reference => ReferenceEquals(reference.Field, field),
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, field),
-            _ => false,
-        };
-    }
-
-    private static Func<Expression, bool> Property(Property property)
-    {
-        return candidate => candidate switch
-        {
-            PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
             _ => false,
         };
     }

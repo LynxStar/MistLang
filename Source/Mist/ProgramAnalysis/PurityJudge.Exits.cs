@@ -190,6 +190,14 @@ internal static partial class PurityJudge
             }
         }
 
+        foreach(var receiver in nodes.SelectMany(FreshReceivers.At).Concat(chain is null ? [] : FreshReceivers.Within(chain)).Where(lent.Add))
+        {
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            {
+                yield return new ExitDrop("fresh receiver", drop, receiver.Node, isAwait);
+            }
+        }
+
         HashSet<Expression>? exposed = null;
         var offsets = new ProvenOffsets(start);
         foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)
@@ -276,23 +284,23 @@ internal static partial class PurityJudge
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping
             && ReferenceEquals(dropping.Body, root))
         {
-            foreach(var field in owner.FieldsList.Where(field => !field.Modifiers.IsStatic))
+            foreach(var slot in InstanceStorage.Of(owner))
             {
-                if(LocalLifetimes.IsTracked(field.Type)
-                    ? planned().ReleaseOf(field) == LifetimeRelease.None
+                if(slot.Property is { } property ? HandedThroughout.HandsOn(dropping.Body!, property)
+                    : LocalLifetimes.IsTracked(slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
                     : Moved(nodes, moved => moved switch
                     {
-                        FieldReferenceExpression reference => ReferenceEquals(reference.Field, field),
-                        MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, field),
+                        FieldReferenceExpression reference => ReferenceEquals(reference.Field, slot.Field),
+                        MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => ReferenceEquals(found.Field, slot.Field),
                         _ => false,
                     }))
                 {
                     continue;
                 }
 
-                foreach(var (drop, _) in FieldDrops(field.Type, owner, closing: null, [], opensUnions: true))
+                foreach(var (drop, _) in FieldDrops(slot.Type, owner, closing: null, [], opensUnions: true))
                 {
-                    yield return new ExitDrop(field.Name, drop, declared, IsAwait: false);
+                    yield return new ExitDrop(slot.Name, drop, declared, IsAwait: false);
                 }
             }
         }
@@ -503,9 +511,9 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
+        foreach(var slot in InstanceStorage.Of(concrete))
         {
-            foreach(var drop in FieldDrops(field.Type, concrete, type as ConstructedType, visited, opensUnions))
+            foreach(var drop in FieldDrops(slot.Type, concrete, type as ConstructedType, visited, opensUnions))
             {
                 yield return drop;
             }

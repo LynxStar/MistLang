@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -17,6 +18,7 @@ public sealed class ChainCallLifetimeTests
     private const string Made = @"MistOwnership\.Taken\((?<held>__e\d+) = new Token\(1\), ref (?<flag>__e\d+)\)";
 
     private readonly LifetimeFragments f = new();
+    private readonly ResultModel results = new();
 
     [Theory]
     [InlineData("lent inside an argument")]
@@ -56,6 +58,17 @@ public sealed class ChainCallLifetimeTests
             $@" : {kind.ToString().ToLowerInvariant()}\(MistOwnership\.Present\(new Token\(1\), out var (?<held>__e\d+)\)\)\s*\{{\s*(?<first>[^\n]*)"));
         Assert.Equal($"{captured.Groups["held"].Value}.Drop();", captured.Groups["first"].Value.Trim());
         Assert.DoesNotContain("catch", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChainClauseCapturesAFreshPayloadWrappedInALentResultAndEndsItAsTheBodyBegins()
+    {
+        var emitted = Native(ConstructorChainKind.Base, "wrapped and lent");
+
+        var captured = Assert.Single(Regex.Matches(emitted,
+            @" : base\(MistOwnership\.Present\([^\n]*new Token\(1\)[^\n]*, out var (?<held>__e\d+)\)\)\s*\{\s*(?<first>[^\n]*)"));
+        Assert.StartsWith(captured.Groups["held"].Value, captured.Groups["first"].Value.Trim(), StringComparison.Ordinal);
+        _ = Assert.Single(Regex.Matches(emitted, @"\bDrop\(\);"));
     }
 
     [Fact]
@@ -185,6 +198,8 @@ public sealed class ChainCallLifetimeTests
         {
             "lent inside an argument" => (new[] { new Parameter("n", f.Int32) }, new Expression[] { f.Call(glance, f.New(1)) }),
             "lent to the chained constructor" => ([new Parameter("t", f.Token, frozen)], [f.New(1)]),
+            "wrapped and lent" => ([new Parameter("r", results.Result(f.Token, results.Text), frozen)],
+                [new ResultConstructionExpression(HandBuiltModel.Node(), f.New(1), results.Result(f.Token, results.Text), ResultCase.Success)]),
             "matched inside an argument" => ([new Parameter("n", f.Int32)], [Matched(yields: false)]),
             "matched and handed on" => ([LifetimeFragments.Owned("t", f.Token)], [Matched(yields: true)]),
             "taken with nothing after it" => ([LifetimeFragments.Owned("t", f.Token)], [f.New(1)]),

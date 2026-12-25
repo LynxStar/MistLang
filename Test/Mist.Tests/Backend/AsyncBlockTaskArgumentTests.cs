@@ -20,6 +20,7 @@ public sealed class AsyncBlockTaskArgumentTests
         {
             "int" => integer,
             "task" => Task(integer),
+            "optional void task" => built.Interner.GetOrCreateUnionType([Task(built.Type("Void")), built.Type("Void")]),
             "optional task" => built.Interner.GetOrCreateUnionType([Task(integer), built.Type("Void")]),
             _ => new ConstructedType(built.Type("ValueTask<>"), [integer]),
         };
@@ -30,6 +31,7 @@ public sealed class AsyncBlockTaskArgumentTests
     [InlineData("int", "")]
     [InlineData("value task", "")]
     [InlineData("task", "<System.Threading.Tasks.Task<int>>")]
+    [InlineData("optional void task", "<System.Threading.Tasks.Task?>")]
     [InlineData("optional task", "<System.Threading.Tasks.Task<int>?>")]
     public void OnlyATaskHeldByTheTaskIsNamedToTaskRun(string held, string argument)
     {

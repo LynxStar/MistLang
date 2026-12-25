@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -31,6 +32,25 @@ public sealed class LentArmTemporaryTests
     {
         Assert.Equal([made], LentValues.Of(f.Call(f.Peek, Yielding(mixed))).Select(lent => lent.Value));
         Assert.Empty(LentValues.Of(f.Call(f.Take, Yielding(mixed))));
+    }
+
+    [Fact]
+    public void ACallLentAResultOfTheNameHoldsTheValueTheArmOwnsAndNeverAnotherLocal()
+    {
+        var shapes = new ResultModel();
+        var type = shapes.Result(f.Token, shapes.Text);
+        var read = new Method("Read", f.Void, [new Parameter("r", type, new ParameterModifier(false, false, OwnershipKind.Frozen))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+
+        var owning = Yielding(made);
+
+        Assert.Equal([Assert.Single(owning.Arms).Result], LentValues.Of(f.Call(read, wrap(owning))).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(f.Call(read, wrap(Yielding(Ref(source))))));
+
+        ResultConstructionExpression wrap(Expression payload)
+        {
+            return new ResultConstructionExpression(HandBuiltModel.Node(), payload, type, ResultCase.Success);
+        }
     }
 
     [Fact]

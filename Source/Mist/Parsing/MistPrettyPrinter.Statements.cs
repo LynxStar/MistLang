@@ -83,7 +83,8 @@ public sealed partial class MistPrettyPrinter
                 AppendLine($"ref {rebind.RefRebind.Name.Identifier.Lexeme} = ref {EmitExpression(rebind.RefRebind.Source)};");
                 break;
             case ExpressionStatementStatementNode exprStmt:
-                AppendLine($"{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
+                var prefix = exprStmt.ExpressionStatement.Discard is null ? "" : "_ = ";
+                AppendLine($"{prefix}{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
                 break;
             case ExchangeStatementStatementNode exchangeStmt:
                 AppendLine($"{EmitVoidCoalescing(exchangeStmt.Exchange.Left)} {exchangeStmt.Exchange.Operator.Lexeme} {EmitVoidCoalescing(exchangeStmt.Exchange.Right)};");

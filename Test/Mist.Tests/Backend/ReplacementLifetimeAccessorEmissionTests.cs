@@ -89,7 +89,7 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
 
         var emitted = EmittedMethod(constructor, f.Box);
 
-        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref this.__Slot_field, ref this.ǀconstructedProperty_Slot), ", emitted);
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref this.__fieldλSlot, ref this.ǀconstructedProperty_Slot), ", emitted);
         Assert.Contains(".Drop();", emitted);
     }
 

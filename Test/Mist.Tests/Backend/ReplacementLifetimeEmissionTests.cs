@@ -81,11 +81,56 @@ public sealed class ReplacementLifetimeEmissionTests
 
         PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
 
-        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref (this\.)?__Slot_field, new Shared\(2\), static (__e\d+) => \{ if \(\2 is not null\) \{ \2\.Drop\(\);",
+        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref (this\.)?__fieldλSlot, new Shared\(2\), static (__e\d+) => \{ if \(\2 is not null\) \{ \2\.Drop\(\);",
             EmittedMethod(constructor, holder));
-        Assert.Contains("private Shared __Slot_field;", writer.ToString());
-        Assert.Contains("get => __Slot_field;", writer.ToString());
+        Assert.Contains("private Shared __fieldλSlot;", writer.ToString());
+        Assert.Contains("get => __fieldλSlot;", writer.ToString());
         Assert.DoesNotContain("set", writer.ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StorageAConstructorReplacesHasANameNoMistIdentifierCanSpell(bool isStatic)
+    {
+        var property = new Property("Slot", f.Shared, new MemberModifiers { IsStatic = isStatic })
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+
+        var storage = BackingStorage.DeclaredField(property);
+
+        Assert.NotNull(storage);
+        Assert.Contains(storage, letter => !char.IsAscii(letter));
+        Assert.Equal(storage, BackingStorage.Slot(property));
+        Assert.Equal(storage, BackingStorage.MetadataName(property));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConstructorStoreIsNotCapturedByALocalSpelledLikeDeclaredStorage()
+    {
+        var holder = HandBuiltModel.Class("Owner");
+        var property = new Property("Slot", f.Shared, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+        holder.PropertiesList.Add(property);
+        var node = HandBuiltModel.Node();
+        var local = f.Local("__Slot_field", f.Shared);
+        var constructor = new Constructor(holder.Name, holder, [], default)
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(
+                Declare(local, f.New(9, f.Shared)),
+                Run(new AssignmentExpression(node, new PropertyReferenceExpression(node, property), f.New(2, f.Shared), f.Shared))),
+        };
+        holder.ConstructorsList.Add(constructor);
+
+        var emitted = EmittedMethod(constructor, holder);
+
+        Assert.Contains("__Slot_field = new Shared(9);", emitted);
+        Assert.DoesNotContain("ref __Slot_field", emitted);
+        Assert.Contains($"ref {BackingStorage.Slot(property)}, new Shared(2)", emitted);
     }
 
     [Fact]

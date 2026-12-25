@@ -14,14 +14,20 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// a default runs no user code (defaultability Requirement 6), so the slot is written by name. A
 /// set-only auto-property declares one too, because C# synthesizes no storage without a getter, and so does a
 /// get-only one whose constructor writes end the value they displace, because C# lends no reference to a synthesized
-/// field outside an accessor.
+/// field outside an accessor. That last field takes a name no Mist program can spell, because constructor bodies,
+/// where a user's local could capture it, write it unqualified.
 /// </summary>
 internal static class BackingStorage
 {
     public static string? DeclaredField(Property property)
     {
+        if(ReplacementLifetimes.ReplacesInConstructors(property))
+        {
+            return IdentifierSpelling.Generated("__field", MemberName(property));
+        }
+
         return property is { Modifiers.IsIntrinsic: false, HasBackingStorage: true }
-            && (IsSetOnly(property) || ReplacementLifetimes.ReplacesInConstructors(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
+            && (IsSetOnly(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
             ? $"__{MemberName(property)}_field"
             : null;
     }

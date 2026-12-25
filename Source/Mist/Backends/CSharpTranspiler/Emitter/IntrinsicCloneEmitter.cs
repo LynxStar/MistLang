@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -184,7 +185,7 @@ internal static class IntrinsicCloneEmitter
         if(type is ConstructedType { Definition.FullyQualifiedName: "Standard.Array<,>", TypeArguments: [var element, _] }
             && IsItself(element, clone))
         {
-            return $"System.Array.ConvertAll({expression}, item => new {TypeNameEmitter.Emit(element)}(item))";
+            return $"{TypeNames.Of("System.Array")}.ConvertAll({expression}, item => new {TypeNameEmitter.Emit(element)}(item))";
         }
 
         return IsItself(type, clone)

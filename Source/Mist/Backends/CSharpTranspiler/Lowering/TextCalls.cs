@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -8,6 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class TextCalls
 {
+    private static string Helper => TypeNames.Of("MistText");
+
     [ThreadStatic]
     private static bool searches;
 
@@ -43,12 +46,12 @@ internal static class TextCalls
         {
             case Adapter.Search:
                 searches = true;
-                return $"MistText.Index({receiver}{access}{method.Name}({joined}))";
+                return $"{Helper}.Index({receiver}{access}{method.Name}({joined}))";
             case Adapter.Comparison:
-                return $"{receiver}{access}{method.Name}({joined}, System.StringComparison.InvariantCulture)";
+                return $"{receiver}{access}{method.Name}({joined}, {TypeNames.Of("System.StringComparison")}.InvariantCulture)";
             case Adapter.Sequence:
                 sequences = true;
-                var values = $"MistText.Strings({arguments[^1]})";
+                var values = $"{Helper}.Strings({arguments[^1]})";
                 return method.Name == "Join" ? $"string.Join({arguments[0]}, {values})" : $"string.Concat({values})";
             case Adapter.Format:
                 return $"string.Format({arguments[0]} ?? {InvariantCulture.Provider}, {string.Join(", ", arguments.Skip(1))})";
@@ -86,10 +89,11 @@ internal static class TextCalls
 
             if(sequences)
             {
-                writer.WriteLine("public static System.Collections.Generic.IEnumerable<string> Strings<T>(System.Collections.Generic.IEnumerable<T> values)");
+                var sequence = TypeNames.Of("System.Collections.Generic.IEnumerable");
+                writer.WriteLine($"public static {sequence}<string> Strings<T>({sequence}<T> values)");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"return System.Linq.Enumerable.Select(values, value => {InvariantCulture.Text("value", UnknownType.Instance)});");
+                    writer.WriteLine($"return {TypeNames.Of("System.Linq.Enumerable")}.Select(values, value => {InvariantCulture.Text("value", UnknownType.Instance)});");
                 }
             }
         }

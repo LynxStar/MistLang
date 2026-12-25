@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -9,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class CapabilityAdapters
 {
-    private static string RuntimeNamespace { get; } = "Mist.Backends.CSharpTranspiler.Runtime";
+    private const string RuntimeNamespace = "Mist.Backends.CSharpTranspiler.Runtime";
 
     [ThreadStatic]
     private static HashSet<string>? used;
@@ -102,36 +103,36 @@ internal static class CapabilityAdapters
     {
         if(Parsing(method))
         {
-            Use("NumericParsing");
-            return $"{RuntimeNamespace}.NumericParsing.Parse{method.DeclaringType!.Name}({string.Join(", ", arguments)})";
+            return $"{Use("NumericParsing")}.Parse{method.DeclaringType!.Name}({string.Join(", ", arguments)})";
         }
 
-        Use("ArrayOperations");
+        var operations = Use("ArrayOperations");
         var closed = TypeNameEmitter.Closed(receiverType!);
         var array = (OptionalUnion.InnerType(closed) ?? closed) as ConstructedType
             ?? throw new InvalidOperationException("ICE: array search has no constructed receiver.");
         var target = receiver ?? throw new InvalidOperationException("ICE: array operation has no receiver.");
         var argument = conditional ? BodyEmitter.TemporaryName() : target;
-        var call = $"{RuntimeNamespace}.ArrayOperations.{method.Name}({string.Join(", ", arguments.Prepend(argument))})";
+        var call = $"{operations}.{method.Name}({string.Join(", ", arguments.Prepend(argument))})";
         if(conditional)
         {
             var helper = OptionalUnion.IsVoid(method.ReturnType) ? "IfPresentAction" : "IfPresent";
-            call = $"{RuntimeNamespace}.ArrayOperations.{helper}({receiver}, {argument} => {call})";
+            call = $"{operations}.{helper}({receiver}, {argument} => {call})";
         }
 
         if(method.Name == "Find")
         {
             var result = TypeSubstitution.ForReceiver(array).Apply(method.ReturnType, interner: null);
+            var unit = TypeNames.Of("Standard.Void");
             if(OptionalUnion.IsVoid(result))
             {
-                return $"((Standard.Void)({call} ?? Standard.Void.Instance))";
+                return $"(({unit})({call} ?? {unit}.Instance))";
             }
 
             var spelling = TypeNameEmitter.Emit(result);
             if(UnknownUnions.Carrier(array.TypeArguments[0]) is { } union)
             {
                 var bound = BodyEmitter.TemporaryName();
-                return $"({call} is {TypeNameEmitter.Emit(union)} {bound} ? ({spelling}){bound} : ({spelling})Standard.Void.Instance)";
+                return $"({call} is {TypeNameEmitter.Emit(union)} {bound} ? ({spelling}){bound} : ({spelling}){unit}.Instance)";
             }
 
             return $"(({spelling}){call})";
@@ -150,15 +151,25 @@ internal static class CapabilityAdapters
     {
         foreach(var name in used ?? [])
         {
-            using var stream = typeof(CapabilityAdapters).Assembly.GetManifestResourceStream($"Mist.Runtime.{name}.cs")!;
-            using var reader = new StreamReader(stream);
-            var path = Path.Combine(outputDir, $"__{name}.g.cs");
-            files.Add(path, "#nullable enable\nusing System;\nusing System.Collections.Generic;\n" + reader.ReadToEnd());
+            files.Add(Path.Combine(outputDir, $"__{name}.g.cs"), RuntimeSource(name));
         }
     }
 
-    private static void Use(string name)
+    // Imports inside the namespace win over a program's top-level locals and global types; ones above it lose to them.
+    internal static string RuntimeSource(string name)
+    {
+        using var stream = typeof(CapabilityAdapters).Assembly.GetManifestResourceStream($"Mist.Runtime.{name}.cs")!;
+        using var reader = new StreamReader(stream);
+        var declaration = $"namespace {RuntimeNamespace};";
+        var source = reader.ReadToEnd();
+        var body = source[(source.IndexOf(declaration, StringComparison.Ordinal) + declaration.Length)..];
+        string[] imports = ["System", "System.Collections.Generic", "System.Globalization"];
+        return $"#nullable enable\n{declaration}\n\n{string.Concat(imports.Select(import => $"using global::{import};\n"))}{body}";
+    }
+
+    private static string Use(string name)
     {
         _ = (used ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
+        return TypeNames.Of(RuntimeNamespace, name);
     }
 }

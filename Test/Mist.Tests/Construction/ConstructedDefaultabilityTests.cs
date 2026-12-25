@@ -224,6 +224,29 @@ public sealed class ConstructedDefaultabilityTests
         Assert.Same(box, Defaultability.AnsweredThrough(holder, Assert.Single(InstanceStorage.Of(holder))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TupleStorageRequiresEveryElementsDefault(bool available)
+    {
+        var owner = shapes.Type("Owner", isStruct: true);
+        var parameter = Parameter(owner);
+        _ = Slot(owner, "Pair", new TupleType([parameter, shapes.Integer]));
+        var argument = available ? shapes.Inner() : shapes.Connection();
+
+        Assert.Equal(available, Defaultability.HasDefault(Construct(owner, argument)));
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(owner));
+    }
+
+    [Fact]
+    public void RecursionThroughTupleStorageHasNoDefault()
+    {
+        var owner = shapes.Type("Owner", isStruct: true);
+        _ = Slot(owner, "Pair", new TupleType([shapes.Integer, owner]));
+
+        Assert.False(Defaultability.HasDefault(owner));
+    }
+
     private IMistType Argument(string kind)
     {
         return kind switch

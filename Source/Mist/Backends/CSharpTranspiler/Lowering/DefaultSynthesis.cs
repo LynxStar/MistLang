@@ -62,6 +62,11 @@ internal static class DefaultSynthesis
             return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
+        if(type is ITupleType)
+        {
+            return StorageZero(type);
+        }
+
         if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);
@@ -89,7 +94,25 @@ internal static class DefaultSynthesis
 
     public static string? StorageZero(IMistType type)
     {
-        return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
+        type = TypeNameEmitter.Closed(type);
+        if(type is RefinedType refined)
+        {
+            return StorageZero(refined.BaseType);
+        }
+
+        if(type is ITupleType tuple)
+        {
+            var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToArray();
+            if(parts.Any(part => part is null))
+            {
+                return null;
+            }
+
+            var values = string.Join(", ", parts);
+            return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(type)}({values})" : $"({values})";
+        }
+
+        return Expression(type);
     }
 
     public static bool IsDefaultable(MemberType type)

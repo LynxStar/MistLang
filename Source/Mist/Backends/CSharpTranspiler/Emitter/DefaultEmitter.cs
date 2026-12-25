@@ -218,7 +218,14 @@ internal static class DefaultEmitter
                 continue;
             }
 
-            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+            var zero = DefaultSynthesis.StorageZero(slot.Type);
+            if(zero is null)
+            {
+                EmissionDiagnostics.Report(diagnostics, "storage default", TypeDisplay.Mist(slot.Type), slot.DeclarationNode);
+                zero = "default";
+            }
+
+            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {zero};");
         }
     }
 

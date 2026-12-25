@@ -17,6 +17,25 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class DefaultabilityRefusalTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructedDefaultRefusesAStorageRefinementThatExcludesZero(bool allocation)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var refine = new HandBuiltRefinements();
+        var positive = refine.Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var closed = GenericDefaultShapes.Construct(shapes.Box(isStruct: true), positive);
+        fragment.Root = DeclarationFragments.Returning(allocation
+            ? new NewExpression(HandBuiltModel.Node(30), closed, [], null, [], [])
+            : new DefaultExpression(DeclarationFragments.At<DefaultExpressionPrimaryNode>(30), closed));
+
+        var finding = Assert.Single(fragment.Run(new DefaultabilityAnalyzer()));
+
+        Assert.Equal("MIST0180", finding.Number.Value);
+    }
+
     [Fact]
     public void StorageWithAReportedTypeFailure_DoesNotAddADefaultabilityError()
     {

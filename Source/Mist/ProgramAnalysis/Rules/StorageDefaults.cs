@@ -15,12 +15,12 @@ internal static class StorageDefaults
     public static bool HasConstructorDefault(InstanceStorage slot)
     {
         return slot.TypeIsFailed || slot.Initializer is not null
-            || (Defaultability.HasDefault(Requirement.Unrefined(slot.Type)) && RefinedZero.IsAdmitted(slot.Type));
+            || Fills(slot.Type);
     }
 
     public static bool Fills(IMistType type)
     {
-        return Defaultability.HasDefault(Requirement.Unrefined(type)) && RefinedZero.IsAdmitted(type);
+        return Defaultability.HasDefault(Requirement.Unrefined(type)) && ZeroAdmitted(type, new StorageRecursion());
     }
 
     /// <summary>
@@ -56,7 +56,35 @@ internal static class StorageDefaults
 
     public static bool ZeroRefused(ConcreteType owner, InstanceStorage slot)
     {
-        return !slot.TypeIsFailed && Defaultability.StartsFromZero(owner, slot) && !RefinedZero.IsAdmitted(slot.Type);
+        return !slot.TypeIsFailed && Defaultability.StartsFromZero(owner, slot) && !ZeroAdmitted(slot.Type, new StorageRecursion());
+    }
+
+    private static bool ZeroAdmitted(IMistType type, StorageRecursion visiting)
+    {
+        if(type is RefinedType)
+        {
+            return RefinedZero.IsAdmitted(type);
+        }
+
+        if(type is ITupleType tuple)
+        {
+            return tuple.ElementTypes.All(element => ZeroAdmitted(element, visiting));
+        }
+
+        if(Defaultability.DeclarationOf(type) is not { } declaration || !visiting.Enter(declaration, type))
+        {
+            return true;
+        }
+
+        try
+        {
+            var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+            return Defaultability.StorageZeroSources(declaration).All(source => ZeroAdmitted(closing.Apply(source, interner: null), visiting));
+        }
+        finally
+        {
+            visiting.Exit();
+        }
     }
 
     public static IEnumerable<(object Member, IMistType Type, SyntaxNode? Node)> StaticWithoutRefinementValue(ConcreteType owner)

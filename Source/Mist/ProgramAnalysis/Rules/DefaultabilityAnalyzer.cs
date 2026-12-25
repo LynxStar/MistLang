@@ -69,7 +69,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             }
             else if(node is DefaultExpression { Type: ConcreteType { IsIntrinsic: false } or ConstructedType or TypeParameter } defaulted
                 && !Explained(Defaultability.DeclarationOf(defaulted.Type), judged)
-                && !Defaultability.HasDefault(defaulted.Type))
+                && !StorageDefaults.Fills(defaulted.Type))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
             }
@@ -77,7 +77,8 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
                 && Defaultability.DeclarationOf(constructed) is { } declaration
                 && !Defaultability.NeedsSentinel(declaration)
                 && !Explained(declaration, judged)
-                && !Defaultability.HasImplicitConstructor(constructed))
+                && (!Defaultability.HasImplicitConstructor(constructed)
+                    || (Defaultability.HasDefault(constructed) && !StorageDefaults.Fills(constructed))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }

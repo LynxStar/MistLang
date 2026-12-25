@@ -203,7 +203,8 @@ internal static class Defaultability
             return assumed || IsDefaultConstrained(parameter);
         }
 
-        return OptionalUnion.ContainsVoid(type)
+        return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed)))
+            || OptionalUnion.ContainsVoid(type)
             || type is ConcreteType { IsIntrinsic: true }
             || (EnumClosings.Declared(type) is { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault))
             || Synthesizes(type, assumed)
@@ -229,6 +230,11 @@ internal static class Defaultability
 
     public static IEnumerable<IMistType> ZeroSources(ConcreteType type)
     {
+        return StorageZeroSources(type).Select(Unrefined);
+    }
+
+    public static IEnumerable<IMistType> StorageZeroSources(ConcreteType type)
+    {
         foreach(var slot in InstanceStorage.Of(type))
         {
             var entry = BlockEntry(type, slot);
@@ -239,7 +245,7 @@ internal static class Defaultability
             }
             else if(entry is null && slot.Initializer is null)
             {
-                yield return Unrefined(slot.Type);
+                yield return slot.Type;
             }
         }
 
@@ -272,6 +278,7 @@ internal static class Defaultability
         {
             TypeParameter parameter => [parameter],
             RefinedType refined => NeededBy(refined.BaseType, visiting),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, visiting)).ToList(),
             ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
                 .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
                 .ToList(),
@@ -294,6 +301,11 @@ internal static class Defaultability
 
     private static IEnumerable<ConcreteType> DeclarationsNeededBy(IMistType type)
     {
+        if(type is ITupleType tuple)
+        {
+            return tuple.ElementTypes.SelectMany(DeclarationsNeededBy);
+        }
+
         if(DeclarationOf(type) is not { } declaration)
         {
             return [];

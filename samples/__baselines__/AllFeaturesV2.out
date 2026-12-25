@@ -3516,3 +3516,5 @@ Empty: 1
 Refinement casts: True True True
 Awaited update: 3
 Other extremes: False 3 0 Ok Low False 0 0 19
+Duplicate defaults: B B
+Duplicate numbers: A C 8 A C

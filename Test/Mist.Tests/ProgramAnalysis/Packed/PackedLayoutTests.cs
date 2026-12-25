@@ -18,6 +18,31 @@ namespace Mist.Tests.ProgramAnalysis.Packed;
 [Trait("Tier", "2")]
 public sealed class PackedLayoutTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EnumNumbersAreUsedOnlyWhenEveryMemberKeepsItsIdentity(bool distinct)
+    {
+        var number = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var type = new EnumType("Code", "Probe", null, null, null)
+        {
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+            UnderlyingType = number,
+        };
+        type.MembersList.AddRange([
+            new EnumMember("A", false, HandBuiltModel.Literal(number, 8)),
+            new EnumMember("B", true, HandBuiltModel.Literal(number, distinct ? 9 : 8)),
+            new EnumMember("C", false, HandBuiltModel.Literal(number, distinct ? 10 : 8)),
+        ]);
+
+        var shape = PackedShape.Of(type);
+
+        Assert.Null(shape.Error);
+        Assert.Equal(distinct ? 4 : 2, shape.Bits);
+        Assert.Equal(distinct ? 9 : 1, shape.Default);
+        Assert.Equal(distinct ? [8, 9, 10] : [0, 1, 2], shape.Variants!.Select(variant => (int)variant.Number));
+    }
+
     [Fact]
     public void EntriesKeepTheirOrderAndSkipsAcrossBytes()
     {

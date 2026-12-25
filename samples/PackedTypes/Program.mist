@@ -7,6 +7,14 @@ namespace PackedTypes;
 public type Level = int >= 0 and < 8;
 public enum Mode { default Idle, Active, Paused }
 public enum Code { default Ok = 200, Missing = 404 }
+public enum EqualNumbers { A = 1, default B = 1 + 0, C = 1 * 1 }
+
+public packed(1) struct IdentityPacket
+{
+    public EqualNumbers First;
+    public EqualNumbers Second;
+    _ : 4;
+}
 
 public packed struct DeviceState
 {
@@ -352,5 +360,14 @@ public class Program
         Console.WriteLine($"Refinement casts: {off is void} {fraction is void} {one is RealPacket}");
         Console.WriteLine($"Awaited update: {AwaitedUpdate()}");
         Console.WriteLine($"Other extremes: {marker.Visible} {marker.Where.X} {marker.Where.Y} {marker.Status} {marker.Mode} {marker.Pair.Item1} {marker.Pair.Item2} {marker.Count.Value} {marker.Number}");
+        IdentityPacket identity = new();
+        Console.WriteLine($"Duplicate defaults: {identity.First} {identity.Second}");
+        identity.First = EqualNumbers.A;
+        identity.Second = EqualNumbers.C;
+        byte identityNumber = (byte)identity;
+        if((IdentityPacket)identityNumber is IdentityPacket returned)
+        {
+            Console.WriteLine($"Duplicate numbers: {identity.First} {identity.Second} {identityNumber} {returned.First} {returned.Second}");
+        }
     }
 }

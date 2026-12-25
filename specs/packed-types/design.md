@@ -191,6 +191,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     including private fields of imported structs, without changing their declarations or layouts.
 18. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
     such a component preserves the equal-key invariant even when its operator ignores fields.
+19. **Equal-number enum members keep their identities.** Such an enum belongs to the ordinal row
+    of Requirement 3.1, even when every value is a whole-number constant. The coordinator's reading
+    for MIST-4414 preserves every written member, as ordinary enum storage does. Protocol conversions
+    use those ordinal bits; XOR with the default still makes all-zero internal storage read its declared default.
 
 ## Packed Struct and Group Layout
 
@@ -211,7 +215,7 @@ storage. Its bit reader and writer visit only the component's assigned bits, inc
 that cross byte boundaries or exceed eight bytes. Floating-point values retain their IEEE bits;
 `decimal` retains the four words returned by `decimal.GetBits`. Integral ranges use the smallest
 unsigned or two's-complement domain that contains their bounds. Enums use their constant numbers
-when available and positions otherwise. Their internal representation XORs the default's bits,
+when available and distinct, and positions otherwise. Their internal representation XORs the default's bits,
 so zero-filled storage reads the declared default. Numeric protocol conversions undo this encoding.
 
 A composite read builds an ordinary value from its components. Nested field paths have generated accessors into the same buffer, so native C# assignment and

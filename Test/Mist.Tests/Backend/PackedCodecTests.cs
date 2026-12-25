@@ -80,6 +80,24 @@ public sealed class PackedCodecTests
     }
 
     [Fact]
+    public void EqualHeldValuesKeepTheirNamedVariantsAndOrdinalNumbers()
+    {
+        var bytes = new byte[1];
+        var shape = Scalar(2, "enum") with
+        {
+            Zero = "1",
+            Variants = [new MistPacked.Variant("A", "0"), new MistPacked.Variant("B", "1"), new MistPacked.Variant("C", "2")],
+        };
+        Assert.Equal(0, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
+        MistPacked.Write(ref bytes[0], bytes.Length, 3, shape, EqualNumbers.A);
+        Assert.Equal(2, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
+        MistPacked.Write(ref bytes[0], bytes.Length, 3, shape, EqualNumbers.C);
+        Assert.Equal(1, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
+        Assert.Equal(2UL, MistPacked.Number(EqualNumbers.C, shape));
+        Assert.Equal(1, MistPacked.From<EqualNumbers>(2, shape)?.Position);
+    }
+
+    [Fact]
     public void EqualityAndHashingIgnoreTheSignOfZeroButNaNDoesNotEqualItself()
     {
         var shape = Scalar(64, "double");
@@ -91,6 +109,29 @@ public sealed class PackedCodecTests
     private static MistPacked.Shape Scalar(int bits, string kind)
     {
         return new MistPacked.Shape(kind, bits, false, "0", [], [], []);
+    }
+
+    private readonly struct EqualNumbers(byte position) : IEquatable<EqualNumbers>
+    {
+        private byte numberλ { get; } = position;
+        public int Position => numberλ;
+        public static readonly EqualNumbers A = new(2);
+        public static readonly EqualNumbers B = new(0);
+        public static readonly EqualNumbers C = new(1);
+        public bool Equals(EqualNumbers other)
+        {
+            return true;
+        }
+
+        public override bool Equals(object? other)
+        {
+            return other is EqualNumbers value && Equals(value);
+        }
+
+        public override int GetHashCode()
+        {
+            return 0;
+        }
     }
 
     public enum Code { Ok = 200, Missing = 404 }

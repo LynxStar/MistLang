@@ -3,6 +3,7 @@ using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -96,12 +97,12 @@ internal static class PackedEmitter
         writer.WriteLine($"private static readonly {Runtime}.Shape ǀPackedShape = {Shape(shape)};");
         writer.WriteLine($"public readonly ulong ǀPackedNumber() => {Runtime}.Number(this, ǀPackedShape);");
         writer.WriteLine($"public static {typeName}? ǀPackedFrom(ulong number) => {Runtime}.From<{typeName}>(number, ǀPackedShape);");
-        if(!self.OperatorsList.Exists(op => op.Kind == OperatorKind.EqualEqual))
+        if(!HasSameTypeOperator(self, OperatorKind.EqualEqual))
         {
             writer.WriteLine($"public static bool operator ==({typeName} left, {typeName} right) => {Runtime}.Equal(left, right, ǀPackedShape);");
         }
 
-        if(!self.OperatorsList.Exists(op => op.Kind == OperatorKind.NotEqual))
+        if(!HasSameTypeOperator(self, OperatorKind.NotEqual))
         {
             writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => !(left == right);");
         }
@@ -113,9 +114,16 @@ internal static class PackedEmitter
 
         if(!self.MethodsList.Exists(method => method.Name == "GetHashCode" && method.ParametersList.Count == 0))
         {
-            var hash = self.OperatorsList.Exists(op => op.Kind == OperatorKind.EqualEqual) ? "0" : $"{Runtime}.Hash(this, ǀPackedShape)";
+            var hash = HasSameTypeOperator(self, OperatorKind.EqualEqual) ? "0" : $"{Runtime}.Hash(this, ǀPackedShape)";
             writer.WriteLine($"public override readonly int GetHashCode() => {hash};");
         }
+    }
+
+    internal static bool HasSameTypeOperator(StructType owner, OperatorKind kind)
+    {
+        var closed = TypeNameEmitter.Closed(owner);
+        return owner.OperatorsList.Exists(op => op.Kind == kind && op.ParametersList.Count == 2
+            && op.ParametersList.All(parameter => TypeIdentity.Same(TypeNameEmitter.Closed(parameter.Type), closed)));
     }
 
     public static bool EmitMember(object member, MemberModifiers modifiers, IMistType type, CSharpWriter writer, string? storageName = null)

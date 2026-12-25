@@ -82,6 +82,12 @@ internal static class MistPacked
         return type.GetField(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
     }
 
+    private static bool SameVariant(Type type, object left, object right)
+    {
+        var position = type.GetProperty("numberλ", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return position is null ? Equals(left, right) : Equals(position.GetValue(left), position.GetValue(right));
+    }
+
     private static object Read(Type type, ReadOnlySpan<byte> bytes, int offset, Shape shape)
     {
         if(shape.Kind == "struct")
@@ -146,7 +152,7 @@ internal static class MistPacked
         System.Numerics.BigInteger number;
         if(shape.Kind == "enum")
         {
-            var variant = Array.Find(shape.Variants, candidate => Equals(value, VariantValue(type, candidate.Name)))!;
+            var variant = Array.Find(shape.Variants, candidate => SameVariant(type, value, VariantValue(type, candidate.Name)))!;
             number = System.Numerics.BigInteger.Parse(variant.Number, System.Globalization.CultureInfo.InvariantCulture);
         }
         else if(shape.Kind == "decimal")

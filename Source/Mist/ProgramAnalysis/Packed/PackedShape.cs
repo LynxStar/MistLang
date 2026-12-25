@@ -82,7 +82,7 @@ internal sealed record PackedShape(IMistType Type, BigInteger Bits, string Kind,
         {
             var constants = new Dictionary<ProgramModel.Model.Members.EnumMember, object?>();
             var values = enumeration.MembersList.Select(member => DefaultConstant.Read(enumeration, member, constants) as Int128?).ToArray();
-            var numbers = values.All(value => value is not null);
+            var numbers = values.All(value => value is not null) && values.Distinct().Count() == values.Length;
             var variants = enumeration.MembersList.Select((member, index) => new PackedVariant(member.Name,
                 numbers ? (BigInteger)values[index]!.Value : index)).ToArray();
             var bits = Needed(variants.Min(member => member.Number), variants.Max(member => member.Number));

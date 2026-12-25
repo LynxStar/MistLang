@@ -195,7 +195,7 @@ one.
    | a whole number type, `char`, `float`, `double`, `decimal` | all of its bits: 8 for `byte`, 32 for `int` |
    | a refinement of a whole number type whose lowest and highest values are known | the fewest that hold both |
    | any other refinement | those of the type it narrows |
-   | an enum whose members are all whole number constants | the fewest that hold its lowest and highest member |
+   | an enum whose members are all whole number constants, no two the same | the fewest that hold its lowest and highest member |
    | any other enum | the fewest that number its members in order, from 0 |
    | a Packed_Enum | all the bits of its Backing_Type, or 8 for each byte of its Length; with neither, one for each bit up to its highest flag |
    | a Packed_Struct or a Packed_Group | the sum of its entries, Skips included, or 8 for each byte of its Length |

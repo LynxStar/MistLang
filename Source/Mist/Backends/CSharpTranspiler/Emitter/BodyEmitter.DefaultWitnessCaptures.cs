@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -37,7 +38,7 @@ internal static partial class BodyEmitter
     {
         return node switch
         {
-            DefaultExpression or NewExpression when DefaultSynthesis.IsUnwritten(TypeNameEmitter.Closed(((Expression)node).Type))
+            DefaultExpression or NewExpression when TypeNameEmitter.Closed(((Expression)node).Type) is var stored && (stored is ITupleType || DefaultSynthesis.IsUnwritten(stored))
                 => StoredDefaultReads(((Expression)node).Type),
             NewExpression creation when Unaliased(TypeNameEmitter.Closed(creation.Type)) is var product
                 && Defaultability.DeclarationOf(product) is { } declaration

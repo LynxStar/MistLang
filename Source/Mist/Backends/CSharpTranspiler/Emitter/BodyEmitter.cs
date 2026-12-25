@@ -1985,7 +1985,7 @@ internal static partial class BodyEmitter
                 writer.Append($"typeof({TypeNameEmitter.EmitUnannotated(typeLiteral.ReferencedType)})");
                 break;
 
-            case DefaultExpression @default when DefaultSynthesis.Expression(@default.Type) is { } value:
+            case DefaultExpression @default when DefaultSynthesis.Implied(@default.Type) is { } value:
                 writer.Append(value);
                 break;
 

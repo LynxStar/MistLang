@@ -219,6 +219,34 @@ public sealed class StaticDefaultTests
         Assert.Contains("ValueTuple<Inner>(Inner.__CreateDefault())", DefaultSynthesis.StorageZero(tuple), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void AStaticThatSpreadsItsOwnersPackStartsFromTheDefaultOfEachElement(bool isNewtype)
+    {
+        var owner = shapes.Type("Owner");
+        var pack = Parameter(owner, "Ts", defaultConstrained: true);
+        pack.PackKind = TypePackKind.Unbracketed;
+        var row = new TupleNewtype("Row", "Probe", new Scope(null), null);
+        var spread = Parameter(row, "Rs");
+        spread.PackKind = TypePackKind.Unbracketed;
+        row.Shape = new TupleType([new SpreadType(spread)]);
+        row.CloneSourceType = row.Shape;
+        var field = Declared(owner, "Field", isNewtype
+            ? Construct(row, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([new SpreadType(pack)]))) : new TupleType([new SpreadType(pack)]), 10);
+        using var entered = StaticDefaults.Enter([owner]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        Assert.True(DefaultWitnesses.DefaultsInStaticStorage(owner));
+        using var specialization = Monomorph.For(owner.TypeParametersList, [2])!.Enter();
+        BodyEmitter.EmitExpression(StaticDefaults.Initializer(field)!, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Matches(@"\(.*__default_T1.*, .*__default_T2.*\)", writer.ToString());
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ANewtypeOverATuple_DeclaresTheFactoryItsDefaultCalls()

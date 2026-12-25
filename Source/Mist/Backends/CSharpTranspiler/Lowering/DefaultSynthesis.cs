@@ -95,6 +95,11 @@ internal static class DefaultSynthesis
             : null;
     }
 
+    public static string? Implied(IMistType type)
+    {
+        return type is ITupleType ? StorageZero(type) : Expression(type);
+    }
+
     public static ConcreteType? DeclarationWithDefault(IMistType type)
     {
         return Defaultability.DeclarationOf(type) is { } declaration

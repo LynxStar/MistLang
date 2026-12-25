@@ -113,13 +113,7 @@ internal sealed class StaticDefaults : IDisposable
     private static Expression Value(IMistType type, SyntaxNode node)
     {
         var stored = Requirement.Unrefined(type);
-        if(Defaultability.SpreadShape(stored) is { } shape && Defaultability.DeclarationOf(stored) is TupleNewtype newtype
-            && newtype.CastOperatorsList.Find(conversion => !conversion.IsImplicit) is { } conversion)
-        {
-            return new CastExpression(node, Value(shape, node), stored, [new ConversionFunction(conversion, shape, stored)], stored);
-        }
-
-        return stored is ITupleType { ElementTypes: var elements }
+        return stored is ITupleType { ElementTypes: var elements } && !elements.Any(element => element is SpreadType)
             ? new TupleLiteralExpression(node, [.. elements.Select(element => Value(element, node))], new string?[elements.Count], stored)
             : new DefaultExpression(node, stored);
     }

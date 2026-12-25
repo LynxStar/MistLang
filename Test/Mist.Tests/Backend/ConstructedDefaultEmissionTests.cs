@@ -106,6 +106,32 @@ public sealed class ConstructedDefaultEmissionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultConstraintClosedOverATuple_IsWitnessedByEachElementsDefault(bool admitted)
+    {
+        var parameter = Parameter(shapes.Type("Maker"), defaultConstrained: true);
+        var tuple = new HandBuiltModel().Interner.GetOrCreateTupleType([shapes.Inner(), admitted ? shapes.String : shapes.Connection()]);
+
+        Assert.Equal([admitted ? "() => (Inner.__CreateDefault(), \"\")" : null], DefaultConstraintWitness.Arguments([parameter], [tuple]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConstructorOfATypeHoldingATuple_StartsItFromEachElementsDefault(bool admitted)
+    {
+        var holder = shapes.Type("Holder");
+        _ = Slot(holder, "Pair", new HandBuiltModel().Interner.GetOrCreateTupleType([shapes.Inner(), admitted ? shapes.String : shapes.Connection()]));
+        _ = Constructor(holder);
+        var writer = new CSharpWriter();
+
+        DefaultWitnesses.EmitInitializers(holder, writer, new DiagnosticBag());
+
+        Assert.Equal(admitted ? "this.Pair = (Inner.__CreateDefault(), \"\");" : "", writer.ToString().Trim());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ConstructorlessNew_PassesTheSameSemanticWitnessAsDefault(bool isStruct)

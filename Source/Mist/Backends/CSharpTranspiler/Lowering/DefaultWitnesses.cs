@@ -419,7 +419,6 @@ internal static partial class DefaultWitnesses
         return storage switch
         {
             RefinedType => StorageDefaults.Fills(storage),
-            ITupleType => Defaultability.IsUndecided(storage) && Defaultability.HasZero(storage),
             _ => Defaultability.HasDefault(storage),
         };
     }

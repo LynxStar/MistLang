@@ -300,15 +300,17 @@ public sealed class ConstructedDefaultabilityTests
         Assert.Equal([parameter], Defaultability.ZeroNeeded(owner));
     }
 
-    [Fact]
-    public void TupleStorageDoesNotGrantTheTupleAStandaloneDefault()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATupleHasADefaultExactlyWhereItsStorageDoes(bool available)
     {
-        var tuple = new TupleType([shapes.Integer, shapes.String]);
+        var tuple = new TupleType([shapes.Integer, available ? shapes.Inner() : shapes.Connection()]);
         var owner = shapes.Type("Owner", isStruct: true);
         _ = Slot(owner, "Pair", tuple);
 
-        Assert.False(Defaultability.HasDefault(tuple));
-        Assert.True(Defaultability.HasDefault(owner));
+        Assert.Equal(available, Defaultability.HasDefault(tuple));
+        Assert.Equal(available, Defaultability.HasDefault(owner));
     }
 
     [Fact]

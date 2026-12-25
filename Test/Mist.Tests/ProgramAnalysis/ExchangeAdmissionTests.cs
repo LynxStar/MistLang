@@ -122,6 +122,7 @@ public sealed class ExchangeAdmissionTests
     [InlineData("void-fill")]
     [InlineData("class-without-constructors")]
     [InlineData("enum-with-a-default-variant")]
+    [InlineData("tuple")]
     [InlineData("intrinsic")]
     public void ATakeFromADefaultableSourceIsAdmitted(string shape)
     {
@@ -133,6 +134,7 @@ public sealed class ExchangeAdmissionTests
             "optional" or "void-fill" => optional,
             "class-without-constructors" => HandBuiltModel.Class("Plain"),
             "enum-with-a-default-variant" => color,
+            "tuple" => h.Built.Interner.GetOrCreateTupleType([h.Int, color]),
             _ => h.Int,
         };
         var source = HandBuiltRefinements.Local(type, "source");

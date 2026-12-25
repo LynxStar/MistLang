@@ -39,7 +39,14 @@ internal static class DefaultSynthesis
     /// </summary>
     public static string? Expression(IMistType type, string? construction = null)
     {
-        type = DefaultWitnesses.Unfilled(TypeNameEmitter.Closed(type));
+        type = TypeNameEmitter.Closed(type);
+
+        if(type is ITupleType tuple)
+        {
+            return TupleDefault(tuple);
+        }
+
+        type = DefaultWitnesses.Unfilled(type);
 
         if(DefaultWitnesses.RestatedSource(type) is { } passed)
         {
@@ -95,11 +102,6 @@ internal static class DefaultSynthesis
             : null;
     }
 
-    public static string? Implied(IMistType type)
-    {
-        return type is ITupleType ? StorageZero(type) : Expression(type);
-    }
-
     public static ConcreteType? DeclarationWithDefault(IMistType type)
     {
         return Defaultability.DeclarationOf(type) is { } declaration
@@ -115,24 +117,19 @@ internal static class DefaultSynthesis
     public static string? StorageZero(IMistType type)
     {
         type = TypeNameEmitter.Closed(type);
-        if(type is RefinedType refined)
+        return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
+    }
+
+    private static string? TupleDefault(ITupleType tuple)
+    {
+        var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToArray();
+        if(parts.Any(part => part is null))
         {
-            return StorageZero(refined.BaseType);
+            return null;
         }
 
-        if(type is ITupleType tuple)
-        {
-            var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToArray();
-            if(parts.Any(part => part is null))
-            {
-                return null;
-            }
-
-            var values = string.Join(", ", parts);
-            return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(type)}({values})" : $"({values})";
-        }
-
-        return Expression(type);
+        var values = string.Join(", ", parts);
+        return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(tuple)}({values})" : $"({values})";
     }
 
     public static bool IsDefaultable(MemberType type)

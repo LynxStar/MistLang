@@ -233,6 +233,60 @@ public sealed class DefaultabilityRefusalTests
     }
 
     [Theory]
+    [InlineData("intrinsic", false, true)]
+    [InlineData("intrinsic", true, true)]
+    [InlineData("non-negative", true, true)]
+    [InlineData("positive", false, false)]
+    [InlineData("positive", true, false)]
+    [InlineData("unmarked-enum", false, false)]
+    [InlineData("unmarked-enum", true, false)]
+    [InlineData("union-without-void", false, false)]
+    [InlineData("union-without-void", true, false)]
+    [InlineData("abstract", false, false)]
+    [InlineData("abstract", true, false)]
+    [InlineData("parameter", false, false)]
+    [InlineData("parameter", true, false)]
+    [InlineData("default-parameter", true, true)]
+    public void ADefaultOfATupleIsRefusedWhereADefaultOfItsElementIs(string element, bool inTuple, bool admitted)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        IMistType type = element switch
+        {
+            "non-negative" => new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThanOrEqual, 0L),
+            "positive" => new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L),
+            "unmarked-enum" => HandBuiltModel.Enum("Bare", shapes.Integer),
+            "union-without-void" => new UnionType([shapes.Integer, shapes.String]),
+            "abstract" => new AbstractType("Thing", "Probe", new Scope(null), null, null),
+            "parameter" or "default-parameter" => GenericDefaultShapes.Parameter(shapes.Type("Maker"), defaultConstrained: element == "default-parameter"),
+            _ => shapes.Integer,
+        };
+        fragment.Root = DeclarationFragments.Returning(new DefaultExpression(
+            DeclarationFragments.At<DefaultExpressionPrimaryNode>(30), inTuple ? fragment.Built.Interner.GetOrCreateTupleType([shapes.Integer, type]) : type));
+
+        Assert.Equal(admitted ? [] : ["MIST0180"], fragment.Run(new DefaultabilityAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(0L, 0)]
+    [InlineData(1L, 1)]
+    public void ADefaultConstraintIsHeldAgainstEachElementOfATuple(long least, int expected)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var argument = fragment.Built.Interner.GetOrCreateTupleType(
+            [shapes.Integer, new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThanOrEqual, least)]);
+        var factory = fragment.Class("Factory");
+        var create = DeclarationFragments.Method(factory, "Create", shapes.Integer);
+        var parameter = DeclarationFragments.Parameter(create, factory.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        fragment.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            create, [argument], TypeSubstitution.Empty.With(parameter, argument), HandBuiltModel.Node(55));
+
+        Assert.Equal(Enumerable.Repeat("MIST0178", expected), fragment.Run(new ConstraintAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData("constructorless", "no constructor")]
     [InlineData("parameterless-constructor-and-a-block", "a default block")]
     [InlineData("parameterless-constructor", null)]

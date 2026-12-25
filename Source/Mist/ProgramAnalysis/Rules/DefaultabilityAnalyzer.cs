@@ -63,12 +63,15 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
         {
             if(node is DefaultExpression { Type: not UnknownType } fill && fills.Contains(fill))
             {
-                if(!Explained(Defaultability.DeclarationOf(fill.Type), judged) && !Fills(fill.Type))
+                if(!Explained(Defaultability.DeclarationOf(fill.Type), judged) && !StorageDefaults.Fills(fill.Type))
                 {
                     context.Report(ProgramAnalysisDiagnostics.TakeSourceNotDefaultable, fill.Node, [fill], RefinementFindings.Snapshot(fill.Type));
                 }
             }
-            else if(node is DefaultExpression { Type: ConcreteType { IsIntrinsic: false } or ConstructedType or TypeParameter } defaulted
+            else if(node is DefaultExpression
+            {
+                Type: (MemberType and not ConcreteType { IsIntrinsic: true }) or EnumType or ConstructedType or TypeParameter or ITupleType or UnionType or IFunctionType or RefinedType
+            } defaulted
                 && !Explained(Defaultability.DeclarationOf(defaulted.Type), judged)
                 && !StorageDefaults.Fills(defaulted.Type))
             {
@@ -87,22 +90,6 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }
         }
-    }
-
-    /// <summary>
-    /// What a take's fill is judged by, which is what the emitter can build: an enum has a default only by naming
-    /// a variant, although <see cref="Defaultability.HasDefault"/> answers for its synthesized instance, and a
-    /// refinement has its base's zero only when the predicate admits it. A source that can hold void is filled
-    /// with void and never reaches here.
-    /// </summary>
-    private static bool Fills(IMistType type)
-    {
-        return type switch
-        {
-            RefinedType refined => StorageDefaults.Fills(refined),
-            _ when EnumClosings.Declared(type) is { MembersList: var variants } => variants.Exists(variant => variant.IsDefault),
-            _ => Defaultability.HasDefault(type),
-        };
     }
 
     private static List<object> Assigned(NewExpression allocation)

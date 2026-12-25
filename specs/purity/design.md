@@ -108,15 +108,18 @@ A scope owns:
 - the elements of a tuple held by value, in the same places, and of a tuple a call or a property returns (`Origins.OfStorage`). The tuple itself is still external when it was handed in, since an element may hold an object the scope does not own: such a tuple is not stored in an instance the scope owns (Requirement 6.4), and the object is read as any external one;
 - the struct or tuple in an optional held by value, in the same places: an optional of a value is copied whole ([optional-types Requirement 7.1](../optional-types/requirements.md)), so what a readonly field holds in one cannot change. Any other union boxes a struct, and another reference to the box can change it, so reading a struct out of one is a read of external storage unless the struct is readonly;
 - for a local scope only, `this` and every owned field of it (`ThisTiers.IsOwned`), and what those own in turn;
+- a private array field reached through an owned class instance when `InstanceArrays` proves that its stores allocate storage for that instance and its uses cannot expose the reference or an element location. The proof follows aliases through locals, parameters of checked static calls and constructors, and private storage. Such aliases may observe the elements. A write through an alias, an unclassified use or a shallow copy disqualifies the field. Intrinsic growth back into the same field preserves the proof.
 - for a lambda or local function, a captured variable the enclosing scope owns.
 
 A value is frozen when it is a `frozen` parameter or local, or `this` in a method declared `with frozen`.
 
-Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and any reference-typed field reached from anything -- an owned root included -- unless that field is itself owned (`ThisTiers.IsOwned`) and the holder is an owning reference: through a by-value struct, `this` of a struct's own member included, an owned reference field is shared with every other copy and so external. A field hop through an unowned reference field is external because the object behind it may be shared, whatever holds the reference.
+Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and reference-typed fields without an owned slot or an instance array proof. An owned reference field reached through a by-value struct is shared with every other copy and so external.
 
 `OriginSurvey` reads the body once per compile, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender. It holds only what the body says. Whether a constructor keeps its receiver, what the ownership check found and what a member promises can differ between two questions about one body, so each `Origins` asks for those itself.
 
 ### `PurityInference`
+
+`ProjectionLocality` selects where a `local` declaration applies directly. The ordinary projection keeps the declared promise and the other `@discipline` projections use the existing fixed point to establish it from their bodies. Cleanup and retained element operations affect the projection that performs them.
 
 Compute the possible implementations before the greatest fixpoint for promises. For an
 unmarked Clone slot, keep every explicit implementation. Add the automatically derived

@@ -45,15 +45,17 @@ internal static class ObjectMembers
             return false;
         }
 
-        return (declaration.Modifiers is { IsLocal: true } or { IsPure: true } && !Origins.Shares(method.ReturnType)) || !ThisEscapes.Leaks(declaration);
+        return (ProjectionLocality.Declared(declaration.Modifiers, declaration.DeclaringType) is { IsLocal: true } or { IsPure: true }
+            && !Origins.Shares(method.ReturnType)) || !ThisEscapes.Leaks(declaration);
     }
 
-    public static bool KeepsPrivate(PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type)
+    public static bool KeepsPrivate(PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type, MemberType? declaring)
     {
-        return !owner.IsRef && !RefStructs.Is(type) && KeepsPrivate(getter, owner, Origins.Shares(type)) && KeepsPrivate(setter, owner, shares: false);
+        return !owner.IsRef && !RefStructs.Is(type)
+            && KeepsPrivate(getter, owner, declaring, Origins.Shares(type)) && KeepsPrivate(setter, owner, declaring, shares: false);
     }
 
-    private static bool KeepsPrivate(PropertyAccessor? accessor, MemberModifiers owner, bool shares)
+    private static bool KeepsPrivate(PropertyAccessor? accessor, MemberModifiers owner, MemberType? declaring, bool shares)
     {
         if(accessor is null || accessor.IsAuto)
         {
@@ -61,7 +63,8 @@ internal static class ObjectMembers
         }
 
         return !Suspends(accessor)
-            && ((ReadonlyInference.Declared(accessor, owner) is { IsLocal: true } or { IsPure: true } && !shares) || !ThisEscapes.Leaks(accessor));
+            && ((ProjectionLocality.Declared(ReadonlyInference.Declared(accessor, owner), declaring) is { IsLocal: true } or { IsPure: true } && !shares)
+                || !ThisEscapes.Leaks(accessor));
     }
 
     public static bool BuildsPrivate(NewExpression creation)

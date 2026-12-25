@@ -3486,6 +3486,7 @@ grouped: 1234567
 hex: 255
 === CLR Flags Done ===
 === Source List ===
+local 4 7
 guarded 7 7
 cleared 0
 grown 5 [1][2][15][10][17] picks 1

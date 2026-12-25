@@ -164,6 +164,7 @@ int Count(List<int> xs)
 3. A Local_Member SHALL call only Pure_Members, and Local_Members and Local_Readonly_Members on its Own_Instance or on what it creates. It SHALL perform no input or output and read no static that is not a Stable_Field.
 4. A local function or lambda declared `local` SHALL treat what it captured as its Own_Instance. What it writes through a captured reference is its own only if the enclosing scope owns what that reference points at; THE Compiler SHALL judge that where the local function or lambda is called, against the enclosing scope's ownership.
 5. A Local_Readonly_Member SHALL keep criteria 1 to 4 and SHALL write nothing, its Own_Instance included.
+6. The Own_Instance includes the element storage of a private array field of a class when every store creates its array for the instance and no use can expose the array or an element location. An alias that can only read the elements through checked Mist bodies and private storage preserves the proof. Intrinsic `Array.FromSource` growth back into the same field also preserves it. The proof gives no ownership of mutable objects stored in the elements.
 
 ### Requirement 6: No Side Effects in a Pure Scope
 
@@ -195,6 +196,7 @@ int Count(List<int> xs)
 5. The inferred promises of that slot SHALL be the intersection of the published promises of every explicit implementation, including unused ones, and every automatically derived implementation that can participate in dispatch. Mentioning a type alone does not establish dispatch. A reachable receiver from a default value, initializer, accessor, generic substitution, implicit call or callable value can establish it.
 6. A definitely overwritten delegate target SHALL be excluded from a later invocation through that location unless another path or saved value still reaches it. A by-value copy retains the targets at the copy point. Aliases and captures by reference observe writes to shared storage. Recursive invocations SHALL propagate changed inputs and effects until stable.
 7. Where dispatch remains uncertain after bounded analysis, THE Compiler SHALL include all compatible possibilities it cannot exclude. Failure to infer a type argument is insufficient proof of impossibility. The receiver requirement in [ownership-v3 §6.8](../ownership-v3/requirements.md#requirement-6-clone) applies independently of purity to both declared and inferred receiver levels.
+8. A member written `local` on a `@discipline` class SHALL keep the declaration on its ordinary projection. Other projections SHALL publish `local` only when their projected bodies prove it. An element cleanup that can call an effectful or unknown `Drop` prevents that projection from publishing `local`. Any accompanying `readonly` declaration remains a requirement.
 
 ### Requirement 9: Members Without a Mist Body
 

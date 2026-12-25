@@ -461,7 +461,7 @@ internal static partial class PurityJudge
                 return Held.Apart(Origin.External);
             }
 
-            if(level is null || OwnedTypes.IsValue(level) || Origins.HeldInOptional(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
+            if(level is null || OptionalUnion.IsVoid(type) || OwnedTypes.IsValue(level) || Origins.HeldInOptional(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
             {
                 return scrutinee;
             }

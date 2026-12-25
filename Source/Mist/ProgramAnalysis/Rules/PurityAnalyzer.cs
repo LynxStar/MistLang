@@ -165,11 +165,11 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         {
             return root.Member switch
             {
-                Method method => KindOf(method.Modifiers),
+                Method method => KindOf(ProjectionLocality.Declared(method.Modifiers, method.DeclaringType)),
                 Property property when PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) is { } accessor =>
-                    KindOf(accessor.OwnModifiers ?? property.Modifiers),
+                    KindOf(ProjectionLocality.Declared(accessor.OwnModifiers ?? property.Modifiers, property.DeclaringType)),
                 Indexer indexer when PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) is { } accessor =>
-                    KindOf(accessor.OwnModifiers ?? indexer.Modifiers),
+                    KindOf(ProjectionLocality.Declared(accessor.OwnModifiers ?? indexer.Modifiers, indexer.DeclaringType)),
                 _ => null,
             };
         }

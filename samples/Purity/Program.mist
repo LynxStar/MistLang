@@ -196,6 +196,11 @@ public class TypeDemo
 
         local readonly int Widest()
         {
+            if (xs.Count <= 0)
+            {
+                return 0;
+            }
+
             var lo = xs[0];
             var hi = xs[0];
             for (var i = 1; i < xs.Count; i = i + 1)

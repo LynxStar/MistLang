@@ -136,7 +136,7 @@ internal sealed class ObjectReach
                 break;
 
             case IndexExpression { Indexer: { } indexer, FromEnd: null, Slice: null } index when !lent.Contains(index)
-                && ObjectMembers.KeepsPrivate(indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type):
+                && ObjectMembers.KeepsPrivate(indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType):
                 yield return index.Receiver;
                 break;
         }
@@ -149,7 +149,7 @@ internal sealed class ObjectReach
             TypeResult => true,
             FieldResult { Field: var field } => !field.Modifiers.IsRef && (IntegralTypes.Range(field.Type) is not null
                 || !(OwnedTypes.IsStructStorage(field.Type) || Requirement.Unrefined(field.Type) is ProgramModel.Model.Types.TypeParameter)),
-            PropertyResult { Property: var property } => ObjectMembers.KeepsPrivate(property.Getter, property.Setter, property.Modifiers, property.Type),
+            PropertyResult { Property: var property } => ObjectMembers.KeepsPrivate(property.Getter, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         });
     }

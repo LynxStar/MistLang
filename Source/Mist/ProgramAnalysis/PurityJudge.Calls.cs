@@ -182,6 +182,12 @@ internal static partial class PurityJudge
                 return;
             }
 
+            if(BorrowedElements.IsRelocation(method) && invocation.Arguments is [var source])
+            {
+                JudgeStorageRead(origins.Of(source), $"the elements copied from {Spell(source)} by '{method.Name}'", invocation.Node, [invocation], source);
+                return;
+            }
+
             var receiver = ReceiverOrigin(invocation, method);
             var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
             JudgeFrozenReceiver(invocation, method, receiver, promise);

@@ -99,6 +99,7 @@ internal sealed class Origins
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,
             InvocationExpression call when ReturnsOwned(call) => OfOwnedReturn(call),
+            InvocationExpression { Arguments: [var source] } call when BorrowedElements.IsRelocation(call.Method) => Of(source),
             InvocationExpression { Method: { } called } when IsVerifiedClone(called) => Origin.Own,
             InvocationExpression call when ResultTransfers.Payloads(call.Type).Count > 0
                 => IsUnchangeable(call.Type) || ResultTransfers.Discipline(call.Type) != SubstructuralDiscipline.None ? Origin.Own : Origin.External,
@@ -216,7 +217,8 @@ internal sealed class Origins
             return IsView(field.Type) ? Origin.External : holder;
         }
 
-        return OwnedProvenance.IsOwned(field) && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
+        return (OwnedProvenance.IsOwned(field) || (holder != Origin.External && FlowGraphs.Shared.InstanceArrays.Controls(field)))
+            && (holderType is null || !OwnedTypes.IsValue(holderType)) ? holder : Origin.External;
     }
 
     public static Origin Through(Origin holder, Property property)

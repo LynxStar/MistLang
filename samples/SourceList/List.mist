@@ -17,9 +17,9 @@ public @discipline class List<@discipline T> : IEnumerable<T>
 
     public local readonly int Count { get { return this.count; } }
 
-    public T this[int index] where index >= 0 and < Count
+    public local T this[int index] where index >= 0 and < Count
     {
-        get
+        local readonly get
         {
             if (index < this.count && index < this.backing.Length && this.backing[index] is T element)
             {
@@ -39,7 +39,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         }
     }
 
-    public void Add(T item) with @discipline(item)
+    public local void Add(T item) with @discipline(item)
     {
         if (this.count == this.backing.Length)
         {
@@ -55,7 +55,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         }
     }
 
-    private void Grow()
+    private local void Grow()
     {
         var capacity = this.backing.Length;
         var next = 2147483647;
@@ -70,7 +70,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         }
     }
 
-    private void StoreAt(int index, T item) with @discipline(item)
+    private local void StoreAt(int index, T item) with @discipline(item)
         where index >= 0
         where backing[index] is void
     {
@@ -80,7 +80,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         }
     }
 
-    public void Insert(int index, T item) with @discipline(item)
+    public local void Insert(int index, T item) with @discipline(item)
     {
         RequireRange(index, this.count - index);
         this.Add(item);
@@ -143,7 +143,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         return true;
     }
 
-    public void RemoveAt(int index)
+    public local void RemoveAt(int index)
     {
         RequireRange(index, this.count - 1 - index);
         if (index >= 0 && index < this.backing.Length)
@@ -163,13 +163,13 @@ public @discipline class List<@discipline T> : IEnumerable<T>
     }
 
     // System.Index refuses a negative distance with the exception the intrinsic List raises for these positions.
-    private static void RequireRange(int before, int after)
+    private static pure void RequireRange(int before, int after)
     {
-        _ = new System.Index(before, false);
-        _ = new System.Index(after, false);
+        _ = new Standard.Index(before, false);
+        _ = new Standard.Index(after, false);
     }
 
-    public void Clear()
+    public local void Clear()
     {
         var i = 0;
         while (i >= 0 && i < this.count && i < this.backing.Length)
@@ -182,7 +182,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         this.Changed();
     }
 
-    public void Reverse()
+    public local void Reverse()
     {
         var left = 0;
         var right = this.count - 1;
@@ -273,7 +273,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         return System.Linq.Enumerable.First<T>(System.Linq.Enumerable.Empty<T>());
     }
 
-    private void Changed()
+    private local void Changed()
     {
         this.version += 1;
         this.enumerationToken[0] =: void;

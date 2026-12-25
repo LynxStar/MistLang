@@ -30,9 +30,11 @@ internal sealed partial class ReadonlyAnalyzer
         {
             return root.Member switch
             {
-                Method method => method.Modifiers,
-                Property property => ReadonlyInference.Declared(PurityInference.AccessorOf(property.Getter, property.Setter, root.Root), property.Modifiers),
-                Indexer indexer => ReadonlyInference.Declared(PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root), indexer.Modifiers),
+                Method method => ProjectionLocality.Declared(method.Modifiers, method.DeclaringType),
+                Property property => ProjectionLocality.Declared(
+                    ReadonlyInference.Declared(PurityInference.AccessorOf(property.Getter, property.Setter, root.Root), property.Modifiers), property.DeclaringType),
+                Indexer indexer => ProjectionLocality.Declared(
+                    ReadonlyInference.Declared(PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root), indexer.Modifiers), indexer.DeclaringType),
                 _ => null,
             };
         }

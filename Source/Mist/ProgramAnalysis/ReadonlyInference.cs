@@ -80,9 +80,10 @@ internal sealed partial class ReadonlyInference(
         return accessor?.OwnModifiers ?? owner;
     }
 
-    private bool IsLocalMember(object member, MemberModifiers declared)
+    private bool IsLocalMember(object member, MemberModifiers declared, MemberType? owner = null)
     {
-        return inferred is { } oracle ? oracle(member).Local : declared.IsLocal || member is PropertyAccessor { IsAuto: true };
+        return inferred is { } oracle ? oracle(member).Local
+            : ProjectionLocality.Declared(declared, owner ?? (member as Method)?.DeclaringType).IsLocal || member is PropertyAccessor { IsAuto: true };
     }
 
     private bool BodilessReadonly(object member, MemberModifiers declared)
@@ -209,7 +210,7 @@ internal sealed partial class ReadonlyInference(
             ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
             IndexExpression { Indexer: { } indexer } indexed =>
                 CountWrites(indexed.FromEnd, origins.Of(indexed.Receiver), callees)
-                || (readsTarget && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver))
+                || (readsTarget && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver), indexer.DeclaringType)
                     && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees)),
             IndexExpression { FromEnd: { } counted } indexed => CountWrites(counted, origins.Of(indexed.Receiver), callees),
             IndexExpression { Slice: { } slice } sliced => SliceWrites(slice, origins.Of(sliced.Receiver), callees),
@@ -237,10 +238,10 @@ internal sealed partial class ReadonlyInference(
                 : PurityJudge.AllocatesTypeParameter(allocation),
             PropertyReferenceExpression { Property: { } read } when readsTarget => UnprovenGetter(read.Getter, read.Modifiers, read.DeclaringType, callees),
             MemberAccessExpression { Member: PropertyResult { Property: { } accessed } } access when readsTarget =>
-                !OwnLocalCallee(accessed.Getter, accessed.Modifiers, HolderOf(origins, access))
+                !OwnLocalCallee(accessed.Getter, accessed.Modifiers, HolderOf(origins, access), accessed.DeclaringType)
                 && UnprovenGetter(accessed.Getter, accessed.Modifiers, accessed.DeclaringType, callees),
             ExtensionPropertyAccessExpression { Property: { } extended } extension when readsTarget =>
-                !OwnLocalCallee(extended.Getter, extended.Modifiers, origins.Of(extension.Receiver))
+                !OwnLocalCallee(extended.Getter, extended.Modifiers, origins.Of(extension.Receiver), extended.DeclaringType)
                 && UnprovenGetter(extended.Getter, extended.Modifiers, extended.DeclaringType, callees),
             PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } tested =>
                 UnprovenGetter(tested.Getter, tested.Modifiers, tested.DeclaringType, callees),
@@ -257,11 +258,11 @@ internal sealed partial class ReadonlyInference(
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
             LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
-            IndexExpression { Indexer: { } indexer } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(indexer.Setter, indexer.Modifiers),
+            IndexExpression { Indexer: { } indexer } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(indexer.Setter, indexer.Modifiers, indexer.DeclaringType),
             IndexExpression => HolderOf(origins, target) is not Origin.Own,
             BackingFieldReferenceExpression or PropertyReferenceExpression => true,
-            MemberAccessExpression { Member: PropertyResult { Property: var set } } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(set.Setter, set.Modifiers),
-            ExtensionPropertyAccessExpression { Property: var extended } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(extended.Setter, extended.Modifiers),
+            MemberAccessExpression { Member: PropertyResult { Property: var set } } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(set.Setter, set.Modifiers, set.DeclaringType),
+            ExtensionPropertyAccessExpression { Property: var extended } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(extended.Setter, extended.Modifiers, extended.DeclaringType),
             _ => false,
         };
     }
@@ -274,7 +275,7 @@ internal sealed partial class ReadonlyInference(
     private bool CountWrites(CountedIndexer? counted, Origin holder, List<object> callees)
     {
         return counted is { Count: var count }
-            && !OwnLocalCallee(count.Getter, count.Modifiers, holder)
+            && !OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType)
             && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees);
     }
 
@@ -287,9 +288,9 @@ internal sealed partial class ReadonlyInference(
 
         var count = slice.Count;
 
-        return (!OwnLocalCallee(count.Getter, count.Modifiers, holder) && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
+        return (!OwnLocalCallee(count.Getter, count.Modifiers, holder, count.DeclaringType) && UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees))
             || (slice.Indexer is { } indexer
-                && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, holder)
+                && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, holder, indexer.DeclaringType)
                 && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees))
             || (slice.Method is { } method
                 && !(!method.Modifiers.IsStatic && holder is Origin.Own && IsLocalMember(method, method.Modifiers))
@@ -304,7 +305,7 @@ internal sealed partial class ReadonlyInference(
         }
 
         return entry.Member is PropertyResult { Property: { Setter: { } setter } property }
-            && !LocalSetter(setter, property.Modifiers)
+            && !LocalSetter(setter, property.Modifiers, property.DeclaringType)
             && UnprovenSetter(setter, property.Modifiers, callees);
     }
 
@@ -339,7 +340,7 @@ internal sealed partial class ReadonlyInference(
         }
 
         return LoopEnumerators.CurrentReachingPastTheEnumerator(loop) is { } current
-            && !OwnLocalCallee(current.Getter, current.Modifiers, holder)
+            && !OwnLocalCallee(current.Getter, current.Modifiers, holder, current.DeclaringType)
             && UnprovenGetter(current.Getter, current.Modifiers, current.DeclaringType, callees);
     }
 
@@ -375,14 +376,14 @@ internal sealed partial class ReadonlyInference(
             && IsLocalMember(callee, modifiers);
     }
 
-    private bool OwnLocalCallee(PropertyAccessor? getter, MemberModifiers owner, Origin holder)
+    private bool OwnLocalCallee(PropertyAccessor? getter, MemberModifiers owner, Origin holder, MemberType? declaring)
     {
-        return getter is not null && !owner.IsStatic && holder is Origin.Own && IsLocalMember(getter, Declared(getter, owner));
+        return getter is not null && !owner.IsStatic && holder is Origin.Own && IsLocalMember(getter, Declared(getter, owner), declaring);
     }
 
-    private bool LocalSetter(PropertyAccessor? setter, MemberModifiers owner)
+    private bool LocalSetter(PropertyAccessor? setter, MemberModifiers owner, MemberType? declaring)
     {
-        return setter is not null && IsLocalMember(setter, Declared(setter, owner));
+        return setter is not null && IsLocalMember(setter, Declared(setter, owner), declaring);
     }
 
     public static Origin HolderOf(Origins origins, Expression target)

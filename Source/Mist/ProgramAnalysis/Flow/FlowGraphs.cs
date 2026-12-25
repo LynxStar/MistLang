@@ -52,6 +52,7 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
+    public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));
 
     public void PublishConstructors(ProgramModelClass model, IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
     {

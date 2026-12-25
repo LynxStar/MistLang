@@ -467,8 +467,9 @@ internal sealed partial class PurityInference(
     {
         return member switch
         {
-            Method method => Promise.Declared(method.Modifiers),
-            PropertyAccessor accessor => OwnerOf(accessor) is { } owner ? Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers) : Promise.None,
+            Method method => Promise.Declared(ProjectionLocality.Declared(method.Modifiers, method.DeclaringType)),
+            PropertyAccessor accessor => OwnerOf(accessor) is { } owner
+                ? Promise.Declared(ProjectionLocality.Declared(accessor.OwnModifiers ?? owner.Modifiers, owner.DeclaringType)) : Promise.None,
             LambdaExpression lambda => Promise.Declared(new MemberModifiers { IsPure = lambda.IsPure, IsReadonly = lambda.IsPure, IsLocal = lambda.IsLocal }),
             ConcreteType type => ConstructorSignatures.Declared(type),
             _ => Promise.None,

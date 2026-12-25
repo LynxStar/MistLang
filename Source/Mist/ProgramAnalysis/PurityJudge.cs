@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -211,9 +213,10 @@ internal static partial class PurityJudge
                     break;
 
                 case SwapExpression or ReplaceExpression:
+                    var rearranges = FlowGraphs.Shared.InstanceArrays.ExchangesOwnElements(node);
                     foreach(var (target, value) in Exchanges.Stores(node))
                     {
-                        JudgeAssignment(target, value);
+                        JudgeAssignment(target, value, rearranges);
                     }
 
                     break;
@@ -349,7 +352,7 @@ internal static partial class PurityJudge
             }
         }
 
-        private void JudgeAssignment(Expression target, Expression value)
+        private void JudgeAssignment(Expression target, Expression value, bool rearranges = false)
         {
             if(StorageLocations.ReturnedReference(target) is { } returned)
             {
@@ -404,9 +407,11 @@ internal static partial class PurityJudge
                     break;
 
                 case IndexExpression { Indexer: null } element:
-                    if(JudgeWrite(origins.Of(element.Receiver), $"an element of {Spell(element.Receiver)}", target))
+                    if(JudgeWrite(origins.Of(element.Receiver), $"an element of {Spell(element.Receiver)}", target) && !rearranges)
                     {
-                        JudgeStore(value, new Slot(origins.Of(element.Receiver), Owned: false, OfThis: false));
+                        var ownArray = FlowGraphs.Shared.InstanceArrays.ControlsOwn(element.Receiver);
+                        var ownedElement = ownArray && (OwnedTypes.IsOwnedValue(element.Type, OwnedSlots.Clones) || BorrowedElements.In(element.Receiver.Type));
+                        JudgeStore(value, new Slot(origins.Of(element.Receiver), ownedElement, ownArray));
                     }
 
                     break;

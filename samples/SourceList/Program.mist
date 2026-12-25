@@ -68,6 +68,7 @@ public class Program
     public static void RunDemo()
     {
         Console.WriteLine("=== Source List ===");
+        Console.WriteLine($"local {PureList()} {new Program().ReadonlyList()}");
         Guards();
         Values();
         ReentrantOperations();
@@ -77,6 +78,40 @@ public class Program
         OwnedValues();
         OwnedPages();
         Leases();
+    }
+
+    private static pure int PureList()
+    {
+        var xs = new List<int>();
+        xs.Add(3);
+        xs.Add(9);
+        xs.Add(4);
+        xs.Insert(1, 2);
+        xs.Reverse();
+        xs.RemoveAt(3);
+        if (xs.Count > 0)
+        {
+            return xs[0];
+        }
+
+        return 0;
+    }
+
+    private readonly int ReadonlyList()
+    {
+        var xs = new List<int>();
+        xs.Add(3);
+        if (xs.Count > 0)
+        {
+            xs[0] = 7;
+        }
+
+        if (xs.Count > 0)
+        {
+            return xs[0];
+        }
+
+        return 0;
     }
 
     private static void Guards()

@@ -116,6 +116,55 @@ public sealed class ResultTagProvenanceTests
         Judge(rewritten ? [] : [identity], new IfStatement(Not(Tag(result)), rewritten ? Block(closure, renewed) : Block(closure), null));
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public void ALocalFunctionUsesItsEntryProofRegardlessOfDeclarationPlacement(bool declaredFirst, bool converted, bool succeeded)
+    {
+        var identity = Identity(Payload(result));
+        var function = new Method("ReadPayload", shapes.Integer, [], default) { Body = Block(new ReturnStatement(identity, shapes.Integer)) };
+        var declaration = new LocalFunctionStatement(function, []);
+        var guard = new IfStatement(succeeded ? Not(Tag(result)) : Tag(result), Block(new ReturnStatement(null, null)), null);
+        var entry = new ExpressionStatement(Enter(function, converted));
+        var exit = new ReturnStatement(null, null);
+
+        Judge(succeeded ? [] : [identity], declaredFirst ? [declaration, guard, entry, exit] : [guard, entry, exit, declaration]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALocalFunctionJoinsAllActualEntries(bool converted)
+    {
+        var identity = Identity(Payload(result));
+        var function = new Method("ReadPayload", shapes.Integer, [], default) { Body = Block(new ReturnStatement(identity, shapes.Integer)) };
+
+        Judge([], new LocalFunctionStatement(function, []),
+            new IfStatement(Tag(result), Block(new ExpressionStatement(Enter(function, converted))), Block(new ExpressionStatement(Enter(function, converted)))));
+    }
+
+    [Fact]
+    public void AnUnenteredLocalFunctionUsesItsDeclarationProof()
+    {
+        var identity = Identity(Payload(result));
+        var function = new Method("ReadPayload", shapes.Integer, [], default) { Body = Block(new ReturnStatement(identity, shapes.Integer)) };
+
+        Judge([identity], new IfStatement(Not(Tag(result)), Block(new LocalFunctionStatement(function, [])), null));
+    }
+
+    private Expression Enter(Method function, bool converted)
+    {
+        return converted
+            ? new FunctionReferenceExpression(Node(), null, function, shapes.Built.Interner.GetOrCreateFunctionType([], shapes.Integer))
+            : new InvocationExpression(Node(), new MethodReferenceExpression(Node(), function), [], shapes.Integer, function, []);
+    }
+
     private void Judge(IReadOnlyList<ResultIdentityExpression> refused, params Statement[] body)
     {
         var findings = shapes.Built.Analyze(new ResultAnalyzer(), Block(body));

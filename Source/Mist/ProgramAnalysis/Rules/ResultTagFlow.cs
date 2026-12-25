@@ -28,6 +28,7 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
     {
         var flow = new FactFlow(holders, lifted, effects, graph);
         var entries = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
+        var declarations = new Dictionary<object, FactState>(ReferenceEqualityComparer.Instance);
         var rewritten = new HashSet<LocalVariable>();
         var before = entry;
         flow.Solve(graph, entry, []).Replay((state, step) =>
@@ -40,7 +41,8 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
 
             if(step.Kind == FlowStepKind.Evaluate && Entered(graph, step.Node) is { } closure)
             {
-                entries[closure] = entries.TryGetValue(closure, out var earlier) ? flow.Join(earlier, state) : state;
+                var states = step.Node is LocalFunctionStatement ? declarations : entries;
+                states[closure] = states.TryGetValue(closure, out var earlier) ? flow.Join(earlier, state) : state;
             }
         }, (state, step) =>
         {
@@ -55,7 +57,8 @@ internal sealed class ResultTagFlow(BodyHolders holders, LiftedReturns lifted, F
         foreach(var (node, nested) in graph.Nested)
         {
             var seen = node is not LocalFunctionStatement { Function: var function } || !indirect.Contains(function);
-            Solve(nested, seen && entries.TryGetValue(node, out var captured) ? Captured(captured, rewritten) : FactFlow.Nothing);
+            var captured = entries.GetValueOrDefault(node) ?? declarations.GetValueOrDefault(node);
+            Solve(nested, seen && captured is not null ? Captured(captured, rewritten) : FactFlow.Nothing);
         }
     }
 

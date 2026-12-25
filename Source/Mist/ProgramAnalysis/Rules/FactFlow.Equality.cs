@@ -25,9 +25,11 @@ internal sealed partial class FactFlow
 
         var forward = new Dictionary<Value, Value>();
         var backward = new Dictionary<Value, Value>();
+        var paired = new List<(Value Mine, Value Theirs)>();
         bool pair(Value mine, Value theirs)
         {
-            if((forward.TryGetValue(mine, out var mapped) && !ReferenceEquals(mapped, theirs))
+            var exists = forward.TryGetValue(mine, out var mapped);
+            if((exists && !ReferenceEquals(mapped, theirs))
                 || (backward.TryGetValue(theirs, out var reverse) && !ReferenceEquals(reverse, mine)))
             {
                 return false;
@@ -35,7 +37,18 @@ internal sealed partial class FactFlow
 
             forward[mine] = theirs;
             backward[theirs] = mine;
+            if(!exists)
+            {
+                paired.Add((mine, theirs));
+            }
+
             return ReferenceEquals(mine.Type, theirs.Type);
+        }
+
+        bool sameTag(MemberHolder? mine, MemberHolder? theirs)
+        {
+            return mine is null || theirs is null ? mine is null && theirs is null
+                : Equals(mine.Member, theirs.Member) && pair(mine.Receiver, theirs.Receiver);
         }
 
         bool sameBinding(object holder, object other)
@@ -138,13 +151,27 @@ internal sealed partial class FactFlow
             }
         }
 
-        return !left.Results.Any(entry => !right.Results.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
-            && !left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
-            && forward.All(pair => left.Details.GetValueOrDefault(pair.Key) is var a && right.Details.GetValueOrDefault(pair.Value) is var b
-                && (a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)
+        if(left.Results.Any(entry => !right.Results.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
+            || left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other)))
+        {
+            return false;
+        }
+
+        for(var i = 0; i < paired.Count; i++)
+        {
+            var a = left.Details.GetValueOrDefault(paired[i].Mine);
+            var b = right.Details.GetValueOrDefault(paired[i].Theirs);
+            if(!((a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)
                 && (a?.NeedsSlotFactsOnRead ?? false) == (b?.NeedsSlotFactsOnRead ?? false)
                 && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? [])
                 && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? [])
-                && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? []));
+                && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? [])
+                && sameTag(a?.PayloadTag, b?.PayloadTag)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

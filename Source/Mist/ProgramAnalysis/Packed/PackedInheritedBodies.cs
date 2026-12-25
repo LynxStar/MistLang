@@ -107,16 +107,6 @@ internal static class PackedInheritedBodies
                 reference(value, "returned by ref");
             }
 
-            foreach(var (operand, action, symbol) in ExchangeDecision.Operands(node))
-            {
-                if(ExchangeDecision.NotAnOperand(operand) is null && ExchangeDecision.PackedOperand(operand, owner) is { } held
-                    && reported.Add((operand, ProgramAnalysisDiagnostics.ExchangeOperandNotALocation)))
-                {
-                    context.Report(ProgramAnalysisDiagnostics.ExchangeOperandNotALocation, operand.Node, [operand],
-                        new EnumValue(action), new NameValue(held), new EnumValue(symbol));
-                }
-            }
-
             var mutable = node is Expression expression
                 ? ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly, describe: describe)
                     ?? ReadonlyLocalReceivers.MutableGetter(expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter, describe: describe)

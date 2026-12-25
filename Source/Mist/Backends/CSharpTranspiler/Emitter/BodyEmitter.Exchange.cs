@@ -14,6 +14,12 @@ internal static partial class BodyEmitter
 {
     private static void EmitSwap(SwapExpression swap, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(PackedSwap(swap, diagnostics) is { } packed)
+        {
+            writer.Append(packed);
+            return;
+        }
+
         var left = RenderLocation(swap.Left, diagnostics);
         var right = RenderLocation(swap.Right, diagnostics);
         var leftState = ConstructedLocation(swap.Left, left, diagnostics);
@@ -32,6 +38,12 @@ internal static partial class BodyEmitter
 
     private static void EmitReplace(ReplaceExpression replace, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(PackedReplacement(replace, diagnostics) is { } packed)
+        {
+            writer.Append(packed);
+            return;
+        }
+
         if(TryEmitConstructedReplacement(replace, writer, diagnostics))
         {
             writer.Append(".Value");
@@ -39,6 +51,13 @@ internal static partial class BodyEmitter
         }
 
         var slot = RenderLocation(replace.Slot, diagnostics);
+        var slotType = AnonymousReach.Mentions(replace.Slot.Type) ? null : TypeNameEmitter.Emit(replace.Slot.Type);
+        var storage = RebindsCapturedStorage(replace.Slot) ? CapturedReceivers.BoxType(replace.Slot.Type) : null;
+        writer.Append(ExchangeLowering.Replace(slot, ReplacementValue(replace, diagnostics), slotType, storage));
+    }
+
+    private static string ReplacementValue(ReplaceExpression replace, DiagnosticBag diagnostics)
+    {
         var value = new CSharpWriter();
         if(replace is { IsTake: true, Value: DefaultExpression fill } && DefaultSynthesis.StorageZero(fill.Type) is { } zero)
         {
@@ -49,9 +68,7 @@ internal static partial class BodyEmitter
             EmitEntering(replace.Value, replace.Slot.Type, value, diagnostics);
         }
 
-        var slotType = AnonymousReach.Mentions(replace.Slot.Type) ? null : TypeNameEmitter.Emit(replace.Slot.Type);
-        var storage = RebindsCapturedStorage(replace.Slot) ? CapturedReceivers.BoxType(replace.Slot.Type) : null;
-        writer.Append(ExchangeLowering.Replace(slot, value.ToString(), slotType, storage));
+        return value.ToString();
     }
 
     private static void EmitReplacingAssignment(AssignmentExpression assignment, object? owner, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -209,6 +209,32 @@ internal static class MistPacked
         return (TValue)GetPath(owner!, path);
     }
 
+    internal static void Swap<TLeft, TRight, TValue>(ref TLeft left, string[]? leftPath, ref TRight right, string[]? rightPath)
+    {
+        var first = ReadSlot<TLeft, TValue>(ref left, leftPath);
+        var second = ReadSlot<TRight, TValue>(ref right, rightPath);
+        WriteSlot(ref left, leftPath, second);
+        WriteSlot(ref right, rightPath, first);
+    }
+
+    internal static TValue Replace<T, TValue>(TValue value, ref T owner, string[] path)
+    {
+        var old = Get<T, TValue>(ref owner, path);
+        _ = Set(ref owner, path, value);
+        return old;
+    }
+
+    private static TValue ReadSlot<T, TValue>(ref T owner, string[]? path)
+    {
+        return path is null ? (TValue)(object)owner! : Get<T, TValue>(ref owner, path);
+    }
+
+    private static void WriteSlot<T, TValue>(ref T owner, string[]? path, TValue value)
+    {
+        // Re-read the containing value at each store because both operands can share its bytes.
+        owner = path is null ? (T)(object)value! : (T)PutPath(owner!, path, 0, value!);
+    }
+
     internal static ulong Number<T>(T value, Shape shape)
     {
         var bytes = new byte[(shape.Bits + 7) / 8];

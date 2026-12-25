@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -22,14 +21,14 @@ public sealed class PackedExchangeTests
     [InlineData("bare", false)]
     [InlineData("bare", true)]
     [Trait("Tier", "1")]
-    public void AComponentIsNoOperandHoweverItIsNamed(string naming, bool nested)
+    public void AComponentIsAnOperandHoweverItIsNamed(string naming, bool nested)
     {
         foreach(var packed in new[] { false, true })
         {
             var ancestor = HandBuiltModel.Struct("Base");
             var owner = InheritedPackedStorageTests.Derived(ancestor, packed);
 
-            Assert.Equal(packed ? "a packed field" : null, ExchangeDecision.NotAnOperand(Named(ancestor, owner, naming, nested)));
+            Assert.Null(ExchangeDecision.NotAnOperand(Named(ancestor, owner, naming, nested)));
         }
     }
 
@@ -43,32 +42,32 @@ public sealed class PackedExchangeTests
     }
 
     [Theory]
-    [InlineData("swap-left", "swap")]
-    [InlineData("swap-right", "swap")]
-    [InlineData("replace", "replace")]
-    [InlineData("take-from", "take from")]
-    [InlineData("take-into", "take into")]
+    [InlineData("swap-left")]
+    [InlineData("swap-right")]
+    [InlineData("replace")]
+    [InlineData("take-from")]
+    [InlineData("take-into")]
     [Trait("Tier", "2")]
-    public void EveryOperatorRefusesAComponentAtItsOperand(string form, string action)
+    public void EveryOperatorAcceptsAComponentAtItsOperand(string form)
     {
         foreach(var packed in new[] { false, true })
         {
             var ancestor = HandBuiltModel.Struct("Base");
             var operand = Named(ancestor, InheritedPackedStorageTests.Derived(ancestor, packed), "outside", nested: false);
 
-            Refused(built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(Exchange(form, operand))), packed, action);
+            Assert.Empty(built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(Exchange(form, operand))));
         }
     }
 
     [Theory]
-    [InlineData("swap-left", false, "swap")]
-    [InlineData("swap-right", true, "swap")]
-    [InlineData("replace", false, "replace")]
-    [InlineData("replace", true, "replace")]
-    [InlineData("take-from", false, "take from")]
-    [InlineData("take-into", true, "take into")]
+    [InlineData("swap-left", false)]
+    [InlineData("swap-right", true)]
+    [InlineData("replace", false)]
+    [InlineData("replace", true)]
+    [InlineData("take-from", false)]
+    [InlineData("take-into", true)]
     [Trait("Tier", "2")]
-    public void ABodyThatPackedStructsInheritIsRefusedOnce(string form, bool nested, string action)
+    public void ABodyThatPackedStructsInheritAcceptsComponents(string form, bool nested)
     {
         foreach(var packed in new[] { false, true })
         {
@@ -79,22 +78,8 @@ public sealed class PackedExchangeTests
             var second = InheritedPackedStorageTests.Derived(ancestor, packed);
 
             Assert.Empty(built.Analyze(new ExchangeAnalyzer(), body, types: [ancestor, first, second], owner: ancestor));
-            Refused(built.Analyze(new PackedStorageAnalyzer(), body, types: [ancestor, first, second], owner: ancestor), packed, action);
+            Assert.Empty(built.Analyze(new PackedStorageAnalyzer(), body, types: [ancestor, first, second], owner: ancestor));
         }
-    }
-
-    private static void Refused(IReadOnlyList<Diagnostic> errors, bool packed, string action)
-    {
-        if(!packed)
-        {
-            Assert.Empty(errors);
-            return;
-        }
-
-        var error = Assert.Single(errors);
-        Assert.Equal("MIST0516", error.Number.Value);
-        Assert.StartsWith($"Cannot {action} a packed field", error.Message, StringComparison.Ordinal);
-        Assert.Equal(25, Assert.IsType<SourceRange>(error.Location).Offset);
     }
 
     private static Expression Named(StructType ancestor, StructType receiver, string naming, bool nested)

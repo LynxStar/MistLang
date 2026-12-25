@@ -37,8 +37,9 @@ The whole packed struct can be passed by reference. An individual component cann
 or `out` argument, a `ref` local or a `ref` result, even if it occupies whole bytes. A readonly
 method can be called on a struct component; a mutating method is refused because it would
 change a copy. A `readonly ref` parameter refuses a component as it refuses a property.
-The exchange operators `:=:`, `:=` and `=:` also need a whole location: they work on the packed
-struct and refuse a component. Read the component into a local and assign it instead.
+The exchange operators `:=:`, `:=` and `=:` work on components as on ordinary fields.
+Each receiver is evaluated once, neighbouring fields keep their values, and a take leaves the
+field holding its type's default.
 
 A property of a packed struct works as it does in any struct. The storage of an automatic property is
 packed, and reading the property gives a copy, so `marker.Place.X = 3` is an error when `Place` is a

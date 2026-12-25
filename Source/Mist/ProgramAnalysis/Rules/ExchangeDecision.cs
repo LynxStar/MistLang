@@ -1,4 +1,3 @@
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,11 +23,6 @@ internal static class ExchangeDecision
             return "a conditional access";
         }
 
-        if(PackedOperand(operand) is { } packed)
-        {
-            return packed;
-        }
-
         return operand switch
         {
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
@@ -39,11 +33,6 @@ internal static class ExchangeDecision
             InvocationExpression => "the result of a call",
             _ => StorageLocations.NotAssignable(operand) ?? Unnamed(operand),
         };
-    }
-
-    public static string? PackedOperand(Expression operand, IMistType? self = null)
-    {
-        return PackedComponents.Root(operand, self) is null ? null : "a packed field";
     }
 
     public static IReadOnlyList<(Expression Operand, string Action, string Symbol)> Operands(object node)

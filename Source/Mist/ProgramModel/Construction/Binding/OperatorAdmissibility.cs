@@ -61,6 +61,12 @@ internal static class OperatorAdmissibility
             && (selected is not null || tied.Count > 0)
             && !(open && tied.Append(selected).Any(candidate => candidate is { Declaration.Modifiers.IsIntrinsic: true })))
         {
+            if(equality && selected is not null && (PackedStorage.IsPacked(left) || PackedStorage.IsPacked(right))
+                && (!TypeIdentity.Same(left, selected.ParameterTypes[0]) || !TypeIdentity.Same(right, selected.ParameterTypes[1])))
+            {
+                return OperatorChoice.None;
+            }
+
             return new OperatorChoice(selected?.ReturnType, selected, tied);
         }
 
@@ -88,6 +94,7 @@ internal static class OperatorAdmissibility
                 => Promoted(leftBase, rightBase) is not null
                     || (Is(leftBase, WellKnownTypes.Boolean) && Is(rightBase, WellKnownTypes.Boolean))
                     || (Is(leftBase, WellKnownTypes.String) && Is(rightBase, WellKnownTypes.String))
+                    || PackedStorage.Compares(leftBase, rightBase)
                     || SameEnum(left, right)
                     || SameForeignOrAnonymous(left, right)
                     ? wellKnown(WellKnownTypes.Boolean)

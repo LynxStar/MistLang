@@ -13,6 +13,11 @@ internal static class PropertyEmitter
         Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics,
         bool hides = false, bool deferInitializer = false, StructType? self = null)
     {
+        if(BackingStorage.DeclaredField(property) is null && PackedEmitter.EmitMember(property, property.Modifiers, property.Type, writer))
+        {
+            return;
+        }
+
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
             IntrinsicCloneEmitter.EmitProperty(property, writer);
@@ -120,6 +125,11 @@ internal static class PropertyEmitter
     private static StatementHost.Hosted? EmitDeclaredField(
         Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer, StructType? self)
     {
+        if(PackedEmitter.EmitMember(property, property.Modifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Private }, property.Type, writer, name))
+        {
+            return null;
+        }
+
         var isStatic = property.Modifiers.IsStatic;
         var modifiers = isStatic ? "private static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "private readonly " : "private ";
 

@@ -1,0 +1,207 @@
+using System.Globalization;
+using System.Numerics;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static class PackedEmitter
+{
+    [ThreadStatic]
+    private static List<(PackedRegion Region, PackedLayout Layout)>? layouts;
+
+    [ThreadStatic]
+    private static StructType? self;
+
+    [field: ThreadStatic]
+    public static bool Used { get; private set; }
+
+    public static void Reset()
+    {
+        Used = false;
+    }
+
+    public static string Runtime => TypeNames.Of("Mist.Backends.CSharpTranspiler.Runtime.MistPacked");
+
+    public static IDisposable Enter(MemberType owner, FlattenedStruct? flattened)
+    {
+        var outer = layouts;
+        var parent = self;
+        self = owner as StructType;
+        layouts = [];
+        if(self is not null)
+        {
+            var current = (IMistType?)UnionSpecialization.Current() ?? TypeNameEmitter.Closed(self);
+            if(self.PackedRegions.Find(region => region.WholeType) is { } whole)
+            {
+                layouts.Add((whole, PackedLayout.Of(current)));
+            }
+            else
+            {
+                foreach(var ancestor in flattened?.Ancestors ?? [])
+                {
+                    foreach(var region in ancestor.Definition.PackedRegions)
+                    {
+                        layouts.Add((region, PackedLayout.Region(TypeNameEmitter.Closed(ancestor.Reference), region)));
+                    }
+                }
+
+                foreach(var region in self.PackedRegions)
+                {
+                    layouts.Add((region, PackedLayout.Region(current, region)));
+                }
+            }
+        }
+
+        return new Scope(outer, parent);
+    }
+
+    public static void EmitStorage(string typeName, CSharpWriter writer)
+    {
+        if(layouts is not { Count: > 0 } || self is null)
+        {
+            return;
+        }
+
+        Used = true;
+        for(var i = 0; i < layouts.Count; i++)
+        {
+            var layout = layouts[i].Layout;
+            var bytes = BigInteger.Max(1, (layout.Bits + 7) / 8);
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.InlineArray")}({bytes})]");
+            writer.WriteLine($"private struct ǀPackedBuffer{i} {{ private byte value; }}");
+            writer.WriteLine($"private {(self.IsReadonly ? "readonly " : "")}ǀPackedBuffer{i} ǀPackedBits{i};");
+            for(var j = 0; j < layout.Parts.Count; j++)
+            {
+                var part = layout.Parts[j];
+                var descriptor = $"ǀPackedShape{i}_{j}";
+                writer.WriteLine($"private static readonly {Runtime}.Shape {descriptor} = {Shape(part.Shape)};");
+                EmitFlattened([part.Name], part.Offset, part.Shape, descriptor, i, bytes, writer);
+            }
+        }
+
+        if(!self.PackedRegions.Exists(region => region.WholeType))
+        {
+            return;
+        }
+
+        var wholeLayout = layouts[0].Layout;
+        var shape = new PackedShape(wholeLayout.Type, wholeLayout.Bits, "struct", Parts: wholeLayout.Parts);
+        writer.WriteLine($"private static readonly {Runtime}.Shape ǀPackedShape = {Shape(shape)};");
+        writer.WriteLine($"public readonly ulong ǀPackedNumber() => {Runtime}.Number(this, ǀPackedShape);");
+        writer.WriteLine($"public static {typeName}? ǀPackedFrom(ulong number) => {Runtime}.From<{typeName}>(number, ǀPackedShape);");
+        if(!self.OperatorsList.Exists(op => op.Kind == OperatorKind.EqualEqual))
+        {
+            writer.WriteLine($"public static bool operator ==({typeName} left, {typeName} right) => {Runtime}.Equal(left, right, ǀPackedShape);");
+        }
+
+        if(!self.OperatorsList.Exists(op => op.Kind == OperatorKind.NotEqual))
+        {
+            writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => !(left == right);");
+        }
+
+        if(!self.MethodsList.Exists(method => method.Name == "Equals" && method.ParametersList.Count == 1))
+        {
+            writer.WriteLine($"public override readonly bool Equals(object? other) => other is {typeName} same && this == same;");
+        }
+
+        if(!self.MethodsList.Exists(method => method.Name == "GetHashCode" && method.ParametersList.Count == 0))
+        {
+            var hash = self.OperatorsList.Exists(op => op.Kind == OperatorKind.EqualEqual) ? "0" : $"{Runtime}.Hash(this, ǀPackedShape)";
+            writer.WriteLine($"public override readonly int GetHashCode() => {hash};");
+        }
+    }
+
+    public static bool EmitMember(object member, MemberModifiers modifiers, IMistType type, CSharpWriter writer, string? storageName = null)
+    {
+        if(layouts is null)
+        {
+            return false;
+        }
+
+        for(var i = 0; i < layouts.Count; i++)
+        {
+            var layout = layouts[i].Layout;
+            var index = layout.Parts.ToList().FindIndex(part => ReferenceEquals(part.Member, member));
+            if(index < 0)
+            {
+                continue;
+            }
+
+            var part = layout.Parts[index];
+            var bytes = BigInteger.Max(1, (layout.Bits + 7) / 8);
+            var property = storageName is null ? member as Property : null;
+            var access = property is null ? default : AccessorAccess.Of(property, self: self);
+            var prefix = MemberModifierEmitter.Emit(modifiers, emitReadonly: false, access: property is null ? null : access.Member);
+            var typeName = TypeNameEmitter.Emit(type);
+            var name = storageName ?? part.Name;
+            writer.WriteLine($"{prefix}{typeName} {IdentifierSpelling.Of(name)}");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{(property is null ? "" : access.Getter)}{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{i}[0], {bytes}, {part.Offset}, ǀPackedShape{i}_{index});");
+                writer.WriteLine($"{(property is null ? "" : access.Setter)}set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{i}[0]), {bytes}, {part.Offset}, ǀPackedShape{i}_{index}, value);");
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public static string PathName(IEnumerable<string> path)
+    {
+        return "ǀPacked" + string.Concat(path.Select(name => $"_{name.Length}_{name}"));
+    }
+
+    private static void EmitFlattened(IReadOnlyList<string> path, BigInteger offset, PackedShape shape, string descriptor,
+        int region, BigInteger bytes, CSharpWriter writer)
+    {
+        for(var index = 0; index < (shape.Parts?.Count ?? 0); index++)
+        {
+            var child = shape.Parts![index];
+            var names = path.Append(child.Name).ToArray();
+            var start = offset + child.Offset;
+            var childDescriptor = $"{descriptor}.Parts[{index}].Shape";
+            var typeName = TypeNameEmitter.Emit(child.Shape.Type);
+            writer.WriteLine($"public {typeName} {PathName(names)}");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{region}[0], {bytes}, {start}, {childDescriptor});");
+                writer.WriteLine($"set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{region}[0]), {bytes}, {start}, {childDescriptor}, value);");
+            }
+
+            EmitFlattened(names, start, child.Shape, childDescriptor, region, bytes, writer);
+        }
+    }
+
+    internal static string Quote(string text)
+    {
+        return "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+    }
+
+    public static string Shape(PackedShape shape)
+    {
+        var parts = string.Join(", ", (shape.Parts ?? []).Select(part => $"new {Runtime}.Part({Quote(part.Member is Property property ? BackingStorage.Slot(property) : part.Name)}, {part.Offset}, {Shape(part.Shape)})"));
+        var variants = string.Join(", ", (shape.Variants ?? []).Select(variant => $"new {Runtime}.Variant({Quote(variant.Name)}, {Quote(variant.Number.ToString(CultureInfo.InvariantCulture))})"));
+        var ranges = string.Join(", ", (shape.Ranges ?? []).Select(range => $"new {Runtime}.Range({Quote(range.Low.ToString(CultureInfo.InvariantCulture))}, {Quote(range.High.ToString(CultureInfo.InvariantCulture))})"));
+        var mask = shape.Kind == "enum" ? (BigInteger.One << (int)shape.Bits) - 1 : BigInteger.Zero;
+        var type = TypeNameEmitter.Emit(shape.Type);
+        var predicate = BodyEmitter.PackedPredicate(shape.Type, $"(({type})packedValue)");
+        var test = predicate is null ? "" : $", packedValue => {predicate}, typeof({type})";
+        return $"new {Runtime}.Shape({Quote(shape.Kind)}, {shape.Bits}, {(shape.Signed ? "true" : "false")}, {Quote((shape.Default & mask).ToString(CultureInfo.InvariantCulture))}, new {Runtime}.Part[] {{ {parts} }}, new {Runtime}.Variant[] {{ {variants} }}, new {Runtime}.Range[] {{ {ranges} }}{test})";
+    }
+
+    private sealed class Scope(List<(PackedRegion Region, PackedLayout Layout)>? outer, StructType? parent) : IDisposable
+    {
+        public void Dispose()
+        {
+            layouts = outer;
+            self = parent;
+        }
+    }
+}

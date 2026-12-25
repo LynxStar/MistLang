@@ -188,7 +188,9 @@ internal static class Defaultability
             return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed);
         }
 
-        return entry is not null || slot.Initializer is not null || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
+        return entry is not null || slot.Initializer is not null
+            || (PackedStorage.Region(slot.Member) is not null && Stampability.IsStampable(arguments.Apply(slot.Type, interner: null)))
+            || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
     }
 
     private static bool HasZero(IMistType type, bool assumed)

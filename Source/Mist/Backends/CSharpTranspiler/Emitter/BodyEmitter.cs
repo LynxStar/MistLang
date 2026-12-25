@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -1452,6 +1453,10 @@ internal static partial class BodyEmitter
                 EmitSwitch(switchExpression, writer, diagnostics);
                 break;
 
+            case CastExpression { Operator: null } cast when PackedCasts.Packed(TypeNameEmitter.Closed(cast.Operand.Type), TypeNameEmitter.Closed(cast.TargetType)) is not null:
+                writer.Append(PackedCast(cast, diagnostics));
+                break;
+
             case CastExpression { Operator: { } called, IsConditional: false } cast when CastLowering.ByLocation(called):
                 writer.Append(LocationConversionCall(called, cast, diagnostics));
                 break;
@@ -1578,6 +1583,14 @@ internal static partial class BodyEmitter
 
             case AssignmentExpression or CompoundAssignmentExpression or IndexExpression when SuspendedHiddenAccess(expression, diagnostics) is { } suspended:
                 writer.Append(suspended);
+                break;
+
+            case CompoundAssignmentExpression compound when PackedWrite(compound.Target, null, compound, diagnostics) is { } update:
+                writer.Append(update);
+                break;
+
+            case AssignmentExpression assignment when PackedWrite(assignment.Target, assignment.Value, null, diagnostics) is { } write:
+                writer.Append(write);
                 break;
 
             case CompoundAssignmentExpression compound:

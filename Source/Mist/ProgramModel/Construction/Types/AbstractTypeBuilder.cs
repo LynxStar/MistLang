@@ -39,6 +39,15 @@ internal sealed class AbstractTypeBuilder : MemberTypeBuilder
         Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         typeDef.Modifiers = modifiers;
+        if(body.TypeBody.Packed is { } packed)
+        {
+            typeDef.PackedRegions.Add(PackedRegionBuilder.Create(packed, true));
+        }
+
+        foreach(var group in body.TypeBody.Members.OfType<PackedGroupMemberMemberDeclarationNode>())
+        {
+            typeDef.PackedRegions.Add(PackedRegionBuilder.Create(group.PackedGroup.Packed, false));
+        }
 
         ConstraintResolver.Resolve(body.TypeBody.Constraints, typeDef.TypeParametersList, typeDef.Scope);
 
@@ -76,6 +85,10 @@ internal sealed class AbstractTypeBuilder : MemberTypeBuilder
             case NestedNewtypeMemberMemberDeclarationNode:
             case NestedTypeAliasMemberMemberDeclarationNode:
                 // Nested types are already registered.
+                break;
+
+            case PackedGroupMemberMemberDeclarationNode:
+            case PackedSkipMemberMemberDeclarationNode:
                 break;
 
             case FieldMemberMemberDeclarationNode:

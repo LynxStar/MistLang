@@ -20,6 +20,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
+                case CastExpression { Operator: null } cast when Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null
+                    && Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is { } reason:
+                    context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(reason));
+                    break;
+
                 case CastExpression cast when !Converts(context, cast):
                     Refuse(context, cast);
                     break;
@@ -155,6 +160,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             return cast.Operator is { ClonesThrough: not null } through && refusals.ContainsKey(through)
                 ? ProgramAnalysisDiagnostics.CloneConversionDoesNotHold
                 : null;
+        }
+
+        if(cast.Operator is null && Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is null ? null : ProgramAnalysisDiagnostics.InvalidPackedStorage;
         }
 
         if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None

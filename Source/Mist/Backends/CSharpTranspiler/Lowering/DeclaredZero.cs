@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -35,6 +36,7 @@ internal static class DeclaredZero
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
             _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
                 && (!NativeEnum.Holds(declared) || NativeEnum.Number(declared, chosen) == 0),
+            _ when PackedStorage.IsPacked(type) && !Declares(type) => true,
             StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),

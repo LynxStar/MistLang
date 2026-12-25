@@ -102,6 +102,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     /// <inheritdoc />
     public void Dispose()
     {
+        resolver?.RuntimeStorage.Dispose();
         metadataContext?.Dispose();
     }
 

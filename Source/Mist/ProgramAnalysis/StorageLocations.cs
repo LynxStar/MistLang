@@ -18,6 +18,11 @@ internal static class StorageLocations
 {
     public static string? NotALocation(Expression expression)
     {
+        if(PackedComponents.Root(expression) is not null)
+        {
+            return "a packed field";
+        }
+
         return expression switch
         {
             _ when UnknownViewReferences.CopyOf(expression) is { } copy => copy,
@@ -61,6 +66,11 @@ internal static class StorageLocations
     /// </summary>
     public static string? NotAssignable(Expression target)
     {
+        if(PackedComponents.Root(target) is { } packed)
+        {
+            return packed is MemberAccessExpression access ? CopiedHolder(false, access.Receiver) : null;
+        }
+
         return target switch
         {
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,

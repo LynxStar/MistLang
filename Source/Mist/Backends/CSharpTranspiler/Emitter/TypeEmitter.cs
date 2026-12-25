@@ -70,6 +70,8 @@ internal static partial class TypeEmitter
             flattened = new StructFlattener(diagnostics).Flatten(structType);
         }
 
+        using var packed = PackedEmitter.Enter(type, flattened);
+
         // Mist has no object base and no `override`, so a type declaring == has no Equals or
         // GetHashCode it could keep in step, and C#'s demand for them is the target's rather than the
         // program's. Suppressed instead of synthesized.
@@ -117,6 +119,7 @@ internal static partial class TypeEmitter
             var bodyStart = writer.Length;
             var concrete = type as ConcreteType;
             var anyEmitted = false;
+            PackedEmitter.EmitStorage(typeName, writer);
             var inStruct = type is StructType;
             var readonlyMembers = ReadonlyEmission.For(type);
             var inheritedSlots = InheritedSlots.Of(type, diagnostics);

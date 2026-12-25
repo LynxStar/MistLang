@@ -10,6 +10,7 @@ internal static class RuntimeFiles
 {
     public static void Emit(string outputDir, GeneratedFiles files)
     {
+        Write(PackedEmitter.Used, "__Packed.g.cs", PackedRuntime.Emit, outputDir, files);
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, files);
         Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, files);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, files);

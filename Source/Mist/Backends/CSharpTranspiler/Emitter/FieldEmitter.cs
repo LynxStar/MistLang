@@ -39,6 +39,11 @@ internal static class FieldEmitter
         DiagnosticBag diagnostics,
         bool deferInitializer = false)
     {
+        if(PackedEmitter.EmitMember(field, modifiers, type, writer))
+        {
+            return;
+        }
+
         if(modifiers.IsRef)
         {
             throw new InvalidOperationException(

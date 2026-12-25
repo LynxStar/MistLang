@@ -218,7 +218,10 @@ internal static class DefaultEmitter
                 continue;
             }
 
-            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+            if(PackedStorage.Region(slot.Member) is null || DeclaredZero.Declares(slot.Type))
+            {
+                writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+            }
         }
     }
 

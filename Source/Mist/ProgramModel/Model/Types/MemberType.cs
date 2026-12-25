@@ -13,6 +13,8 @@ namespace Mist.ProgramModel.Model.Types;
 /// </summary>
 internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes
 {
+    public List<PackedRegion> PackedRegions { get; } = [];
+
     private MemberSupply? supply;
     private MemberParts owed;
 

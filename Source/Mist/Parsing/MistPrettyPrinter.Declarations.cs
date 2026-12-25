@@ -207,7 +207,7 @@ public sealed partial class MistPrettyPrinter
         }
 
         var constraints = EmitConstraintClauses(typeBody.Constraints);
-        AppendLine($"{prefix}{(typeBody.Projection is null ? "" : "@discipline ")}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
+        AppendLine($"{prefix}{(typeBody.Projection is null ? "" : "@discipline ")}{(typeBody.Packed is { } packed ? EmitPackedSpecifier(packed) + " " : "")}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
         indentLevel++;
 
         EmitMembers(typeBody.Members);
@@ -233,6 +233,16 @@ public sealed partial class MistPrettyPrinter
     {
         switch(memberDecl)
         {
+            case PackedGroupMemberMemberDeclarationNode group:
+                AppendLine(EmitPackedSpecifier(group.PackedGroup.Packed) + " {");
+                indentLevel++;
+                EmitMembers(group.PackedGroup.Members);
+                indentLevel--;
+                AppendLine("}");
+                break;
+            case PackedSkipMemberMemberDeclarationNode skip:
+                AppendLine($"_ : {EmitExpression(skip.PackedSkip.Count)};");
+                break;
             case FieldMemberMemberDeclarationNode fieldMember:
                 EmitFieldDeclaration(fieldMember.Field);
                 break;

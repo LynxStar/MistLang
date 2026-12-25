@@ -1,0 +1,14 @@
+namespace Mist.Common.Diagnostics;
+
+public static partial class ProgramAnalysisDiagnostics
+{
+    public static readonly MistDiagnostic InvalidPackedStorage = new(
+        DiagnosticNumber.Mint("MIST0730"),
+        Title: "Invalid packed storage",
+        Template: "{reason}.",
+        Description: "Packed storage requires stampable components and a layout that fits its declared byte length. Individual components cannot be borrowed.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+}

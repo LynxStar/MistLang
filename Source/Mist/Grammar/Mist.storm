@@ -157,7 +157,7 @@ rule AttributeExpression
 
 rule TypeKeyword = CLASS as ClassKeyword | STRUCT as StructKeyword | ABSTRACT as AbstractKeyword;
 
-rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? keyword:TypeKeyword name:IDENTIFIER
+rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? packed:PackedSpecifier? keyword:TypeKeyword name:IDENTIFIER
     typeParams:TypeParameterList?
     baseClause:(COLON baseList:BaseList)?
     constraints:WhereClause*
@@ -250,6 +250,8 @@ rule MemberDeclaration
     | property:PropertyDeclaration       as PropertyMember
     | indexer:IndexerDeclaration         as IndexerMember
     | defaultBlock:DefaultBlockDeclaration as DefaultBlockMember
+    | packedGroup:PackedGroupDeclaration as PackedGroupMember
+    | packedSkip:PackedSkipDeclaration as PackedSkipMember
     | field:FieldDeclaration             as FieldMember
     | nestedBody:TypeBodyDeclaration     as NestedBodyTypeMember
     | nestedEnum:EnumDeclaration         as NestedEnumMember
@@ -276,13 +278,21 @@ rule DefaultBlockDeclaration = DEFAULT LEFT_BRACE entries:DefaultFieldInitialize
 
 // ─── Parser Rules — Members ─────────────────────────────────────────────────
 
-rule FieldDeclaration : HasModifiers = attributes:AttributeList* 
-    modifiers:Modifier* 
-    ownershipSpecifier:OwnershipSpecifier? 
-    type:TypeReference 
-    name:IDENTIFIER 
+rule FieldDeclaration : HasModifiers = attributes:AttributeList*
+    modifiers:Modifier*
+    ownershipSpecifier:OwnershipSpecifier?
+    type:TypeReference
+    name:IDENTIFIER width:PackedWidth?
     initializer:(EQUAL Expression)? SEMICOLON
     ;
+
+rule PackedSpecifier = word:IDENTIFIER (LEFT_PARENTHESIS length:Expression RIGHT_PARENTHESIS)?;
+
+rule PackedGroupDeclaration = packed:PackedSpecifier LEFT_BRACE members:MemberDeclaration* RIGHT_BRACE;
+
+rule PackedSkipDeclaration = DISCARD COLON count:Expression SEMICOLON;
+
+rule PackedWidth = COLON bits:Expression;
 
 rule PropertyDeclaration
     = attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
@@ -397,13 +407,13 @@ rule OperatorSymbol
     ;
 
 rule ParameterList = Parameter (COMMA Parameter)*;
-rule Parameter 
-    = attributes:AttributeList* 
-    paramsModifier:PARAMS? 
-    modifier:READONLY? 
-    refModifier:REF? 
+rule Parameter
+    = attributes:AttributeList*
+    paramsModifier:PARAMS?
+    modifier:READONLY?
+    refModifier:REF?
     ownershipSpecifier:ParameterOwnershipSpecifier?
-    type:TypeReference 
+    type:TypeReference
     name:(IDENTIFIER | DISCARD)
     ;
 

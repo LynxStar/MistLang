@@ -126,6 +126,7 @@ internal sealed partial class CSharpEmitterV2
         IndexerLocations.Reset();
         using var initializerConstructors = InitializerConstructors.Enter(diagnostics);
         InitializerWrites.Reset();
+        PackedEmitter.Reset();
         ConstructorConstraintInterfaces.Reset();
         BorrowMarker.Used = false;
         UnknownEntries.Used = false;

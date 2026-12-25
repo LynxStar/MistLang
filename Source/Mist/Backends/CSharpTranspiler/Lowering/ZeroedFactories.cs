@@ -147,8 +147,15 @@ internal sealed class ZeroedFactories : IDisposable
     private static (IReadOnlyList<IMistType> Written, IReadOnlyList<IMistType> Closed) Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps, bool keepsLengths = false)
     {
         IReadOnlyList<IMistType> written = [.. model.TypeInterner.ConstructedTypes
-            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && keeps(type))];
+            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && keeps(type)).Select(Enclosed)];
         return (written, [.. StampInstantiations.Closings(model, written, keepsLengths).Where(type => !TypeParameterOccurrences.BearsUnknown(type))]);
+    }
+
+    private static ConstructedType Enclosed(ConstructedType type)
+    {
+        return type is { Enclosing: null, Definition: MistType { DeclaringType: MemberType outer } } && TypeParameterReach.Around(outer).Count > 0
+            ? new ConstructedType(type.Definition, type.TypeArguments, Enclosed(new ConstructedType(outer, outer.TypeParametersList)))
+            : type;
     }
 
     private sealed class Registry

@@ -1,0 +1,209 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.GenericDefaultShapes;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "1")]
+public sealed class StaticDefaultTests
+{
+    private static readonly MemberModifiers Static = new() { IsStatic = true };
+
+    private readonly GenericDefaultShapes shapes = new();
+
+    [Theory]
+    [InlineData("string", true)]
+    [InlineData("class", true)]
+    [InlineData("struct-with-an-initializer", true)]
+    [InlineData("enum-with-a-default", true)]
+    [InlineData("constrained-parameter", true)]
+    [InlineData("struct-over-a-constrained-parameter", true)]
+    [InlineData("tuple-holding-a-default", true)]
+    [InlineData("integer", false)]
+    [InlineData("pack-newtype-holding-a-default", true)]
+    [InlineData("pack-newtype-of-zeroes", false)]
+    [InlineData("tuple-of-zeroes", false)]
+    [InlineData("tuple-holding-a-constructor", false)]
+    [InlineData("struct-of-zeroes", false)]
+    [InlineData("struct-of-an-optional", false)]
+    [InlineData("optional", false)]
+    [InlineData("enum-without-a-default", false)]
+    [InlineData("class-with-a-constructor", false)]
+    [InlineData("abstract", false)]
+    [InlineData("function", false)]
+    [InlineData("free-parameter", false)]
+    [InlineData("struct-over-a-free-parameter", false)]
+    public void Needs_IsTrueOnlyWhereTheTypeHasADefaultTheZeroIsNot(string shape, bool needed)
+    {
+        Assert.Equal(needed, StaticDefaults.Needs(Shaped(shape)));
+    }
+
+    [Fact]
+    public void Enter_LendsADefaultToTheUnwrittenStaticsAndTakesItBack()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var field = Declared(owner, "Field", shapes.Inner(), 10);
+        var written = Declared(owner, "Written", shapes.Inner(), 20, HandBuiltModel.Literal(shapes.Integer, 1L));
+        var instance = Slot(owner, "Instance", shapes.Inner());
+        var auto = new Property("Auto", shapes.String, Static) { DeclarationNode = HandBuiltModel.Node(30), Getter = new PropertyAccessor { IsAuto = true } };
+        var computed = new Property("Computed", shapes.String, Static) { DeclarationNode = HandBuiltModel.Node(40), Getter = new PropertyAccessor() };
+        owner.PropertiesList.AddRange([auto, computed]);
+
+        using(StaticDefaults.Enter([owner]))
+        {
+            Assert.Same(field.Type, Assert.IsType<DefaultExpression>(field.Initializer).Type);
+            _ = Assert.IsType<DefaultExpression>(auto.Initializer);
+            _ = Assert.IsType<LiteralExpression>(written.Initializer);
+            Assert.Null(instance.Initializer);
+            Assert.Null(computed.Initializer);
+        }
+
+        Assert.Null(field.Initializer);
+        Assert.Null(auto.Initializer);
+        Assert.NotNull(written.Initializer);
+    }
+
+    [Fact]
+    public void ATupleIsLentTheDefaultOfEachElement()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var field = Declared(owner, "Pair", new TupleType([shapes.Inner(), new TupleType([shapes.String, shapes.Integer])]), 10);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        var pair = Assert.IsType<TupleLiteralExpression>(field.Initializer);
+        _ = Assert.IsType<DefaultExpression>(pair.Elements[0]);
+        Assert.All(Assert.IsType<TupleLiteralExpression>(pair.Elements[1]).Elements, element => Assert.IsType<DefaultExpression>(element));
+    }
+
+    [Fact]
+    public void AnImpliedDefault_StandsAheadOfEveryWrittenInitializer()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var first = Declared(owner, "First", shapes.Integer, 10, HandBuiltModel.Literal(shapes.Integer, 1L));
+        var implied = Declared(owner, "Implied", shapes.Inner(), 20);
+        var second = Declared(owner, "Second", shapes.Integer, 30, HandBuiltModel.Literal(shapes.Integer, 2L));
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.Equal([implied, first, second], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImpliedDefaultThatReadsAStaticOfItsOwner_FollowsIt(bool throughAConstructedField)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var first = Declared(owner, "First", shapes.Integer, 10, HandBuiltModel.Literal(shapes.Integer, 1L));
+        var limit = Declared(owner, "Limit", shapes.Integer, 20, HandBuiltModel.Literal(shapes.Integer, 6L));
+        var last = Declared(owner, "Last", shapes.Integer, 30, HandBuiltModel.Literal(shapes.Integer, 2L));
+        IMistType reading = shapes.Type("Reading");
+        _ = Slot((ConcreteType)reading, "N", shapes.Integer, new FieldReferenceExpression(HandBuiltModel.Node(), limit));
+        if(throughAConstructedField)
+        {
+            var holder = shapes.Type("Holder");
+            _ = Slot(holder, "Held", reading, new NewExpression(HandBuiltModel.Node(), reading, [], null, [], null));
+            reading = holder;
+        }
+
+        var implied = Declared(owner, "Implied", reading, 5);
+        var plain = Declared(owner, "Plain", shapes.Inner(), 40);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.Equal([plain, first, limit, implied, last], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Fact]
+    public void ANewtypeOverATuple_DeclaresTheFactoryItsDefaultCalls()
+    {
+        var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null) { Shape = new TupleType([shapes.Inner(), shapes.String]) };
+        var refused = new TupleNewtype("Refused", "Probe", new Scope(null), null) { Shape = new TupleType([shapes.Connection()]) };
+        _ = Slot(refused, "Item1", shapes.Connection());
+
+        Assert.Contains("public static Pair __CreateDefault() => new Pair(Inner.__CreateDefault(), \"\");", Emitted(pair), StringComparison.Ordinal);
+        Assert.DoesNotContain("__CreateDefault", Emitted(refused), StringComparison.Ordinal);
+    }
+
+    private static string Emitted(TupleNewtype clone)
+    {
+        var writer = new CSharpWriter();
+        TupleNewtypeEmitter.Emit(clone, writer);
+        return writer.ToString();
+    }
+
+    private static Field Declared(ConcreteType owner, string name, IMistType type, int offset, Expression? initializer = null)
+    {
+        var field = new Field(name, type, OwnershipKind.Unrestricted, Static)
+        {
+            DeclaringType = owner,
+            DeclarationNode = HandBuiltModel.Node(offset),
+            Initializer = initializer,
+        };
+        owner.FieldsList.Add(field);
+        return field;
+    }
+
+    private IMistType Shaped(string shape)
+    {
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var optional = new UnionType([integer, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var value = shapes.Type("Value", isStruct: true);
+
+        switch(shape)
+        {
+            case "string":
+                return shapes.String;
+            case "class":
+                return shapes.Inner();
+            case "struct-with-an-initializer":
+                _ = Slot(value, "N", integer, HandBuiltModel.Literal(integer, 5L));
+                return value;
+            case "enum-with-a-default" or "enum-without-a-default":
+                var mode = HandBuiltModel.Enum("Mode", integer);
+                mode.MembersList.Add(new EnumMember("Active", isDefault: shape == "enum-with-a-default", value: null));
+                return mode;
+            case "constrained-parameter" or "free-parameter":
+                return Parameter(value, defaultConstrained: shape == "constrained-parameter");
+            case "struct-over-a-constrained-parameter" or "struct-over-a-free-parameter":
+                return Construct(shapes.Box(isStruct: true), Parameter(value, defaultConstrained: shape == "struct-over-a-constrained-parameter"));
+            case "tuple-holding-a-default":
+                return new TupleType([integer, shapes.String]);
+            case "pack-newtype-holding-a-default" or "pack-newtype-of-zeroes":
+                var spread = new TupleNewtype("Spread", "Probe", new Scope(null), null);
+                var pack = new TypeParameter("Ts", 0, spread.Scope, spread) { PackKind = TypePackKind.Unbracketed };
+                spread.TypeParametersList.Add(pack);
+                spread.Shape = new TupleType([new SpreadType(pack), integer]);
+                _ = HandBuiltModel.Conversion(spread, spread.Shape, spread, isImplicit: false);
+                return Construct(spread, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([shape == "pack-newtype-of-zeroes" ? integer : shapes.String])));
+            case "tuple-of-zeroes":
+                return new TupleType([integer, integer]);
+            case "tuple-holding-a-constructor":
+                return new TupleType([shapes.String, shapes.Connection()]);
+            case "integer":
+                return integer;
+            case "struct-of-zeroes":
+                _ = Slot(value, "N", integer);
+                return value;
+            case "struct-of-an-optional":
+                _ = Slot(value, "N", optional);
+                return value;
+            case "optional":
+                return optional;
+            case "class-with-a-constructor":
+                return shapes.Connection();
+            case "abstract":
+                return new AbstractType("Thing", "Probe", new Scope(null), null, null);
+            default:
+                return new FunctionType([], integer);
+        }
+    }
+}

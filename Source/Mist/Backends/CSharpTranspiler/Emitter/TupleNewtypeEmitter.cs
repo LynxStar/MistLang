@@ -47,12 +47,26 @@ internal static class TupleNewtypeEmitter
                 }
             }
 
+            if(DefaultSynthesis.IsDefaultable(clone) && !shape.ElementTypes.Any(element => element is SpreadType))
+            {
+                writer.WriteBlankLine();
+                EmitDefault(clone, name, shape, writer);
+            }
+
             foreach(var conversion in clone.CastOperatorsList)
             {
                 writer.WriteBlankLine();
                 EmitConversion(clone, name, conversion, elements.Select(element => element.Name), writer);
             }
         }
+    }
+
+    private static void EmitDefault(TupleNewtype clone, string selfName, ITupleType shape, CSharpWriter writer)
+    {
+        using var witnessing = DefaultWitnesses.Witnessing(clone);
+        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(clone)).Concat(DefaultWitnesses.FactoryParameters(clone));
+        var values = TypeNameEmitter.Expand(shape.ElementTypes).Select(DefaultSynthesis.StorageZero);
+        writer.WriteLine($"public static {selfName} {DefaultSynthesis.FactoryName}({string.Join(", ", parameters)}) => new {selfName}({string.Join(", ", values)});");
     }
 
     private static void EmitConversion(

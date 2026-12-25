@@ -186,6 +186,7 @@ public sealed class ConstructedDefaultabilityTests
     [InlineData("through-a-construction", "T")]
     [InlineData("through-an-argument-never-zeroed", "")]
     [InlineData("through-a-base", "T")]
+    [InlineData("through-a-nested-declaration", "T")]
     public void ZeroNeeded_NamesTheParametersWhoseZeroTheDefaultReads(string shape, string expected)
     {
         var box = shapes.Box();
@@ -202,6 +203,11 @@ public sealed class ConstructedDefaultabilityTests
                 break;
             case "through-a-construction":
                 _ = Slot(holder, "Held", Construct(box, parameter));
+                break;
+            case "through-a-nested-declaration":
+                var nested = new StructType("Nested", "Probe", new Scope(null), holder, null);
+                _ = Slot(nested, "Held", parameter);
+                _ = Slot(holder, "Held", nested);
                 break;
             case "through-an-argument-never-zeroed":
                 _ = Slot(holder, "Held", Construct(Tag(), parameter));

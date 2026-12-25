@@ -45,6 +45,34 @@ public sealed class StampVisibilityDecisionTests
         Assert.Equal<DeclaredType>([inner], StampVisibility.Hidden(inner));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("itself")]
+    [InlineData("argument")]
+    [InlineData("tuple")]
+    [InlineData("union")]
+    [InlineData("function")]
+    [InlineData("refinement")]
+    public void HiddenEnum_HidesEveryTypeSpelledWithIt(string shape)
+    {
+        foreach(var link in new[] { Accessibility.Public, Accessibility.Private, Accessibility.Protected })
+        {
+            var mode = new EnumType("Mode", "Probe", new Scope(null), Top("Outer"), null) { Modifiers = new MemberModifiers { Accessibility = link } };
+            IMistType spelled = shape switch
+            {
+                "argument" => Construct(shapes.Box(isStruct: true), mode),
+                "tuple" => new TupleType([shapes.Integer, mode]),
+                "union" => new UnionType([shapes.Integer, mode]),
+                "function" => new FunctionType([mode], shapes.Integer),
+                "refinement" => HandBuiltModel.Refined(mode, "Some"),
+                _ => mode,
+            };
+
+            Assert.Equal<DeclaredType>(link == Accessibility.Public ? [] : [mode], StampVisibility.Hidden(spelled));
+            Assert.Equal(link != Accessibility.Private, StampVisibility.Reaches(new ClassType("Derived", "Probe", new Scope(null), null, null) { BaseType = mode.DeclaringType }, mode));
+        }
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void ConstructedType_IsHiddenByAHiddenTypeArgument()

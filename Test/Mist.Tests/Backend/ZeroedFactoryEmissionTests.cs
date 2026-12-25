@@ -529,6 +529,27 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Fact]
+    public void StaticDefaultsOfATypeWrittenInsideAnotherGeneric_AreThoseOfTheEnclosingClosings()
+    {
+        var outer = SelfDefaulting("Outer");
+        var outside = (ConcreteType)outer.DeclaringType!;
+        var nested = new ClassType("Nested", "Probe", new Scope(null), outside, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        outside.NestedTypes.Add(nested);
+        shapes.Types.Add(nested);
+        nested.FieldsList.Add(new Field("Shared", outer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = new DefaultExpression(HandBuiltModel.Node(), outer),
+        });
+        _ = Close(Parameter(nested, "U", defaultConstrained: true), shapes.Integer);
+        _ = Close(outer, shapes.String);
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), outer));
+
+        Assert.Contains("typeof(System.Func<string>)", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(System.Func<T>)", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void StaticDefaultsOfTwoTypesThatShareADelegate_AreKeyedByTheTypeHoldingThem()
     {
         var first = SelfDefaulting("Registry");

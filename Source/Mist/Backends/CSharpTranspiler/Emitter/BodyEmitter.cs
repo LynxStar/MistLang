@@ -1887,6 +1887,10 @@ internal static partial class BodyEmitter
                     diagnostics));
                 break;
 
+            case FunctionReferenceExpression { Method.Modifiers.IsStatic: true } lending when ConstructionLowering.LentElement(lending) is not null:
+                writer.Append($"{ConstructionLowering.Runtime()}.{FunctionName(lending)}");
+                break;
+
             case FunctionReferenceExpression functionRef:
                 var qualifiedGroup = false;
                 if(CopiedStaticReceiver(functionRef.Method, functionRef.Receiver) is { } copiedReceiver)
@@ -2114,13 +2118,14 @@ internal static partial class BodyEmitter
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
                 || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
                 || (ConstructionLowering.TracksParameters(called)
-                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
+                && ConstructionLowering.States(invocation.Arguments)))
             ? TemporaryName() : null);
         var existingCall = capturesResult || referenceConstruction is not null;
+        using var entered = referenceConstruction is null ? EnterCall(construction, writer) : null;
         if(capturesResult)
         {
             var runtime = ConstructionLowering.Runtime();
-            writer.Append($"{runtime}.{(tracksTask ? "Track" : "Result")}({runtime}.Begin(out var {construction}), ");
+            writer.Append($"{runtime}.{(tracksTask ? "Track" : "Result")}({BeginCall(construction!)}, ");
         }
 
         string? marker = null;
@@ -2139,6 +2144,7 @@ internal static partial class BodyEmitter
         var constrained = construction is not null && EmitConstrainedConstructionCallee(invocation, writer, diagnostics);
         var access = invocation.Receiver as MemberAccessExpression;
         var ending = StoredLists.Ending(invocation.Method, StoredLists.Receiver(access?.Receiver));
+        var lentElement = access is null ? null : ConstructionLowering.LentElement(invocation);
         if(constrained)
         {
             writer.Append(", ");
@@ -2148,6 +2154,10 @@ internal static partial class BodyEmitter
             var conditional = access is { IsConditional: true };
             EmitListReceiver(stored.Storage, access?.Receiver, conditional, writer, diagnostics);
             writer.Append($"{(conditional ? "?." : ".")}{invocation.Method!.Name}");
+        }
+        else if(lentElement is not null)
+        {
+            EmitLendingCallee(invocation, access!, writer, diagnostics);
         }
         else if(EnumObjects.Exchange(invocation) is { } exchange)
         {
@@ -3275,7 +3285,9 @@ internal static partial class BodyEmitter
         }
 
         var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
-        var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
+        var construction = splitConstructor is null && TrackedConstructor(newExpression)
+            && (existingConstruction is not null || !ConstructionLowering.WithinQuery || ConstructionLowering.States(newExpression.Arguments)) ? existingConstruction ?? TemporaryName() : null;
+        using var entered = existingConstruction is null ? EnterCall(construction, writer) : null;
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
@@ -3616,6 +3628,13 @@ internal static partial class BodyEmitter
 
     internal static string FunctionName(FunctionReferenceExpression reference, bool throughClosing = false)
     {
+        if(ConstructionLowering.LentElement(reference) is not null)
+        {
+            _ = ConstructionLowering.Runtime();
+            var (closing, declared) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
+            return ConstructionLowering.LendingAny + EmitTypeArguments(closing, declared);
+        }
+
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(

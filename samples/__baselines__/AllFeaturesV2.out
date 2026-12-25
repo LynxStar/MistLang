@@ -1621,6 +1621,23 @@ genericStack.Enum=Active
   Inside with-block, returning early
   AuthToken(early).Drop() called - consumed
   LeaveEarly returned
+--- 13. Relevant: Any reads what a list still holds ---
+  inline: True after 1, released False False
+  stored: True, released False False
+  Standard.List: True, released False False
+  SharedResource(fresh).Drop() called
+  handed over: False
+  SharedResource(made-1).Drop() called
+  SharedResource(made-2).Drop() called
+  made on demand: True
+  query: True 1
+  query passing a field: True 1, broken False
+  leaving
+  Seal.Drop() called
+  SharedResource(held-1).Drop() called
+  SharedResource(held-2).Drop() called
+  SharedResource(held-2).Drop() no-op
+  SharedResource(held-1).Drop() no-op
 === Drop Semantics Done ===
 === Substructural Field Discipline Sample ===
 --- 1. Linear container holds linear field ---

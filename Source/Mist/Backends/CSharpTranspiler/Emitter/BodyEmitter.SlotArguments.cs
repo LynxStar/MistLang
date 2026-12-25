@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
 
     private static void EmitArrayElement(Expression element, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(ConstructionLowering.PassesAliases(type))
+        if(ConstructionLowering.PassesAliases(type) && (!ConstructionLowering.WithinQuery || ConstructionLowering.StatesAlias(element)))
         {
             EmitClrArgument(element, type, writer, diagnostics);
             writer.Append(".Value");

@@ -553,6 +553,14 @@ internal static partial class ConstructionLowering
                 writer.WriteLine("public Call FromMist() => new(state, Caller.Mist);");
                 writer.WriteLine("public Call Entered() => state is null && caller is not Caller.Mist ? new(null, Caller.Clr) : this;");
                 writer.WriteLine("public static Call Create() => new(new CallState());");
+                writer.WriteLine("public static Call Lend<T>()");
+                using(writer.Block())
+                {
+                    writer.WriteLine("var state = new CallState { LendsPayload = true };");
+                    writer.WriteLine("state.Fallback(0) = typeof(T).IsValueType;");
+                    writer.WriteLine("return new(state);");
+                }
+
                 writer.WriteLine("public State ReturnConstructed => state is null ? (State)true : state.ReturnConstructed;");
                 writer.WriteLine("public ref State ResultReference => ref state!.ReturnConstructed;");
                 writer.WriteLine("public void ReturnedReference(scoped ref State slot)");
@@ -586,7 +594,7 @@ internal static partial class ConstructionLowering
 
                 writer.WriteLine("public void Returned(State constructed) { if (state is not null) { state.ReturnConstructed = constructed; } }");
                 writer.WriteLine("public State HasArgument(int index) => state is null ? (State)true : state.ArgumentState(index);");
-                writer.WriteLine("public State HasArgument(int index, object? value) => state is null ? (State)(caller is not Caller.Clr || TakesFromClr(value)) : state.ArgumentState(index);");
+                writer.WriteLine("public State HasArgument(int index, object? value) => state is null ? (State)(caller is not Caller.Clr || TakesFromClr(value)) : state.LendsPayload ? (State)(value is " + TypeNames.Of("System.ValueType") + ") : state.ArgumentState(index);");
                 writer.WriteLine("public State ProjectedArgument(int index) => state is null ? default : state.Fallback(index);");
                 writer.WriteLine("public State RefArgument(int index) => state is null ? (State)true : state.Fallback(index);");
                 writer.WriteLine("public T Argument<T>(int index, (T Value, State Constructed) value) => state!.Argument(index, value);");
@@ -603,6 +611,7 @@ internal static partial class ConstructionLowering
                 writer.WriteLine($"private {TypeNames.Of("System.Collections.Generic.Dictionary")}<int, Flag>? references;");
                 writer.WriteLine("public State ReturnConstructed = true;");
                 writer.WriteLine("public State Receiver = true;");
+                writer.WriteLine("public bool LendsPayload;");
                 writer.WriteLine("public Call Chained;");
                 writer.WriteLine("public ref State Fallback(int index)");
                 using(writer.Block())

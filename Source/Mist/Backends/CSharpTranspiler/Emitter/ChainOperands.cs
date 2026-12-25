@@ -66,9 +66,6 @@ internal static class ChainOperands
             .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName()) { IsScoped = true })];
     }
 
-    /// <summary>
-    /// The same receivers where the chain is a call the body makes, so that statements can declare what holds them.
-    /// </summary>
     public static List<Captured> DeclareReceivers(Constructor constructor, CSharpWriter writer)
     {
         var receivers = ChainCalls.Of(constructor) is null ? [] : constructor.ChainArgumentsList.SelectMany(argument => Receivers(argument, constructor)).ToList();

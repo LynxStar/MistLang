@@ -6,7 +6,6 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -40,7 +39,7 @@ public sealed class FreshReceiverTests
         {
             "returned" => f.Call(new Method("Share", f.Shared, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }),
             "propagated" => shapes.Propagate(f.Call(new Method("Try", shapes.Result(f.Shared, shapes.Text), [], new MemberModifiers { IsStatic = true })
-                { DeclaringType = f.Sink }), shapes.Result(shapes.Integer, shapes.Text)),
+            { DeclaringType = f.Sink }), shapes.Result(shapes.Integer, shapes.Text)),
             "array" => new ArrayLiteralExpression(HandBuiltModel.Node(), f.Shared, [fresh], new ConstructedType(f.Model.Type("Array<,>"), [f.Shared])),
             "viewed as an interface" => new ImplicitConversionExpression(HandBuiltModel.Node(), fresh, new AbstractType("ILook", "Probe", null, null, null), []),
             "named" => Ref(f.Local("shared", f.Shared)),
@@ -123,7 +122,7 @@ public sealed class FreshReceiverTests
         Assert.True(made >= 0 && emitted.IndexOf("try", StringComparison.Ordinal) < made, emitted);
         Assert.True(made < emitted.IndexOf("return", StringComparison.Ordinal), emitted);
         Assert.True(emitted.IndexOf("return", StringComparison.Ordinal) < emitted.IndexOf("finally", StringComparison.Ordinal), emitted);
-        Assert.Single(Regex.Matches(emitted, @"\.Drop\(\)"));
+        _ = Assert.Single(Regex.Matches(emitted, @"\.Drop\(\)"));
     }
 
     [Theory]

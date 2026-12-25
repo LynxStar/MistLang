@@ -1,4 +1,3 @@
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -8,14 +7,12 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// The fresh relevant values made only to be used as a receiver. Each is owed like a local of its own type declared
 /// where it is made (drop-semantics Requirement 4), so what the use returns never matters: an alias neither takes the
-/// release nor moves it, and a relevant local is released even after an explicit <c>Drop</c>.
+/// release nor moves it, and a relevant local is released even after an explicit <c>Drop</c>. Each evaluation of a loop's
+/// condition or step is a scope of its own, so neither belongs to the statement. A payload pattern reads a Result through
+/// a <c>Value</c> the source never wrote, so its subject is matched and is no receiver.
 /// </summary>
 internal static class FreshReceivers
 {
-    /// <summary>
-    /// What the statement leaves its enclosing scope, in the order it is made. A loop's condition and step are absent,
-    /// because each of their evaluations is a scope of its own.
-    /// </summary>
     public static IEnumerable<Expression> In(Statement statement)
     {
         return statement switch
@@ -64,7 +61,6 @@ internal static class FreshReceivers
         found.AddRange(At(node));
     }
 
-    // A payload pattern reads a Result through a Value the source never wrote, so its subject is matched, not a receiver.
     private static bool ReadsPattern(MemberAccessExpression access)
     {
         return ReferenceEquals(access.Node, access.Receiver.Node) && ResultPatterns.Matched(access) is not null;

@@ -243,6 +243,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 27. **`System.Text.Json` writes the public fields of a packed struct.** They are C# properties, and the serializer
     writes properties. It leaves out the fields of a struct that is not packed, because those are C# fields. C#
     cannot let fields share bits, so a packed field cannot be a C# field.
+28. **An exchange operator does not take a component.** Each operand of `:=:`, `:=` and `=:` has to be a storage
+    location (ownership-v3 Requirement 8.2), and a component has none of its own, as Requirement 6.2 says for `ref`.
+    So a component on either side is `MIST0516`, which says that it is a packed field, also in a body that a
+    packed struct inherits. This includes the receiving side of a take, as it does for a property. A whole packed
+    struct is a location and can be exchanged.
 
 ## Packed Struct and Group Layout
 

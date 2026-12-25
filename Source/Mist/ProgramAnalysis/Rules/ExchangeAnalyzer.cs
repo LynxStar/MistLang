@@ -15,12 +15,16 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
+            var located = true;
+            foreach(var (operand, action, symbol) in ExchangeDecision.Operands(node))
+            {
+                located &= Judge(context, operand, action, symbol);
+            }
+
             switch(node)
             {
                 case SwapExpression swap:
-                    var left = Judge(context, swap.Left, "swap", ":=:");
-                    var right = Judge(context, swap.Right, "swap", ":=:");
-                    if(left && right && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
+                    if(located && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [swap.Left, swap.Right], new EnumValue("swap"),
@@ -29,12 +33,8 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case ReplaceExpression replace:
-                    _ = Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:");
-                    break;
-
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                    if(!Judge(context, assignment.Target, "take into", ":=") || ExchangeDecision.NotAnOperand(take.Slot) is not null)
+                    if(!located || ExchangeDecision.NotAnOperand(take.Slot) is not null)
                     {
                         break;
                     }

@@ -116,6 +116,10 @@ public class LinearHolder
 public class RelevantHolder
 {
     private Subscription Rel;
+    internal Subscription ǀconstructed_Snippets_dRelevantHolderǀRelǀinit
+    {
+        set => MistExchange.Assign<Subscription>(ref this.Rel, value, static __e1 => { if (__e1 is not null) { __e1.Drop(); } });
+    }
     private Tally Seen;
     private bool Dropped;
 

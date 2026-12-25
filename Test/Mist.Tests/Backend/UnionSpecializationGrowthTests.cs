@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -59,6 +60,66 @@ public sealed class UnionSpecializationGrowthTests
         using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
 
         Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GrowthThroughAConditionedMember_ReportsOnlyIfTheNewArgumentStillAdmitsIt(bool valueWrapper)
+    {
+        var grow = HandBuiltModel.Class("Grow<>");
+        var parameter = new TypeParameter("T", 0, grow.Scope, grow);
+        grow.TypeParametersList.Add(parameter);
+        _ = built.Model.RegisterType(grow);
+        _ = Union(parameter, built.Type("String"));
+        var seed = HandBuiltModel.Struct("Seed");
+        _ = built.Interner.GetOrCreateConstructedType(grow, [seed]);
+
+        var condition = RequireStructForCheck(grow, parameter);
+        MemberType container = valueWrapper ? HandBuiltModel.Struct("ValueWrap<>") : wrapper;
+        if(valueWrapper)
+        {
+            container.TypeParametersList.Add(new TypeParameter("K", 0, container.Scope, container));
+            _ = built.Model.RegisterType(container);
+        }
+
+        var nested = built.Interner.GetOrCreateConstructedType(container, [condition]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [nested]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(valueWrapper ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
+        if(!valueWrapper)
+        {
+            var closed = built.Interner.GetOrCreateConstructedType(container, [seed]);
+            Assert.Collection(UnionSpecialization.InstancesOf(grow),
+                instance => Assert.Same(seed, Assert.Single(instance.TypeArguments)),
+                instance => Assert.Same(closed, Assert.Single(instance.TypeArguments)));
+        }
+    }
+
+    [Fact]
+    public void AForwardedArgumentCanEndGrowthAfterSeveralAdmittedClosings()
+    {
+        var grow = HandBuiltModel.Class("Grow<,,,>");
+        var t = new TypeParameter("T", 0, grow.Scope, grow);
+        var u = new TypeParameter("U", 1, grow.Scope, grow);
+        var v = new TypeParameter("V", 2, grow.Scope, grow);
+        var previous = new TypeParameter("Previous", 3, grow.Scope, grow);
+        grow.TypeParametersList.AddRange([t, u, v, previous]);
+        _ = built.Model.RegisterType(grow);
+        _ = Union(v, built.Type("String"));
+
+        var seed = HandBuiltModel.Struct("Seed");
+        var text = built.Type("String");
+        var condition = RequireStructForCheck(grow, t);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [seed, seed, text, seed]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [u, v, Wrap(v), condition]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal([seed, seed, text], UnionSpecialization.InstancesOf(grow).Select(instance => instance.TypeArguments[0]));
     }
 
     [Theory]
@@ -328,6 +389,16 @@ public sealed class UnionSpecializationGrowthTests
         }
 
         return method;
+    }
+
+    private TypeParameter RequireStructForCheck(ClassType owner, TypeParameter parameter)
+    {
+        var condition = new TypeParameter(parameter.Name, parameter.Ordinal, owner.Scope, owner) { EnclosingParameter = parameter };
+        condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        var check = new Method("Check", built.Type("Int32"), [], new MemberModifiers()) { DeclaringType = owner };
+        check.EnclosingConditions.Add(condition);
+        owner.MethodsList.Add(check);
+        return condition;
     }
 
     private (ClassType Type, TypeParameter Pack) PackClass(int length, bool specializes = true)

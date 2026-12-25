@@ -124,6 +124,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var query = ConstructionLowering.EnterQuery(lambda);
         var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
         var track = target is IFunctionType function && TracksDelegate(function);
         var call = track ? TemporaryName() : null;

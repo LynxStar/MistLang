@@ -47,12 +47,12 @@ internal static partial class ConstructionLowering
 
     private static bool CarriesListCallbackValue(IMistType type)
     {
-        return listCallbackValues?.Contains(TypeNameEmitter.Closed(type)) == true;
+        return !withinQuery && listCallbackValues?.Contains(TypeNameEmitter.Closed(type)) == true;
     }
 
     public static bool PassesAliases(IMistType type)
     {
-        return aliasedTypes is { Count: > 0 } && HoldsReference(type) && AliasKeys(type).Any(aliasedTypes.Contains);
+        return !withinQuery && aliasedTypes is { Count: > 0 } && HoldsReference(type) && AliasKeys(type).Any(aliasedTypes.Contains);
     }
 
     public static bool CarriesValue(Expression value)
@@ -71,7 +71,7 @@ internal static partial class ConstructionLowering
     /// </summary>
     public static bool StatesAlias(Expression argument)
     {
-        return aliasArguments?.Contains(argument) == true;
+        return !withinQuery && aliasArguments?.Contains(argument) == true;
     }
 
     public static bool IsAliasRead(Expression value)
@@ -91,6 +91,8 @@ internal static partial class ConstructionLowering
         aliasReads = null;
         aliasArguments = null;
         listCallbackValues = null;
+        queriedLambdas = null;
+        withinQuery = false;
     }
 
     private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
@@ -100,7 +102,9 @@ internal static partial class ConstructionLowering
         var lent = new List<Parameter>();
         aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         listCallbackValues = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        foreach(var node in EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)))
+        var nodes = EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)).ToList();
+        DiscoverLentElements(nodes);
+        foreach(var node in nodes)
         {
             Viewed(node, views);
             passed.AddRange(PassedByValue(node));

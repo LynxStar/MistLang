@@ -310,6 +310,8 @@ forgetting a local at ordinary scope exit. Cleanup of droppable affine fields fo
 // DropSemantics — Demonstrates drop semantics across all substructural disciplines.
 
 using Standard;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace DropSemantics;
 
@@ -386,6 +388,11 @@ public relevant class SharedResource
     public string GetId()
     {
         return Id;
+    }
+
+    public bool IsReleased()
+    {
+        return Released;
     }
 }
 
@@ -575,7 +582,40 @@ public class Program
         LeaveEarly();
         Console.WriteLine("  LeaveEarly returned");
 
+        // ─── 13. Relevant: Any reads what a list still holds ─────────────
+        Console.WriteLine("--- 13. Relevant: Any reads what a list still holds ---");
+        AnyOverHeldResources();
+
         Console.WriteLine("=== Drop Semantics Done ===");
+    }
+
+    public static void AnyOverHeldResources()
+    {
+        var first = new SharedResource("held-1");
+        var second = new SharedResource("held-2");
+        var native = new System.Collections.Generic.List<SharedResource>();
+        native.Add(first);
+        native.Add(second);
+        var visits = 0;
+        var inline = native.Any((r) => { visits = visits + 1; return r.GetId() == "held-1"; });
+        Console.WriteLine($"  inline: {inline} after {visits}, released {first.IsReleased()} {second.IsReleased()}");
+
+        Func<SharedResource, bool> isSecond = (r) => r.GetId() == "held-2";
+        var stored = native.Any(isSecond);
+        Console.WriteLine($"  stored: {stored}, released {first.IsReleased()} {second.IsReleased()}");
+
+        var items = new Standard.List<SharedResource>();
+        items.Add(first);
+        items.Add(second);
+        Console.WriteLine($"  Standard.List: {items.Any(isSecond)}, released {first.IsReleased()} {second.IsReleased()}");
+        Console.WriteLine($"  handed over: {isSecond(new SharedResource("fresh"))}");
+
+        string[2] ids = ["made-1", "made-2"];
+        Console.WriteLine($"  made on demand: {ids.Select((id) => new SharedResource(id)).Any((r) => r.GetId() == "made-2")}");
+
+        var query = Queryable.AsQueryable<SharedResource>(native).Where((r) => r.GetId() == "held-1");
+        Console.WriteLine($"  query: {query.ToString().Contains("Where(r => (r.GetId() == ")} {query.Count()}");
+        Console.WriteLine("  leaving");
     }
 
     public static void LeaveEarly()
@@ -673,5 +713,20 @@ public class Program
   Inside with-block, returning early
   AuthToken(early).Drop() called - consumed
   LeaveEarly returned
+--- 13. Relevant: Any reads what a list still holds ---
+  inline: True after 1, released False False
+  stored: True, released False False
+  Standard.List: True, released False False
+  SharedResource(fresh).Drop() called
+  handed over: False
+  SharedResource(made-1).Drop() called
+  SharedResource(made-2).Drop() called
+  made on demand: True
+  query: True 1
+  leaving
+  SharedResource(held-1).Drop() called
+  SharedResource(held-2).Drop() called
+  SharedResource(held-2).Drop() no-op
+  SharedResource(held-1).Drop() no-op
 === Drop Semantics Done ===
 ```

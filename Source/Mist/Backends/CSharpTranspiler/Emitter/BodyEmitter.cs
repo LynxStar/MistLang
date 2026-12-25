@@ -1887,6 +1887,10 @@ internal static partial class BodyEmitter
                     diagnostics));
                 break;
 
+            case FunctionReferenceExpression { Method.Modifiers.IsStatic: true } lending when ConstructionLowering.LentElement(lending) is not null:
+                writer.Append($"{ConstructionLowering.Runtime()}.{FunctionName(lending)}");
+                break;
+
             case FunctionReferenceExpression functionRef:
                 var qualifiedGroup = false;
                 if(CopiedStaticReceiver(functionRef.Method, functionRef.Receiver) is { } copiedReceiver)
@@ -2139,6 +2143,7 @@ internal static partial class BodyEmitter
         var constrained = construction is not null && EmitConstrainedConstructionCallee(invocation, writer, diagnostics);
         var access = invocation.Receiver as MemberAccessExpression;
         var ending = StoredLists.Ending(invocation.Method, StoredLists.Receiver(access?.Receiver));
+        var lentElement = access is null ? null : ConstructionLowering.LentElement(invocation);
         if(constrained)
         {
             writer.Append(", ");
@@ -2148,6 +2153,10 @@ internal static partial class BodyEmitter
             var conditional = access is { IsConditional: true };
             EmitListReceiver(stored.Storage, access?.Receiver, conditional, writer, diagnostics);
             writer.Append($"{(conditional ? "?." : ".")}{invocation.Method!.Name}");
+        }
+        else if(lentElement is not null)
+        {
+            EmitLendingCallee(invocation, access!, writer, diagnostics);
         }
         else if(EnumObjects.Exchange(invocation) is { } exchange)
         {
@@ -2263,6 +2272,10 @@ internal static partial class BodyEmitter
         if(ending is { Release: var release })
         {
             writer.Append(invocation.Arguments.Count == 0 ? release : $", {release}");
+        }
+        else if(lentElement is not null && ConstructionLowering.HoldsPayload(lentElement))
+        {
+            writer.Append(", static union => union.Payload");
         }
 
         writer.Append(capturesResult ? "))" : ")");
@@ -3616,6 +3629,13 @@ internal static partial class BodyEmitter
 
     internal static string FunctionName(FunctionReferenceExpression reference, bool throughClosing = false)
     {
+        if(ConstructionLowering.LentElement(reference) is not null)
+        {
+            _ = ConstructionLowering.Runtime();
+            var (closing, declared) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
+            return ConstructionLowering.LendingAny + EmitTypeArguments(closing, declared);
+        }
+
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(

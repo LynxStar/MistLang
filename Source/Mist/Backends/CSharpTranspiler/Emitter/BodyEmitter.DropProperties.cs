@@ -17,10 +17,21 @@ internal static partial class BodyEmitter
             ? (property, flag) : null;
     }
 
-    private static bool TryEmitUntrackedDropPropertyStore(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static (Property Property, string? Flag)? ReplacedPropertyStore(Expression target)
+    {
+        if(DropPropertyStore(target) is var (stored, flag))
+        {
+            return (stored, flag);
+        }
+
+        return AsyncAccessors.Member(target) is Property property && TrackedPropertyEmitter.Replaces(property) && AbsorbedStorage.Written(target) is not null
+            ? (property, null) : null;
+    }
+
+    private static bool TryEmitUntrackedPropertyStore(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var target = assignment.Target;
-        if(assignment.IsCoalescing || DropPropertyStore(target) is not var (property, flag)
+        if(assignment.IsCoalescing || ReplacedPropertyStore(target) is not var (property, flag)
             || ConstructionLowering.TracksPropertyStorage(property))
         {
             return false;

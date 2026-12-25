@@ -165,6 +165,11 @@ internal static partial class BodyEmitter
             return getter;
         }
 
+        if(AbsorbedPropertyLocation(place, diagnostics) is { } absorbed)
+        {
+            return absorbed;
+        }
+
         if(ReferenceEquals(place, savedIndex))
         {
             return $"{ConstructionLowering.Runtime()}.Element({savedRoot}.Array, {savedRoot}.Index)";
@@ -508,7 +513,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitConstructionAssignment(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(TryEmitUntrackedDropPropertyStore(assignment, writer, diagnostics))
+        if(TryEmitUntrackedPropertyStore(assignment, writer, diagnostics))
         {
             return true;
         }

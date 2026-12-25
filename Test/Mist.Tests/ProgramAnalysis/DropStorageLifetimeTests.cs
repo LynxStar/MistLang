@@ -255,6 +255,23 @@ public sealed class DropStorageLifetimeTests
         Assert.Equal(release, released.Select(owed => owed.Release.ToString()).SingleOrDefault("None"));
     }
 
+    [Fact]
+    public void AnInheritedLinearFieldExplicitlyDroppedByADerivedDropIsNoLongerOwed()
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        var child = HandBuiltModel.Struct("Child");
+        child.BaseType = parent;
+        var field = new Field("Kept", f.Token, default, default) { DeclaringType = parent };
+        parent.FieldsList.Add(field);
+        var body = HandBuiltModel.Block(Run(DropOf(Ref(field))));
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = child, Body = body };
+
+        var plan = LocalLifetimes.Plan(body, drop, child);
+
+        Assert.True(plan.Covers(field));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(field));
+    }
+
     private Method TakeShared()
     {
         return new Method("Take", f.Void, [new Parameter("value", f.Optional(f.Shared))], new MemberModifiers { IsStatic = true });

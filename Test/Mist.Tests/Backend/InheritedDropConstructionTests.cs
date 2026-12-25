@@ -86,9 +86,10 @@ public sealed class InheritedDropConstructionTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void ACopiedDropGuardsBaseSlotsWithTheSuppliedConstructionState()
+    public void ACopiedDropGuardsBaseAndDerivedSlotsWithTheSuppliedConstructionState()
     {
-        var (ancestor, derived, _, _) = Hierarchy();
+        var (ancestor, derived, first, _) = Hierarchy();
+        derived.FieldsList.Add(new Field("Third", first.Type, OwnershipKind.Unrestricted, default) { DeclaringType = derived });
         using var construction = ConstructionLowering.Enter();
         BodyEmitter.ResetTemporaries();
         var writer = new CSharpWriter();
@@ -100,6 +101,7 @@ public sealed class InheritedDropConstructionTests
         Assert.Contains("ǀconstruction_Drop(MistConstruction.State state)", emitted);
         Assert.Contains(".WithReceiver(state)", emitted);
         Assert.Matches(@"if \((__e\d+).Field\(""Probe.Ancestor.First""\)\) \{ this.First.ǀconstruction_Drop\(\1.Field\(""Probe.Ancestor.First""\)\); \}", emitted);
+        Assert.Matches(@"if \((__e\d+).Field\(""Probe.Derived.Third""\)\) \{ this.Third.ǀconstruction_Drop\(\1.Field\(""Probe.Derived.Third""\)\); \}", emitted);
         Assert.Matches(@"if \((__e\d+).Field\(""Probe.Ancestor.property.Second""\)\) \{ this.Second.ǀconstruction_Drop\(\1.Field\(""Probe.Ancestor.property.Second""\)\); \}", emitted);
         Assert.Contains(".ǀconstruction_Drop(state)", DropInsertion.EndChain("value", derived, false, "state"));
     }

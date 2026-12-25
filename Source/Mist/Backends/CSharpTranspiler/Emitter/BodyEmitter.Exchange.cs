@@ -158,7 +158,7 @@ internal static partial class BodyEmitter
 
     private static string ConstructorSlot(Expression target, Property property, DiagnosticBag diagnostics)
     {
-        if(AbsorbedStorage.Declared(property) is { } absorbed)
+        if((AbsorbedStorage.Declared(property) ?? AbsorbedStorage.Written(target)) is { } absorbed)
         {
             return absorbed;
         }

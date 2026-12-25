@@ -37,6 +37,8 @@ internal static partial class BodyEmitter
     {
         return node switch
         {
+            DefaultExpression or NewExpression when DefaultSynthesis.IsUnwritten(TypeNameEmitter.Closed(((Expression)node).Type))
+                => StoredDefaultReads(((Expression)node).Type),
             NewExpression creation when Unaliased(TypeNameEmitter.Closed(creation.Type)) is var product
                 && Defaultability.DeclarationOf(product) is { } declaration
                 => DefaultWitnesses.InputParameters(product, DefaultWitnesses.ConstructionOf(declaration)),

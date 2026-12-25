@@ -3166,6 +3166,12 @@ internal static partial class BodyEmitter
         newExpression = ConstructorWitnesses.WithFilledInputs(newExpression);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
+        if(newExpression.Initializer.Count == 0 && DefaultSynthesis.UnwrittenDefault(product) is { } unwritten)
+        {
+            writer.Append(unwritten);
+            return;
+        }
+
         var restated = ConstructorWitnesses.Restated(newExpression);
         var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
         var declaration = constructionFactory is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;

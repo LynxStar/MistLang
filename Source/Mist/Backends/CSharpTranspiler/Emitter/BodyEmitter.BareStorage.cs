@@ -105,6 +105,7 @@ internal static partial class BodyEmitter
         return Unaliased(TypeNameEmitter.Closed(type)) switch
         {
             ITupleType tuple => tuple.ElementTypes.SelectMany(StoredDefaultReads),
+            var newtype when DefaultSynthesis.IsUnwritten(newtype) => StoredDefaultReads(ProgramModel.Construction.Defaultability.NewtypeShape(newtype)!),
             TypeParameter parameter => [parameter],
             var stored when DefaultSynthesis.DeclarationWithDefault(stored) is { } declaration
                 => DefaultWitnesses.InputParameters(stored, DefaultWitnesses.Of(declaration)),

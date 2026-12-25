@@ -62,6 +62,11 @@ internal static class DefaultSynthesis
             return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
+        if(IsUnwritten(type))
+        {
+            return UnwrittenDefault(type);
+        }
+
         if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);
@@ -73,6 +78,21 @@ internal static class DefaultSynthesis
             ? Factory(type, [])
             : DefaultWitnesses.CopiedDefault(type)
             ;
+    }
+
+    // A newtype that spreads a pack has a factory for no width, so its default enters through its cast.
+    public static bool IsUnwritten(IMistType type)
+    {
+        return Defaultability.SpreadShape(type) is not null;
+    }
+
+    public static string? UnwrittenDefault(IMistType type)
+    {
+        type = TypeNameEmitter.Closed(type);
+        return IsUnwritten(type) && Defaultability.DeclarationOf(type) is { CloneSourceType: { } source }
+            && StorageZero(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(source, interner: null)) is { } value
+            ? $"(({TypeNameEmitter.EmitNamed(type)}){value})"
+            : null;
     }
 
     public static ConcreteType? DeclarationWithDefault(IMistType type)

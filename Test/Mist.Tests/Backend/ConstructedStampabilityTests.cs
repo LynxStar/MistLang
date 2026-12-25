@@ -418,6 +418,27 @@ public sealed class ConstructedStampabilityTests
     [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
+    public void AVariadicTupleNewtypeIsStampableExactlyWhenItsElementsAre(bool stampable)
+    {
+        var row = new TupleNewtype("Row<>", "Probe", null, null);
+        var pack = new TypeParameter("Ts", 0, row.Scope, row) { PackKind = TypePackKind.Unbracketed };
+        row.TypeParametersList.Add(pack);
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        IMistType second = stampable ? Primitive() : new ClassType("Reference", "Probe", null, null, null);
+        var closed = new ConstructedType(row, [new LiftedType(Primitive(), new TypePackValue([Primitive(), second]))]);
+        if(stampable)
+        {
+            pack.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        }
+
+        Assert.Equal(stampable, Stampability.IsStampable(closed));
+        Assert.Equal(stampable, Stampability.IsStampable(row));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RecursiveArgumentStorageDoesNotProveARepeatedClosing(bool growing)
     {
         var box = Box();

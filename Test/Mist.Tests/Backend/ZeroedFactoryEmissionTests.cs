@@ -791,6 +791,23 @@ public sealed class ZeroedFactoryEmissionTests
         return new ArrayCreationExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(shapes.Integer, 2L), element);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleNewtypeHoldsNoWitnessForAZeroedValueToLack(bool isNewtype)
+    {
+        var outer = shapes.Type("Outer<>");
+        _ = Parameter(outer, defaultConstrained: true);
+        var nested = isNewtype
+            ? new TupleNewtype("Row", "Probe", null, outer) { Shape = new TupleType([shapes.Integer]) }
+            : new StructType("Row", "Probe", null, outer, null);
+        shapes.Types.Add(nested);
+
+        using var entered = Entered();
+
+        Assert.Equal(!isNewtype, ZeroedFactories.DefaultsPossible);
+    }
+
     private IDisposable? Entered()
     {
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -96,6 +97,39 @@ public sealed class TupleNewtypeEmissionTests
         Assert.Contains("this.tuple\u03bbItem1 = __default_T();", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("this.tuple\u03bbItem2 = __default_T();", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, "__default_T")]
+    [InlineData(true, "__construct_T_0")]
+    public void AnEnclosingWitnessIsAFactoryParameterAndNeverStorage(bool constructs, string witness)
+    {
+        var shapes = new GenericDefaultShapes();
+        var outer = shapes.Type("Outer<>");
+        GenericDefaultShapes.Parameter(outer).ConstraintsList.Add(
+            constructs ? new ConstructorConstraint([]) : new KeywordConstraint(TypeParameterConstraintKind.Default));
+        var type = new TupleNewtype("Row", "Probe", null, outer) { Shape = new TupleType([shapes.Integer]) };
+        type.FieldsList.Add(new Field("tuple\u03bbItem1", shapes.Integer, default, default) { DeclaringType = type });
+        var writer = new CSharpWriter();
+
+        TupleNewtypeEmitter.Emit(type, writer, new DiagnosticBag());
+
+        Assert.Contains($" {witness})", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain($"this.{witness}", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AVariadicNewtypesDefaultEntersThroughItsCast()
+    {
+        var shapes = new GenericDefaultShapes();
+        var type = new TupleNewtype("Row<>", "Probe", null, null);
+        var pack = new TypeParameter("T", 0, type.Scope, type) { PackKind = TypePackKind.Unbracketed };
+        type.TypeParametersList.Add(pack);
+        type.Shape = new TupleType([shapes.Integer, new SpreadType(pack)]);
+        type.CloneSourceType = type.Shape;
+        var closed = GenericDefaultShapes.Construct(type, new LiftedType(shapes.Integer, new TypePackValue([shapes.Inner(), shapes.String])));
+
+        Assert.EndsWith(")(default(int), Inner.__CreateDefault(), \"\"))", DefaultSynthesis.Expression(closed), StringComparison.Ordinal);
     }
 
     [Theory]

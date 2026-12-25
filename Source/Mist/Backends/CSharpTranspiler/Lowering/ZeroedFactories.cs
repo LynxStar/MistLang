@@ -52,9 +52,9 @@ internal sealed class ZeroedFactories : IDisposable
     public static IDisposable? Enter(ProgramModelClass model)
     {
         var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
-        var structs = types.OfType<StructType>().ToList();
+        var structs = types.OfType<StructType>().Where(type => type is not TupleNewtype).ToList();
         var factories = structs.Exists(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
-            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType && ConstructorWitnesses.RequiredBy(type).Count > 0, ClosingWitnesses.HoldsLengths), close: close) : null;
+            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType and not TupleNewtype && ConstructorWitnesses.RequiredBy(type).Count > 0, ClosingWitnesses.HoldsLengths), close: close) : null;
         var keeping = structs.Where(declaration => DefaultWitnesses.Stored(declaration).Count > 0).ToHashSet(ReferenceEqualityComparer.Instance);
         var defaults = keeping.Count > 0
             ? new Registry("MistDefaultFactory", DefaultWitnesses.Supplies, Holders(model, type => keeping.Contains(type.Definition), ClosingWitnesses.HoldsLengths), close: close, erases: true) : null;

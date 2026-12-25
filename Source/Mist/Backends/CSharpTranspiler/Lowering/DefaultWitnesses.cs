@@ -447,7 +447,8 @@ internal static partial class DefaultWitnesses
 
     public static IEnumerable<(string Type, string Name)> StoredFactories(ConcreteType declaration)
     {
-        return Stored(declaration).Select(DefaultConstraintWitness.Parameter)
+        // A newtype over a tuple holds only its elements: its factory reads its witnesses as parameters, and its casts have none.
+        return declaration is TupleNewtype ? [] : Stored(declaration).Select(DefaultConstraintWitness.Parameter)
             .Concat(ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(declaration)))
             .Select(parameter => (parameter[..parameter.LastIndexOf(' ')], parameter[(parameter.LastIndexOf(' ') + 1)..]));
     }

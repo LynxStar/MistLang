@@ -72,7 +72,7 @@ public sealed class StampBindingFamilyTests
 
         var closings = StampInstantiations.Close(model, [new TupleType([new SpreadType(pack)])]);
 
-        Assert.Equal<IReadOnlyList<IMistType>>([[shapes.Integer, shapes.String], [shapes.String]],
+        Assert.Equal([[shapes.Integer, shapes.String], [shapes.String]],
             closings.Select(closing => Assert.IsType<TupleType>(closing).ElementTypes).OrderByDescending(elements => elements.Count));
     }
 

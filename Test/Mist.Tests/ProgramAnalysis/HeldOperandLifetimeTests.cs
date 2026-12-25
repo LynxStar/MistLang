@@ -90,6 +90,8 @@ public sealed class HeldOperandLifetimeTests
     [InlineData("wrapped", false)]
     [InlineData("wrappedSelection", true)]
     [InlineData("selectedWrapper", true)]
+    [InlineData("selectedWrapper", false)]
+    [InlineData("nestedWrapper", true)]
     [InlineData("array", true)]
     [InlineData("selected", true)]
     [InlineData("propagated", true)]
@@ -104,6 +106,7 @@ public sealed class HeldOperandLifetimeTests
 
         Assert.Equal(propagates, plan.HoldsOperand(fresh));
         Assert.Equal(propagates ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+        Assert.All(BodyWalker.DescendantsAndSelf(argument).OfType<Expression>(), part => Assert.Empty(plan.MarksAfter(part)));
     }
 
     [Theory]
@@ -349,6 +352,7 @@ public sealed class HeldOperandLifetimeTests
             "wrapped" => wrap(fresh),
             "wrappedSelection" => wrap(selectValue(fresh)),
             "selectedWrapper" => selectValue(wrap(fresh)),
+            "nestedWrapper" => selectValue(selectValue(wrap(fresh))),
             _ => fresh,
         };
 

@@ -58,7 +58,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 var leaves = Operands.Selected(selection).ToList();
                 var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
                 var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(taken).ToHashSet(ReferenceEqualityComparer.Instance);
-                foreach(var leaf in leaves)
+                foreach(var leaf in leaves.Where(leaf => settlesAt is null || !IsHeldThrough(leaf)))
                 {
                     var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
                         && !owners.HasHomeIn(owner, inside);
@@ -791,6 +791,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         return owners.OwnerOf(selection) is { } owner && !Operands.Selected(selection).Any(owners.HeldOperands.Contains)
             && !owners.HasHomeIn(owner, BodyWalker.DescendantsAndSelf(selection).ToHashSet(ReferenceEqualityComparer.Instance));
+    }
+
+    private bool IsHeldThrough(Expression leaf)
+    {
+        return leaf is not LocalReferenceExpression && owners.OwnerOf(leaf) is Expression held && owners.HeldOperands.Contains(held);
     }
 
     private object? Chosen(Expression leaf, Holdings state)

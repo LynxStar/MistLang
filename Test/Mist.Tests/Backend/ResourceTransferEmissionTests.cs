@@ -150,6 +150,39 @@ public sealed class ResourceTransferEmissionTests
             EmittedMethod(drop, keeper));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructCopyingAnInheritedDropReleasesWhatTheBaseCopyReleases(bool handsOnField)
+    {
+        var relevant = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var ancestor = HandBuiltModel.Struct("Ancestor");
+        ancestor.Modifiers = relevant;
+        var first = new Field("First", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = ancestor, DeclarationNode = HandBuiltModel.Node(1) };
+        ancestor.FieldsList.Add(first);
+        ancestor.PropertiesList.Add(new Property("Second", f.Shared, default)
+        {
+            DeclaringType = ancestor,
+            DeclarationNode = HandBuiltModel.Node(2),
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        var body = handsOnField
+            ? HandBuiltModel.Block(Return(new FieldReferenceExpression(HandBuiltModel.Node(), first)))
+            : HandBuiltModel.Block(Run(f.Call(f.Risky)));
+        var drop = new Method("Drop", handsOnField ? f.Shared : f.Void, [], default) { DeclaringType = ancestor, Body = body };
+        ancestor.MethodsList.Add(drop);
+        var derived = HandBuiltModel.Struct("Derived");
+        derived.Modifiers = relevant;
+        derived.BaseType = ancestor;
+
+        var copied = EmittedMethod(drop, derived);
+
+        Assert.Equal(EmittedMethod(drop, ancestor), copied);
+        Assert.Equal(handsOnField ? 0 : 1, copied.Split("this.First.Drop();").Length - 1);
+        Assert.Equal(1, copied.Split("this.Second.Drop();").Length - 1);
+    }
+
     [Fact]
     public void AFieldReleasedByTheDropBodyIsSkippedWhenALaterOperationThrows()
     {

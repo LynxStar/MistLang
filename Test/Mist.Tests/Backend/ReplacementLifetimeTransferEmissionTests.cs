@@ -193,7 +193,9 @@ public sealed class ReplacementLifetimeTransferEmissionTests
         Assert.Contains(".ǀstoreProperty_Slot = MistConstruction.Replace(", body);
         Assert.Contains("MistConstruction.GetterResult<Probe.Counted>(MistConstruction.BeforeGetter(), ", body);
         Assert.Contains("MistConstruction.Read(field, ǀconstructedProperty_Slot)", declaration);
-        Assert.Contains("ǀconstructedProperty_Slot = MistConstruction.EnterSetter(\"property.Slot\").HasArgument(0);", declaration);
+        Assert.Contains("var ǀsetter = MistConstruction.EnterSetter(\"property.Slot\");", declaration);
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref field, ref ǀconstructedProperty_Slot), (value, ǀsetter.HasArgument(0)), static", declaration);
+        Assert.Contains(".Drop();", declaration);
     }
 
     [Fact]

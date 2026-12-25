@@ -63,7 +63,7 @@ internal static class PropertyEmitter
 
         AttributeEmitter.EmitLines(property.DeclaredAttributesList, writer, diagnostics);
 
-        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && !TrackedPropertyEmitter.Replaces(property) && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             writer.Write($"{declaration} {{ {InlineAccessors(property, access, init)} }}");
         }
@@ -199,7 +199,7 @@ internal static class PropertyEmitter
 
         if(property.Setter is { } setter && !AsyncPromotion.IsPromoted(setter))
         {
-            if(tracked && setter.IsAuto)
+            if(setter.IsAuto && (tracked || TrackedPropertyEmitter.Replaces(property)))
             {
                 var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, access.Setter, init);
                 TrackedPropertyEmitter.EmitSetter(header, property, storage ?? "field", writer);

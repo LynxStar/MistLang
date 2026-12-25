@@ -238,6 +238,17 @@ internal static partial class DropInsertion
         return null;
     }
 
+    public static ConcreteType? StorageOwner(Method method, ConcreteType emitting)
+    {
+        if(emitting.MethodsList.Contains(method))
+        {
+            return emitting;
+        }
+
+        return emitting is StructType && method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: StructType declaring }
+            && UnsafeReach.DerivesFrom(emitting, declaring) ? declaring : null;
+    }
+
     /// <summary>
     /// The fields a DECLARED drop still owes, which is every droppable one its body does not hand on.
     /// A container's obligation does not end because the author wrote a Drop of their own -- what they

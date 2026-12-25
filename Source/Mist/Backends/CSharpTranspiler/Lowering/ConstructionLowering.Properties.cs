@@ -229,7 +229,7 @@ internal static partial class ConstructionLowering
         writer.WriteLine("public static (T Value, State Constructed) StoreProperty<T>((T Value, State Constructed) value, ref State receiver, string key)");
         using(writer.Block())
         {
-            writer.WriteLine("State.Install(ref State.Field(ref receiver, key), value.Constructed);");
+            writer.WriteLine("_ = StageSetter(value, key, State.Share(ref receiver), out _);");
             writer.WriteLine("return value;");
         }
 

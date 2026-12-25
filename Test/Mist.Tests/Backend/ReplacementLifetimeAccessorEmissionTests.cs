@@ -67,7 +67,61 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
         Assert.Contains($"ǀgetter.Call.Receiver.Field({key})", writer.ToString());
         Assert.Contains("ǀstoreProperty_Slot = MistConstruction.StoreProperty(", body);
         Assert.Contains("MistConstruction.BeforeGetter(\"Slot\", MistConstruction.State.Share(ref ", body);
-        Assert.Contains(key, body);
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref field, ref MistConstruction.State.Field(ref ǀreceiver, " + key, writer.ToString());
+        Assert.Contains(".Drop();", writer.ToString());
+    }
+
+    [Fact]
+    public void AConstructorReplacesAGetOnlyStructPayloadThroughItsConstructionState()
+    {
+        var value = Relevant("Counted");
+        var property = new Property("Slot", value, default) { DeclaringType = f.Box, Getter = new PropertyAccessor { IsAuto = true } };
+        f.Box.PropertiesList.Add(property);
+        f.AddSourceTypes(f.Box, value);
+        var node = HandBuiltModel.Node();
+        var target = new MemberAccessExpression(node, new ThisExpression(node, f.Box), property.Name, value, member: new PropertyResult(property, f.Box, []));
+        var constructor = new Constructor(f.Box.Name, f.Box, [], default)
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block(Run(new AssignmentExpression(node, target, new DefaultExpression(node, value), value))),
+        };
+        f.Box.ConstructorsList.Add(constructor);
+
+        var emitted = EmittedMethod(constructor, f.Box);
+
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref this.__fieldλSlot, ref this.ǀconstructedProperty_Slot), ", emitted);
+        Assert.Contains(".Drop();", emitted);
+    }
+
+    [Fact]
+    public void AStructSetterCalledWithoutStagedStateStillReleasesADisplacedReference()
+    {
+        var holder = Relevant("Holder");
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = holder,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        holder.PropertiesList.Add(property);
+        f.AddSourceTypes(holder);
+        var writer = new CSharpWriter();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag(), self: holder);
+
+        Assert.Matches(@"TryEnterSetter\(""property\.Slot"", out var ǀsetter\)\)\s*\{\s*MistExchange\.Assign<Shared>\(ref field, value, .+\.Drop\(\);.+\s*return;", writer.ToString());
+    }
+
+    [Fact]
+    public void AnAbsorbedGetOnlyPropertyOverDeclaredStorageGainsNoSetter()
+    {
+        var holder = Relevant("Holder");
+        var wider = Relevant("Wider");
+        var property = new Property("Slot", f.Shared, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+        var plain = new Property("Count", f.Int32, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+
+        Assert.Same(property, StructFlattener.Inheritable(property, wider));
+        Assert.NotNull(StructFlattener.Inheritable(plain, wider).Setter);
     }
 
     [Fact]
@@ -109,7 +163,7 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
             Declare(f.Local("result", value), ReadProperty(Element(items, holder), property))));
 
         Assert.Matches(@"MistConstruction\.Element\(items, 0\) is var (__e\d+) \? \(\1\.Value\.ǀstoreProperty_Slot = "
-            + @"MistConstruction\.StoreProperty\(.+, ref \1\.Constructed, ""Probe\.Holder\.property\.Slot""\)\)", emitted);
+            + @"MistConstruction\.StoreProperty\(.+, ref \1\.Constructed, ""property\.Slot""\)\)", emitted);
         Assert.Matches(@"MistConstruction\.Element\(items, 0\) is var (__e\d+) \? MistConstruction\.GetterResult<Probe\.Counted>"
             + @"\(MistConstruction\.BeforeGetter\(""Slot"", MistConstruction\.State\.Share\(ref \1\.Constructed\)\), \1\.Value\.Slot,", emitted);
     }

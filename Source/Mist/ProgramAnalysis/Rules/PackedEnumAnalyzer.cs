@@ -36,7 +36,7 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
             {
                 var at = type.HasFlagBacking && !IntegralConstant.IsIntegral(type.UnderlyingType!)
                     ? (SyntaxNode?)type.DeclarationNode?.Type : null;
-                report(at ?? packing.LengthNode ?? packing.Node, error);
+                report(at ?? type.FlagAllocationError ?? packing.LengthNode ?? packing.Node, error);
             }
 
             foreach(var member in type.MembersList)
@@ -65,6 +65,11 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
 
     internal static string? DeclarationError(EnumType type)
     {
+        if(type.FlagAllocationError is not null)
+        {
+            return "The packed enum's flag allocation contradicts a complemented shift count. Write explicit numeric values for the dependent members";
+        }
+
         var packing = type.Packing!;
         if(packing.Error is { } error)
         {

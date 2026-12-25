@@ -79,6 +79,17 @@ public sealed class PackedEnumDeclarationTests
     }
 
     [Fact]
+    public void CircularAllocationAsksForExplicitValues()
+    {
+        var type = Flags(3);
+        type.FlagAllocationError = BindingFragments.At<EnumMemberNode>();
+
+        Assert.Contains("Write explicit numeric values", PackedEnumAnalyzer.DeclarationError(type), StringComparison.Ordinal);
+        type.FlagAllocationError = null;
+        Assert.Null(PackedEnumAnalyzer.DeclarationError(type));
+    }
+
+    [Fact]
     public void AFlagTheEnumDoesNotOwnContradictsItsOwnValue()
     {
         var type = Flags(2);

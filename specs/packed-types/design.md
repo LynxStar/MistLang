@@ -314,6 +314,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     allocated, and does not advance the allocation cursor. A number does, also where a complement masks it:
     in `A, B = 2 & ~A, C` the value of `B` is 2 and `C` is 4. The owned mask is the largest set of flags in
     which each one is on in a member whose own numbers name it, so `~4` alone does not declare the flag 4.
+    Allocation and ownership are reconciled before the width, skips and member values are fixed. With
+    `A, B = 1 << (2 & ~A), C, D = 2`, they settle at 1, 4, 8 and 2: the later `D` makes the shift count 2,
+    and the following implicit `C` must stand above `B`.
 36. **Wide packed enum values contain bytes.** A packed enum that C# can represent uses a native `[Flags]`
     enum and its integral backing. Wider declarations use a value struct with contiguous byte storage;
     its bitwise operations and equality work on those bytes without allocating a backing object.
@@ -371,6 +374,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 46. **A member's value cannot decide what its own `~` means.** In `A, B = 2 ^ ~A`, the flag 2 is on in `B`
     only while the enum does not have it. No value satisfies that, so `MIST0730` at the member says to write
     the flag as a number. The same holds for `A, B = ~0 << 1`, whose value would add a flag no number names.
+    A complemented shift count can also contradict the allocation of following implicit flags. In
+    `A, B = 1 << (2 & ~A), C`, owning flag 2 moves `C` above it and removes its only owner; not owning it
+    puts `C` back at 2. A repeated allocation state is `MIST0730` at the changing member and asks for
+    explicit numeric values for the dependent members.
 
 ## Packed Struct and Group Layout
 

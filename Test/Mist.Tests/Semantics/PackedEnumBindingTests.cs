@@ -131,6 +131,61 @@ public sealed class PackedEnumBindingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AComplementedShiftCountSetsTheFinalCursorAndWidth(bool following)
+    {
+        var members = new List<EnumMemberNode>
+        {
+            Member("A"),
+            Member("B", Shifted(Number(1), And(Number(2), Not(Name("A"))))),
+        };
+        if(following)
+        {
+            members.Add(Member("C"));
+        }
+
+        members.Add(Member("D", Number(2)));
+        var type = Bind([.. members]);
+
+        Assert.Equal(following ? 4 : 3, type.FlagWidth);
+        Assert.Equal(following ? 15 : 7, type.OwnedFlags);
+        Assert.Equal(following ? [1, 4, 8, 2] : new[] { 1, 4, 2 }, type.MembersList.Select(member => (int)member.FlagBits!.Value));
+    }
+
+    [Fact]
+    public void ReconciliationMovesSkipsAndValuesThatReferenceTheShiftedMember()
+    {
+        var skip = Member("_");
+        skip.Count = BindingFragments.Expression(Number(2));
+        var type = Bind(Member("A"), Member("B", Shifted(Number(1), And(Number(2), Not(Name("A"))))),
+            Member("C", Shifted(Number(1), Name("B"))), skip, Member("E"), Member("D", Number(2)));
+
+        Assert.Equal(new[] { 1, 4, 16, 128, 2 }, type.MembersList.Select(member => (int)member.FlagBits!.Value));
+        Assert.Equal(8, type.FlagWidth);
+        Assert.Equal(151, type.OwnedFlags);
+        Assert.Equal(96, type.SkippedFlags);
+    }
+
+    [Fact]
+    public void InferredWidthIncludesFlagsShiftedFromAnEarlierMember()
+    {
+        var type = Bind(Member("A"), Member("B", Shifted(Name("A"), Number(8))));
+
+        Assert.Equal(9, type.FlagWidth);
+        Assert.Equal(new[] { 1, 256 }, type.MembersList.Select(member => (int)member.FlagBits!.Value));
+    }
+
+    [Fact]
+    public void CircularAllocationRetainsTheMemberWhoseShiftCountChanges()
+    {
+        var shifted = Member("B", Shifted(Number(1), And(Number(2), Not(Name("A")))));
+        var type = Bind(Member("A"), shifted, Member("C"));
+
+        Assert.Same(shifted, type.FlagAllocationError);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AValueThatChangesItsOwnComplementTurnsOnAFlagTheEnumDoesNotOwn(bool shifts)
     {
         var type = Bind(Member("A"), Member("B", shifts ? Shifted(Not(Number(0)), Number(1)) : Xor(Number(2), Not(Name("A")))));

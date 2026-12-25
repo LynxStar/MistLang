@@ -140,7 +140,7 @@ internal static class LentValues
             return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
         }
 
-        return In(Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(node) : null);
+        return In(Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(node) : null, statement as IfStatement);
     }
 
     /// <summary>
@@ -376,23 +376,31 @@ internal static class LentValues
 
     public static IEnumerable<Expression> HeldScrutinees(IReadOnlyList<object> nodes)
     {
-        var loops = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
-        foreach(var loop in nodes.OfType<Statement>())
+        var hosts = new Dictionary<object, object?>(ReferenceEqualityComparer.Instance);
+        foreach(var (node, host) in nodes.SelectMany(HostedBy))
         {
-            foreach(var test in Nodes(RepeatedRoots(loop)).OfType<IsPatternExpression>())
-            {
-                loops[test] = loop;
-            }
+            hosts[node] = host;
         }
 
-        return nodes.Select(node => HeldScrutinee(node, loops.GetValueOrDefault(node))).OfType<Expression>();
+        return nodes.Select(node => HeldScrutinee(node, hosts.GetValueOrDefault(node))).OfType<Expression>();
     }
 
-    private static Expression? HeldScrutinee(object node, Statement? scope)
+    private static IEnumerable<(object Node, object? Host)> HostedBy(object node)
     {
-        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
+        return node switch
+        {
+            IfStatement branch => Hosted([branch.Condition], branch),
+            Statement statement => Hosted(RepeatedRoots(statement), statement),
+            SwitchArm arm => Hosted([arm], null),
+            _ => [],
+        };
+    }
+
+    private static Expression? HeldScrutinee(object node, object? host)
+    {
+        return node is IsPatternExpression test && PatternBindings.PatternTemporary(test.Scrutinee, host)
             && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
-            && !PatternBindings.HasOwner(test, scope) ? test.Scrutinee : null;
+            && !PatternBindings.HasOwner(test, host) ? test.Scrutinee : null;
     }
 
     private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
@@ -401,7 +409,7 @@ internal static class LentValues
         var ownership = receiversOf is not null ? FlowGraphs.Shared.Check() : null;
         var switchOwners = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 
-        foreach(var node in Nodes(roots))
+        foreach(var (node, host) in Hosted(roots, scope))
         {
             lent.AddRange(Of(node).Select(found => found.Value));
             if(node is SwitchExpression choice && ownership?.SwitchFieldOwner(choice) is { } owner)
@@ -417,7 +425,7 @@ internal static class LentValues
                 }
             }
 
-            if(HeldScrutinee(node, scope) is { } scrutinee && !lent.Contains(scrutinee))
+            if(HeldScrutinee(node, host) is { } scrutinee && !lent.Contains(scrutinee))
             {
                 lent.Add(scrutinee);
             }
@@ -433,11 +441,21 @@ internal static class LentValues
 
     private static IEnumerable<object> Nodes(IReadOnlyList<Expression> roots)
     {
-        var pending = new Stack<object>(roots.Reverse());
+        return Hosted(roots, null).Select(hosted => hosted.Node);
+    }
+
+    /// <summary>
+    /// Every node under <paramref name="roots"/> with the scope its pattern names live in, which must be the scope
+    /// <see cref="PatternBindings.Sites"/> hands their temporaries over in: the innermost arm, a loop's step, or the statement.
+    /// </summary>
+    private static IEnumerable<(object Node, object? Host)> Hosted(IReadOnlyList<object> roots, Statement? scope)
+    {
+        var step = (scope as ForStatement)?.Iterator;
+        var pending = new Stack<(object Node, object? Host)>(roots.Reverse().Select(root => (root, ReferenceEquals(root, step) ? root : scope)));
 
         while(pending.Count > 0)
         {
-            var node = pending.Pop();
+            var (node, host) = pending.Pop();
 
             if(node is LambdaExpression or AsyncBlockExpression or Block or AsyncExpression { IsLift: true })
             {
@@ -446,10 +464,10 @@ internal static class LentValues
 
             foreach(var child in BodyWalker.ChildrenOf(node).Reverse())
             {
-                pending.Push(child);
+                pending.Push((child, node is SwitchArm ? node : host));
             }
 
-            yield return node;
+            yield return (node, host);
         }
     }
 }

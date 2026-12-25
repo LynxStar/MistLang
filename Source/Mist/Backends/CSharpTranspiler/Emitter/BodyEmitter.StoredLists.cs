@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,6 +21,20 @@ internal static partial class BodyEmitter
         EmitExpression(argument, writer, diagnostics);
         writer.Append(", static (apply, item) => apply(item))");
         return true;
+    }
+
+    private static void EmitLendingCallee(InvocationExpression invocation, MemberAccessExpression callee, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(invocation.Method!.Modifiers.IsStatic)
+        {
+            var (closing, declared) = ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments);
+            writer.Append($"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingAny}{EmitTypeArguments(closing, declared)}");
+            return;
+        }
+
+        _ = ConstructionLowering.Runtime();
+        EmitMemberAccess(callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics, ConstructionLowering.LendingAny,
+            ConvertedReceivers.Of(invocation.Method, callee.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, callee.Receiver));
     }
 
     private static void EmitListStore(AssignmentExpression assignment, IndexExpression target, CSharpWriter writer, DiagnosticBag diagnostics)

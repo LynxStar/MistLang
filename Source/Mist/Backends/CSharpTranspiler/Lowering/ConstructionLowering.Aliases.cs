@@ -71,12 +71,12 @@ internal static partial class ConstructionLowering
     /// </summary>
     public static bool StatesAlias(Expression argument)
     {
-        return aliasArguments?.Contains(argument) == true;
+        return aliasArguments?.Contains(argument) == true && !IsQueryInput(Operands.Unwrapped(argument));
     }
 
     public static bool IsAliasRead(Expression value)
     {
-        return aliasReads?.ContainsKey(value) == true;
+        return aliasReads?.ContainsKey(value) == true && !IsQueryInput(value);
     }
 
     public static string? AliasState(Expression value)
@@ -91,6 +91,8 @@ internal static partial class ConstructionLowering
         aliasReads = null;
         aliasArguments = null;
         listCallbackValues = null;
+        queriedLambdas = null;
+        WithinQuery = false;
     }
 
     private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
@@ -100,7 +102,8 @@ internal static partial class ConstructionLowering
         var lent = new List<Parameter>();
         aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         listCallbackValues = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        foreach(var node in EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)))
+        var nodes = EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)).ToList();
+        foreach(var node in nodes)
         {
             Viewed(node, views);
             passed.AddRange(PassedByValue(node));
@@ -132,21 +135,28 @@ internal static partial class ConstructionLowering
         lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         aliasReads = new Dictionary<Expression, LocalVariable?>(ReferenceEqualityComparer.Instance);
         aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        RecordAliases(passed, views);
+        DiscoverQueries(nodes);
+        DiscoverLentElements(nodes);
+        RecordAliases(passed, views);
+        lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
+    }
+
+    private static void RecordAliases(List<(Expression Argument, IMistType Declared, IMistType Closed)> passed, Dictionary<LocalVariable, LocalVariable?> views)
+    {
         int previous;
         do
         {
-            previous = aliasArguments.Count;
+            previous = aliasArguments!.Count;
             foreach(var (argument, declared, closed) in passed)
             {
                 if(!StatesAlias(argument) && RecordAlias(argument, views))
                 {
-                    aliasedTypes.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
+                    aliasedTypes!.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
                 }
             }
         }
         while(aliasArguments.Count != previous);
-
-        lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 
     private static bool RecordAlias(Expression argument, Dictionary<LocalVariable, LocalVariable?> views)

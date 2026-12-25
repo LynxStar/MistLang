@@ -3338,7 +3338,7 @@ FileAccess[]: 2 elements, second Write
 unknown: True, False
 params: 1 element
 joined with a loop: ReadWrite
-overloads: [] gives many, [Read] gives one
+overloads: [] gives many, Read gives one
 --- reading a flag ---
 Read: True, Write: False
 ReadWrite needs both: False, True
@@ -3518,3 +3518,20 @@ Awaited update: 3
 Other extremes: False 3 0 Ok Low False 0 0 19
 Duplicate defaults: B B
 Duplicate numbers: A C 8 A C
+--- packed enums ---
+Containment: True False True
+Named sets: True AllExceptDelete
+Switch flags: write
+Operators: Read, Execute Write, Delete
+Snapshot flag: Read
+Snapshot flag: Execute
+Flag newtype: Read, Write True
+After flags: None
+Flag numbers: 3 Read, Write True
+Skipped flag: Run 8 None
+Length flags: 3 Left, Right 3
+Signed flag: -128 Top
+Packed flags: True AllExceptDelete High True
+Group flags: True Execute Low
+Wide flags: True Both True None
+Reserved flags: 8096 Low, High True True High True

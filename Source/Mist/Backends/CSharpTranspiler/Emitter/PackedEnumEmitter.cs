@@ -10,7 +10,8 @@ internal static class PackedEnumEmitter
 {
     public static void Emit(EnumType type, CSharpWriter writer)
     {
-        var name = IdentifierSpelling.Of(type.Name);
+        var name = IdentifierSpelling.Of(MistType.StripArity(type.Name))
+            + (type.TypeParametersList.Count == 0 ? "" : $"<{string.Join(", ", type.TypeParametersList.Select(DependentCarrierNames.Parameter))}>");
         var access = CarrierVisibility.Spell(type.Modifiers.Accessibility, false, type.DeclaringType, type);
         var bytes = (type.FlagWidth + 7) / 8;
         var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");

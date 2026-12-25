@@ -1526,6 +1526,10 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
+            case CastExpression { Operator: null } cast when EnumClosings.CopyParameter(cast.Operand.Type, cast.TargetType) is { } source:
+                writer.Append(OperatorChains.Copy(source, cast.TargetType, CastLowering.Argument(cast, Render(cast.Operand, diagnostics))));
+                break;
+
             case CastExpression cast when PackedEnumNumberEmitter.Cast(cast, diagnostics) is { } packedEnumNumber:
                 writer.Append(packedEnumNumber);
                 break;

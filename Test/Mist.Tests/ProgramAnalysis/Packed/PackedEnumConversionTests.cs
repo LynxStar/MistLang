@@ -38,9 +38,22 @@ public sealed class PackedEnumConversionTests
         Assert.Contains("eight bytes", PackedEnumNumbers.Refusal(Flags(9, false), built.Type("UInt64")), StringComparison.Ordinal);
     }
 
-    private EnumType Flags(int? bytes, bool backing)
+    [Fact]
+    public void APackedEnumNewtypeCopiesToItsSourceAndExplicitlyBack()
     {
-        return new EnumType("Access", "Probe", null, null, null)
+        var source = Flags(null, true);
+        var clone = Flags(null, true, "Rights");
+        clone.PackedSourceType = source;
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(clone, source));
+        Assert.False(ConversionClassifier.IsImplicit(source, clone, built.Interner));
+        Assert.Equal(ConversionKind.Explicit, ConversionClassifier.ClassifyBuiltInCast(source, clone, built.Interner));
+        Assert.Same(source, EnumClosings.CopyParameter(source, clone));
+        Assert.Null(EnumClosings.CopyParameter(clone, clone));
+    }
+
+    private EnumType Flags(int? bytes, bool backing, string name = "Access")
+    {
+        return new EnumType(name, "Probe", null, null, null)
         {
             IsFlags = true,
             HasFlagBacking = backing,

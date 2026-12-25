@@ -51,7 +51,7 @@ public sealed class FlagsLiteralAnalysisTests
         var finding = Assert.Single(f.Built.Analyze(new AssignabilityAnalyzer(), assignment));
 
         Assert.Equal("MIST0157", finding.Number.Value);
-        Assert.Equal(told, finding.Message.EndsWith(" Write the members as an array literal here.", StringComparison.Ordinal));
+        Assert.Equal(told, finding.Message.EndsWith(" Join the members with '|' or write 'default'.", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -97,8 +97,8 @@ public sealed class FlagsLiteralAnalysisTests
     }
 
     [Theory]
-    [InlineData("flags", " Write 'x == [Access.Hidden]' or 'x[Access.Hidden]'.")]
-    [InlineData("flags without a member", " Write 'x == []'.")]
+    [InlineData("flags", " Write 'x is Access.Hidden' or 'x is == Access.Hidden'.")]
+    [InlineData("flags without a member", " Write 'x == default'.")]
     [InlineData("optional", "to match against it.")]
     [InlineData("ordinary", "to match against it.")]
     public void AListPatternOnAFlagsEnumIsToldWhatToWrite(string matched, string ending)
@@ -152,6 +152,6 @@ public sealed class FlagsLiteralAnalysisTests
         var finding = Assert.Single(findings);
 
         Assert.Equal(number, finding.Number.Value);
-        Assert.Equal(told, finding.Message.EndsWith(" Write the members as an array literal here.", StringComparison.Ordinal));
+        Assert.Equal(told, finding.Message.EndsWith(" Join the members with '|' or write 'default'.", StringComparison.Ordinal));
     }
 }

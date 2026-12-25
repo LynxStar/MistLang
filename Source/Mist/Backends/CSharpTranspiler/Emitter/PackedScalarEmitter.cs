@@ -26,6 +26,11 @@ internal static class PackedScalarEmitter
         }
 
         var type = TypeNameEmitter.Emit(shape.Type);
+        if(shape.Kind == "flags" && EnumClosings.Declared(PackedStorage.Unwrap(shape.Type)) is { Packing: not null } packed && !NativeEnum.Holds(packed))
+        {
+            return $"{type}.FromNumberλ({bits})";
+        }
+
         if(shape.Kind == "enum")
         {
             var variants = shape.Variants ?? throw new InvalidOperationException("An enum needs variants.");
@@ -68,6 +73,7 @@ internal static class PackedScalarEmitter
         {
             bits = shape.Kind switch
             {
+                "flags" when EnumClosings.Declared(PackedStorage.Unwrap(shape.Type)) is { Packing: not null } packed && !NativeEnum.Holds(packed) => $"{value}.Numberλ()",
                 "bool" => $"({value} ? 1UL : 0UL)",
                 "float" => $"unchecked((ulong)(uint){TypeNames.Of("System.BitConverter")}.SingleToInt32Bits({value}))",
                 "double" => $"unchecked((ulong){TypeNames.Of("System.BitConverter")}.DoubleToInt64Bits({value}))",

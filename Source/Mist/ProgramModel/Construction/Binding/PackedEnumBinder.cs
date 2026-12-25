@@ -37,7 +37,7 @@ internal static class PackedEnumBinder
             PackedFlagFormula? formula;
             try
             {
-                formula = node.Value is { } written ? PackedEnumConstants.Read(written, type.Name, earlier) : null;
+                formula = node.Value is { } written ? PackedEnumConstants.Read(written, type.PackedSource?.DeclarationNode?.Name.Lexeme ?? type.Name, earlier) : null;
             }
             catch(NotSupportedException capacity) when(capacity.Message == PackedEnumCapacity.Reason)
             {
@@ -77,7 +77,17 @@ internal static class PackedEnumBinder
                 continue;
             }
 
-            var bits = formula.At(owned);
+            BigInteger bits;
+            try
+            {
+                bits = formula.At(owned);
+            }
+            catch(NotSupportedException capacity) when(capacity.Message == PackedEnumCapacity.Reason)
+            {
+                type.FlagCapacityError = member.DeclarationNode;
+                break;
+            }
+
             member.FlagBits = bits;
             object value = bits;
             if(type.FlagWidth > 0 && type.FlagWidth <= 64 && bits >= 0 && bits.GetBitLength() <= type.FlagWidth)

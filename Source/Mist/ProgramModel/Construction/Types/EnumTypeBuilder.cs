@@ -9,6 +9,7 @@ namespace Mist.ProgramModel.Construction.Types;
 
 internal sealed class EnumTypeBuilder
 {
+    private readonly HashSet<EnumType> built = [];
     private readonly BuilderContext context;
     private readonly ScopeResolver scopeResolver;
 
@@ -20,6 +21,24 @@ internal sealed class EnumTypeBuilder
 
     public void Build(EnumType typeDef)
     {
+        if(!built.Add(typeDef))
+        {
+            return;
+        }
+
+        if(typeDef.PackedSource is { } source)
+        {
+            Build(source);
+            typeDef.Modifiers = ModifierBuilder.Build(typeDef.NewtypeDeclaration!, context.Diagnostics, typeDef.DeclaringType);
+            typeDef.Packing = source.Packing;
+            typeDef.IsFlags = source.IsFlags;
+            typeDef.HasFlagBacking = source.HasFlagBacking;
+            typeDef.PackedSourceType = scopeResolver.Resolve(typeDef.NewtypeDeclaration!.SourceType, typeDef.Scope);
+            typeDef.UnderlyingType = source.UnderlyingType;
+            typeDef.MembersList.AddRange(source.MembersList.Select(member => new EnumMember(member.Name, member.IsDefault, member.Value, member.DeclarationNode)));
+            return;
+        }
+
         var enumDecl = typeDef.DeclarationNode!;
 
         var modifiers = ModifierBuilder.Build(enumDecl, context.Diagnostics, typeDef.DeclaringType);

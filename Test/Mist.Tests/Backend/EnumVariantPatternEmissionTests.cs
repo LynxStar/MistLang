@@ -454,6 +454,17 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Fact]
+    public void AFlagsMemberSelectsItsUnionEntryBeforeTestingBits()
+    {
+        direction.IsFlags = true;
+        var union = built.Interner.GetOrCreateUnionType([direction, built.Type("String")]);
+        var pattern = Variant("South", union);
+
+        Assert.Same(direction, BodyEmitter.PatternConstituent(pattern));
+        Assert.Contains(" & ", Emit(Is(Reference("mixed", union), pattern)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AConstantOverAnEnumOfAUnion_IsRefusedNamingTheUnion()
     {
         var union = built.Interner.GetOrCreateUnionType([built.Type("Int32"), built.Type("String")]);

@@ -23,6 +23,17 @@ internal static class EnumClosings
             : null;
     }
 
+    public static IMistType? CopySource(IMistType type)
+    {
+        return Declared(PackedStorage.Unwrap(type)) is { PackedSourceType: { } source }
+            ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(source, interner: null) : null;
+    }
+
+    public static IMistType? CopyParameter(IMistType from, IMistType to)
+    {
+        return !TypeIdentity.Same(from, to) && CopySource(to) is { } source && ConversionClassifier.IsImplicit(from, source, interner: null) ? source : null;
+    }
+
     public static bool IsStoredInPlace(IMistType argument)
     {
         var present = ConversionRelation.Unrefined(argument);

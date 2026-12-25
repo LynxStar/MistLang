@@ -16,7 +16,7 @@ internal static class NewtypeCloner
 {
     public static void CloneAll(BuilderContext context)
     {
-        var clones = new Dictionary<Newtype, ConcreteType?>();
+        var clones = new Dictionary<Newtype, DeclaredType?>();
         var sources = new NewtypeSourceDeclarations(context);
         var placeholders = context.ProgramModel.TypesByFQN.Values
             .OfType<Newtype>()
@@ -72,9 +72,9 @@ internal static class NewtypeCloner
         return root;
     }
 
-    private static ConcreteType? CloneOf(
+    private static DeclaredType? CloneOf(
         Newtype newtype, BuilderContext context, NewtypeSourceDeclarations sources,
-        Dictionary<Newtype, ConcreteType?> clones, HashSet<Newtype> visiting)
+        Dictionary<Newtype, DeclaredType?> clones, HashSet<Newtype> visiting)
     {
         if(clones.TryGetValue(newtype, out var known))
         {
@@ -92,8 +92,9 @@ internal static class NewtypeCloner
             source = CloneOf(other, context, sources, clones, visiting);
         }
 
-        var clone = source switch
+        DeclaredType? clone = source switch
         {
+            EnumType { DeclarationNode.Packed: not null } flags => ReplaceEnum(newtype, flags, context.ProgramModel),
             ITupleType or TupleNewtype => Replace(newtype,
                 new TupleNewtype(newtype.Name, newtype.NamespaceName, newtype.Scope.Parent, newtype.DeclaringType),
                 context.ProgramModel),
@@ -165,6 +166,29 @@ internal static class NewtypeCloner
         clone.Assembly = newtype.Assembly;
         clone.TypeParametersList.AddRange(newtype.TypeParametersList);
 
+        ReplaceRegistered(newtype, clone, programModel);
+        return clone;
+    }
+
+    private static EnumType ReplaceEnum(Newtype newtype, EnumType source, Model.ProgramModel programModel)
+    {
+        var clone = new EnumType(newtype.Name, newtype.NamespaceName, newtype.Scope.Parent, newtype.DeclaringType, source.DeclarationNode)
+        {
+            Assembly = newtype.Assembly,
+            PackedSource = source,
+            NewtypeDeclaration = newtype.DeclarationNode,
+            WhyNotAmbient = source.WhyNotAmbient,
+            AmbientBase = source.AmbientBase,
+            OfferAmbient = source.OfferAmbient,
+        };
+        clone.TypeParametersList.AddRange(newtype.TypeParametersList);
+        clone.OfferAmbient?.Invoke(clone);
+        ReplaceRegistered(newtype, clone, programModel);
+        return clone;
+    }
+
+    private static void ReplaceRegistered(Newtype newtype, DeclaredType clone, Model.ProgramModel programModel)
+    {
         programModel.ReplaceType(newtype, clone);
 
         if(newtype.DeclaringType is { } declaring)
@@ -188,7 +212,5 @@ internal static class NewtypeCloner
                 unit.Types[index] = clone;
             }
         }
-
-        return clone;
     }
 }

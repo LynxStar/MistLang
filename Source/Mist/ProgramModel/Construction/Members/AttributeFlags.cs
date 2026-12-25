@@ -1,5 +1,3 @@
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
@@ -57,23 +55,6 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
         var agreeing = taking.Count == 0 ? signatures : taking;
 
         return [.. arguments.Select((argument, i) => argument is UnboundContextualExpression ? Shared(agreeing.Select(slots => slots[i])) : null)];
-    }
-
-    public void RequireMembers(Expression argument)
-    {
-        foreach(var literal in BodyWalker.DescendantsAndSelf(argument).OfType<FlagsLiteralExpression>())
-        {
-            foreach(var element in literal.Elements.Where(element => !IsConstant(element, literal.Type) && !PriorFailure.Of(element)))
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AttributeFlagNotMember, element.Node, null, DiagnosticSnapshot.Type(literal.Type));
-            }
-        }
-    }
-
-    private static bool IsConstant(Expression element, EnumType flags)
-    {
-        return element is FlagsLiteralExpression
-            || (element is MemberAccessExpression { Member: EnumMemberResult member } && ReferenceEquals(member.DeclaringType, flags));
     }
 
     private List<IReadOnlyList<IMistType>> Signatures(int count)

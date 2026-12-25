@@ -13,11 +13,21 @@ internal sealed class EnumType(
     Scope? parentScope,
     MistType? declaringType,
     EnumDeclarationNode? declarationNode)
-    : DeclaredType(name, namespaceName, parentScope, declaringType), IEnumType, IHasAttributes
+    : DeclaredType(name, namespaceName, parentScope, declaringType), IEnumType, IHasAttributes, IHasTypeParameters
 {
     internal EnumDeclarationNode? DeclarationNode { get; } = declarationNode;
 
+    public List<TypeParameter> TypeParametersList { get; } = [];
+
+    IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
+
     public MemberModifiers Modifiers { get; internal set; }
+
+    internal EnumType? PackedSource { get; set; }
+
+    internal IMistType? PackedSourceType { get; set; }
+
+    internal NewtypeDeclarationNode? NewtypeDeclaration { get; set; }
 
     public IMistType? UnderlyingType { get; internal set; }
 
@@ -40,6 +50,8 @@ internal sealed class EnumType(
     /// knows, so it supplies the answer. It is asked anew each time because the members' values bind after it is supplied.
     /// </summary>
     internal Func<string?>? WhyNotAmbient { get; set; }
+
+    internal Action<EnumType>? OfferAmbient { get; set; }
 
     internal Func<IMistType?>? AmbientBase { get; set; }
 

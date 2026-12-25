@@ -1,4 +1,4 @@
-# Packed Structs
+# Packed Structs and Enums
 
 A `packed struct` stores its instance fields together, starting at the lowest bit. A Boolean
 uses one bit. A bounded whole-number range and an enum use the fewest bits that hold their
@@ -57,6 +57,49 @@ equality, including positive and negative floating-point zero. NaN compares uneq
 
 ## Packed Enums
 
-Packed enums and .NET flags are the next piece of this feature. Their designed pattern rule is
-that a named set asks for at least those flags: `is AllExceptDelete` also matches `All`.
-Ordinary enums in packed structs continue to hold exactly one member.
+A `packed enum` holds a set of flags. A plain member gets the next bit; a `default` member
+without a value has nothing on. `_` skips one bit and `_ : N` skips N. A member may name a
+constant combination of earlier members with `|`, `&`, `^`, `~` and shifts. Every owned bit
+must also have a member naming that bit alone. A complement flips only owned bits, including
+flags declared later in the enum.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/object-model/packed-structs/permissions.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/object-model/packed-structs/permissions.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+`is` asks for at least the flags in a named set: `is AllExceptDelete` is true of `All`.
+A zero member matches only nothing on. Use `is == Permission.Read` or `==` for exact equality.
+Patterns combine with `and`, `or` and `not`; containment does not establish equality for a
+refinement. Switch arms use the same rules, so put a named set before a flag that it contains.
+An arm for each single flag and one for zero makes a Mist packed enum switch complete.
+
+Use `|=`, `&= ~` and `^=` to add, remove and toggle flags. A loop visits the original set of
+single flags, lowest first, even when its body changes the value. Named sets are not visited.
+Text follows .NET flags formatting, including names for combined sets. Packed enums are
+stampable, work in arrays and packed components, and can be passed by `ref` as whole values.
+
+A backing type, such as `ushort`, fixes the width and permits ordinary enum numeric widening.
+A cast back gives an optional: unowned bits make it absent, while skipped bits read as off.
+Signed backing types may use their highest bit as a flag. A length such as `packed(3) enum`
+reserves that many bytes; lengths 1, 2, 4 and 8 instead require the matching backing type.
+A length of at most eight bytes permits explicit numeric casts to and from sufficiently wide
+whole numbers. Without either a backing or a length, or with a longer length, numeric
+conversion is refused. Arithmetic does not implicitly turn a packed enum into its number.
+
+There is no language limit on the number of flags. The C# backend emits native flags enums
+where C# can hold them and byte-valued structs for wider sets. Its value tables require an
+enum of at most 65,535 bytes, a CLR array element restriction reported at the declaration.
+.NET flags use the same constructs, but preserve all backing bits, even unnamed ones, and
+always accept numeric casts. See [.NET interop](../advanced/dotnet-interop.md#flags-enums).
+A newtype of a packed enum has its own nominal flag members and the same bit layout. It copies to
+its source implicitly; a cast back copies the source directly. A generic newtype uses byte storage
+because C# cannot declare a generic enum. Ordinary enums continue to hold exactly one member.

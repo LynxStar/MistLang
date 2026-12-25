@@ -146,6 +146,19 @@ public sealed class ExchangeRefusalTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATakeFromFlagsWithoutAZeroMemberUsesTheEmptySet(bool packed)
+    {
+        var type = Enum(defaultVariant: false);
+        type.IsFlags = true;
+        type.Packing = packed ? new PackedRegion(HandBuiltModel.Node(), true, null, null) : null;
+        var declaration = new LocalDeclarationStatement(new LocalVariable("t", type), Taken(HandBuiltRefinements.Local(type, "source")));
+
+        Assert.Empty(h.Built.Analyze(new DefaultabilityAnalyzer(), HandBuiltModel.Block(declaration)));
+    }
+
+    [Theory]
     [InlineData("enum-with-no-default-variant")]
     [InlineData("union-without-void")]
     [InlineData("tuple")]

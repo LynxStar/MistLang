@@ -48,13 +48,7 @@ internal static class PackedEnumConstants
                     var previous = left;
                     var count = (int)right.At(0);
                     var forward = group.Operator is LeftShiftShiftOperatorNode;
-                    if(forward && count + previous.At(0).GetBitLength() > PackedEnumCapacity.Bits)
-                    {
-                        throw new NotSupportedException(PackedEnumCapacity.Reason);
-                    }
-
-                    left = new PackedFlagFormula(mask => forward ? previous.At(mask) << count : previous.At(mask) >> count,
-                        forward ? previous.Used << count : previous.Used >> count);
+                    left = new PackedFlagFormula(mask => shifted(previous.At(mask), count, forward), shifted(previous.Used, count, forward));
                 }
 
                 return left;
@@ -64,6 +58,16 @@ internal static class PackedEnumConstants
             or EqualityNode or RelationalComparisonRelationalNode or AdditiveNode or MultiplicativeNode or NonRangeRangeNode
             or PostfixExpressionUnaryNode or PostfixNode
             && node.Children().ToArray() is [var child] ? Read(child, owner, earlier) : null;
+
+        static BigInteger shifted(BigInteger value, int count, bool forward)
+        {
+            if(forward && !value.IsZero && count + value.GetBitLength() > PackedEnumCapacity.Bits)
+            {
+                throw new NotSupportedException(PackedEnumCapacity.Reason);
+            }
+
+            return forward ? value << count : value >> count;
+        }
 
         PackedFlagFormula? fold(SyntaxNode first, IEnumerable<SyntaxNode> rest, Func<BigInteger, BigInteger, BigInteger> combine)
         {

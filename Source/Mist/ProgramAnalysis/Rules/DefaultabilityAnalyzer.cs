@@ -85,8 +85,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// What a take's fill is judged by, which is what the emitter can build: an enum has a default only by naming
-    /// a variant, although <see cref="Defaultability.HasDefault"/> answers for its synthesized instance, and a
+    /// A take requires an enum's designated default, except flags whose empty set supplies a zero; a
     /// refinement has its base's zero only when the predicate admits it. A source that can hold void is filled
     /// with void and never reaches here.
     /// </summary>
@@ -95,7 +94,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
         return type switch
         {
             RefinedType refined => StorageDefaults.Fills(refined),
-            _ when EnumClosings.Declared(type) is { MembersList: var variants } => variants.Exists(variant => variant.IsDefault),
+            _ when EnumClosings.Declared(type) is { } enumeration => enumeration.IsFlags || enumeration.MembersList.Exists(variant => variant.IsDefault),
             _ => Defaultability.HasDefault(type),
         };
     }

@@ -1,6 +1,10 @@
 using System.Numerics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -57,6 +61,31 @@ public sealed class PackedEnumBindingTests
         skip.Count = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2000000000") });
         var type = Bind(Member("A"), skip, Member("B"));
         Assert.Same(skip, type.FlagCapacityError);
+    }
+
+    [Fact]
+    public void AGenericFlagMemberRetainsItsReceiversTypeArguments()
+    {
+        var f = new BindingFragments();
+        var type = new EnumType("Access<>", "Probe", f.Types, null, null)
+        {
+            IsFlags = true,
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+            UnderlyingType = f.Built.Type("Byte"),
+        };
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        type.MembersList.Add(new EnumMember("Read", false, HandBuiltModel.Literal(type.UnderlyingType, 1)));
+        f.Register(type);
+        var access = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
+        access.Type = BindingFragments.Name("Access");
+        access.TypeArgs = BindingFragments.TypeArguments("Int32");
+        access.Member = BindingFragments.Token("Read");
+
+        var bound = Assert.IsType<MemberAccessExpression>(GenericTypeMemberBinder.BindMemberAccess(access, f.Binding, f.Builder));
+        var closed = Assert.IsType<ConstructedType>(bound.Type);
+        Assert.Same(type, closed.Definition);
+        Assert.Same(f.Built.Type("Int32"), Assert.Single(closed.TypeArguments));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     private static EnumType Bind(params EnumMemberNode[] members)

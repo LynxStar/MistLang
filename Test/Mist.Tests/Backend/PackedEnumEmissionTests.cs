@@ -59,6 +59,52 @@ public sealed class PackedEnumEmissionTests
     }
 
     [Fact]
+    public void AThreeByteLengthCannotGrowToANativeFourByteEnum()
+    {
+        var type = Flags("UInt32", 24);
+        type.Packing = new PackedRegion(HandBuiltModel.Node(), true, 3, null);
+        var writer = new CSharpWriter();
+
+        EnumEmitter.Emit(type, writer, new DiagnosticBag());
+
+        Assert.False(NativeEnum.Holds(type));
+        Assert.Contains("Size = 3", writer.ToString(), StringComparison.Ordinal);
+        var shape = new PackedShape(type, 24, "flags");
+        Assert.Contains("FromNumberλ", PackedScalarEmitter.Read(shape, "first", "0"), StringComparison.Ordinal);
+        Assert.Equal("value.Numberλ()", PackedScalarEmitter.Encode(shape, "value"));
+    }
+
+    [Fact]
+    public void AGenericFlagCloneUsesAByteStructWithItsTypeParameters()
+    {
+        var type = Flags("Byte", 8);
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        var writer = new CSharpWriter();
+
+        EnumEmitter.Emit(type, writer, new DiagnosticBag());
+
+        Assert.False(NativeEnum.Holds(type));
+        Assert.Contains("struct Access<T>", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("IEquatable<Access<T>>", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWideNewtypeCopiesAtTheUseWithoutPublishingItsPrivateSource()
+    {
+        var source = Flags("UInt64", 72, "Hidden");
+        var clone = Flags("UInt64", 72, "Visible");
+        clone.PackedSourceType = source;
+        var writer = new CSharpWriter();
+        EnumEmitter.Emit(clone, writer, new DiagnosticBag());
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", source));
+        var cast = new CastExpression(HandBuiltModel.Node(), value, clone, [], clone);
+        var rendered = BodyEmitter.Render(cast, new DiagnosticBag());
+
+        Assert.DoesNotContain("implicit operator Probe.Hidden", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("BitCast<Probe.Hidden, Probe.Visible>(", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AWideComponentUsesByteChunksInsteadOfAScalarCast()
     {
         var type = Flags("UInt64", 1051);
@@ -88,9 +134,9 @@ public sealed class PackedEnumEmissionTests
         Assert.True(body.Length < 700, body);
     }
 
-    private static EnumType Flags(string backing, int width)
+    private static EnumType Flags(string backing, int width, string name = "Access")
     {
-        return new EnumType("Access", "Probe", null, null, BindingFragments.At<EnumDeclarationNode>())
+        return new EnumType(name, "Probe", null, null, BindingFragments.At<EnumDeclarationNode>())
         {
             IsFlags = true,
             Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),

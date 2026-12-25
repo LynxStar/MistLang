@@ -341,6 +341,31 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     base. Methods such as `HasFlag` therefore bind and convert their arguments through the same
     native base relationship as C#.
 
+41. **An explicit enum length is also its ordinary byte size.** C# enum storage has only the
+    primitive backing sizes. A length such as three bytes therefore uses the byte struct even
+    when its flags fit in a machine word. It cannot widen silently to a four-byte native enum.
+42. **Legacy flag forms survive binding only for migration diagnostics.** Their bound nodes retain
+    the receiver, flags and expected type so Stage 5 can show the replacement at the written form,
+    including attributes and contextual overload positions. They never reach successful emission.
+    Genuine arrays keep their existing meaning and overload preference.
+
+43. **Attribute arguments require a native enum representation.** Members joined by `|` are C#
+    constants for every representable packed enum. Wider sets, explicit nonprimitive byte lengths
+    and a member named `value__` require a struct. C# rejects an attribute parameter of a struct
+    type with CS0181 at its use; Stage 5 reports `MIST0730` at the packed argument instead.
+44. **Flag comparisons select a union entry before testing its bits.** The comparison itself
+    remains a value test and establishes no binding or equality fact. Optional and unrelated
+    entries fail the enum type test; combinations keep the ordinary short-circuit rules.
+    Taking a flags value without a designated zero member fills it with the empty set.
+
+45. **A packed-enum newtype is a nominal flag clone.** Its own members retain the source's bits,
+    default, backing and reserved length. It uses the same native-enum or byte-value representation
+    as its source. A lossless copy reaches the source implicitly; a cast back copies the source
+    value directly, without an optional lookup. Numeric casts still follow Requirement 11.
+    Native enum copies use C# enum casts; byte-valued copies use `Unsafe.BitCast` between equal
+    layouts. Cloning occurs before signatures bind, just as class and struct newtypes do.
+    A generic newtype retains its parameters and uses the byte struct: C# cannot declare a generic enum.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

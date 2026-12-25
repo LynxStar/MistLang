@@ -60,7 +60,7 @@ internal static class Assignability
             && FlagsTarget.Enum(element, interner) is { } flags
             && ReferenceEquals(flags, FlagsTarget.Of(to, item => interner.GetOrCreateConstructedType(array.Definition, [item, .. array.TypeArguments.Skip(1)]), interner));
 
-        return new OptionalValue(SlotKind.Text, combines ? new TextValue("Write the members as an array literal here") : null);
+        return new OptionalValue(SlotKind.Text, combines ? new TextValue("Join the members with '|' or write 'default'") : null);
     }
 
     /// <summary>

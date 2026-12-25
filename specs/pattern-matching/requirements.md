@@ -180,7 +180,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 2. WHEN a property pattern references an undefined property, THE Compiler SHALL emit a diagnostic that names the property, the type being matched, and the location.
 3. WHEN a constant pattern has an incompatible type, THE Compiler SHALL emit a diagnostic that names the expected type (from the scrutinee) and the actual constant type.
 4. WHEN a relational pattern is applied to a non-comparable type, THE Compiler SHALL emit a diagnostic that names the type and explains that relational patterns require comparable types.
-5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types. WHERE the type is a .NET flags enum, the diagnostic SHALL also say to compare with `==`, as in `x == [FileAccess.Read]`, or to test the flag, as in `x[FileAccess.Read]`.
+5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types. WHERE the type is a Flags_Type, the diagnostic SHALL show `x is FileAccess.Read` for containment or `x is == FileAccess.Read` for exact equality, as [packed-types](../packed-types/requirements.md) Requirement 9 says.
 6. WHEN an `or` pattern has inconsistent variable bindings across alternatives, THE Compiler SHALL emit a diagnostic listing the variable names that differ.
 7. WHEN a `not` pattern attempts to introduce a variable, THE Compiler SHALL emit a diagnostic explaining that negated patterns cannot bind variables.
 

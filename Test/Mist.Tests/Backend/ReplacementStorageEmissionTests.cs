@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -17,7 +18,7 @@ public sealed class ReplacementStorageEmissionTests
     [Fact]
     public void ABackingReferenceReleasesOnlyAnInstalledValue()
     {
-        var emitted = EmitSetter(f.Shared);
+        var emitted = EmitSetter(f.Box, f.Shared);
 
         Assert.Contains("MistExchange.Assign<Shared>(ref __Slot_field, value,", emitted);
         Assert.Contains("is not null", emitted);
@@ -32,7 +33,7 @@ public sealed class ReplacementStorageEmissionTests
         counted.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = counted });
         f.AddSourceTypes(f.Box, counted);
 
-        var emitted = EmitSetter(counted);
+        var emitted = EmitSetter(f.Box, counted);
 
         Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref __Slot_field, ref ǀconstructedProperty_Slot)", emitted);
         Assert.Contains("HasArgument(0)", emitted);
@@ -40,15 +41,32 @@ public sealed class ReplacementStorageEmissionTests
     }
 
     [Fact]
-    public void AReferenceInitializerUsesTheFieldsReplacingSetterWithoutWrappingTheInput()
+    public void AStructSetterDiscardsTheResultOfTheTrackedBackingReferenceStore()
     {
-        f.AddSourceTypes(f.Box);
-        var field = new Field("Slot", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = f.Box };
-        f.Box.FieldsList.Add(field);
+        var owner = RelevantStruct();
+        f.AddSourceTypes(owner);
+
+        var emitted = EmitSetter(owner, f.Shared);
+
+        Assert.Contains("_ = MistConstruction.Read(MistExchange.Assign<Shared>(ref __Slot_field,", emitted);
+        Assert.Contains(".Drop();", emitted);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AReferenceInitializerUsesTheFieldsReplacingSetterWithoutWrappingTheInput(bool structOwner, bool optional)
+    {
+        ConcreteType owner = structOwner ? RelevantStruct() : f.Box;
+        IMistType type = optional ? f.Optional(f.Shared) : f.Shared;
+        f.AddSourceTypes(owner);
+        var field = new Field("Slot", type, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
         var node = HandBuiltModel.Node();
-        var input = LifetimeFragments.Ref(f.Local("incoming", f.Shared));
-        var entry = new ObjectInitializerAssignment(node, field.Name, input, field.Type, member: new FieldResult(field, f.Box, []));
-        var creation = new NewExpression(node, f.Box, [], null, [entry], null);
+        var input = LifetimeFragments.Ref(f.Local("incoming", type));
+        var entry = new ObjectInitializerAssignment(node, field.Name, input, field.Type, member: new FieldResult(field, owner, []));
+        var creation = new NewExpression(node, owner, [], null, [entry], null);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
@@ -56,25 +74,32 @@ public sealed class ReplacementStorageEmissionTests
         var emitted = BodyEmitter.Render(creation, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("ǀSlotǀinit = incoming", emitted);
-        Assert.Contains("ǀSlotǀinit", writer.ToString());
-        Assert.Contains("MistExchange.Assign<Shared>(ref this.Slot, value,", writer.ToString());
+        Assert.Contains("Slotǀinit = incoming", emitted);
+        Assert.Contains("Slotǀinit", writer.ToString());
+        Assert.Contains($"MistExchange.Assign<Shared{(optional ? "?" : "")}>(ref this.Slot, value,", writer.ToString());
         Assert.Contains(".Drop();", writer.ToString());
     }
 
-    private string EmitSetter(IMistType type)
+    private static StructType RelevantStruct()
+    {
+        var owner = HandBuiltModel.Struct("Container");
+        owner.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        return owner;
+    }
+
+    private string EmitSetter(ConcreteType owner, IMistType type)
     {
         var node = HandBuiltModel.Node();
         var parameter = f.Local("value", type);
         var body = HandBuiltModel.Block();
         var property = new Property("Slot", type, default)
         {
-            DeclaringType = f.Box,
+            DeclaringType = owner,
             UsesBackingField = true,
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { ValueParameter = parameter, Body = body },
         };
-        f.Box.PropertiesList.Add(property);
+        owner.PropertiesList.Add(property);
         var target = new BackingFieldReferenceExpression(node, property);
         body.Statements = [LifetimeFragments.Run(new AssignmentExpression(node, target, LifetimeFragments.Ref(parameter), type))];
         var writer = new CSharpWriter();

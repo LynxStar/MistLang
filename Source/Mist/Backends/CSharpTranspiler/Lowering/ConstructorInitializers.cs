@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -54,10 +55,11 @@ internal static class ConstructorInitializers
     {
         return field is
         {
-            DeclaringType: ClassType { IsIntrinsic: false, Assembly.HasMistSource: true, IsReadonly: false },
+            DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true, IsReadonly: false },
             Modifiers: { IsStatic: false, IsIntrinsic: false, IsReadonly: false },
         }
-            && TypeNameEmitter.IsReferenceKind(field.Type) && LocalLifetimes.IsRelevant(field.Type)
+            && TypeNameEmitter.IsReferenceKind(OptionalUnion.InnerType(field.Type) ?? field.Type)
+            && LocalLifetimes.IsRelevant(field.Type)
             ? $"{ConstructionLowering.FieldName(field)}ǀinit" : null;
     }
 

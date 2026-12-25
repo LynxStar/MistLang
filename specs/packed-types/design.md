@@ -325,6 +325,22 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     deliberately declines containment patterns. Imported flags retain every backing bit and require
     a fallback for completeness, including inside an optional.
 
+38. **Packed enum number conversion validates the protocol bits.** A declared backing type retains
+    ordinary enum widening. A length alone requires explicit casts and an integral type at least as
+    wide. Conversion back returns an optional, rejects bits outside the owned and skipped masks,
+    and clears skipped bits. Signed backing values use their backing-width two's-complement bits.
+    The same masks apply when a packed struct decodes a component.
+39. **The wide enum tables obey the CLR's array element limit.** A .NET 10 Reflection.Emit probe
+    permits arrays of explicit-size structs at 65,535 bytes and throws `TypeLoadException` at
+    65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
+    so this backend refuses larger declarations with `MIST0730` at the member, skip or length.
+    The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
+    avoiding a full byte initializer for every single flag.
+40. **Representable enums expose the native enum base members.** Ambient lookup supplies `System.Enum`
+    as a base only when the backend can emit that enum natively. Imported enums retain their native
+    base. Methods such as `HasFlag` therefore bind and convert their arguments through the same
+    native base relationship as C#.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

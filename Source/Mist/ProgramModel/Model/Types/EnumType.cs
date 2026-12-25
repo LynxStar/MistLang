@@ -23,6 +23,8 @@ internal sealed class EnumType(
 
     public bool IsFlags { get; internal set; }
 
+    internal Storm.Runtime.SyntaxNode? FlagCapacityError { get; set; }
+
     internal PackedRegion? Packing { get; set; }
 
     internal BigInteger FlagWidth { get; set; }
@@ -38,6 +40,8 @@ internal sealed class EnumType(
     /// knows, so it supplies the answer. It is asked anew each time because the members' values bind after it is supplied.
     /// </summary>
     internal Func<string?>? WhyNotAmbient { get; set; }
+
+    internal Func<IMistType?>? AmbientBase { get; set; }
 
     public List<EnumMember> MembersList { get; } = [];
 

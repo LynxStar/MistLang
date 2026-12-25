@@ -1,6 +1,7 @@
 using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -23,6 +24,12 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
                     report(member.DeclarationNode!.Count!, "A skip belongs in a packed enum or packed storage");
                 }
 
+                continue;
+            }
+
+            if(type.FlagCapacityError is { } capacity)
+            {
+                report(capacity, PackedEnumCapacity.Reason);
                 continue;
             }
 
@@ -73,6 +80,11 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
         if(type.HasFlagBacking && packing.Length is not null)
         {
             return "Write a backing type or a length, rather than both";
+        }
+
+        if(packing.Length is { } reserved && reserved * 8 > PackedEnumCapacity.Bits)
+        {
+            return PackedEnumCapacity.Reason;
         }
 
         if(packing.Length is { } length)

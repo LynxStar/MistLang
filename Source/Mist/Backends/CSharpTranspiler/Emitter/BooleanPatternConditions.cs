@@ -16,7 +16,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
-            ComparisonPattern comparison => FlagPatterns.Contains(comparison) || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => EnumClosings.Declared(comparison.Bound.Type) is not null || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
@@ -34,7 +34,7 @@ internal static class BooleanPatternConditions
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             TypeTestPattern or TuplePattern when BodyEmitter.OpenedTuple((pattern as TuplePattern)?.TestedType ?? pattern.NarrowedType, comparisonSubject ?? subject) is not null => true,
-            ComparisonPattern comparison => FlagPatterns.Contains(comparison) || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => EnumClosings.Declared(comparison.Bound.Type) is not null || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             ConjunctionPattern conjunction =>
                 (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))

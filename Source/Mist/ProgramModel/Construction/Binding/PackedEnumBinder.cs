@@ -19,6 +19,12 @@ internal static class PackedEnumBinder
             if(node.Name.Lexeme == "_")
             {
                 var count = node.Count is null ? BigInteger.One : PackedRegionBuilder.Count(node.Count) ?? 0;
+                if(count + next > PackedEnumCapacity.Bits)
+                {
+                    type.FlagCapacityError = node;
+                    break;
+                }
+
                 if(count > 0 && count <= int.MaxValue - next)
                 {
                     skipped |= ((BigInteger.One << (int)count) - 1) << next;
@@ -28,9 +34,25 @@ internal static class PackedEnumBinder
                 continue;
             }
 
-            var formula = node.Value is { } written ? PackedEnumConstants.Read(written, type.Name, earlier) : null;
+            PackedFlagFormula? formula;
+            try
+            {
+                formula = node.Value is { } written ? PackedEnumConstants.Read(written, type.Name, earlier) : null;
+            }
+            catch(NotSupportedException capacity) when(capacity.Message == PackedEnumCapacity.Reason)
+            {
+                type.FlagCapacityError = node;
+                break;
+            }
+
             if(node.Value is null)
             {
+                if(node.IsDefault is null && next >= PackedEnumCapacity.Bits)
+                {
+                    type.FlagCapacityError = node;
+                    break;
+                }
+
                 var value = node.IsDefault is not null ? BigInteger.Zero : BigInteger.One << next++;
                 formula = new PackedFlagFormula(_ => value, value);
             }

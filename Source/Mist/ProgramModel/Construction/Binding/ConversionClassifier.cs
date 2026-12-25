@@ -65,6 +65,11 @@ internal static partial class ConversionClassifier
         from = Normalized(from, interner);
         to = Normalized(to, interner);
 
+        if(PackedEnumNumbers.Of(from, to) is { HasFlagBacking: false })
+        {
+            return PackedEnumNumbers.Refusal(from, to) is null ? ConversionKind.Explicit : ConversionKind.None;
+        }
+
         var kind = ImplicitKind(from, to, interner, directOnly: true);
 
         return kind == ConversionKind.None && ExplicitByDeclaration(from, to) ? ConversionKind.Explicit : kind;
@@ -168,7 +173,7 @@ internal static partial class ConversionClassifier
             TypeParameter parameter => Bounds(parameter)
                 .Concat(parameter.Domain is { } domain ? new IMistType[] { domain } : []),
             RefinedType refined => [refined.BaseType],
-            _ when EnumClosings.Underlying(from) is { } underlying => [underlying],
+            _ when EnumClosings.Underlying(from) is { } underlying => [underlying, .. ConversionRelation.Bases(from)],
             _ => ConversionRelation.Bases(from),
         };
 

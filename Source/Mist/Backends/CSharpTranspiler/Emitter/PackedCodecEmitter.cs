@@ -70,7 +70,8 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
             {
                 writer.WriteLine($"var value = default({type});");
                 writer.WriteLine($"var fallback = {type}.__CreateDefault();");
-                writer.WriteLine($"for(var i = 0; i < {(shape.Bits + 7) / 8}; i++) value.Writeλ(i, (byte)({PackedScalarEmitter.Bits}.Read(in first, offset + i * 8L, (int){TypeNames.Of("System.Math")}.Min(8L, {shape.Bits}L - i * 8L)) ^ (natural ? 0UL : (ulong)fallback.Readλ(i))));");
+                writer.WriteLine($"var owned = ~default({type});");
+                writer.WriteLine($"for(var i = 0; i < {(shape.Bits + 7) / 8}; i++) value.Writeλ(i, (byte)(({PackedScalarEmitter.Bits}.Read(in first, offset + i * 8L, (int){TypeNames.Of("System.Math")}.Min(8L, {shape.Bits}L - i * 8L)) ^ (natural ? 0UL : (ulong)fallback.Readλ(i))) & owned.Readλ(i)));");
                 writer.WriteLine("return value;");
             }
             else if(shape.Kind == "decimal")
@@ -183,7 +184,7 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         (PackedPart Part, string Codec)[] children, Func<string, string>[] fields)
     {
         var type = TypeNameEmitter.Emit(shape.Type);
-        var number = shape.Kind == "struct" ? string.Join(" | ", children.Where(child => child.Part.Shape.Bits > 0 && child.Part.Offset < 64).Select(child =>
+        var number = shape.Kind == "wideflags" ? "value.Numberλ()" : shape.Kind == "struct" ? string.Join(" | ", children.Where(child => child.Part.Shape.Bits > 0 && child.Part.Offset < 64).Select(child =>
         {
             var index = Array.IndexOf(children, child);
             return $"({child.Codec}Number({fields[index]("value")}) << {child.Part.Offset})";
@@ -200,6 +201,11 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
             else
             {
                 writer.WriteLine($"var bits = (number >> offset) & {PackedScalarEmitter.Number(-1, shape.Bits)};");
+                if(shape.Kind is "flags" or "wideflags" && EnumClosings.Declared(PackedStorage.Unwrap(shape.Type)) is { Packing: not null } flags)
+                {
+                    terms.Add($"(bits & ~{PackedScalarEmitter.Number(flags.OwnedFlags | flags.SkippedFlags, shape.Bits)}) == 0");
+                }
+
                 if(shape.Kind == "enum")
                 {
                     terms.Add($"({string.Join(" || ", shape.Variants!.Select(variant => $"bits == {PackedScalarEmitter.Number(variant.Number, shape.Bits)}"))})");

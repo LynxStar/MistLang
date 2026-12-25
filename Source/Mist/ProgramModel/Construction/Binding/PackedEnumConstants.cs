@@ -48,6 +48,11 @@ internal static class PackedEnumConstants
                     var previous = left;
                     var count = (int)right.At(0);
                     var forward = group.Operator is LeftShiftShiftOperatorNode;
+                    if(forward && count + previous.At(0).GetBitLength() > PackedEnumCapacity.Bits)
+                    {
+                        throw new NotSupportedException(PackedEnumCapacity.Reason);
+                    }
+
                     left = new PackedFlagFormula(mask => forward ? previous.At(mask) << count : previous.At(mask) >> count,
                         forward ? previous.Used << count : previous.Used >> count);
                 }

@@ -48,6 +48,10 @@ internal sealed class EnumTypeBuilder
         if(enumDecl.Type is { } typeAnnotation)
         {
             typeDef.UnderlyingType = scopeResolver.Resolve(typeAnnotation, typeDef.Scope);
+            if(typeDef.Packing is not null)
+            {
+                typeDef.UnderlyingType = PackedStorage.Unwrap(typeDef.UnderlyingType);
+            }
         }
         else if(!typeDef.IsFlags && typeDef.MembersList.TrueForAll(member => member.Value is null))
         {

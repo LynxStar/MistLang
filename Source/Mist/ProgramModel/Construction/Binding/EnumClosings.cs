@@ -17,7 +17,8 @@ internal static class EnumClosings
 
     public static IMistType? Underlying(IMistType? type)
     {
-        return Declared(type)?.UnderlyingType is { } underlying
+        return Declared(type) is { } declaration && (declaration.Packing is null || declaration.HasFlagBacking)
+            && declaration.UnderlyingType is { } underlying
             ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(underlying, interner: null)
             : null;
     }

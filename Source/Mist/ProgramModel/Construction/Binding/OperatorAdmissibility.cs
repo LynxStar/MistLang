@@ -49,6 +49,13 @@ internal static class OperatorAdmissibility
         }
 
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
+        if((EnumClosings.Declared(Underlying(left))?.Packing is not null || EnumClosings.Declared(Underlying(right))?.Packing is not null)
+            && !(equality && TypeIdentity.Same(Underlying(left), Underlying(right)))
+            && !(op is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate && (Is(Underlying(left), WellKnownTypes.String) || Is(Underlying(right), WellKnownTypes.String))))
+        {
+            return OperatorChoice.None;
+        }
+
         if(IsIndeterminate(left, allowTypeParameter: false) || IsIndeterminate(right, allowTypeParameter: false))
         {
             return OperatorChoice.Typed(left);

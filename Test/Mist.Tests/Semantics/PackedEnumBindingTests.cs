@@ -50,6 +50,15 @@ public sealed class PackedEnumBindingTests
         Assert.Equal(((BigInteger.One << 64) - 1) << 1, type.SkippedFlags);
     }
 
+    [Fact]
+    public void AnUnrepresentableSkipIsRetainedForASourceDiagnostic()
+    {
+        var skip = Member("_");
+        skip.Count = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2000000000") });
+        var type = Bind(Member("A"), skip, Member("B"));
+        Assert.Same(skip, type.FlagCapacityError);
+    }
+
     private static EnumType Bind(params EnumMemberNode[] members)
     {
         var declaration = BindingFragments.At<EnumDeclarationNode>();

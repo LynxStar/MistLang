@@ -471,7 +471,7 @@ public sealed class EnumVariantPatternEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AVariantUnderACombinator_IsRefusedNamingTheVariant(bool disjunction)
+    public void AVariantUnderACombinatorUsesBooleanComparisons(bool disjunction)
     {
         Pattern pattern = disjunction
             ? new DisjunctionPattern(HandBuiltModel.Node(), direction, [Variant("North"), Variant("South")])
@@ -482,13 +482,9 @@ public sealed class EnumVariantPatternEmissionTests
         BodyEmitter.ResetTemporaries();
         BodyEmitter.EmitExpression(Is(Reference("d", direction), pattern), writer, diagnostics);
 
-        var refusals = diagnostics.ToImmutableArray();
-        Assert.Equal(disjunction ? 2 : 1, refusals.Length);
-        Assert.All(refusals, refusal => Assert.Equal(BackendDiagnostics.UnsupportedEnumPattern.Number, refusal.Number));
-        Assert.Equal(
-            disjunction ? ["Direction.North", "Direction.South"] : ["Direction.North"],
-            refusals.Select(refusal => Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling));
-        Assert.DoesNotContain("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(disjunction ? "||" : "!", writer.ToString(), StringComparison.Ordinal);
     }
 
     private ConstructedType NestedInABoxOf(string argument)

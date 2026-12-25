@@ -1526,6 +1526,10 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
+            case CastExpression cast when PackedEnumNumberEmitter.Cast(cast, diagnostics) is { } packedEnumNumber:
+                writer.Append(packedEnumNumber);
+                break;
+
             case CastExpression { LookupParameterType: not null } lookup
                 when ClrEnumNumber.Has(lookup.TargetType) && EnumClosings.Declared(lookup.TargetType) is { IsFlags: false }:
                 writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
@@ -2313,6 +2317,11 @@ internal static partial class BodyEmitter
 
     private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
+        if(EnumVariantTested(pattern) is { } variant)
+        {
+            return $"({VariantTest(value, variant, diagnostics)})";
+        }
+
         var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
         return $"({value} is {text}{string.Concat(hoisted.Select(test => $" && {test.Text}"))})";
     }

@@ -20,6 +20,11 @@ internal static class PackedScalarEmitter
             bits = $"({bits} ^ {Number(shape.Default, shape.Bits)})";
         }
 
+        if(shape.Kind == "flags" && EnumClosings.Declared(PackedStorage.Unwrap(shape.Type)) is { Packing: not null } flags)
+        {
+            bits = $"({bits} & {Number(flags.OwnedFlags, shape.Bits)})";
+        }
+
         var type = TypeNameEmitter.Emit(shape.Type);
         if(shape.Kind == "enum")
         {

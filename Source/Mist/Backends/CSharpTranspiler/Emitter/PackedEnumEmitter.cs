@@ -22,17 +22,42 @@ internal static class PackedEnumEmitter
             writer.WriteLine("private Bufferλ dataλ;");
             writer.WriteLine($"internal readonly byte Readλ(int index) => {unsafeType}.Add(ref {unsafeType}.AsRef(in dataλ.First), index);");
             writer.WriteLine($"internal void Writeλ(int index, byte value) => {unsafeType}.Add(ref dataλ.First, index) = value;");
-            writer.WriteLine($"private static {name} Makeλ(byte[] bits)");
+            writer.WriteLine($"private static {name} Makeλ(int[] bits)");
             using(writer.Block())
             {
                 writer.WriteLine($"var value = default({name});");
-                writer.WriteLine("for(var i = 0; i < bits.Length; i++) value.Writeλ(i, bits[i]);");
+                writer.WriteLine("foreach(var bit in bits) value.Writeλ(bit / 8, (byte)(value.Readλ(bit / 8) | (1 << (bit % 8))));");
                 writer.WriteLine("return value;");
             }
 
             foreach(var member in type.MembersList)
             {
                 writer.WriteLine($"public static readonly {name} {EnumMemberSpelling.Of(type, member.Name)} = {Constant(member.FlagBits ?? 0)};");
+            }
+
+            if(type.FlagWidth <= 64)
+            {
+                writer.WriteLine($"internal static {name} FromNumberλ(ulong number)");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"var value = default({name});");
+                    writer.WriteLine($"for(var i = 0; i < {bytes}; i++) value.Writeλ(i, (byte)(number >> (i * 8)));");
+                    writer.WriteLine("return value;");
+                }
+
+                writer.WriteLine("internal readonly ulong Numberλ()");
+                using(writer.Block())
+                {
+                    writer.WriteLine("ulong number = 0;");
+                    writer.WriteLine($"for(var i = 0; i < {bytes}; i++) number |= (ulong)Readλ(i) << (i * 8);");
+                    writer.WriteLine("return number;");
+                }
+
+                if(type.HasFlagBacking)
+                {
+                    var backing = TypeNameEmitter.Emit(type.UnderlyingType!);
+                    writer.WriteLine($"public static implicit operator {backing}({name} value) => unchecked(({backing})value.Numberλ());");
+                }
             }
 
             writer.WriteLine($"private static readonly {name} Maskλ = {Constant(type.OwnedFlags)};");
@@ -85,6 +110,26 @@ internal static class PackedEnumEmitter
 
     private static string Constant(BigInteger bits)
     {
-        return $"Makeλ(new byte[] {{ {string.Join(", ", bits.ToByteArray(isUnsigned: true, isBigEndian: false))} }})";
+        var positions = new List<int>();
+        if(bits > 0 && (bits & (bits - 1)) == 0)
+        {
+            positions.Add((int)bits.GetBitLength() - 1);
+        }
+        else
+        {
+            var bytes = bits.ToByteArray(isUnsigned: true, isBigEndian: false);
+            for(var i = 0; i < bytes.Length; i++)
+            {
+                for(var bit = 0; bit < 8; bit++)
+                {
+                    if((bytes[i] & (1 << bit)) != 0)
+                    {
+                        positions.Add(i * 8 + bit);
+                    }
+                }
+            }
+        }
+
+        return $"Makeλ(new int[] {{ {string.Join(", ", positions)} }})";
     }
 }

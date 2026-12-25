@@ -19,6 +19,18 @@ internal static class TaskResult
             ;
     }
 
+    /// <summary>
+    /// The CLR's non-generic Task and ValueTask are projected before Standard's aliases resolve, so a
+    /// CLR member's type can still be the alias when a body binds. An alias to a task under any other name stays itself.
+    /// </summary>
+    public static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: ConstructedType aliased }
+            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
+            ? aliased
+            : type;
+    }
+
     public static bool IsTask(IMistType type)
     {
         return Of(type) is not null;

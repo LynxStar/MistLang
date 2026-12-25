@@ -160,7 +160,7 @@ internal static partial class UnitHoisting
     private static bool YieldsNothing(InvocationExpression call)
     {
         return TaskResult.Dropped(call) is { } task
-            ? TaskResult.Of(task is InvocationExpression { Method: { } started } ? started.ReturnType : OptionalUnion.InnerType(task.Type) ?? task.Type) is { } awaited && OptionalUnion.IsVoid(awaited)
+            ? TaskResult.Of(TaskResult.Unaliased(task is InvocationExpression { Method: { } started } ? started.ReturnType : OptionalUnion.InnerType(task.Type) ?? task.Type)) is { } awaited && OptionalUnion.IsVoid(awaited)
             : OptionalUnion.IsVoid(call.Method?.ReturnType ?? call.Type);
     }
 

@@ -54,7 +54,7 @@ internal static class ClrCatch
             return (declared, null);
         }
 
-        if(TaskResult.Of(Unaliased(result.Success)) is not { } completion)
+        if(TaskResult.Of(TaskResult.Unaliased(result.Success)) is not { } completion)
         {
             return (declared, new ClrCatchAdapter(result, Awaits: false));
         }
@@ -68,13 +68,5 @@ internal static class ClrCatch
         var adapted = task(storage);
 
         return (adapted, adapted is ErrorType ? null : new ClrCatchAdapter(result with { Type = storage, Success = completion }, Awaits: true));
-    }
-
-    private static IMistType Unaliased(IMistType type)
-    {
-        return type is TypeAlias { AliasedType: ConstructedType aliased }
-            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
-            ? aliased
-            : type;
     }
 }

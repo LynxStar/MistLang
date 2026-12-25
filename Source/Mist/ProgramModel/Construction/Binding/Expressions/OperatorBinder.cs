@@ -278,7 +278,7 @@ internal static partial class OperatorBinder
                 {
                     var operand = Suppressed(await.Operand, ctx, context);
 
-                    if(!TaskResult.IsTask(operand.Type))
+                    if(!TaskResult.IsTask(TaskResult.Unaliased(operand.Type)))
                     {
                         if(PriorFailure.Of(operand))
                         {

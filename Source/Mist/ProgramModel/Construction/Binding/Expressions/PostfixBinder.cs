@@ -387,7 +387,7 @@ internal static partial class PostfixBinder
     {
         var present = OptionalUnion.InnerType(task.Type);
         var (found, constructed, _) = MemberResolution.Resolve(
-            present ?? task.Type, "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
+            present ?? TaskResult.Unaliased(task.Type), "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
 
         if(found is not MethodGroupResult { Methods.Count: > 0 } group)
         {

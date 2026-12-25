@@ -405,10 +405,8 @@ internal static partial class BodyEmitter
     {
         var runtime = ConstructionLowering.Runtime();
         var slot = target is BackingFieldReferenceExpression ? RenderLocation(target, diagnostics) : ConstructorSlot(target, property, diagnostics);
-        var structure = ConstructionLowering.TracksStructProperty(property);
-        var receiver = structure ? AccessorReceiverState(target, diagnostics) : null;
-        var state = receiver is not null ? $"{runtime}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)})"
-            : structure ? null : slot[..^BackingStorage.Slot(property).Length] + ConstructionLowering.PropertyState(property);
+        var receiver = ConstructionLowering.TracksStructProperty(property) ? AccessorReceiverState(target, diagnostics) : null;
+        var state = PropertyStorageState(property, slot, receiver);
 
         var value = RenderConstructionValue(assignment.Value, target.Type, diagnostics);
         var replaces = replace ?? LifetimeLowering.Active.Replaces(assignment, out _);
@@ -426,6 +424,16 @@ internal static partial class BodyEmitter
         var take = !blockingAwaits && ContainsAwait(assignment.Value);
         var store = replaces ? ReplacementStore(slot, installed, target.Type, flag, take) : $"{slot} = {installed}";
         writer.Append($"{runtime}.Read({store}, {state ?? "true"})");
+    }
+
+    private static string? PropertyStorageState(Property property, string slot, string? receiver)
+    {
+        if(ConstructionLowering.TracksStructProperty(property))
+        {
+            return receiver is null ? null : $"{ConstructionLowering.Runtime()}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)})";
+        }
+
+        return slot[..^BackingStorage.Slot(property).Length] + ConstructionLowering.PropertyState(property);
     }
 
     private static string? AccessorReceiverState(Expression target, DiagnosticBag diagnostics)

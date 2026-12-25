@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -25,25 +27,52 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains(".Drop();", emitted);
     }
 
-    [Fact]
-    public void ABackingStructUsesThePropertyStateAndIncomingArgumentState()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABackingStructUsesThePropertyStateAndIncomingArgumentState(bool computedGetter)
     {
-        var counted = HandBuiltModel.Struct("Counted");
-        counted.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        counted.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = counted });
+        var counted = f.RelevantStruct("Counted");
         f.AddSourceTypes(f.Box, counted);
 
-        var emitted = EmitSetter(f.Box, counted);
+        var emitted = EmitSetter(f.Box, counted, computedGetter);
 
+        Assert.Contains("MistConstruction.State ǀconstructedProperty_Slot;", emitted);
         Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref __Slot_field, ref ǀconstructedProperty_Slot)", emitted);
         Assert.Contains("HasArgument(0)", emitted);
-        Assert.Contains(".Drop();", emitted);
+        Assert.Contains(".ǀconstruction_Drop(", emitted);
+    }
+
+    [Fact]
+    public void AStructOwnersFieldInitializerReleasesThroughTheOwnersFieldState()
+    {
+        var owner = f.RelevantStruct("Container");
+        var counted = f.RelevantStruct("Counted");
+        f.AddSourceTypes(owner, counted);
+        var field = new Field("Slot", counted, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var node = HandBuiltModel.Node();
+        var entry = new ObjectInitializerAssignment(node, field.Name, LifetimeFragments.Ref(f.Local("incoming", counted)), field.Type, member: new FieldResult(field, owner, []));
+        var creation = new NewExpression(node, owner, [], null, [entry], null);
+        var setter = new CSharpWriter();
+        var construction = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        FieldEmitter.Emit(field, false, setter, diagnostics);
+        BodyEmitter.EmitConstructionValue(creation, owner, construction, diagnostics);
+
+        var key = ConstructionLowering.FieldKey(field);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"TryEnterSetter({key}, out var ǀsetter)", setter.ToString());
+        Assert.Contains($"MistConstruction.Assign(MistConstruction.Locate(ref this.Slot, ref MistConstruction.State.Field(ref ǀreceiver, {key})), value,", setter.ToString());
+        Assert.Contains(".ǀconstruction_Drop(", setter.ToString());
+        Assert.Matches($@"Slotǀinit = \w+\.InitializeProperty\(.*incoming.*, {Regex.Escape(key)}\)", construction.ToString());
     }
 
     [Fact]
     public void AStructSetterDiscardsTheResultOfTheTrackedBackingReferenceStore()
     {
-        var owner = RelevantStruct();
+        var owner = f.RelevantStruct("Container");
         f.AddSourceTypes(owner);
 
         var emitted = EmitSetter(owner, f.Shared);
@@ -58,7 +87,7 @@ public sealed class ReplacementStorageEmissionTests
     [InlineData(true, false)]
     public void AReferenceInitializerUsesTheFieldsReplacingSetterWithoutWrappingTheInput(bool structOwner, bool optional)
     {
-        ConcreteType owner = structOwner ? RelevantStruct() : f.Box;
+        ConcreteType owner = structOwner ? f.RelevantStruct("Container") : f.Box;
         IMistType type = optional ? f.Optional(f.Shared) : f.Shared;
         f.AddSourceTypes(owner);
         var field = new Field("Slot", type, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
@@ -80,14 +109,7 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains(".Drop();", writer.ToString());
     }
 
-    private static StructType RelevantStruct()
-    {
-        var owner = HandBuiltModel.Struct("Container");
-        owner.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        return owner;
-    }
-
-    private string EmitSetter(ConcreteType owner, IMistType type)
+    private string EmitSetter(ConcreteType owner, IMistType type, bool computedGetter = false)
     {
         var node = HandBuiltModel.Node();
         var parameter = f.Local("value", type);
@@ -96,11 +118,12 @@ public sealed class ReplacementStorageEmissionTests
         {
             DeclaringType = owner,
             UsesBackingField = true,
-            Getter = new PropertyAccessor { IsAuto = true },
+            Getter = new PropertyAccessor { IsAuto = !computedGetter },
             Setter = new PropertyAccessor { ValueParameter = parameter, Body = body },
         };
         owner.PropertiesList.Add(property);
         var target = new BackingFieldReferenceExpression(node, property);
+        property.Getter.ExpressionBody = computedGetter ? target : null;
         body.Statements = [LifetimeFragments.Run(new AssignmentExpression(node, target, LifetimeFragments.Ref(parameter), type))];
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();

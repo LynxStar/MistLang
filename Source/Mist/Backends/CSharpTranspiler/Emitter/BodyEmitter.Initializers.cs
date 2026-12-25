@@ -256,11 +256,11 @@ internal static partial class BodyEmitter
                 {
                     EmitInitializerSetterValue(entry, property, writer, diagnostics, construction);
                 }
-                else if(construction is not null && ConstructorInitializers.StructProperty(entry) is { } stored)
+                else if(construction is not null && ConstructorInitializers.ReceiverKey(entry) is { } key)
                 {
                     writer.Append($"{construction}.InitializeProperty(");
                     EmitConstructionValue(entry.Value, entry.TargetType!, writer, diagnostics);
-                    writer.Append($", {ConstructionLowering.SetterKey(stored)})");
+                    writer.Append($", {key})");
                 }
                 else
                 {

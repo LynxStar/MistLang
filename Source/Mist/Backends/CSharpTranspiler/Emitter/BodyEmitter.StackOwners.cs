@@ -60,6 +60,13 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        if(expression is DefaultExpression && ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(expression.Type))
+            && DefaultSynthesis.Expression(expression.Type, call) is { } factory)
+        {
+            writer.Append(factory);
+            return true;
+        }
+
         if(ReturnedOwnerSlot(expression, diagnostics, readOnly: true) is var (value, state))
         {
             writer.Append($"{ConstructionLowering.Runtime()}.ReadOwner({call}, {value}, {state})");
@@ -211,7 +218,15 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var destination = OwnerCall(replace) ?? $"default({ConstructionLowering.Runtime()}.Call)";
+        var runtime = ConstructionLowering.Runtime();
+        var destination = OwnerCall(replace) ?? $"default({runtime}.Call)";
+        if(replace is { IsTake: true, Value: DefaultExpression fill } && DefaultSynthesis.StorageZero(fill.Type) is { } zero)
+        {
+            var call = TemporaryName();
+            writer.Append($"{runtime}.ReplaceOwner(ref {storage}, ref {flag}, {runtime}.Begin(out var {call}), {runtime}.ReadOwner({call}, {zero}, false), {destination})");
+            return true;
+        }
+
         EmitOwnerValue("ReplaceOwner", replace.Value, replace.Slot.Type, $", {destination}", writer, diagnostics,
             leading: $"ref {storage}, ref {flag}, ");
         return true;

@@ -163,6 +163,43 @@ public sealed class ReplacementStorageEmissionTests
     }
 
     [Fact]
+    public void AnExplicitStackOwnerDefaultPopulatesTheDestinationState()
+    {
+        var (owner, _, _) = StackOwner();
+        var local = f.Local("holder", owner);
+        var value = new DefaultExpression(HandBuiltModel.Node(), owner);
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Declare(local, value)));
+
+        Assert.Matches(@"holder = Probe\.Container\.__CreateDefault\((\w+)\);\s*var \w+ = \1\.ReturnConstructed;", emitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyATakeLeavesTheStackOwnerUnconstructedBeforeTheNextFieldWrite(bool take)
+    {
+        var (owner, counted, field) = StackOwner();
+        var local = f.Local("holder", owner);
+        var old = f.Local("old", owner);
+        var node = HandBuiltModel.Node();
+        var replace = new ReplaceExpression(node, LifetimeFragments.Ref(local), new DefaultExpression(node, owner), owner, isTake: take);
+        var write = new AssignmentExpression(node, Slot(LifetimeFragments.Ref(local), field), LifetimeFragments.Fresh(counted), counted);
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(
+            LifetimeFragments.Declare(local, LifetimeFragments.Fresh(owner)),
+            LifetimeFragments.Declare(old, replace),
+            LifetimeFragments.Run(write)));
+
+        var fill = take ? @"MistConstruction\.ReadOwner\(\2, Probe\.Container\.__CreateDefault\(\), false\)" : @"Probe\.Container\.__CreateDefault\(\2\)";
+        Assert.Matches(@"ReplaceOwner\(ref holder, ref (\w+), MistConstruction\.Begin\(out var (\w+)\), " + fill
+            + @", (\w+)\);\s*var \w+ = \3\.ReturnConstructed;[\s\S]*Locate\(ref holder\.Slot, ref MistConstruction\.State\.Field\(ref \1, "
+            + Regex.Escape(ConstructionLowering.FieldKey(field)), emitted);
+    }
+
+    [Fact]
     public void AWritableRefParameterStoresThroughTheCallersStackOwnerState()
     {
         var (owner, counted, field) = StackOwner();

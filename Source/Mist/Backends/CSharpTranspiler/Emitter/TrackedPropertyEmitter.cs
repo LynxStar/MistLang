@@ -78,7 +78,7 @@ internal static class TrackedPropertyEmitter
             if(replaces && carries)
             {
                 var end = BodyEmitter.ConstructionRelease(property.Type);
-                writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ǀsetter.Passed(0), value, ref {storage}, ref {state}, {end});"
+                writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ref {storage}, ref {state}, ǀsetter.Passed(0), value, {end});"
                     : $"{runtime}.Assign({runtime}.Locate(ref {storage}, ref {state}), (value, ǀsetter.HasArgument(0)), {end});");
                 return;
             }

@@ -55,8 +55,18 @@ internal static partial class BodyEmitter
 
     private static bool EmitOwnerRead(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(OwnerCall(expression) is not { } call
-            || expression is not (LocalReferenceExpression or ThisExpression or FieldReferenceExpression or MemberAccessExpression
+        if(OwnerCall(expression) is not { } call)
+        {
+            return false;
+        }
+
+        if(ReturnedOwnerSlot(expression, diagnostics, readOnly: true) is var (value, state))
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.ReadOwner({call}, {value}, {state})");
+            return true;
+        }
+
+        if(expression is not (LocalReferenceExpression or ThisExpression or FieldReferenceExpression or MemberAccessExpression
                 or PropertyReferenceExpression or BackingFieldReferenceExpression or IndexExpression))
         {
             return false;
@@ -84,6 +94,7 @@ internal static partial class BodyEmitter
     {
         var runtime = ConstructionLowering.Runtime();
         var key = ConstructionLowering.GetterKey(member);
+        using var bound = BindReturnedOwner(expression, diagnostics, out _, key);
         var receiver = member is Property { Modifiers.IsStatic: false, DeclaringType: StructType owner } && ConstructionLowering.TracksStructFields(owner)
             ? ShareAccessorReceiver(AccessorReceiverState(expression, diagnostics)) : null;
         writer.Append($"{runtime}.GetterOwner({call}, {runtime}.BeforeGetter({(receiver is null ? "" : $"{key}, {receiver}")}), ");
@@ -98,11 +109,11 @@ internal static partial class BodyEmitter
 
     private static void EmitOwnerValue(
         string operation, Expression value, IMistType type, string trailing, CSharpWriter writer, DiagnosticBag diagnostics,
-        string? existing = null, bool marked = false)
+        string? existing = null, bool marked = false, string leading = "")
     {
         var runtime = ConstructionLowering.Runtime();
         var call = existing ?? TemporaryName();
-        writer.Append($"{runtime}.{operation}({(existing is null ? $"{runtime}.Begin(out var {call})" : call)}, ");
+        writer.Append($"{runtime}.{operation}({leading}{(existing is null ? $"{runtime}.Begin(out var {call})" : call)}, ");
         using(EnterOwnerValue(value, call))
         {
             if(marked)
@@ -152,6 +163,11 @@ internal static partial class BodyEmitter
         }
 
         var place = LocationOperand(target);
+        if(ReturnedOwnerSlot(place, diagnostics) is { } returned)
+        {
+            return returned;
+        }
+
         var storage = RenderLocation(place, diagnostics);
         return ConstructionFlag(place, storage) is { } flag ? (storage, flag) : null;
     }
@@ -169,7 +185,8 @@ internal static partial class BodyEmitter
         if(!direct && AsyncAccessors.Member(target) is { } member && target is not MemberAccessExpression { IsConditional: true }
             && ConstructionLowering.AcceptsSetterState(member))
         {
-            var receiver = ConstructionLowering.TracksSetterReceiver(member) ? AccessorReceiverState(target, diagnostics) : null;
+            using var bound = BindReturnedOwner(target, diagnostics, out var returned);
+            var receiver = ConstructionLowering.TracksSetterReceiver(member) ? returned ?? AccessorReceiverState(target, diagnostics) : null;
             writer.Append($"{RenderSetterLocation(target, diagnostics)} = ");
             EmitStagedOwner(assignment.Value, target.Type, ConstructionLowering.SetterKey(member), receiver, writer, diagnostics);
             return true;
@@ -182,7 +199,8 @@ internal static partial class BodyEmitter
 
         var end = LifetimeLowering.Active.Replaces(assignment, out var owner) || target is BackingFieldReferenceExpression
             ? ConstructionRelease(assignment.Target.Type, owner is null ? null : LifetimeLowering.FlagOf(owner)) : "null";
-        EmitOwnerValue("AssignOwner", assignment.Value, assignment.Target.Type, $", ref {storage}, ref {flag}, {end}", writer, diagnostics, OwnerCall(assignment));
+        EmitOwnerValue("AssignOwner", assignment.Value, assignment.Target.Type, $", {end}", writer, diagnostics, OwnerCall(assignment),
+            leading: $"ref {storage}, ref {flag}, ");
         return true;
     }
 
@@ -194,7 +212,8 @@ internal static partial class BodyEmitter
         }
 
         var destination = OwnerCall(replace) ?? $"default({ConstructionLowering.Runtime()}.Call)";
-        EmitOwnerValue("ReplaceOwner", replace.Value, replace.Slot.Type, $", ref {storage}, ref {flag}, {destination}", writer, diagnostics);
+        EmitOwnerValue("ReplaceOwner", replace.Value, replace.Slot.Type, $", {destination}", writer, diagnostics,
+            leading: $"ref {storage}, ref {flag}, ");
         return true;
     }
 
@@ -209,19 +228,63 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static string? ProjectedOwnerLocation(Expression place, DiagnosticBag diagnostics)
+    private static (string Storage, string Flag)? ReturnedOwnerSlot(Expression place, DiagnosticBag diagnostics, bool readOnly = false)
     {
-        if(place is not MemberAccessExpression { Receiver: var owner } || ConstructionField(place) is not { Modifiers.IsReadonly: false } field
-            || !IsStructField(field) || !ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(owner.Type))
-            || ConstructionReferenceCall(owner) is not { Method.Modifiers.ReturnsReadonlyRef: false } call)
+        if(!ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(place.Type)))
         {
             return null;
         }
 
-        var ownerType = TypeNameEmitter.Emit(owner.Type);
-        return RenderConstructionReferenceResult(call, $"ProjectOwner<{ownerType}, {TypeNameEmitter.Emit(place.Type)}>", "ref ", diagnostics,
-            $", {ConstructionLowering.FieldKey(field)}, static (ref {ownerType} value) => ref value.{StoredField.Name(field)}");
+        if(ConstructionReferenceCall(place) is { } call)
+        {
+            var immutable = call.Method!.Modifiers.ReturnsReadonlyRef;
+            if(immutable && !readOnly)
+            {
+                return null;
+            }
+
+            var state = TemporaryName();
+            var storage = RenderConstructionReferenceResult(call, immutable ? "ReadonlyOwnerReference" : "OwnerReference",
+                immutable ? "in " : "ref ", diagnostics, state: state);
+            return (storage, $"{state}.ResultReference");
+        }
+
+        if(place is MemberAccessExpression { Receiver: var owner } && ConstructionField(place) is { } field
+            && (readOnly || !field.Modifiers.IsReadonly) && IsStructField(field)
+            && ReturnedOwnerSlot(owner, diagnostics, readOnly) is var (parent, flag))
+        {
+            return ($"{parent}.{StoredField.Name(field)}", ProjectOwnerState(flag, field));
+        }
+
+        return null;
     }
+
+    private static IDisposable? BindReturnedOwner(Expression target, DiagnosticBag diagnostics, out string? flag, string? getterKey = null)
+    {
+        flag = null;
+        if(target is not MemberAccessExpression { IsConditional: false, Receiver: var receiver }
+            || ReturnedOwnerSlot(receiver, diagnostics) is not var (storage, state))
+        {
+            return null;
+        }
+
+        if(getterKey is not null)
+        {
+            storage = $"{ConstructionLowering.Runtime()}.GetterReceiver(ref {storage}, ref {state}, {getterKey})";
+        }
+        else
+        {
+            flag = state;
+        }
+
+        return new BoundCallScope(new() { [receiver] = storage });
+    }
+
+    private static string ProjectOwnerState(string flag, Field field)
+    {
+        return $"{ConstructionLowering.Runtime()}.State.Field(ref {flag}, {ConstructionLowering.FieldKey(field)})";
+    }
+
     private static bool TryEmitOwnerDispatch(
         InvocationExpression invocation, IFunctionType function, CSharpWriter writer, DiagnosticBag diagnostics, bool returnsConstruction)
     {

@@ -228,7 +228,7 @@ public sealed class ReplacementStorageEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains("MistConstruction.ReadOwner(ǀgetter.Call,", writer.ToString());
-        Assert.Contains("MistConstruction.AssignOwner(ǀsetter.Passed(0), value,", writer.ToString());
+        Assert.Matches(@"MistConstruction\.AssignOwner\(ref .*?, ref .*?, ǀsetter\.Passed\(0\), value,", writer.ToString());
         Assert.DoesNotContain("(Probe.Container Value,", writer.ToString());
     }
 
@@ -253,6 +253,94 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains($"ReferenceArgument(ref __Slot_field, ref MistConstruction.State.Field(ref ǀaccessorReceiver, {key})", emitted);
         Assert.Equal($"if (state.Field({key})) {{ this.__Slot_field.Drop(); }}", cleanup);
         Assert.True(ConstructionLowering.TracksProjectedParameter(parameter));
+    }
+
+    [Fact]
+    public void AReturnedStackOwnerIsCopiedWithIndependentState()
+    {
+        var (owner, _, _) = StackOwner();
+        var local = f.Local("copy", owner);
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Declare(local, Returned(owner))));
+
+        Assert.Matches(@"copy = MistConstruction\.ReadOwner\(\w+, .*?Begin\(out var (\w+)\), ref [\w.]*Select\(\1\).*?, \1\.ResultReference\)", emitted);
+    }
+
+    [Fact]
+    public void AReturnedStackOwnersPropertyUsesTheSelectedReceiverStateOnce()
+    {
+        var (owner, counted, _) = StackOwner();
+        var property = new Property("Item", counted, default)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        owner.PropertiesList.Add(property);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Returned(owner), property.Name, counted, member: new PropertyResult(property, owner, []));
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = Store(target);
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Select\("));
+        Assert.Matches(@"Begin\(out var (\w+)\), ref [\w.]*Select\(\1\).*?StoreProperty\(.*?ref \1\.ResultReference,", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReturnedStackOwnerProjectsNestedStorageAndStateTogether(bool whole)
+    {
+        var (selected, child, field) = NestedSelection();
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = Store(whole ? selected : Slot(selected, field));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Select\("));
+        Assert.Contains(whole ? "AssignOwner(ref " : "Locate(ref ", emitted);
+        Assert.Matches($@"Begin\(out var (\w+)\), ref [\w.]*Select\(\1\)\)\.Child.*?State\.Field\(ref \1\.ResultReference, {Regex.Escape(ConstructionLowering.FieldKey(child))}\)", emitted);
+    }
+
+    [Fact]
+    public void ARefLocalSharesTheStateOfTheReturnedOwnersChild()
+    {
+        var (selected, child, _) = NestedSelection();
+        var alias = new LocalVariable("alias", child.Type) { IsRef = true };
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Declare(alias, selected)));
+
+        Assert.Matches($@"ReturnReference\((\w+), ref .*?\.Child, ref MistConstruction\.State\.Field\(ref \w+\.ResultReference, "
+            + $@"{Regex.Escape(ConstructionLowering.FieldKey(child))}\)\);\s*ref MistConstruction\.State \w+ = ref \1\.ResultReference;", emitted);
+    }
+
+    private (Expression Selected, Field Child, Field Payload) NestedSelection()
+    {
+        var (inner, _, field) = StackOwner();
+        var outer = f.RelevantStruct("Outer");
+        outer.Modifiers = outer.Modifiers with { IsRef = true };
+        var child = new Field("Child", inner, OwnershipKind.Unrestricted, default) { DeclaringType = outer };
+        outer.FieldsList.Add(child);
+        f.AddSourceTypes(outer);
+        return (Slot(Returned(outer), child), child, field);
+    }
+
+    private InvocationExpression Returned(StructType owner)
+    {
+        var select = new Method("Select", owner, [], new MemberModifiers { IsStatic = true, IsRef = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+        };
+        f.Sink.MethodsList.Add(select);
+        return f.Call(select);
+    }
+
+    private static string Store(Expression target)
+    {
+        var write = new AssignmentExpression(HandBuiltModel.Node(), target, LifetimeFragments.Fresh(target.Type), target.Type);
+        return LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Run(write)));
     }
 
     private (StructType Owner, StructType Counted, Field Field) StackOwner()

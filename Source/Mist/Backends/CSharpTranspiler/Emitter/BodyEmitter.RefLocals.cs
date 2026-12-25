@@ -30,7 +30,7 @@ internal static partial class BodyEmitter
         var name = LocalNames.Identifier(local);
         var flag = ConstructionLowering.FlagOf(local);
         var reference = flag is not null ? ConstructionReferenceCall(rebind.Source) : null;
-        var pairedLocation = flag is not null && reference is null ? ConstructedAliasLocation(rebind.Source, local.IsReadonly, diagnostics) : null;
+        var pairedLocation = flag is not null && reference is null ? AliasTransfer(rebind.Source, local.IsReadonly, diagnostics) : null;
         var result = reference is not null || pairedLocation is not null ? TemporaryName() : null;
         if(result is not null)
         {
@@ -44,7 +44,7 @@ internal static partial class BodyEmitter
         }
         else if(pairedLocation is not null)
         {
-            writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({result}, {pairedLocation})");
+            writer.Append(pairedLocation(result!));
         }
         else
         {

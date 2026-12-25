@@ -17,6 +17,12 @@ internal static class ReplacementLifetimes
         return LocalLifetimes.IsTracked(type) || LocalLifetimes.IsRelevant(type);
     }
 
+    public static bool IsStackOwner(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is StructType { IsRef: true, IsIntrinsic: false }
+            && LocalLifetimes.IsRelevant(type);
+    }
+
     public static bool Applies(AssignmentExpression assignment)
     {
         return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
@@ -24,7 +30,7 @@ internal static class ReplacementLifetimes
                 or MemberAccessExpression { Member: FieldResult }
                 || ConstructorStorage(assignment.Target) is not null
                 || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
-                    && UsesLocationConstruction(assignment.Target))
+                    && (UsesLocationConstruction(assignment.Target) || IsStackOwner(assignment.Target.Type)))
                 || IsConstructionArrayElement(assignment.Target))
             && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(assignment.Target));
     }

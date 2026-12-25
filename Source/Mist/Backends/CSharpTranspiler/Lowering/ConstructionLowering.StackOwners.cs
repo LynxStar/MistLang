@@ -1,11 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -21,8 +19,7 @@ internal static partial class ConstructionLowering
 
     public static bool IsStackOwner(IMistType type)
     {
-        return PurityJudge.DefinitionOf(type) is StructType { IsRef: true, IsIntrinsic: false }
-            && LocalLifetimes.IsRelevant(type);
+        return ReplacementLifetimes.IsStackOwner(type);
     }
 
     public static bool TracksStackOwner(IMistType type)
@@ -110,7 +107,7 @@ internal static partial class ConstructionLowering
             writer.WriteLine("if (source.ReturnConstructed) { end(value, source.ReturnConstructed); }");
         }
 
-        writer.WriteLine($"public static T AssignOwner<T>(Call source, T value, scoped ref T slot, scoped ref State constructed, EndOwner<T>? end) {stackOnly}");
+        writer.WriteLine($"public static T AssignOwner<T>(scoped ref T slot, scoped ref State constructed, Call source, T value, EndOwner<T>? end) {stackOnly}");
         using(writer.Block())
         {
             writer.WriteLine("try");
@@ -135,7 +132,7 @@ internal static partial class ConstructionLowering
             writer.WriteLine("return value;");
         }
 
-        writer.WriteLine($"public static T ReplaceOwner<T>(Call source, T value, scoped ref T slot, scoped ref State constructed, Call destination) {stackOnly}");
+        writer.WriteLine($"public static T ReplaceOwner<T>(scoped ref T slot, scoped ref State constructed, Call source, T value, Call destination) {stackOnly}");
         using(writer.Block())
         {
             writer.WriteLine("var old = slot;");
@@ -156,13 +153,15 @@ internal static partial class ConstructionLowering
             writer.WriteLine("State.Install(ref rightState, previous);");
         }
 
-        writer.WriteLine($"public static ref T ReferenceArgument<T>(Call source, ref T value, Call call, int index) {stackOnly} => ref ReferenceArgument(ref value, ref source.ResultReference, call, index);");
-        writer.WriteLine("public static Location<TField> ProjectOwner<T, TField>(Call source, ref T owner, string field, FieldRef<T, TField> get) where T : allows ref struct");
+        writer.WriteLine($"public static ref T GetterReceiver<T>(ref T value, scoped ref State state, string key) {stackOnly}");
         using(writer.Block())
         {
-            writer.WriteLine("return Locate(ref get(ref owner), ref State.Field(ref source.ResultReference, field));");
+            writer.WriteLine("_ = BeforeGetter(key, State.Share(ref state));");
+            writer.WriteLine("return ref value;");
         }
 
+        writer.WriteLine($"public static ref T OwnerReference<T>(Call source, ref T value) {stackOnly} => ref value;");
+        writer.WriteLine($"public static ref readonly T ReadonlyOwnerReference<T>(Call source, in T value) {stackOnly} => ref value;");
         writer.WriteBlankLine();
     }
 }

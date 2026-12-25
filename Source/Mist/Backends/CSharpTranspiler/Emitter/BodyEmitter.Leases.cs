@@ -304,7 +304,7 @@ internal static partial class BodyEmitter
             using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: keyword.Length > 0, readOnly: readonlyReference), writer, diagnostics);
             var returnedLocation = keyword.Length > 0 ? ConstructionReferenceCall(value) : null;
             var pairedLocation = returnedLocation is null && keyword.Length > 0
-                ? ConstructedAliasLocation(value, readonlyReference, diagnostics) : null;
+                ? AliasTransfer(value, readonlyReference, diagnostics) : null;
             if(returnedLocation is not null || pairedLocation is not null)
             {
                 returnedState = preparedState ?? TemporaryName();
@@ -331,7 +331,7 @@ internal static partial class BodyEmitter
                 }
                 else if(pairedLocation is not null)
                 {
-                    writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({returnedState}, {pairedLocation})");
+                    writer.Append(pairedLocation(returnedState!));
                 }
                 else if(location)
                 {

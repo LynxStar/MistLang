@@ -138,7 +138,7 @@ internal static class ConstructorInitializers
                 {
                     writer.WriteLine($"if (!{runtime}.TryEnterSetter({key}, out var ǀsetter)) {{ this.{payload} = value{(stackOwner ? "" : ".Item1")}; return; }}");
                     writer.WriteLine("var ǀreceiver = ǀsetter.Receiver;");
-                    writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ǀsetter.Passed(0), value, ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key}), {end});"
+                    writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key}), ǀsetter.Passed(0), value, {end});"
                         : $"{runtime}.Assign({runtime}.Locate(ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key})), value, {end});");
                 }
 

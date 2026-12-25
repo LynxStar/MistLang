@@ -404,7 +404,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
     type parameter. A bare `Item1` that finds no name in scope uses the same projection on `this` where an
     instance is available. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
-    emitted, because the closings that do hold it are valid programs.
+    emitted, because the closings that do hold it are valid programs. For `where Ts : default`, a take
+    leaves the default of the selected element. A generic copy stores one default factory per element, in pack order.
+    A copy specialized to concrete types already knows each default and needs no factory for the pack.
     Where more types follow a pack of unknown length, as in `Bag<Ts..., bool>`, no type is right for `Item1` in every
     closing: it is the pack's first element, or `bool` when the pack is empty. `Item1` keeps the spread `Ts...` as
     its type there, and reads and assignments carry the value between it and the first element of the same pack.

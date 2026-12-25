@@ -47,7 +47,8 @@ internal static partial class DefaultWitnesses
     {
         var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
-            .SelectMany<TypeParameter, TypeParameter>(parameter => parameter.IsPack && parameter.PackLength is { } length
+            .Where(parameter => !parameter.IsPack || !UnionSpecialization.Specializes(declaration))
+            .SelectMany<TypeParameter, TypeParameter>(parameter => parameter.IsPack && (parameter.PackLength ?? MonomorphReference.Width(parameter)) is { } length
                 ? Enumerable.Range(0, length).Select(parameter.ElementAt)
                 : new[] { parameter }));
     }
@@ -327,9 +328,8 @@ internal static partial class DefaultWitnesses
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
 
-        foreach(var parameter in parameters)
+        foreach(var (parameter, product) in Products(parameters, substitution))
         {
-            var product = substitution.Apply(parameter, interner: null);
             var argument = Argument(product, witnessReceiver);
             if(argument is null)
             {
@@ -348,6 +348,26 @@ internal static partial class DefaultWitnesses
         }
 
         return arguments;
+    }
+
+    private static IEnumerable<(TypeParameter Parameter, IMistType Product)> Products(
+        IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
+    {
+        foreach(var parameter in parameters)
+        {
+            var product = substitution.Apply(parameter, interner: null);
+            if(parameter.IsPack && MonomorphReference.Elements(TypeNameEmitter.Closed(product)) is { } elements)
+            {
+                foreach(var element in elements)
+                {
+                    yield return (parameter, element);
+                }
+            }
+            else
+            {
+                yield return (parameter, product);
+            }
+        }
     }
 
     /// <summary>

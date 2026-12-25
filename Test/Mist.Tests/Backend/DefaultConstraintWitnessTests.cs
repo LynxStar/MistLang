@@ -20,6 +20,27 @@ public sealed class DefaultConstraintWitnessTests
 
     private readonly GenericDefaultShapes shapes = new();
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EachElementSuppliesItsOwnDefaultForATake(int width)
+    {
+        var owner = shapes.Type("Bag");
+        var pack = Parameter(owner, "Ts", defaultConstrained: true);
+        pack.PackKind = TypePackKind.Unbracketed;
+        var model = new HandBuiltModel();
+        var elements = new IMistType[] { shapes.Integer, shapes.String, shapes.Integer }.Take(width).ToList();
+        var closing = Construct(owner, new LiftedType(model.Type("Type"), new TypePackValue(elements)));
+
+        var supplied = DefaultWitnesses.ConstructionDefaults(owner, closing);
+        using var specialization = Monomorph.For(owner.TypeParametersList, [width])!.Enter();
+
+        Assert.Equal(Enumerable.Range(0, width).Select(pack.ElementAt), DefaultWitnesses.Stored(owner));
+        Assert.Equal(new[] { "() => default(int)", "() => \"\"", "() => default(int)" }.Take(width), supplied);
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void WitnessParameters_KeepConstraintDeclarationOrder()

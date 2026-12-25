@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -12,25 +13,33 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
 {
     private static readonly ConditionalWeakTable<ReplaceExpression, LocalVariable> Yields = [];
 
-    public static void Judge(object root, AnalysisContext context)
+    public static void Judge(object root, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven)
     {
-        Judge(context.GraphOf(root), context, ImmutableHashSet<LocalVariable>.Empty);
+        Judge(context.GraphOf(root), context, proven, ImmutableHashSet<LocalVariable>.Empty);
     }
 
-    private static void Judge(FlowGraph graph, AnalysisContext context, ImmutableHashSet<LocalVariable> entry)
+    private static void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<LocalVariable> entry)
     {
+        var hoisted = graph.Nested.Where(pair => pair.Key is LocalFunctionStatement).ToDictionary(ReferenceEqualityComparer.Instance);
         FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, new ResultErrorFlow(), entry).Replay((state, step) =>
         {
-            if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity } && IsError(identity.Operand, state))
+            if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity }
+                && (proven.TryGetValue(identity, out var selected) ? selected == ResultCase.Failure : IsError(identity.Operand, state)))
             {
                 context.Report(ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity, identity.Node, [identity]);
             }
 
             if(step.Kind == FlowStepKind.Evaluate && graph.Nested.TryGetValue(step.Node, out var nested))
             {
-                Judge(nested, context, state);
+                _ = hoisted.Remove(step.Node);
+                Judge(nested, context, proven, state);
             }
         });
+
+        foreach(var unreached in hoisted.Values)
+        {
+            Judge(unreached, context, proven, ImmutableHashSet<LocalVariable>.Empty);
+        }
     }
 
     public ImmutableHashSet<LocalVariable> Join(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)

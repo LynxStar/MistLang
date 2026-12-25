@@ -27,6 +27,21 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
         return (definition is ClassType { ProjectionSource: { } source } ? source : definition).FullyQualifiedName == "Standard.Result<,>";
     }
 
+    public static bool IsTag(LookupResult? member)
+    {
+        return IsProperty(member, "IsSuccess");
+    }
+
+    public static bool IsPayload(LookupResult? member)
+    {
+        return IsProperty(member, "Value");
+    }
+
+    private static bool IsProperty(LookupResult? member, string name)
+    {
+        return member is PropertyResult { Property: { DeclaringType: { } declaring } property } && property.Name == name && IsResult(declaring);
+    }
+
     public static (ResultCase Case, IMistType Payload)? Projection(IMistType type)
     {
         return type switch

@@ -433,6 +433,7 @@ internal sealed partial class FactFlow(
             IndexValue = RangeBound.IsIndex(target) ? RangeKnowledge.Index(state, expression, lifted) : null,
             RefusedSlice = Refused(state, expression, lifted, reading),
             MemberResultSlots = SlotReads.MemberResultSlots(state, expression, target),
+            PayloadTag = term is null ? null : PayloadTag(state, expression),
             StampedRefinements = term is { Constant.IsZero: true, Variables: [var value] } && term.Multipliers[0].IsOne
                 && ReferenceEquals(Requirement.Unrefined(value.Type), Requirement.Unrefined(target))
                 ? state.Details.GetValueOrDefault(value)?.StampedRefinements ?? []
@@ -591,8 +592,19 @@ internal sealed partial class FactFlow(
             state = EndReached(state, written);
         }
 
+        if(exchange is ReplaceExpression replace)
+        {
+            state = state with { Bindings = state.Bindings.Set(replace, new Value(replace.Type, RefinementFindings.Display(replace), replace.Node)) };
+            state = RememberPayload(state, replace, PayloadTag(before, replace.Slot));
+        }
+
         foreach(var (target, value) in Exchanges.Stores(exchange))
         {
+            if(reading.Holder(ref state, target) is { } stored)
+            {
+                state = RememberPayload(state, stored, PayloadTag(before, value));
+            }
+
             state = StorePresence(state, BodyHolders.Named(target), value, before: before);
         }
 
@@ -655,9 +667,10 @@ internal sealed partial class FactFlow(
         {
             state = LearnPattern(state, new Subject(test.Scrutinee), test.Pattern, test.Node, holds);
         }
-        else if(condition is LocalReferenceExpression { Type.FullyQualifiedName: "Standard.Boolean" } boolean)
+        else if(condition is LocalReferenceExpression { Type.FullyQualifiedName: "Standard.Boolean" }
+            || (condition is MemberAccessExpression tag && ResultTypes.IsTag(tag.Member)))
         {
-            var term = reading.Read(ref state, boolean);
+            var term = reading.Read(ref state, condition);
             state = state with { Bag = state.Bag.Add(new Fact(term.Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
         }
 

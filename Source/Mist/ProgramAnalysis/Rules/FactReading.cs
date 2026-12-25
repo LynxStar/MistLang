@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -172,7 +173,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         {
             MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
                 || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
-                || (access.Member is { } member && StableMembers.IsStable(member)),
+                || ResultTypes.IsTag(access.Member) || (access.Member is { } member && StableMembers.IsStable(member)),
             PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
             _ => true,
         };

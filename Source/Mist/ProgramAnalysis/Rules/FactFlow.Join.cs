@@ -324,6 +324,7 @@ internal sealed partial class FactFlow
             NeedsSlotFactsOnRead = left.NeedsSlotFactsOnRead || right.NeedsSlotFactsOnRead,
             Matches = left.Matches.Intersect(right.Matches),
             MemberResultSlots = left.MemberResultSlots.Union(right.MemberResultSlots),
+            PayloadTag = Equals(left.PayloadTag, right.PayloadTag) ? left.PayloadTag : null,
             StampedRefinements = left.StampedRefinements.Intersect(right.StampedRefinements),
         };
     }

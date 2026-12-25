@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -27,11 +28,13 @@ internal sealed class ResultAnalyzer : IProgramAnalyzer
             }
         }
 
+        var lifted = new LiftedReturns(context.GraphOf);
+        var effects = new FieldEffects();
         foreach(var root in context.Bodies)
         {
             if(BodyWalker.DescendantsAndSelf(root.Root).OfType<ResultIdentityExpression>().Any())
             {
-                ResultErrorFlow.Judge(root.Root, context);
+                ResultErrorFlow.Judge(root.Root, context, ResultTagFlow.Proven(root.Root, context.GraphOf(root), lifted, effects));
             }
         }
     }

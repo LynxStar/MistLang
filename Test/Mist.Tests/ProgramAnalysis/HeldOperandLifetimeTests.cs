@@ -110,6 +110,29 @@ public sealed class HeldOperandLifetimeTests
     }
 
     [Theory]
+    [InlineData("wrapped", true)]
+    [InlineData("wrapped", false)]
+    [InlineData("wrappedSelection", true)]
+    [InlineData("wrappedSelection", false)]
+    [InlineData("selectedWrapper", true)]
+    [InlineData("selectedWrapper", false)]
+    [InlineData("nestedWrapper", true)]
+    public void AFreshLinearPayloadOfAnOwnedResultIsHeldOnlyAcrossALaterExit(string made, bool propagates)
+    {
+        var shapes = new ResultModel();
+        var fresh = f.New(1);
+        var later = Later(shapes, propagates);
+        var argument = Argument(made, fresh, shapes);
+        var take = new Method("TakeResult", f.Void, [Owned("r", argument.Type), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(f.Call(take, argument, later))));
+
+        Assert.Equal(propagates, plan.HoldsOperand(fresh));
+        Assert.Equal(propagates ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+        Assert.Empty(plan.MarksAfter(fresh));
+    }
+
+    [Theory]
     [InlineData("argument", true)]
     [InlineData("argument", false)]
     [InlineData("entry", true)]

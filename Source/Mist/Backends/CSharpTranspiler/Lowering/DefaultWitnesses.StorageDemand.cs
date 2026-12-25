@@ -38,7 +38,7 @@ internal static partial class DefaultWitnesses
                 changed |= demands.Count != count;
             }
 
-            return demand.Parameters.DistinctBy(DefaultConstraintWitness.Name).ToList();
+            return demand.Parameters.SelectMany(parameter => Elements(parameter, root)).DistinctBy(DefaultConstraintWitness.Name).ToList();
         }
 
         private Demand Get(ConcreteType declaration)
@@ -116,6 +116,16 @@ internal static partial class DefaultWitnesses
             if(type is TypeParameter parameter)
             {
                 return [parameter];
+            }
+
+            if(type is SpreadType spread)
+            {
+                return DefaultInputs(spread.Operand);
+            }
+
+            if(type is LiftedType { Value: TypePackValue closed })
+            {
+                return closed.Elements.SelectMany(DefaultInputs);
             }
 
             if((type as ITupleType ?? Defaultability.NewtypeShape(type)) is { } tuple)

@@ -50,6 +50,8 @@ public sealed class PackElementDefaultEmissionTests
             public TBoth[1] Own;
         }
 
+        public struct Bag<params TArgs> { public TArgs... Item; public int Extra = 7; }
+        public struct Wider<params TArgs> { public Bag<TArgs..., string> Inner; }
         public struct Flat : Pair<int, string> { public int Extra; }
         public class Derived : Crate<bool, string> { public int Extra; }
 
@@ -70,6 +72,8 @@ public sealed class PackElementDefaultEmissionTests
 
     private const string Closings = """
         var pair = default(Pair<int, string>);
+        var bag = default(Bag<Widget, int>);
+        var wider = default(Wider<int, bool>);
         var keeper = default(Holder<Widget, string>);
         var blocked = default(Blocked<string, int>);
         var values = default(Values<int, bool>);
@@ -99,6 +103,9 @@ public sealed class PackElementDefaultEmissionTests
     [InlineData("Holder", "this.Own = __default_T2();")]
     [InlineData("Values", $"protected Values_2({Marker} marker, System.Func<T1> __default_T1)")]
     [InlineData("Values", "this.Maybe = null;")]
+    [InlineData("Bag", "this.Item = (__default_T1(), __default_T2());")]
+    [InlineData("Bag", "public static Bag_2<T1, T2> __CreateDefault(System.Func<T1> __default_T1, System.Func<T2> __default_T2)")]
+    [InlineData("Wider", "this.Inner = Probe.Bag_3<T1, T2, string>.__CreateDefault(__default_T1, __default_T2, () => \"\");")]
     public void StorageTypedByAPackElement_IsZeroedThroughAWitnessOfThatElement(string typeName, string line)
     {
         Assert.Contains(line, Lines(Emit(typeName, [2])));
@@ -115,6 +122,7 @@ public sealed class PackElementDefaultEmissionTests
 
     [Theory]
     [InlineData("Probe.Pair_2<int, string> pair = Probe.Pair_2<int, string>.__CreateDefault(() => default(int), () => \"\");")]
+    [InlineData("Probe.Bag_2<Probe.Widget, int> bag = Probe.Bag_2<Probe.Widget, int>.__CreateDefault(() => Probe.Widget.__CreateDefault(), () => default(int));")]
     [InlineData("Probe.Holder_2<Probe.Widget, string> keeper = Probe.Holder_2<Probe.Widget, string>.__CreateDefault(() => Probe.Widget.__CreateDefault(), () => \"\");")]
     [InlineData("Probe.Blocked_2<string, int> blocked = Probe.Blocked_2<string, int>.__CreateDefault(() => \"\");")]
     [InlineData("Probe.Values_2<int, bool> values = Probe.Values_2<int, bool>.__CreateDefault(() => default(int));")]

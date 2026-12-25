@@ -208,8 +208,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     declarations enclosing it. Numeric casts in generic bodies are judged at each reached callable or type
     closing; an open parameter is never measured as a zero-width field to decide a cast.
 22. **The language layout is unbounded; contiguous C# storage is not.** Lengths and offsets remain arbitrary
-    integers in the layout model. The C# backend reports `MIST0732` at a length or region when its byte count
-    exceeds `Int32.MaxValue`, before emitting it. `StructLayoutAttribute.Size` is an `int`; C# rejects
+    integers in the layout model. The emitter reports `MIST0733` at a length or region when its byte count
+    exceeds `Int32.MaxValue`, before writing it. `StructLayoutAttribute.Size` is an `int`; C# rejects
     `Size = 3000000000` with CS0266, and dividing such a value between fields does not make a loadable CLR
     value type. A .NET 10 probe with two 1,500,000,000-byte fields throws `TypeLoadException` (0x80131522).
     This is a target representation refusal, not a limit imposed on the language's layout arithmetic.
@@ -220,7 +220,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     The CLR also refuses arrays of very large structs independently of their loadable value layout:
     `new Big[1]` for an explicit-size 300,000,002-byte C# struct throws `TypeLoadException` ("base value
     type is too large"). The same type can be held by reference in a byte buffer and its fields read
-    and written. Mist retains that target limitation rather than substituting a different array layout.
+    and written. Mist retains that target limitation rather than substituting a different array layout, and
+    the emitter reports it as choice 39 describes.
 
 23. **Inherited storage follows its effective receiver.** The storage of an inherited field or automatic
     property is packed when any struct between its declaration and the receiver packs it. Validation uses the substituted type
@@ -338,9 +339,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 39. **The wide enum tables obey the CLR's array element limit.** A .NET 10 Reflection.Emit probe
     permits arrays of explicit-size structs at 65,535 bytes and throws `TypeLoadException` at
     65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
-    so this backend refuses larger declarations with `MIST0732` at the member, skip or length.
-    The ambient provider supplies the number and its reason with the enum, as it does for native enums.
-    The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
+    so the emitter refuses larger declarations with `MIST0733` at the member or length. `StorageLimits` holds
+    every such number, and no earlier stage knows one: Stage 5 refuses only a skip or a shift past
+    134,217,728 flags, the most the compiler itself counts, since each member's value is a number that long.
+    The same check refuses the other places .NET 10 stops with `TypeLoadException`: an array of a value above
+    65,535 bytes, a `new` of a .NET collection that keeps its values in an array (`List`, `Queue`, `Stack`,
+    `HashSet`, `Dictionary`, `SortedList`), and a class whose fields pass 134,217,720 bytes. It follows type parameters to what the program closes them with. A size is a
+    lower bound without C#'s padding, so a value within a few bytes of a limit can still fail when the program
+    runs. The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
     avoiding a full byte initializer for every single flag.
 40. **Representable enums expose the native enum base members.** Ambient lookup supplies `System.Enum`
     as a base only when the backend can emit that enum natively. Imported enums retain their native
@@ -427,14 +433,19 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are
     judged for each closing (Requirements 3.4 and 4.7). A packed pack is one component, the tuple, so its elements
     lie next to each other with no unused bits, and an element is written by writing the tuple back.
-    An ordinary struct that stores a pack has no default (`MIST0181`), because its default would be written once for
-    every length. An array of one starts from zero.
+    An ordinary type that stores a pack has a default when every element of its closing has one. C# writes one copy
+    of the type for each length, and each copy's default takes one `Func<T>` for each element, as a type that
+    stores `Ts[0]` takes one for that element. So `new Bag<Mode, int>()`, a field of it and every element of an
+    array of it start alike.
 52. **Packed storage starts with the values its fields' types declare.** With `struct Pd { int N = 3; }`, a packed
     field of type `Pd`, `(Pd, int)`, or `T` closed with `Pd` starts with `N` at 3, in `new()`, in `default` and in every
     element of an array. All other bits start at 0, which every enum and range reads as its default
     (Requirement 3.5). `DeclaredStart` looks for such a value in everything the field holds. Without one the field
-    needs no default of its own, so `packed struct Pb<params Ts> { Bag<Ts...> B; }` can be made with `new()` although
-    `Bag` stores a pack. With one it does: `new Pb<Pd, int>()` is `MIST0180`, as an ordinary struct is.
+    needs no default of its own, so a packed struct over an enum with no `default` member can be made with `new()`.
+    An ordinary struct that declares a constructor has no default either. In `new S[2]`, in a `stackalloc` and in a
+    static that nothing assigns, each of its fields starts at the default the field's type declares, so an enum field
+    never starts at a member the program did not choose. An initializer such as `int N = 3` belongs to the
+    constructor, so it does not apply there.
 
 ## Packed Struct and Group Layout
 

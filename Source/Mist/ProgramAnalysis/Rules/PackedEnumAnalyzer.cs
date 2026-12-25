@@ -1,6 +1,7 @@
 using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -28,7 +29,7 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
 
             if(type.FlagLimitError is { } beyond)
             {
-                report(beyond, type.FlagLimit.Reason);
+                report(beyond, $"The compiler counts at most {PackedEnumBinder.MostFlags} flags in a packed enum");
                 continue;
             }
 
@@ -84,11 +85,6 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
         if(type.HasFlagBacking && packing.Length is not null)
         {
             return "Write a backing type or a length, rather than both";
-        }
-
-        if(packing.Length is { } reserved && reserved * 8 > type.FlagLimit.Bits)
-        {
-            return type.FlagLimit.Reason;
         }
 
         if(packing.Length is { } length)

@@ -8,6 +8,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class PackedEnumBinder
 {
+    internal const int MostFlags = 1 << 27;
+
     public static void Bind(EnumType type, BuilderContext context)
     {
         var allocation = Allocate(type, null);
@@ -81,7 +83,6 @@ internal static class PackedEnumBinder
         SyntaxNode? limitError = null;
         var earlier = new Dictionary<string, PackedFlagFormula>(StringComparer.Ordinal);
         var written = new List<PackedFlagFormula>();
-        var limit = type.FlagLimit.Bits;
         var next = 0;
         var reached = BigInteger.Zero;
         var skipped = BigInteger.Zero;
@@ -91,10 +92,10 @@ internal static class PackedEnumBinder
             if(node.Name.Lexeme == "_")
             {
                 var count = node.Count is null ? BigInteger.One : PackedRegionBuilder.Count(node.Count) ?? 0;
-                if(count + next > limit)
+                if(count + next > MostFlags)
                 {
                     limitError ??= node;
-                    next = limit;
+                    next = MostFlags;
                     continue;
                 }
 
@@ -107,14 +108,14 @@ internal static class PackedEnumBinder
                 continue;
             }
 
-            if(node.Value is null && node.IsDefault is null && next >= limit)
+            if(node.Value is null && node.IsDefault is null && next >= MostFlags)
             {
                 limitError ??= node;
                 continue;
             }
 
             var formula = node.Value is { } value
-                ? PackedEnumConstants.Read(value, type.PackedSource?.DeclarationNode?.Name.Lexeme ?? type.Name, earlier, limit)
+                ? PackedEnumConstants.Read(value, type.PackedSource?.DeclarationNode?.Name.Lexeme ?? type.Name, earlier, MostFlags)
                 : PackedFlagFormula.Number(node.IsDefault is not null ? BigInteger.Zero : BigInteger.One << next);
             if(formula is null)
             {

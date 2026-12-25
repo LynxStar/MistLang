@@ -28,19 +28,20 @@ public sealed class PackedDefaultabilityTests
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData(3L, false)]
-    public void AHeldPackNeedsNoWrittenDefaultUnlessAnElementDeclaresAStart(long? start, bool expected)
+    [InlineData("plain", 3L, true, true)]
+    [InlineData("constructed", null, false, true)]
+    [InlineData("constructed", 3L, false, false)]
+    public void AHeldPackNeedsNoDefaultOfItsOwnUnlessAnElementDeclaresAStart(string shape, long? start, bool alone, bool packed)
     {
         var bag = shapes.Type("Bag", isStruct: true);
         var pack = Parameter(bag, "Ts");
         pack.PackKind = TypePackKind.Unbracketed;
         _ = Slot(bag, "Item", new TupleType([new SpreadType(pack)]));
 
-        var closed = Construct(bag, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([Held("plain", start), number])));
+        var closed = Construct(bag, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([Held(shape, start), number])));
 
-        Assert.False(Defaultability.HasDefault(closed));
-        Assert.Equal(expected, Defaultability.HasDefault(Packed(closed)));
+        Assert.Equal(alone, Defaultability.HasDefault(closed));
+        Assert.Equal(packed, Defaultability.HasDefault(Packed(closed)));
     }
 
     [Theory]

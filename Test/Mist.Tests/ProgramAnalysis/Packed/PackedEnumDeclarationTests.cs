@@ -100,14 +100,11 @@ public sealed class PackedEnumDeclarationTests
     }
 
     [Theory]
-    [InlineData(100, null)]
-    [InlineData(101, "the target's reason")]
-    public void ALengthIsJudgedByTheLimitTheTargetSupplied(int bytes, string? reason)
+    [InlineData(65536)]
+    [InlineData(int.MaxValue)]
+    public void NoLengthIsTooLongForTheLanguage(int bytes)
     {
-        var type = Flags(1, bytes);
-        type.FlagLimit = new FlagLimit(800, "the target's reason");
-
-        Assert.Equal(reason, PackedEnumAnalyzer.DeclarationError(type));
+        Assert.Null(PackedEnumAnalyzer.DeclarationError(Flags(1, bytes)));
     }
 
     [Fact]

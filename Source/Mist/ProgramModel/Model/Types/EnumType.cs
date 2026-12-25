@@ -37,8 +37,6 @@ internal sealed class EnumType(
 
     internal Storm.Runtime.SyntaxNode? FlagAllocationError { get; set; }
 
-    internal FlagLimit FlagLimit { get; set; } = FlagLimit.Compiler;
-
     internal PackedRegion? Packing { get; set; }
 
     internal BigInteger FlagWidth { get; set; }

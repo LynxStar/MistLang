@@ -1,0 +1,47 @@
+=== ProofArithmetic Sample ===
+proven int: 20 / 4 = 5
+guarded int: 20 / d = 4
+uncertain Result -> 4
+divide by zero -> Attempted to divide by zero.
+compose (a/d)*3 -> 12
+compose carries error -> Attempted to divide by zero.
+propagated (a/d*factor)! + 1 -> 13
+propagated through zero -> Attempted to divide by zero.
+mutated divisor -> Attempted to divide by zero.
+loop 2 -> 10
+loop 1 -> 20
+loop 0 -> -1
+checked min % -1 -> 0
+guarded min % -1 -> 0
+ref call divisor -> Attempted to divide by zero.
+ref alias divisor -> Attempted to divide by zero.
+inferred ref alias divisor -> Attempted to divide by zero.
+byte wrap divisor -> Attempted to divide by zero.
+short min / -1 -> Arithmetic operation resulted in an overflow.
+sbyte min / -1 -> Arithmetic operation resulted in an overflow.
+int / -1 -> -20
+short / -1 -> ok
+sbyte / -1 -> ok
+short min % -1 -> 0
+numeric clone / -1 -> -20
+narrow clone min / -1 -> Arithmetic operation resulted in an overflow.
+long composition -> 15
+decimal composition -> ok
+decimal constant -> 2
+decimal small remainder -> 0.0
+right operand evaluated
+mixed errors -> left wins
+custom error -> custom retained
+error union -> union retained
+right operand evaluated
+generic mixed errors -> domain left wins
+decimal product -> ok
+decimal / 0 -> Attempted to divide by zero.
+wrapped integer guard -> Arithmetic operation resulted in an overflow.
+wrapped decimal guard -> True
+upper ulong constant -> 0
+upper ulong local -> 0
+upper ulong folded -> 0
+user Result operator -> 7
+user mirrored operator -> 7
+user receives failure -> 3

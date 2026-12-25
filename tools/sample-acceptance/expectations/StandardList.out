@@ -1,0 +1,155 @@
+=== Standard List ===
+stored in System.Collections.Generic.List`1, same True, other True
+clr list True, clr sum 4
+after the clr shortened it 1
+ a
+ b
+derived 1 5
+from the end 8 7
+ 0: 7
+ 1: 10
+async
+  drop lin 101
+ count 1
+  drop lin 102
+lin
+ count 4
+  drop lin 1
+ clear
+  drop lin 3
+  drop lin 2
+  drop lin 4
+ end
+  drop lin 5
+aff
+ clear
+ end
+rel
+ contains
+ True 0 4
+ remove
+  drop rel 21
+ True
+ removeat
+  drop rel 23
+ set
+  drop rel 21
+ get
+ got 24
+  drop rel 24
+ find
+ found 2
+  drop rel 24
+  drop rel 22
+ foreach
+ item 24
+ item 22
+ each
+ each 24
+ each 22
+ array
+ array 2
+  drop rel 24
+  drop rel 22
+ addrange
+ 4
+ clear
+  drop rel 24
+  drop rel 22
+  drop rel 24
+  drop rel 22
+ end
+  drop rel 25
+  drop rel 21
+  drop rel 25
+plain
+ owned
+ end
+struct
+  drop lins 43
+  drop lins 41
+  drop lins 42
+ end
+  drop lins 44
+loans
+ 1
+ 1
+ end
+  drop lins 52
+  drop lin 51
+empty
+ 0
+nested
+  drop lin 71
+  drop lin 72
+ end
+  drop lin 73
+replaced
+ end
+  drop lin 81
+  drop lin 82
+grown
+ 9
+  drop lin 900
+  drop lin 901
+  drop lin 902
+  drop lin 903
+  drop lin 904
+  drop lin 905
+  drop lin 906
+  drop lin 907
+  drop lin 908
+open lin
+  drop lin 60
+ clear
+  drop lin 62
+  drop lin 61
+ 0
+open struct
+  drop lins 63
+ clear
+  drop lins 65
+  drop lins 64
+ 0
+  drop lin 91
+outside ArgumentOutOfRangeException
+  drop lin 93
+  drop lin 92
+insert ArgumentOutOfRangeException
+moved
+ took 1
+  drop lin 95
+optional
+  drop lin 96
+  drop lin 97
+ end
+field
+  drop lin 98
+  drop lin 99
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True
+derived cleanup
+  drop rel 110
+  drop rel 111
+  drop rel 112
+  drop rel 113
+  drop lin 115
+  drop faulty 2
+  drop faulty 3
+ derived end True
+  drop rel 114
+  drop leaf

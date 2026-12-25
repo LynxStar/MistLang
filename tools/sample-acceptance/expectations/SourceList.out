@@ -1,0 +1,52 @@
+=== Source List ===
+local 4 7
+captured 6
+guarded 7 7
+cleared 0
+grown 5 [1][2][15][10][17] picks 1
+inserted [5][9][1][4]
+sorted [9][5][4][1] 2 False
+removed True False
+outside ArgumentOutOfRangeException ArgumentOutOfRangeException left=0
+each 4
+each 1
+each 4
+each 1
+sum 10 of 4, 2 above one
+current 0 True 7 True 0
+visiting 1
+visiting 2
+enumeration InvalidOperationException
+sort after clear 0
+failed comparison InvalidOperationException
+optional 2 True False 0 1
+enumerated optional void True
+enumerated optional void False
+shared 2 True
+sized 3 6
+owned 2
+owned 3
+owned read 2 of 2, copied 2
+drop page 1
+pages 2
+drop page 2
+drop page 3
+loans 1
+returned 5
+drop page 5
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 4
+  drop faulty 3
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True

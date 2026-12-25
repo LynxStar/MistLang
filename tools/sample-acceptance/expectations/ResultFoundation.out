@@ -1,0 +1,143 @@
+=== Result Foundation ===
+success=43
+error=failed
+success=42
+evaluated=1,after=1
+error=failed
+evaluated=2,after=1
+plain void
+success length=4
+error length=4
+success length=7
+error length=7
+optional=-1
+optional=7
+void=Void
+error=void error
+completed
+success=11
+error=completion error
+void overlap success
+void overlap failure
+success=42
+error=failed
+error=outer
+shared=9
+shared error
+Ada
+absent
+person error
+identity=-1,3
+success=42
+direct=42
+failed
+success=44
+success=45
+error=failed
+error=failed
+success=46
+error=failed
+inner
+error=failed
+outer
+mapped error=failed
+union error=failed
+drop=6
+projected=6
+drop=7
+projected named=7
+stored moved=8
+drop=8
+stored moved out
+stored held=True
+drop=9
+stored unconverted=10
+drop=10
+stored done
+after propagation
+drop=1
+success=42
+drop=1
+error=failed
+payload=2
+drop=2
+success=2
+inspected=3
+drop=3
+fresh=5
+drop=5
+snapshot=4
+drop=4
+optional payload absent
+optional payload=8
+optional error=missing
+union payload bool=True
+union payload int=3
+union error=bad
+whole success=True
+mixed payload=9
+mixed whole success=False
+reads=2
+drop=6
+redeemed=6
+not redeemed, success=False
+kept success=True
+drop=9
+fresh redeemed=9
+fresh lent=10
+drop=10
+fresh missed
+overlap payload=-1 success=True
+overlap payload=5 success=False
+outcome whole success=True
+outcome error=late
+alias whole success=True
+verdict whole success=True
+verdict error=lost
+qualified whole success=True
+drop=8
+sharing
+share computed
+drop=20
+value=6
+sharing
+drop=20
+error=Attempted to divide by zero.
+sharing
+drop=20
+clr=FormatException
+outside
+operand=left
+operand=right
+operand=scale
+value=9
+operand=left
+operand=right
+operand=scale
+error=Attempted to divide by zero.
+operand=left
+operand=right
+error=Attempted to divide by zero.
+value=8
+value=0
+error=unknown person
+drop=31
+value=31
+drop=32
+error=Attempted to divide by zero.
+clr=FormatException
+drop=40
+clr=TaskCanceledException
+save=-1
+save=-2
+save=-4
+save=-5
+save=-6
+save=7
+replaced=True,stored=False
+drop=30
+discarded token released
+task still owed
+finished=at scope exit
+finished=at await
+outcome discarded

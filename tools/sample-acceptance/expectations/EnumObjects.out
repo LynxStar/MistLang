@@ -1,0 +1,20 @@
+=== EnumObjects Sample ===
+json {"Mode":2,"Heading":{"Value":"N"},"Door":1}
+json True True True
+json True
+json [Void]
+json [Active]
+again {"Value":1} Low
+again {"Value":1} Low
+again {"Value":2} High
+again {"Value":{"X":1}} Left
+again {"Value":{"X":1}} Left
+exchange Idle Paused
+exchange Paused Paused
+exchange [Void] Active Active
+exchange South North
+exchange Idle Paused
+object True False False
+object True False False
+object paused
+overload object object object

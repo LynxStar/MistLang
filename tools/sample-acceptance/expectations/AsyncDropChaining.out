@@ -25,4 +25,19 @@
   DropChainBox dropped, inner handle captured
   ResourceHandle(captured).Drop() called
   explicit capture completed
+--- 8. Chain that ends only where a Drop returns nothing ---
+  Countdown created
+  Countdown(11).Drop() called
+  Countdown(10).Drop() called
+  Countdown(9).Drop() called
+  Countdown(8).Drop() called
+  Countdown(7).Drop() called
+  Countdown(6).Drop() called
+  Countdown(5).Drop() called
+  Countdown(4).Drop() called
+  Countdown(3).Drop() called
+  Countdown(2).Drop() called
+  Countdown(1).Drop() called
+  Countdown(0).Drop() called
+  long chain completed
 === AsyncDropChaining Done ===

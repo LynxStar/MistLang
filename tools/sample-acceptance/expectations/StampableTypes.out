@@ -11,4 +11,10 @@ unusedArgument.Item=61
 nonStampable.Item=filled
 computedLengths=2,3
 sizeCalls=2
+enum.Items=Idle,Paused
+range.Items=0,7
+newtype.Items=0,80
+struct.Items=Idle,0,0
+generic.Items=Idle,0,0
+genericStack.Enum=Active
 === Stampable Types Done ===

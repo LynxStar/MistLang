@@ -40,6 +40,11 @@ internal static partial class BodyEmitter
             return null;
         }
 
+        if(ProjectedOwnerLocation(place, diagnostics) is { } projected)
+        {
+            return projected;
+        }
+
         if(ConstructionReferenceCall(place) is { Method.Modifiers.ReturnsReadonlyRef: false } call)
         {
             return RenderConstructionReferenceResult(call, "ResultLocation", "ref ", diagnostics);
@@ -101,6 +106,11 @@ internal static partial class BodyEmitter
     private static string? ConstructedAliasLocation(Expression value, bool readOnly, DiagnosticBag diagnostics)
     {
         var source = LocationOperand(value);
+        if(ConstructionLowering.IsStackOwner(source.Type))
+        {
+            return null;
+        }
+
         if(readOnly)
         {
             using var throughBase = LocatingThroughBase(source);
@@ -189,6 +199,11 @@ internal static partial class BodyEmitter
         }
 
         var runtime = ConstructionLowering.Runtime();
+        if(ConstructionLowering.IsStackOwner(source.Type) && ConstructionReferenceCall(source) is { } owner)
+        {
+            return RenderConstructionReferenceResult(owner, "ReferenceArgument", "ref ", diagnostics, $", {caller}, {index}");
+        }
+
         if(stateInCall && UsesStackConstructionState(source))
         {
             var storage = RenderLocation(source, diagnostics);
@@ -227,13 +242,18 @@ internal static partial class BodyEmitter
             }
         }
 
-        return ConstructedReadonlyLocation(source, diagnostics) is { } location
+        return !ConstructionLowering.IsStackOwner(source.Type) && ConstructedReadonlyLocation(source, diagnostics) is { } location
             ? $"{runtime}.ReadonlyReferenceArgument({location}, {caller}, {index})"
             : null;
     }
 
     private static string? ConstructedReadonlyLocation(Expression source, DiagnosticBag diagnostics)
     {
+        if(ConstructionLowering.IsStackOwner(source.Type))
+        {
+            return null;
+        }
+
         var runtime = ConstructionLowering.Runtime();
         if(ConstructionReferenceCall(source) is { } call)
         {

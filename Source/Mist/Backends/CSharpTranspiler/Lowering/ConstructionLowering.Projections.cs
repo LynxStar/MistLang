@@ -23,12 +23,12 @@ internal static partial class ConstructionLowering
 
     public static bool TracksProjectedParameter(Parameter parameter)
     {
-        return projectedParameters?.Contains(parameter) == true;
+        return projectedParameters?.Contains(parameter) == true || (parameter.Modifier.IsRef && TracksStackOwner(parameter.Type));
     }
 
     public static bool TracksProjectedLocal(LocalVariable local)
     {
-        return projectedLocals?.Contains(local) == true;
+        return projectedLocals?.Contains(local) == true || (local.IsRef && TracksStackOwner(TypeNameEmitter.Closed(local.Type)));
     }
 
     private static void DiscoverProjections(ProgramModel.Model.ProgramModel model)

@@ -19,6 +19,12 @@ internal static partial class BodyEmitter
         var expression = EndedValues.Owed(discarded);
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         var ended = TemporaryName();
+        if(ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(expression.Type)))
+        {
+            EmitOwnerValue("ReleaseOwner", expression, expression.Type, $", {ConstructionRelease(expression.Type)}", writer, diagnostics, marked: true);
+            return true;
+        }
+
         if(ConstructionLowering.Tracks(TypeNameEmitter.Closed(expression.Type)))
         {
             writer.Append($"{ConstructionLowering.Runtime()}.Release(");

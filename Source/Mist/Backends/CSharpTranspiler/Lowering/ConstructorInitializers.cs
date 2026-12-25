@@ -30,7 +30,7 @@ internal static class ConstructorInitializers
             var value = $"__initialized{index}";
             var valueType = TypeNameEmitter.Emit(BodyEmitter.InitializedSlot(entry) ?? entry.Value.Type);
             var init = ReadonlySetters.InitializedBy(allocation, entry);
-            if(init is null && TrackedSetter(entry) is not null)
+            if(init is null && TrackedSetter(entry) is not null && !StoresOwner(entry))
             {
                 valueType = $"({valueType}, {ConstructionLowering.Runtime()}.State)";
             }
@@ -69,9 +69,15 @@ internal static class ConstructorInitializers
         {
             { Member: FieldResult { Field: var field }, TargetType: { } type } => TrackedSetter(field, type),
             { Member: PropertyResult { Property: { Setter.IsAuto: true } property } }
-                when ConstructionLowering.TracksPropertyStorage(property) => ConstructionLowering.PropertyStore(property),
+                when ConstructionLowering.TracksPropertyStorage(property)
+                => StoresOwner(entry) ? IdentifierSpelling.Of(property.Name) : ConstructionLowering.PropertyStore(property),
             _ => null,
         };
+    }
+
+    public static bool StoresOwner(ObjectInitializerAssignment entry)
+    {
+        return entry.TargetType is { } type && ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(type));
     }
 
     public static Property? ComputedSetter(ObjectInitializerAssignment entry)
@@ -120,7 +126,8 @@ internal static class ConstructorInitializers
         var runtime = ConstructionLowering.Runtime();
         var state = ConstructionLowering.FieldName(field);
         var end = DropInsertion.ReleasesInstalled(type) ? BodyEmitter.ConstructionRelease(type) : "null";
-        writer.WriteLine($"{access}({TypeNameEmitter.Emit(type)}, {runtime}.State) {setter}");
+        var stackOwner = ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(type));
+        writer.WriteLine(stackOwner ? $"{access}{TypeNameEmitter.Emit(type)} {setter}" : $"{access}({TypeNameEmitter.Emit(type)}, {runtime}.State) {setter}");
         using(writer.Block())
         {
             if(field.DeclaringType is StructType)
@@ -129,9 +136,10 @@ internal static class ConstructorInitializers
                 writer.WriteLine("set");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"if (!{runtime}.TryEnterSetter({key}, out var ǀsetter)) {{ this.{payload} = value.Item1; return; }}");
+                    writer.WriteLine($"if (!{runtime}.TryEnterSetter({key}, out var ǀsetter)) {{ this.{payload} = value{(stackOwner ? "" : ".Item1")}; return; }}");
                     writer.WriteLine("var ǀreceiver = ǀsetter.Receiver;");
-                    writer.WriteLine($"{runtime}.Assign({runtime}.Locate(ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key})), value, {end});");
+                    writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ǀsetter.Passed(0), value, ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key}), {end});"
+                        : $"{runtime}.Assign({runtime}.Locate(ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key})), value, {end});");
                 }
 
                 return;

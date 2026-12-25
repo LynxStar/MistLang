@@ -255,7 +255,12 @@ internal static partial class BodyEmitter
     {
         WithInlineArgumentClones(() =>
         {
-            if(ConstructorInitializers.ComputedSetter(entry) is { } setter)
+            if(ConstructorInitializers.StoresOwner(entry) && (ConstructorInitializers.ComputedSetter(entry) is { } authored
+                ? ConstructionLowering.SetterKey(authored) : ConstructorInitializers.ReceiverKey(entry)) is { } ownerKey)
+            {
+                EmitStagedOwner(entry.Value, entry.TargetType!, ownerKey, construction is null ? null : $"{construction}.ResultReference", writer, diagnostics);
+            }
+            else if(ConstructorInitializers.ComputedSetter(entry) is { } setter)
             {
                 EmitInitializerSetterValue(entry, setter, writer, diagnostics, construction);
             }

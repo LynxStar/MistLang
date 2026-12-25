@@ -163,6 +163,76 @@ public sealed class ReplacementStorageEmissionTests
     }
 
     [Fact]
+    public void AWritableRefParameterStoresThroughTheCallersStackOwnerState()
+    {
+        var (owner, counted, field) = StackOwner();
+        var parameter = new Parameter("holder", owner, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var slot = Slot(LifetimeFragments.Ref(new LocalVariable("holder", owner) { Parameter = parameter }), field);
+        var change = new Method("Change", f.Void, [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(new AssignmentExpression(HandBuiltModel.Node(), slot, LifetimeFragments.Fresh(counted), counted))),
+        };
+        f.Sink.MethodsList.Add(change);
+        var local = f.Local("held", owner);
+        using var construction = ConstructionLowering.Enter();
+
+        var callee = EmitMethod(change);
+        var caller = LifetimeFragments.Emitted(HandBuiltModel.Block(
+            LifetimeFragments.Declare(local, LifetimeFragments.Fresh(owner)), LifetimeFragments.Run(f.Call(change, LifetimeFragments.Ref(local)))));
+
+        Assert.Matches($@"var (\w+) = ǀconstructionCall\.RefArgument\(0\);[\s\S]*State\.Field\(ref \1, {Regex.Escape(ConstructionLowering.FieldKey(field))}\)", callee);
+        Assert.Matches(@"var (\w+) = \w+\.ReturnConstructed;[\s\S]*ReferenceArgument\(ref held, ref \1, \w+, 0\)", caller);
+    }
+
+    [Fact]
+    public void AFactoryReturnsTheStateOfTheStackOwnerItConstructs()
+    {
+        var (owner, counted, field) = StackOwner();
+        var make = new Method("Make", owner, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(LifetimeFragments.Return(LifetimeFragments.Fresh(owner))),
+        };
+        f.Sink.MethodsList.Add(make);
+        var local = f.Local("made", owner);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), Slot(LifetimeFragments.Ref(local), field), LifetimeFragments.Fresh(counted), counted);
+        using var construction = ConstructionLowering.Enter();
+
+        var factory = EmitMethod(make);
+        var caller = LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Declare(local, f.Call(make)), LifetimeFragments.Run(store)));
+
+        Assert.Matches(@"ReturnOwner\(MistConstruction\.Begin\(out var (\w+)\), new Probe\.Container\(\1\), ǀconstructionCall\)", factory);
+        Assert.Matches(@"made = [\w.]*Make\((\w+)\);\s*var (\w+) = \1\.ReturnConstructed;[\s\S]*Locate\(ref made\.Slot, ref MistConstruction\.State\.Field\(ref \2,", caller);
+    }
+
+    [Fact]
+    public void AStackOwnersAutoPropertyOfAnotherStackOwnerKeepsTheValueOutOfATuple()
+    {
+        var (inner, _, _) = StackOwner();
+        var outer = f.RelevantStruct("Outer");
+        outer.Modifiers = outer.Modifiers with { IsRef = true };
+        f.AddSourceTypes(outer);
+        var property = new Property("Held", inner, default)
+        {
+            DeclaringType = outer,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        outer.PropertiesList.Add(property);
+        using var construction = ConstructionLowering.Enter();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("MistConstruction.ReadOwner(ǀgetter.Call,", writer.ToString());
+        Assert.Contains("MistConstruction.AssignOwner(ǀsetter.Passed(0), value,", writer.ToString());
+        Assert.DoesNotContain("(Probe.Container Value,", writer.ToString());
+    }
+
+    [Fact]
     public void ARefArgumentSharesTheAutoGettersBackingSlotState()
     {
         var owner = f.RelevantStruct("Container");
@@ -183,6 +253,31 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains($"ReferenceArgument(ref __Slot_field, ref MistConstruction.State.Field(ref ǀaccessorReceiver, {key})", emitted);
         Assert.Equal($"if (state.Field({key})) {{ this.__Slot_field.Drop(); }}", cleanup);
         Assert.True(ConstructionLowering.TracksProjectedParameter(parameter));
+    }
+
+    private (StructType Owner, StructType Counted, Field Field) StackOwner()
+    {
+        var owner = f.RelevantStruct("Container");
+        owner.Modifiers = owner.Modifiers with { IsRef = true };
+        var counted = f.RelevantStruct("Counted");
+        var field = new Field("Slot", counted, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        f.AddSourceTypes(owner, counted, f.Sink);
+        return (owner, counted, field);
+    }
+
+    private static MemberAccessExpression Slot(Expression holder, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), holder, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
+    }
+
+    private static string EmitMethod(Method method)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        MethodEmitter.Emit(method, false, writer, diagnostics, method.DeclaringType!);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private string EmitSetter(ConcreteType owner, IMistType type, bool computedGetter = false, Method? byRef = null)

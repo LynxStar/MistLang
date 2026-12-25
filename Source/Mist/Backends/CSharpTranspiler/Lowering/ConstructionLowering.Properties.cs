@@ -31,7 +31,7 @@ internal static partial class ConstructionLowering
     public static bool TracksGetter(object member)
     {
         return Getter(member) is { } getter
-            && (Carries(TypeNameEmitter.Closed(AccessorType(member))) || projectedReturns?.Contains(member) == true)
+            && (Carries(TypeNameEmitter.Closed(AccessorType(member))) || TracksStackOwner(TypeNameEmitter.Closed(AccessorType(member))) || projectedReturns?.Contains(member) == true)
             && (!AccessorEmitter.IsBodiless(getter) || (member is Property stored && TracksPropertyStorage(stored))
                 || (GetterModifiers(member).IsRef && UsesBoxedAccessorReceiver(member)));
     }
@@ -59,7 +59,7 @@ internal static partial class ConstructionLowering
         }
             && (property.Modifiers.IsStatic || property.DeclaringType is ClassType
                 || (property.DeclaringType is StructType structure && TracksOwner(structure)))
-            && ((property.HasBackingStorage && Carries(TypeNameEmitter.Closed(property.Type)))
+            && ((property.HasBackingStorage && BodyEmitter.ReturnsConstruction(property.Type))
                 || ((property.Getter is { IsAuto: true } || property.Setter is { IsAuto: true })
                     && property is { Modifiers.IsStatic: false, DeclaringType: StructType owner } && TracksOwner(owner)));
     }
@@ -86,7 +86,7 @@ internal static partial class ConstructionLowering
             _ => null,
         };
         return setter is { IsAuto: false, ValueParameter: { } value }
-            && (Carries(value.Type) || TracksSetterReceiver(member)) ? setter : null;
+            && (Carries(value.Type) || TracksStackOwner(value.Type) || TracksSetterReceiver(member)) ? setter : null;
     }
 
     public static bool TracksSetterReceiver(object? member)

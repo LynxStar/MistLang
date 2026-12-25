@@ -125,6 +125,12 @@ internal static partial class BodyEmitter
     internal static void EmitConstructedStore(
         Expression value, IMistType type, string flag, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(type)))
+        {
+            EmitOwnerValue("StoreOwner", value, type, $", out {flag}", writer, diagnostics);
+            return;
+        }
+
         writer.Append($"{ConstructionLowering.Runtime()}.Store(");
         EmitConstructionValue(value, type, writer, diagnostics);
         writer.Append($", out {flag})");
@@ -467,7 +473,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        if(TryEmitUntrackedPropertyStore(assignment, writer, diagnostics))
+        if(TryEmitOwnerAssignment(assignment, writer, diagnostics) || TryEmitUntrackedPropertyStore(assignment, writer, diagnostics))
         {
             return true;
         }
@@ -601,7 +607,7 @@ internal static partial class BodyEmitter
             LocalReferenceExpression local => ConstructionLowering.FlagOf(local.Local) is not null,
             FieldReferenceExpression reference => IsStructField(reference.Field) && constructionReceiver is not null,
             MemberAccessExpression { Receiver: var receiver } when ConstructionField(target) is { } field && IsStructField(field)
-                => (receiver is ThisExpression ? constructionReceiver is not null : ConstructionLowering.Carries(TypeNameEmitter.Closed(receiver.Type)))
+                => (receiver is ThisExpression ? constructionReceiver is not null : ConstructionLowering.TracksOwner(TypeNameEmitter.Closed(receiver.Type)) || ConstructionLowering.Carries(TypeNameEmitter.Closed(receiver.Type)))
                     || MayWriteConstructedContents(receiver),
             InvocationExpression => ConstructionReferenceCall(target) is { Method.Modifiers.ReturnsReadonlyRef: false },
             _ when AsyncAccessors.Member(target) is { } member

@@ -200,7 +200,7 @@ internal static partial class ConstructionLowering
             Modifiers: { IsStatic: false, IsIntrinsic: false },
             DeclaringType: StructType { IsIntrinsic: false, Assembly.HasMistSource: true } owner,
         }
-            && TracksOwner(owner) && Carries(type);
+            && TracksOwner(owner) && (Carries(type) || TracksStackOwner(type));
     }
 
     public static string? InstanceInitializerState(InstanceStorage slot)
@@ -280,18 +280,18 @@ internal static partial class ConstructionLowering
 
     public static bool TracksParameters(Method method)
     {
-        return method.ParametersList.Any(parameter => TracksParameter(parameter) || TracksProjectedParameter(parameter));
+        return method.ParametersList.Any(HoldsState);
     }
 
     public static bool TracksReturn(Method method)
     {
         var type = AsyncPromotion.EmitsAsync(method) ? TaskResult.Of(method.ReturnType) ?? method.ReturnType : method.ReturnType;
-        return !method.Modifiers.IsRef && Carries(type);
+        return !method.Modifiers.IsRef && (Carries(type) || TracksStackOwner(type));
     }
 
     public static bool TracksRefReturn(Method method)
     {
-        return method.Modifiers.IsRef && (Carries(method.ReturnType) || projectedReturns?.Contains(method) == true)
+        return method.Modifiers.IsRef && (Carries(method.ReturnType) || TracksStackOwner(method.ReturnType) || projectedReturns?.Contains(method) == true)
             && !GenericReadonlyLoan.ReturnsLoan(method);
     }
 
@@ -410,7 +410,7 @@ internal static partial class ConstructionLowering
         for(var index = 0; index < constructor.ParametersList.Count; index++)
         {
             var parameter = constructor.ParametersList[index];
-            if(TracksParameter(parameter) || TracksProjectedParameter(parameter))
+            if(HoldsState(parameter))
             {
                 locals[parameter] = $"{call}.Fallback({index})";
             }
@@ -433,7 +433,7 @@ internal static partial class ConstructionLowering
         {
             var parameter = method.ParametersList[index];
             var projected = TracksProjectedParameter(parameter);
-            if(!TracksParameter(parameter) && !projected)
+            if(!HoldsState(parameter))
             {
                 continue;
             }
@@ -445,7 +445,7 @@ internal static partial class ConstructionLowering
             (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
             if(fromCaller is null)
             {
-                var state = projected ? $"ProjectedArgument({index})" : inCall ? $"RefArgument({index})" : HeldArgument(parameter, index);
+                var state = projected && !IsStackOwner(parameter.Type) ? $"ProjectedArgument({index})" : projected || inCall ? $"RefArgument({index})" : HeldArgument(parameter, index);
                 writer.WriteLine($"var {flag} = {call}.{state};");
             }
         }
@@ -493,6 +493,7 @@ internal static partial class ConstructionLowering
         using(writer.Block())
         {
             EmitStorageState(writer);
+            EmitStackOwners(writer);
             EmitPropertyState(writer);
             EmitOpenStorageRelease(writer);
             writer.WriteLine("public static (T Value, State Constructed) Read<T>(T value, State constructed) => (value, constructed.Copy());");
@@ -562,6 +563,7 @@ internal static partial class ConstructionLowering
                 writer.WriteLine("public State HasArgument(int index) => state is null ? (State)true : state.ArgumentState(index);");
                 writer.WriteLine("public State HasArgument(int index, object? value) => state is null ? (State)(caller is not Caller.Clr || TakesFromClr(value)) : state.ArgumentState(index);");
                 writer.WriteLine("public State ProjectedArgument(int index) => state is null ? default : state.Fallback(index);");
+                writer.WriteLine("public Call Passed(int index) { var call = Create(); call.Returned(HasArgument(index)); return call; }");
                 writer.WriteLine("public State RefArgument(int index) => state is null ? (State)true : state.Fallback(index);");
                 writer.WriteLine("public T Argument<T>(int index, (T Value, State Constructed) value) => state!.Argument(index, value);");
                 writer.WriteLine("public void Link(int index, ref State value) => state!.Link(index, ref value);");

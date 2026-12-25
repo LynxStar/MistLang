@@ -327,6 +327,7 @@ internal static partial class LifetimeLowering
         if(declaration.Initializer is null && !LocalNames.HasCell(local) && !BodyEmitter.HasSuspendedStorage(local) && CapturedReceivers.Box(local) is null)
         {
             _ = ConstructionLowering.Declare(local, writer);
+            ConstructionLowering.DeclareOwner(local, writer);
             BodyEmitter.EvaluateAhead(declaration.Captures, writer, diagnostics);
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(local.Type)} {LocalNames.Of(local)} = default!;");
         }

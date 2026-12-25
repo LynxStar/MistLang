@@ -106,7 +106,11 @@ internal static partial class BodyEmitter
                     ? HandingNominally(argument, collected is var (at, _) && index >= at ? ParamsCollection.ElementOf(taking.Type) : taking.Type, initializes, isBoundLate) : null;
             bound = bound is not null && DynamicOperands.NamesArgument(argument, receiver) ? TypeNameEmitter.EmitNamed(argument.Type) : bound;
             writer.Append(bound is null ? "" : $"({bound})(");
-            if(construction is not null && parameter is { Modifier.IsRef: false }
+            if(construction is not null && parameter is not null && ConstructionLowering.TracksOwnerArgument(parameter))
+            {
+                EmitOwnerValue("ArgumentOwner", argument, closedTarget ?? parameter.Type, $", {construction}, {i}", writer, diagnostics);
+            }
+            else if(construction is not null && parameter is { Modifier.IsRef: false }
                 && (ConstructionLowering.Carries(parameter.Type) || ConstructionLowering.StatesAlias(argument)))
             {
                 writer.Append($"{construction}.Argument({i}, ");

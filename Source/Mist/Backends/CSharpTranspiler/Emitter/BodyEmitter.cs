@@ -1009,7 +1009,7 @@ internal static partial class BodyEmitter
         }
 
         using var patterns = LocalNames.EnterPatterns();
-        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
+        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics) || EmitOwnerRead(expression, writer, diagnostics))
         {
             return;
         }
@@ -2103,6 +2103,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        referenceConstruction ??= invocation.Method is { } made && TracksConstructionCall(invocation, made) ? OwnerCall(invocation) : null;
         var tracksTask = invocation.Method is { } producer && TracksConstructionCall(invocation, producer)
             && AsyncPromotion.EmitsAsync(producer) && ConstructionLowering.TracksReturn(producer);
         var capturesResult = returnsConstruction || tracksTask;
@@ -2112,7 +2113,7 @@ internal static partial class BodyEmitter
             ? BindConstructionReceiver(invocation, diagnostics, out receiverConstruction) : null;
         var construction = referenceConstruction ?? (invocation.Method is { } called && TracksConstructionCall(invocation, called)
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
-                || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
+                || called.ParametersList.Any(parameter => ConstructionLowering.TracksProjectedParameter(parameter) || ConstructionLowering.TracksOwnerArgument(parameter))
                 || (ConstructionLowering.TracksParameters(called)
                 && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
             ? TemporaryName() : null);
@@ -3206,6 +3207,7 @@ internal static partial class BodyEmitter
         bool initialize = true, string? constructionAccessor = null)
     {
         using var recording = MadeClosings.Recording(newExpression, writer);
+        existingConstruction ??= OwnerCall(newExpression);
 
         if(AsyncConstruction.Applies(newExpression.Constructor))
         {

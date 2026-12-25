@@ -15,8 +15,8 @@ public enum Kind : byte
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Header
 {
-    [InlineArray(2)]
-    private struct ǀPackedBuffer0 { private byte value; }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Size = 2, Pack = 1)]
+    private struct ǀPackedBuffer0 { public byte First; }
     private ǀPackedBuffer0 ǀPackedBits0;
     private static readonly Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Shape ǀPackedShape0_0 = new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Shape("integer", 4, false, "0", new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Part[] {  }, new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant[] {  }, new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Range[] { new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Range("0", "15") }, packedValue => (((int)packedValue) is >= 0 and < 16), typeof(int));
     private static readonly Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Shape ǀPackedShape0_1 = new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Shape("enum", 3, false, "0", new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Part[] {  }, new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant[] { new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant("Data", "0"), new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant("Ack", "1"), new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant("Nack", "2"), new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant("Ping", "3"), new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Variant("Pong", "4") }, new Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Range[] {  });
@@ -30,18 +30,18 @@ public struct Header
     public override readonly int GetHashCode() => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Hash(this, ǀPackedShape);
     public int Version
     {
-        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<int>(in ǀPackedBits0[0], 2, 0, ǀPackedShape0_0);
-        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0[0]), 2, 0, ǀPackedShape0_0, value);
+        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<int>(in ǀPackedBits0.First, 2, 0, ǀPackedShape0_0);
+        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0.First), 2, 0, ǀPackedShape0_0, value);
     }
     public PackedHeader.Kind Kind
     {
-        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<PackedHeader.Kind>(in ǀPackedBits0[0], 2, 5, ǀPackedShape0_1);
-        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0[0]), 2, 5, ǀPackedShape0_1, value);
+        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<PackedHeader.Kind>(in ǀPackedBits0.First, 2, 5, ǀPackedShape0_1);
+        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0.First), 2, 5, ǀPackedShape0_1, value);
     }
     public byte Length
     {
-        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<byte>(in ǀPackedBits0[0], 2, 8, ǀPackedShape0_2);
-        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0[0]), 2, 8, ǀPackedShape0_2, value);
+        readonly get => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Read<byte>(in ǀPackedBits0.First, 2, 8, ǀPackedShape0_2);
+        set => Mist.Backends.CSharpTranspiler.Runtime.MistPacked.Write(ref Unsafe.AsRef(in ǀPackedBits0.First), 2, 8, ǀPackedShape0_2, value);
     }
 
     private Header(int p0, PackedHeader.Kind p1, byte p2, Mist.Emission.CSharp.__StructInit marker)

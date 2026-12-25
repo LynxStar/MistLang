@@ -204,11 +204,9 @@ internal static class MistPacked
         return value;
     }
 
-    internal static TValue Update<T, TValue>(ref T owner, string[] path, Func<TValue, (TValue Result, TValue Value)> update)
+    internal static TValue Get<T, TValue>(ref T owner, string[] path)
     {
-        var changed = update((TValue)GetPath(owner!, path));
-        owner = (T)PutPath(owner!, path, 0, changed.Value!);
-        return changed.Result;
+        return (TValue)GetPath(owner!, path);
     }
 
     internal static ulong Number<T>(T value, Shape shape)

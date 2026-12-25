@@ -199,6 +199,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 20. **A narrower number can supply a wider protocol field.** The conversion into a packed struct accepts
     every whole number type. Its own bit pattern is zero-extended to the packed length, including a signed
     source's existing sign bit. Converting out still requires a number at least as wide as that length.
+    A refinement of a number counts with the bits of the number it narrows, so `(S)n` reads all of `n`.
+    Converting out to a refinement is accepted only when it holds every number of that length. Otherwise the
+    program casts to the plain number and narrows it with a pattern, as `MIST0730` says at the cast.
 21. **Generic layout includes enclosing parameters.** A nested packed type also specializes the generic
     declarations enclosing it. Numeric casts in generic bodies are judged at each reached callable or type
     closing; an open parameter is never measured as a zero-width field to decide a cast.
@@ -243,7 +246,9 @@ so zero-filled storage reads the declared default. Numeric protocol conversions 
 A composite read builds an ordinary value from its components. Nested field paths that can name their types at internal accessibility have internal generated accessors into the same buffer, so native C# assignment and
 compound assignment retain their evaluation order, including an awaited right operand. Accessor
 calls that require an ordinary copy use a captured storage location and write copies back along
-the component path. Reflection
+the component path. A compound assignment there selects its receiver once, reads the component, computes the new value in the
+enclosing body and then writes it into the region as it is at that moment. So the right operand may await, and
+a neighbour that changes meanwhile keeps its new value. Reflection
 provides access to private imported fields as well as emitted component accessors; this is a
 correctness implementation and does not yet cache reflection lookups. A path stops at a computed property: its result is an ordinary
 value, and a class returned there retains its own writable locations. Storage metadata also supplies the

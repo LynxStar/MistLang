@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -196,9 +197,11 @@ internal sealed partial class LifetimeFragments
 
     public static InvocationExpression DropOf(Expression held)
     {
-        var definition = (MemberType)(held.Type is ConstructedType constructed ? constructed.Definition : held.Type);
+        var optional = held.Type as UnionType;
+        var present = optional?.Constituents.Single(member => !OptionalUnion.IsVoid(member)) ?? held.Type;
+        var definition = (MemberType)(present is ConstructedType constructed ? constructed.Definition : present);
         var drop = definition.MethodsList.Single(method => method.Name == "Drop");
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), held, "Drop", drop.ReturnType);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), held, "Drop", drop.ReturnType, isConditional: optional is not null);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], drop.ReturnType, drop, []);
     }
 

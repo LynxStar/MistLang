@@ -367,6 +367,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
         // A local function may take the receiver of the member around it, whose release then reads the same flag.
         var inner = owners.Receiver is { } receiver ? Nothing.SetItem(receiver, Holding.Owned) : Nothing;
+        foreach(var slot in entry.Keys.Where(owner => owner is Field or Property && owners.IsAliasable(owner)))
+        {
+            var handed = entry[slot];
+            solution.Replay((state, _) => handed |= state.GetValueOrDefault(slot));
+            inner = inner.SetItem(slot, handed);
+        }
+
         foreach(var nested in graph.Nested.Values)
         {
             _ = Settle(nested, plan, inner);
@@ -647,7 +654,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         foreach(var (operands, index) in RelevantHandoffs.Of(node))
         {
-            if(owners.AliasableAt(operands[index]) is { } handed && state.ContainsKey(handed))
+            if(owners.AliasableAt(operands[index]) is { } handed && state.ContainsKey(handed)
+                && !(handed is Field or Property && RelevantHandoffs.PassesArgument(node, operands)))
             {
                 var settled = Settled(operands, index);
                 yield return new(handed, false, operands[settled],
@@ -660,7 +668,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
             CompoundAssignmentExpression compound => compound.Target,
             ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
-            ReplaceExpression { IsTake: false } replace when owners.AliasableAt(replace.Slot) is Field => replace.Slot,
+            ReplaceExpression { IsTake: false } replace when owners.AliasableAt(replace.Slot) is Field or Property => replace.Slot,
             _ => null,
         };
         if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)

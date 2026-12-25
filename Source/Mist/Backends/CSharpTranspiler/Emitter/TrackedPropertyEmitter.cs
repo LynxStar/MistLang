@@ -10,7 +10,7 @@ internal static class TrackedPropertyEmitter
     public static void EmitState(Property property, bool isStatic, CSharpWriter writer, string? initializer = null)
     {
         var runtime = ConstructionLowering.Runtime();
-        writer.WriteLine($"private {(isStatic ? "static " : "")}{runtime}.State {ConstructionLowering.PropertyState(property)}{initializer};");
+        writer.WriteLine($"{BackingStorage.Accessibility(property)} {(isStatic ? "static " : "")}{runtime}.State {ConstructionLowering.PropertyState(property)}{initializer};");
     }
 
     public static void EmitGetter(string header, Property property, string storage, CSharpWriter writer)

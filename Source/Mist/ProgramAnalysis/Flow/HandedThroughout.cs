@@ -38,11 +38,14 @@ internal static class HandedThroughout
         var endsOnEveryPath = LocalLifetimes.IsTracked(property.Type) || TaskResult.Awaits(property.Type)
             || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
 
+        var lendsArguments = property.Getter is null or { IsAuto: true }
+            && (LocalLifetimes.IsRelevant(property.Type) || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Relevant);
+
         return ReadsStorage(property.Getter, onEveryPath: endsOnEveryPath) && (endsOnEveryPath ? Holds(body, moves) : body.Statements.Any(moves));
 
         bool moves(Statement statement)
         {
-            return Unnested(statement).Any(node => PurityJudge.Moves(node, named));
+            return Unnested(statement).Any(node => (node is ReturnStatement || !lendsArguments) && PurityJudge.Moves(node, named));
         }
 
         bool named(Expression candidate)

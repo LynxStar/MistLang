@@ -15,7 +15,7 @@ internal static partial class BodyEmitter
     private static bool TracksDelegate(IFunctionType function)
     {
         return ConstructionLowering.Carries(TaskResult.Of(function.ReturnType) ?? function.ReturnType)
-            || function.ParameterTypes.Any(ConstructionLowering.Carries);
+            || function.ParameterTypes.Any(ConstructionLowering.CarriesArgument);
     }
 
     private static bool RememberConstructionGroup(FunctionReferenceExpression group, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -133,7 +133,7 @@ internal static partial class BodyEmitter
                 }
 
                 var parameter = function.ParameterTypes[index];
-                if(ConstructionLowering.Carries(parameter))
+                if(ConstructionLowering.Carries(parameter) || ConstructionLowering.StatesAlias(invocation.Arguments[index]))
                 {
                     writer.Append($"{call}.Argument({index}, ");
                     EmitConstructionValue(invocation.Arguments[index], parameter, writer, diagnostics);

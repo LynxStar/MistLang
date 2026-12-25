@@ -40,7 +40,7 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(rebind.Source, target.Type, rebind.Target) with { RequiresIdentity = true };
                 break;
 
-            case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:
+            case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotReplaceable(replace.Slot) is null:
                 yield return ValueTarget.Of(replace.Value, BorrowedElements.ReplacementType(replace.Slot, replace.Value), replace.Slot);
                 break;
 

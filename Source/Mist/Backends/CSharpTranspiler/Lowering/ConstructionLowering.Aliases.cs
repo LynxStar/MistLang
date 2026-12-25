@@ -1,0 +1,228 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// A plain read of a relevant reference slot passed by value is an alias, which gives the receiving parameter nothing to
+/// release (drop-semantics Requirement 6.5). The callee cannot tell it from a value handed over, so the call states it as
+/// the argument's construction state. Only parameters of a type some call passes such a read to take that state.
+/// </summary>
+internal static partial class ConstructionLowering
+{
+    [ThreadStatic]
+    private static HashSet<object>? aliasedTypes;
+
+    [ThreadStatic]
+    private static HashSet<object>? lentTypes;
+
+    [ThreadStatic]
+    private static HashSet<Expression>? aliasReads;
+
+    [ThreadStatic]
+    private static HashSet<Expression>? aliasArguments;
+
+    public static bool CarriesArgument(IMistType type)
+    {
+        return Carries(type) || PassesAliases(type);
+    }
+
+    private static bool TracksParameter(Parameter parameter)
+    {
+        return Carries(parameter.Type) || (PassesAliases(parameter.Type) && (!parameter.Modifier.IsRef || AliasKeys(parameter.Type).Any(lentTypes!.Contains)));
+    }
+
+    public static bool PassesAliases(IMistType type)
+    {
+        return aliasedTypes is { Count: > 0 } && HoldsReference(type) && AliasKeys(type).Any(aliasedTypes.Contains);
+    }
+
+    public static bool CarriesValue(Expression value)
+    {
+        return Carries(TypeNameEmitter.Closed(value.Type)) || StatesAlias(value);
+    }
+
+    public static bool MayHoldAlias(Expression target)
+    {
+        return target is LocalReferenceExpression { Local.Parameter: { } parameter } && !Carries(parameter.Type) && TracksParameter(parameter);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="argument"/>, or a selection inside it, may pass an alias, so its state is not simply true.
+    /// </summary>
+    public static bool StatesAlias(Expression argument)
+    {
+        return aliasArguments?.Contains(argument) == true;
+    }
+
+    public static bool IsAliasRead(Expression value)
+    {
+        return aliasReads?.Contains(value) == true;
+    }
+
+    private static void ResetAliases()
+    {
+        aliasedTypes = null;
+        lentTypes = null;
+        aliasReads = null;
+        aliasArguments = null;
+    }
+
+    private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
+    {
+        var views = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var passed = new List<(Expression Argument, IMistType Declared, IMistType Closed)>();
+        var lent = new List<Parameter>();
+        foreach(var node in SourceBodies.Of(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)))
+        {
+            Viewed(node, views);
+            passed.AddRange(PassedByValue(node));
+            lent.AddRange(LentParameters(node));
+        }
+
+        foreach(var chained in SourceTypes.Of(model).OfType<ProgramModel.Model.Types.ConcreteType>().SelectMany(type => type.ConstructorsList).Select(ChainCalls.Of).OfType<NewExpression>())
+        {
+            passed.AddRange(PassedByValue(chained));
+        }
+
+        aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        aliasReads = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        int previous;
+        do
+        {
+            previous = aliasArguments.Count;
+            foreach(var (argument, declared, closed) in passed)
+            {
+                if(!StatesAlias(argument) && RecordAlias(argument, views))
+                {
+                    aliasedTypes.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
+                }
+            }
+        }
+        while(aliasArguments.Count != previous);
+
+        lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
+    }
+
+    private static bool RecordAlias(Expression argument, HashSet<LocalVariable> views)
+    {
+        var bare = Operands.Unwrapped(argument);
+        var found = bare switch
+        {
+            SwitchExpression choice => choice.Arms.Aggregate(false, (any, arm) => RecordAlias(arm.Result, views) || any),
+            CoalesceExpression coalesce => RecordAlias(coalesce.Left, views) | RecordAlias(coalesce.Right, views),
+            LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } => PassesAliases(parameter.Type),
+            ReplaceExpression { Slot: LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } } => PassesAliases(parameter.Type),
+            LocalReferenceExpression { Local: var local } => views.Contains(local) && aliasReads!.Add(bare),
+            _ => ReadsSlot(bare) && aliasReads!.Add(bare),
+        };
+        if(found)
+        {
+            _ = aliasArguments!.Add(argument);
+            _ = aliasArguments.Add(bare);
+        }
+
+        return found;
+    }
+
+    private static bool ReadsSlot(Expression value)
+    {
+        return HoldsReference(value.Type) && value switch
+        {
+            FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => true,
+            PropertyReferenceExpression { Property: var property } => IsAutomatic(property),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => IsAutomatic(property),
+            _ => false,
+        };
+    }
+
+    private static bool IsAutomatic(Property property)
+    {
+        return property is { Getter.IsAuto: true, Modifiers.IsRef: false, DeclaringType: ProgramModel.Model.Types.ConcreteType };
+    }
+
+    private static bool HoldsReference(IMistType type)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        return LocalLifetimes.IsRelevant(closed)
+            && (UnionMembers.Of(closed) ?? [closed]).All(member => OptionalUnion.IsVoid(member) || TypeNameEmitter.IsReferenceKind(member));
+    }
+
+    private static IEnumerable<object> AliasKeys(IMistType type)
+    {
+        return (UnionMembers.Of(type) ?? [type]).Where(member => !OptionalUnion.IsVoid(member))
+            .Select(member => (object?)PurityJudge.DefinitionOf(member) ?? OwnedTypes.Unwrapped(member));
+    }
+
+    private static void Viewed(object node, HashSet<LocalVariable> views)
+    {
+        switch(node)
+        {
+            case IsPatternExpression test when ReadsSlot(Operands.Unwrapped(test.Scrutinee)):
+                View(test.Pattern, views);
+                break;
+
+            case SwitchExpression choice when ReadsSlot(Operands.Unwrapped(choice.Scrutinee)):
+                foreach(var arm in choice.Arms)
+                {
+                    View(arm.Pattern, views);
+                }
+
+                break;
+        }
+    }
+
+    private static void View(Pattern pattern, HashSet<LocalVariable> views)
+    {
+        if(pattern.Binding is { } binding)
+        {
+            _ = views.Add(binding);
+        }
+
+        if(pattern is ConjunctionPattern conjunction)
+        {
+            foreach(var operand in conjunction.Operands)
+            {
+                View(operand, views);
+            }
+        }
+    }
+
+    private static IEnumerable<Parameter> LentParameters(object node)
+    {
+        return node is InvocationExpression { Parameters: { } parameters } call
+            ? call.Arguments.Take(parameters.Count).Where((_, i) => parameters[i].Modifier.IsRef)
+                .Select(Operands.Unwrapped).OfType<LocalReferenceExpression>().Select(local => local.Local.Parameter).OfType<Parameter>().Where(parameter => !parameter.Modifier.IsRef)
+            : [];
+    }
+
+    private static IEnumerable<(Expression Argument, IMistType Declared, IMistType Closed)> PassedByValue(object node)
+    {
+        var (arguments, parameters, closed) = node switch
+        {
+            InvocationExpression { Method: { } method } call => (call.Arguments, AsyncPromotion.Declaration(method).ParametersList, call.ParameterTypes),
+            InvocationExpression { Receiver.Type: IFunctionType function } call => (call.Arguments, null, function.ParameterTypes),
+            NewExpression { Constructor: { } constructor } creation => (creation.Arguments, constructor.ParametersList, creation.ParameterTypes),
+            _ => ((IReadOnlyList<Expression>)[], (IReadOnlyList<Parameter>?)null, (IReadOnlyList<IMistType>?)null),
+        };
+        for(var i = 0; i < arguments.Count && i < (parameters?.Count ?? closed?.Count ?? 0); i++)
+        {
+            var declared = parameters?[i].Type ?? closed![i];
+            if(parameters?[i].Modifier is not ({ IsRef: true } or { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen }) && HoldsReference(declared))
+            {
+                yield return (arguments[i], declared, closed?.ElementAtOrDefault(i) ?? declared);
+            }
+        }
+    }
+}

@@ -57,7 +57,7 @@ internal static class ConditionalLowering
         BodyEmitter.RefuseSuspendedWrite(expression, diagnostics, lowered: true);
         BodyEmitter.RefuseSuspendedReceiver(expression, diagnostics);
         construction = null;
-        if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
+        if(!location && expression is CoalesceExpression choice && ConstructionLowering.CarriesValue(choice))
         {
             return BodyEmitter.LowerConstructionCoalesce(choice, valued, writer, diagnostics, selectedRelease, out construction);
         }
@@ -372,7 +372,7 @@ internal static class ConditionalLowering
     {
         var result = location?.Name;
         var slot = StartedSlot(switchExpression);
-        var paired = valued && location is null && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
+        var paired = valued && location is null && ConstructionLowering.CarriesValue(switchExpression);
 
         if(valued && location is null)
         {

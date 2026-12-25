@@ -276,8 +276,9 @@ place. `Pop` swaps the removed node's next link back into the head.
 `Rotate` saves the old page while installing a new one. The program also
 swaps two numbers.
 
-Use variables, fields or array elements for the locations. Properties and
-indexers are calls and cannot stand in for locations. For an owned value,
+Use variables, fields or array elements for the locations. A replace (`=:`)
+also accepts a property whose `get` and `set` are both automatic. Other
+properties and indexers are calls and cannot stand in for locations. For an owned value,
 each location you take from must own its contents and be writable. Neither
 side of a swap may be reached through the other. For a take, the destination
 cannot be reached through the source.

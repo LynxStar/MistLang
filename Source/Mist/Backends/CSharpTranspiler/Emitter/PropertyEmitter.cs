@@ -121,7 +121,7 @@ internal static class PropertyEmitter
         Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer, StructType? self)
     {
         var isStatic = property.Modifiers.IsStatic;
-        var modifiers = isStatic ? "private static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "private readonly " : "private ";
+        var modifiers = $"{BackingStorage.Accessibility(property)} {(isStatic ? "static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "readonly " : "")}";
 
         if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
         {

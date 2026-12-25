@@ -270,7 +270,7 @@ internal static partial class LifetimeLowering
         var flag = BodyEmitter.TemporaryName();
         writer.WriteLine($"{TypeNameEmitter.EmitInferable(value.Type)} {temp} = default!;");
         writer.WriteLine($"var {flag} = false;");
-        if(!Active.HoldsOperand(value) && DeclareConstruction(value, writer) is { } state)
+        if((value is not NewExpression || !Active.HoldsOperand(value) || ConstructionLowering.TracksStructFields(value.Type)) && DeclareConstruction(value, writer) is { } state)
         {
             constructed![temp] = state;
         }

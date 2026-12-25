@@ -219,14 +219,14 @@ When a type contains fields with `Drop()` methods but doesn't define its own, th
 {{#endtab }}
 {{#endtabs }}
 
-This inference cascades transitively — if type A contains type B which contains type C (which has `Drop()`), then both B and A get synthetic `Drop()` methods. If you provide a manual `Drop()`, the compiler releases every droppable field your body did not drop or hand on, after the body and in declaration order, on the paths where the field is still held (see [Parameters, Fields and Scopes](#parameters-fields-and-scopes)).
+This inference cascades transitively — if type A contains type B which contains type C (which has `Drop()`), then both B and A get synthetic `Drop()` methods. If you provide a manual `Drop()`, the compiler releases every droppable field your body did not drop or return, after the body and in declaration order, on the paths where the field is still held (see [Parameters, Fields and Scopes](#parameters-fields-and-scopes)).
 
 ## Interaction with Ownership
 
 Drop semantics build on the existing ownership system:
 
 - **Lending** (`readonly ref`, `frozen`, `borrowed`) leaves cleanup with the owner. A loan adds no cleanup of its own, even under `with`. A new value lent directly to a call stays with the caller and follows its usual cleanup rules when the expression ends.
-- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. A value that a replace (`=:`) displaces, and that nobody takes, is released at the end of its statement. Overwriting a live linear or relevant value with `=` or `:=` releases the old value at the assignment. Assigning to a linear local that has already been moved or dropped releases nothing again.
+- **Storing into a field** transfers drop responsibility to the value that holds the field. The value leaves that field again only through an exchange operator (`:=:`, `:=` or `=:`, see [Moving Out of a Field](./ownership.md#moving-out-of-a-field-the-exchange-operators)) or the holder's own `Drop()`, so a field is never left empty. Passing a plain read of a relevant field or automatic property to a method leaves its cleanup with the holder, so write `Take(this.kept =: void)` to hand it over. A value that a replace (`=:`) displaces, and that nobody takes, is released at the end of its statement. Overwriting a live linear or relevant value with `=` or `:=` releases the old value at the assignment. Assigning to a linear local that has already been moved or dropped releases nothing again.
 - **Moving** (passing to an `owned` parameter) transfers drop responsibility to the callee. Passing a non-linear owned value to .NET also moves it. A linear value must stay in Mist because .NET will not run its `Drop()`.
 - **Moving into another local** (`var b = a;` or `b = a;`) transfers drop responsibility to the destination.
 - **Returning** transfers drop responsibility to the caller.

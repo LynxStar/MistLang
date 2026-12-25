@@ -30,7 +30,8 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
                     break;
 
                 case ReplaceExpression replace:
-                    _ = Judge(context, replace.Slot, replace.IsTake ? "take from" : "replace", replace.IsTake ? ":=" : "=:");
+                    _ = replace.IsTake ? Judge(context, replace.Slot, "take from", ":=")
+                        : Judge(context, replace.Slot, "replace", "=:", ExchangeDecision.NotReplaceable(replace.Slot));
                     break;
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
@@ -62,7 +63,12 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
     private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol)
     {
-        if(ExchangeDecision.NotAnOperand(operand) is not { } what)
+        return Judge(context, operand, action, symbol, ExchangeDecision.NotAnOperand(operand));
+    }
+
+    private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol, string? refused)
+    {
+        if(refused is not { } what)
         {
             return true;
         }

@@ -35,6 +35,41 @@ internal static class ExchangeDecision
         };
     }
 
+    /// <summary>
+    /// What a replace refuses as its slot. It takes an auto-property as well as an operand (ownership-v3 Requirement 8.5),
+    /// because both accessors reach the one backing slot; <see cref="AccessorAnalyzer"/> judges whether each may be used here.
+    /// </summary>
+    public static string? NotReplaceable(Expression slot)
+    {
+        if(ReplacedProperty(slot) is null || Conditional(slot))
+        {
+            return NotAnOperand(slot);
+        }
+
+        return StorageLocations.NotAssignable(slot) ?? (Normalized(slot) is MemberAccessExpression { Receiver: var receiver } ? Unnamed(receiver) : null);
+    }
+
+    /// <summary>
+    /// The auto-property whose backing slot <paramref name="slot"/> names.
+    /// </summary>
+    public static Property? ReplacedProperty(Expression slot)
+    {
+        var property = Normalized(slot) switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+        return property is
+        {
+            Getter.IsAuto: true,
+            Setter.IsAuto: true,
+            DeclaringType: ConcreteType { IsIntrinsic: false },
+            Modifiers: { IsIntrinsic: false, IsRef: false, IsClrProjected: false },
+            ProjectedParameter: null,
+        } ? property : null;
+    }
+
     public static bool SameLocation(Expression left, Expression right)
     {
         var (first, second) = (Normalized(left), Normalized(right));

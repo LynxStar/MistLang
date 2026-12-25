@@ -228,7 +228,7 @@ internal static class ChainOperands
 
     public static Owed Owe(Constructor constructor, Parameter parameter, string? flag = null, bool declares = false)
     {
-        var state = ConstructionLowering.Carries(parameter.Type) && ConstructionLowering.TracksConstructor(constructor)
+        var state = ConstructionLowering.CarriesArgument(parameter.Type) && ConstructionLowering.TracksConstructor(constructor)
             ? $"{ConstructionLowering.CallParameter}.HasArgument({constructor.ParametersList.IndexOf(parameter)})" : null;
         return new Owed(parameter, flag, declares) { Construction = state };
     }

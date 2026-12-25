@@ -371,7 +371,8 @@ internal static partial class BodyEmitter
                 && (MayWriteConstructedContents(assignment.Target)
                     || ConstructionLowering.TracksSetterCall(AsyncAccessors.Member(assignment.Target))
                     || (AsyncAccessors.Member(assignment.Target) is Property property && ConstructionLowering.TracksPropertyStorage(property))))
-            || (expression is ReplaceExpression replace && MayWriteConstructedContents(replace.Slot)
+            || (expression is ReplaceExpression replace
+                && (MayWriteConstructedContents(replace.Slot) || (AsyncAccessors.Member(replace.Slot) is Property slot && ConstructionLowering.TracksPropertyStorage(slot)))
                 && !LifetimeLowering.Active.EndsAtStatement(replace))
             || (expression is AssignmentExpression or ReplaceExpression && ConstructionLowering.Carries(TypeNameEmitter.Closed(expression.Type))
                 && !LifetimeLowering.Active.EndsAtStatement(expression))

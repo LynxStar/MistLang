@@ -8,7 +8,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0516"),
         Title: "Exchange operand not a location",
         Template: "Cannot {action} {operand}: each operand of '{operator}' must be a storage location named in this scope, a local, a parameter, a field path or an array element.",
-        Description: "An exchange operator reads and writes its operands in place, so each must be storage the current scope names: a local or a parameter, a field reached from one of them, from 'this' or from a type, or an array element. A property or an indexer runs code rather than naming storage, and a call result is no storage at all. Exchange the field behind the property, or read the value into a local first.",
+        Description: "An exchange operator reads and writes its operands in place, so each must be storage the current scope names: a local or a parameter, a field reached from one of them, from 'this' or from a type, or an array element. A replace ('=:') also takes a property whose get and set accessors are both automatic. Any other property or an indexer runs code rather than naming storage, and a call result is no storage at all. Exchange the field behind the property, or read the value into a local first.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

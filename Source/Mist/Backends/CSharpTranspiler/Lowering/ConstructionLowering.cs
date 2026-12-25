@@ -53,6 +53,7 @@ internal static partial class ConstructionLowering
             projectedLocals = null;
             TracksReceiverDelegateCalls = false;
             ConstructionDispatch.Reset();
+            ResetAliases();
             NeedsTrackedRelease = false;
         }
     }
@@ -74,6 +75,7 @@ internal static partial class ConstructionLowering
 
     public static void DiscoverCalls(ProgramModel.Model.ProgramModel model)
     {
+        DiscoverAliases(model);
         if(!SourceTypes.Of(model).OfType<StructType>().Any(Tracks))
         {
             return;
@@ -294,7 +296,7 @@ internal static partial class ConstructionLowering
 
     public static bool TracksParameters(Method method)
     {
-        return method.ParametersList.Any(parameter => Carries(parameter.Type) || TracksProjectedParameter(parameter));
+        return method.ParametersList.Any(parameter => TracksParameter(parameter) || TracksProjectedParameter(parameter));
     }
 
     public static bool TracksReturn(Method method)
@@ -385,7 +387,7 @@ internal static partial class ConstructionLowering
 
     public static string? RefParameter(Parameter parameter)
     {
-        return parameter.Modifier.IsRef && Carries(parameter.Type) ? $"ǀconstruction_{parameter.Name}" : null;
+        return parameter.Modifier.IsRef && TracksParameter(parameter) ? $"ǀconstruction_{parameter.Name}" : null;
     }
 
     public static bool ReferencesInCall(Method? method)
@@ -419,7 +421,7 @@ internal static partial class ConstructionLowering
         for(var index = 0; index < constructor.ParametersList.Count; index++)
         {
             var parameter = constructor.ParametersList[index];
-            if(Carries(parameter.Type) || TracksProjectedParameter(parameter))
+            if(TracksParameter(parameter) || TracksProjectedParameter(parameter))
             {
                 locals[parameter] = $"{call}.Fallback({index})";
             }
@@ -442,7 +444,7 @@ internal static partial class ConstructionLowering
         {
             var parameter = method.ParametersList[index];
             var projected = TracksProjectedParameter(parameter);
-            if(!Carries(parameter.Type) && !projected)
+            if(!TracksParameter(parameter) && !projected)
             {
                 continue;
             }

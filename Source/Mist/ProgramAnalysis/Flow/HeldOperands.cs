@@ -80,7 +80,7 @@ internal static class HeldOperands
     {
         return value switch
         {
-            ResultConstructionExpression or ResultIdentityExpression when LocalLifetimes.IsRelevant(value.Type)
+            ResultConstructionExpression or ResultIdentityExpression when LocalLifetimes.IsTracked(value.Type) || LocalLifetimes.IsRelevant(value.Type)
                 => HeldValue(LocalLifetimes.Peeled(value), selection),
             SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(leaf => HeldValue(leaf, value)),
             _ when selection is not null => HeldLeaf(selection, value),

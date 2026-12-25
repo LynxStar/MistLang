@@ -237,7 +237,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
-        if(ConstructorInitializers.TrackedSetter(entry) is { } setter)
+        if(ConstructorInitializers.StoreName(entry) is { } setter)
         {
             return $"{target}.{setter} = {value};";
         }

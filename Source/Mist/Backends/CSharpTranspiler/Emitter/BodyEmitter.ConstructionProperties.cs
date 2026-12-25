@@ -404,7 +404,7 @@ internal static partial class BodyEmitter
         AssignmentExpression assignment, Expression target, Property property, CSharpWriter writer, DiagnosticBag diagnostics, bool? replace = null, string? flag = null)
     {
         var runtime = ConstructionLowering.Runtime();
-        var slot = ConstructorSlot(target, property, diagnostics);
+        var slot = target is BackingFieldReferenceExpression ? RenderLocation(target, diagnostics) : ConstructorSlot(target, property, diagnostics);
         var structure = ConstructionLowering.TracksStructProperty(property);
         var receiver = structure ? AccessorReceiverState(target, diagnostics) : null;
         var state = receiver is not null ? $"{runtime}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)})"
@@ -432,7 +432,7 @@ internal static partial class BodyEmitter
     {
         return target switch
         {
-            PropertyReferenceExpression => constructionReceiver,
+            PropertyReferenceExpression or BackingFieldReferenceExpression => constructionReceiver,
             _ when AsyncAccessorReceiver.ExplicitReceiver(target) is { } receiver && (IsPlainRead(receiver) || receiver is ThisExpression)
                 => ConstructionFlag(receiver, RenderLocation(receiver, diagnostics)),
             _ => null,

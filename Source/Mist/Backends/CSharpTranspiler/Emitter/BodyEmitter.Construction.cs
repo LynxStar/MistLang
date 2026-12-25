@@ -479,6 +479,14 @@ internal static partial class BodyEmitter
 
     private static bool EmitConstructionAssignment(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!assignment.IsCoalescing && assignment.Target is BackingFieldReferenceExpression backing
+            && !ConstructionLowering.TracksPropertyStorage(backing.Property)
+            && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(backing.Type)))
+        {
+            EmitReplacingAssignment(assignment, null, writer, diagnostics);
+            return true;
+        }
+
         if(TryEmitUntrackedDropPropertyStore(assignment, writer, diagnostics))
         {
             return true;
@@ -504,6 +512,13 @@ internal static partial class BodyEmitter
         if(assignment.IsCoalescing)
         {
             return false;
+        }
+
+        if(target is BackingFieldReferenceExpression backing && ConstructionLowering.TracksPropertyStorage(backing.Property))
+        {
+            EmitPropertyStorageStore(assignment, target, backing.Property, writer, diagnostics,
+                replace: LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(target.Type)));
+            return true;
         }
 
         if(DropPropertyStore(target) is var (stored, held))

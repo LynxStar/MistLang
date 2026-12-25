@@ -210,7 +210,7 @@ internal static partial class BodyEmitter
         {
             if(assignment.MemberName is { } member)
             {
-                writer.Append($"{ConstructorInitializers.TrackedSetter(assignment) ?? IdentifierSpelling.Of(member)} = ");
+                writer.Append($"{ConstructorInitializers.StoreName(assignment) ?? IdentifierSpelling.Of(member)} = ");
             }
 
             EmitInitializerValue(assignment, writer, diagnostics, construction);

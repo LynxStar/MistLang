@@ -218,7 +218,7 @@ internal static class DefaultEmitter
                 continue;
             }
 
-            if(PackedStorage.Region(slot.Member) is not null && !DeclaredZero.Declares(slot.Type))
+            if(PackedStorage.Region(slot.Member) is not null && (!DeclaredZero.DeclaresWithin(slot.Type) || !Defaultability.HasZero(TypeNameEmitter.Closed(slot.Type))))
             {
                 continue;
             }

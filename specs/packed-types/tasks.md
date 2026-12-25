@@ -26,12 +26,12 @@ today compiling and printing the same, apart from those the requirements and the
   - [x] 2.4 Extend the `StampableTypes` sample and the stampability chapter of the book.
   - _Requirements: 2.4, 2.5, 3.5; "Specs That Change", rows stampability and enums 9_
 
-- [ ] 3. Packed structs and groups
+- [x] 3. Packed structs and groups (MIST-4395)
   - `packed struct`, `packed(N)`, groups and skipped bits; layout, reading and writing a Component, references to one,
     conversion to and from a number, and comparison.
   - _Requirements: 1, 2.1 to 2.3 for structs, 3.1 to 3.4, 4 to 8_
 
-- [ ] 4. Packed enums and .NET flags enums
+- [x] 4. Packed enums and .NET flags enums (MIST-4396)
   - `packed enum`, its operators, `is`, backing types and Lengths; .NET flags enums used as packed enums, which makes
     them stampable; the bracket form removed.
   - The `PackedTypes` sample and the book's chapter.

@@ -310,7 +310,7 @@ internal static class StructStamp
 
     private static string? Default(IMistType type, Use use)
     {
-        return Supplying(type, use is Use.Element or Use.Witness && (DeclaredZero.Declares(type) || ClosingWitnesses.LendsTo(type)) ? use : null)
+        return Supplying(type, use is Use.Element or Use.Witness && (DeclaredStart.Of(type) || ClosingWitnesses.LendsTo(type)) ? use : null)
             ?? (use == Use.Registration ? DefaultWithParts(type) : null);
     }
 

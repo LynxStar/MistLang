@@ -424,8 +424,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are
     judged for each closing (Requirements 3.4 and 4.7). A packed pack is one component, the tuple, so its elements
     lie next to each other with no unused bits, and an element is written by writing the tuple back.
-    An array of an ordinary struct that stores a pack is filled as one of a struct that stores a tuple is: a tuple
-    field has no default (`MIST0181`), so its elements start from zero.
+    An ordinary struct that stores a pack has no default (`MIST0181`), because its default would be written once for
+    every length. An array of one starts from zero.
+52. **Packed storage starts with the values its fields' types declare.** With `struct Pd { int N = 3; }`, a packed
+    field of type `Pd`, `(Pd, int)`, or `T` closed with `Pd` starts with `N` at 3, in `new()`, in `default` and in every
+    element of an array. All other bits start at 0, which every enum and range reads as its default
+    (Requirement 3.5). `DeclaredStart` looks for such a value in everything the field holds. Without one the field
+    needs no default of its own, so `packed struct Pb<params Ts> { Bag<Ts...> B; }` can be made with `new()` although
+    `Bag` stores a pack. With one it does: `new Pb<Pd, int>()` is `MIST0180`, as an ordinary struct is.
 
 ## Packed Struct and Group Layout
 

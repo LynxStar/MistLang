@@ -124,7 +124,7 @@ internal static class DefaultSynthesis
     public static string? StorageZero(IMistType type)
     {
         type = TypeNameEmitter.Closed(type);
-        if(PackedStorage.IsPacked(type) && !DeclaredZero.Declares(type))
+        if(PackedStorage.IsPacked(type) && !DeclaredZero.DeclaresWithin(type))
         {
             return $"default({TypeNameEmitter.Emit(type)})";
         }

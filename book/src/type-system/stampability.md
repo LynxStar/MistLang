@@ -48,7 +48,7 @@ These three are stampable when they have a default to stamp:
 {{#endtab }}
 {{#endtabs }}
 
-Every new element holds its type's default. `Idle` is the second member of `Mode`, and it is what a new `Mode` array is filled with.
+Every new element holds its type's default, so the program prints `Idle, 0, 0` and then `Idle`. `Idle` is the second member of `Mode`, and it is what a new `Mode` array is filled with.
 
 Without a default there is nothing to stamp, so an enum with no `default` member is refused, and so is a range that leaves out 0:
 

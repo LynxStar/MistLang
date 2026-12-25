@@ -23,6 +23,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// The variants are written ahead of the values, so code a value runs can name any variant. A value that is not
 /// constant sits in a box, and one read before it is made fails there instead of passing for zero.
 /// </para>
+/// <para>
+/// MIST0167 keeps constants apart, so only computed values can be equal. Such an enum writes the variant's name to JSON
+/// where the value alone would read back as another variant or as none. A class is matched by its text, since one read
+/// from JSON is a new object, and the name is left out where the default options cannot read the class back.
+/// </para>
 /// </summary>
 internal static class EnumEmitter
 {
@@ -214,11 +219,6 @@ internal static class EnumEmitter
         }
     }
 
-    /// <summary>
-    /// The variant's name, in the JSON of an enum with computed values, where the value alone would read back as another
-    /// variant or as none. A class is read back here with the default options, which may refuse a value the caller's own
-    /// options write, and then only the value is written.
-    /// </summary>
     private static void EmitWritten(string underlying, string read, string written, bool byText, CSharpWriter writer)
     {
         var serializer = TypeNames.Of("System.Text.Json.JsonSerializer");
@@ -231,7 +231,6 @@ internal static class EnumEmitter
         writer.WriteLine($"private string? {written} {(byText ? $"{{ get {{ try {{ return {name}; }} catch {{ return null; }} }} }}" : $"=> {name};")}");
     }
 
-    // A class that is read from JSON is a new object, which equals no variant's own where the class defines no equality.
     public static bool ReadsByText(IMistType underlying)
     {
         var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(underlying));
@@ -248,7 +247,6 @@ internal static class EnumEmitter
         return Declared(type).All(member => member.Value is LiteralExpression);
     }
 
-    // MIST0167 keeps two constants from being equal, so only values that are computed have to be compared.
     private static void EmitEquality(EnumType type, string name, string underlying, CSharpWriter writer)
     {
         var comparer = $"{TypeNames.Of("System.Collections.Generic.EqualityComparer")}<{underlying}>.Default";

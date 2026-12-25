@@ -402,7 +402,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     is `MIST0519`, as `a.X := a.X` is. An element of a pack declared as a property is a property, and an exchange
     of it is `MIST0516`. Inside a type or a method whose pack is still open, `this.Item1` has the type of the
     pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
-    type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
+    type parameter. A bare `Item1` that finds no name in scope uses the same projection on `this` where an
+    instance is available. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
     emitted, because the closings that do hold it are valid programs.
     Where more types follow a pack of unknown length, as in `Bag<Ts..., bool>`, no type is right for `Item1` in every
     closing: it is the pack's first element, or `bool` when the pack is empty. `Item1` keeps the spread `Ts...` as

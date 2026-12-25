@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -8,8 +9,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Every kind a bare name can denote comes back from the one scope-chain lookup, so this binder only
-/// maps the resolved symbol onto a bound node and searches nowhere the lookup does not.
+/// Only the constructed receiver knows which projections its open pack supplies. The scope chain gets
+/// first choice so a projection cannot hide a local or another name that already resolves.
 /// </summary>
 internal static class IdentifierBinder
 {
@@ -23,6 +24,17 @@ internal static class IdentifierBinder
         // An expression position admits every kind of member, so the request starts wide; the
         // scopes narrow it themselves on the way out of a static member or a nested type.
         var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+
+        if(result is NotFoundResult && name.Length > 0 && char.IsAsciiDigit(name[^1])
+            && ctx.Scope.Lookup(LookupRequest.Receiver(node)) is ReceiverResult { Type: MemberType owner })
+        {
+            var self = SelfConstruction.Of(owner, context.ProgramModel.TypeInterner);
+            if(SpreadProjection.Find(self as ConstructedType, owner, name, context) is not null)
+            {
+                var receiver = new ThisExpression(node, self) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
+                return PostfixBinder.BindMemberAccess(node, receiver, name, ctx, context);
+            }
+        }
 
         if(IsWrittenThrough(result, ctx))
         {

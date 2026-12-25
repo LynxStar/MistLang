@@ -31,8 +31,8 @@ public sealed class ArrayFindResultEmissionTests
         var (method, receiver) = Find(element);
         BodyEmitter.ResetTemporaries();
         var call = conditional
-            ? "Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.IfPresent(values, __e1 => Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(__e1, predicate))"
-            : "Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(values, predicate)";
+            ? "Mist\u03bbRuntime.ArrayOperations.IfPresent(values, __e1 => Mist\u03bbRuntime.ArrayOperations.Find(__e1, predicate))"
+            : "Mist\u03bbRuntime.ArrayOperations.Find(values, predicate)";
         var bound = conditional ? "__e2" : "__e1";
         var carrier = containsVoid ? "Union_Int32_String_Void" : "Union_Int32_String";
 
@@ -46,7 +46,7 @@ public sealed class ArrayFindResultEmissionTests
         var number = new StructType("Int32", "Standard", null, null, null);
         var (method, receiver) = Find(Optional(number));
 
-        Assert.Equal("((int?)Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(values, predicate))",
+        Assert.Equal("((int?)Mist\u03bbRuntime.ArrayOperations.Find(values, predicate))",
             CapabilityAdapters.Rewrite(method, "values", receiver, ["predicate"]));
     }
 
@@ -59,7 +59,7 @@ public sealed class ArrayFindResultEmissionTests
         using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [union]));
         BodyEmitter.ResetTemporaries();
 
-        Assert.Equal("(Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(values, predicate) is Union_Int32_String __e1 ? (Union_Int32_String_Void)__e1 : (Union_Int32_String_Void)Standard.Void.Instance)",
+        Assert.Equal("(Mist\u03bbRuntime.ArrayOperations.Find(values, predicate) is Union_Int32_String __e1 ? (Union_Int32_String_Void)__e1 : (Union_Int32_String_Void)Standard.Void.Instance)",
             CapabilityAdapters.Rewrite(method, "values", receiver, ["predicate"]));
     }
 
@@ -76,8 +76,8 @@ public sealed class ArrayFindResultEmissionTests
         using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [element]));
         BodyEmitter.ResetTemporaries();
         var call = conditional
-            ? "Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.IfPresent(values, __e1 => Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(__e1, predicate))"
-            : "Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Find(values, predicate)";
+            ? "Mist\u03bbRuntime.ArrayOperations.IfPresent(values, __e1 => Mist\u03bbRuntime.ArrayOperations.Find(__e1, predicate))"
+            : "Mist\u03bbRuntime.ArrayOperations.Find(values, predicate)";
 
         Assert.Equal($"((Standard.Void)({call} ?? Standard.Void.Instance))",
             CapabilityAdapters.Rewrite(method, "values", conditional ? Optional(receiver) : receiver, ["predicate"], conditional));

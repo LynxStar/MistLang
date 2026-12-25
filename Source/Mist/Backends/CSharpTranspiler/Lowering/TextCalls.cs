@@ -9,7 +9,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class TextCalls
 {
-    private static string Helper => TypeNames.Of("MistText");
+    private static string HelperName { get; } = IdentifierSpelling.Generated("Mist", "Text");
+
+    private static string Helper => TypeNames.Of(HelperName);
 
     [ThreadStatic]
     private static bool searches;
@@ -75,7 +77,7 @@ internal static class TextCalls
 
     internal static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("internal static class MistText");
+        writer.WriteLine($"internal static class {HelperName}");
         using(writer.Block())
         {
             if(searches)

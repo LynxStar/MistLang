@@ -42,8 +42,8 @@ public sealed class TextCallDecisionTests
     }
 
     [Theory]
-    [InlineData(false, "MistText.Index(Fresh().IndexOf(Next()))")]
-    [InlineData(true, "MistText.Index(Fresh()?.IndexOf(Next()))")]
+    [InlineData(false, "Mist\u03bbText.Index(Fresh().IndexOf(Next()))")]
+    [InlineData(true, "Mist\u03bbText.Index(Fresh()?.IndexOf(Next()))")]
     public void ASearchEvaluatesItsReceiverAndArgumentsOnce(bool conditional, string expected)
     {
         var method = Search("IndexOf", "char");
@@ -115,8 +115,8 @@ public sealed class TextCallDecisionTests
     }
 
     [Theory]
-    [InlineData("Join", "string.Join(separator, MistText.Strings(values))")]
-    [InlineData("Concat", "string.Concat(MistText.Strings(values))")]
+    [InlineData("Join", "string.Join(separator, Mist\u03bbText.Strings(values))")]
+    [InlineData("Concat", "string.Concat(Mist\u03bbText.Strings(values))")]
     public void GenericSequencesUseTheInvariantFormatter(string name, string expected)
     {
         TextCalls.Reset();

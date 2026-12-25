@@ -13,7 +13,8 @@ namespace Mist.Tests.Backend.Naming;
 [Trait("Tier", "2")]
 public sealed class AdaptedCallNameEmissionTests
 {
-    private const string Runtime = "Mist.Backends.CSharpTranspiler.Runtime";
+    private const string Runtime = "Mist\u03bbRuntime";
+    private const string Text = "Mist\u03bbText";
 
     private readonly HandBuiltModel built = new();
 
@@ -31,32 +32,45 @@ public sealed class AdaptedCallNameEmissionTests
     }
 
     [Theory]
-    [InlineData("App", "", "", "MistText")]
-    [InlineData("App.MistText", "", "", "global::MistText")]
-    [InlineData("App", "public class MistText { }", "", "global::MistText")]
-    [InlineData("App", "", "int MistText = 1;", "global::MistText")]
-    public void ATextSearchNamesTheEmittedHelper(string enclosing, string type, string local, string expected)
+    [InlineData("App", "", "")]
+    [InlineData("MistText", "", "")]
+    [InlineData("MistText.Example", "", "")]
+    [InlineData("App.MistText", "", "")]
+    [InlineData("App", "public class MistText { }", "")]
+    [InlineData("App", "", "int MistText = 1;")]
+    public void ATextCallNamesTheDeclaredHelper(string enclosing, string type, string local)
     {
-        var method = Intrinsic("IndexOf", built.Type("String"), Optional(built.Type("Int32")), built.Type("Char"));
+        var search = Intrinsic("IndexOf", built.Type("String"), Optional(built.Type("Int32")), built.Type("Char"));
+        var element = new TypeParameter("T", 0, new Scope(null), null);
+        var concat = Intrinsic("Concat", built.Type("String"), built.Type("String"),
+            new ConstructedType(built.Type("IEnumerable<>"), [element]), isStatic: true);
+        concat.TypeParametersList.Add(element);
 
-        AssertResolved(enclosing, type, local, $"{expected}.Index(text.IndexOf(value))",
-            () => TextCalls.Rewrite(method, "text", ["value"], false));
+        AssertResolved(enclosing, type, local, $"{Text}.Index(text.IndexOf(value))",
+            () => TextCalls.Rewrite(search, "text", ["value"], false));
+        AssertResolved(enclosing, type, local, $"string.Concat({Text}.Strings(values))",
+            () => TextCalls.Rewrite(concat, null, ["values"], false));
+
+        var helper = new CSharpWriter();
+        TextCalls.Emit(helper);
+        Assert.StartsWith($"internal static class {Text}", helper.ToString());
     }
 
     [Theory]
-    [InlineData("App", "", "", "")]
-    [InlineData("Acme.Mist", "", "", "global::")]
-    [InlineData("App", "public class Mist { }", "", "global::")]
-    [InlineData("App", "", "int Mist = 1;", "global::")]
-    public void ACapabilityAdapterNamesItsRuntime(string enclosing, string type, string local, string qualifier)
+    [InlineData("App", "", "")]
+    [InlineData("Mist", "public class Backends { }", "")]
+    [InlineData("Mist.Backends.CSharpTranspiler.Runtime", "public class ArrayOperations { }", "")]
+    [InlineData("App", "public class Mist { }", "")]
+    [InlineData("App", "", "int Mist = 1;")]
+    public void ACapabilityAdapterNamesItsRuntime(string enclosing, string type, string local)
     {
         var number = built.Type("Int32");
         var parse = Intrinsic("Parse", number, Optional(number), Optional(built.Type("String")), isStatic: true);
         var (find, receiver) = Find(number);
 
-        AssertResolved(enclosing, type, local, $"{qualifier}{Runtime}.NumericParsing.ParseInt32(value)",
+        AssertResolved(enclosing, type, local, $"{Runtime}.NumericParsing.ParseInt32(value)",
             () => CapabilityAdapters.Rewrite(parse, null, null, ["value"]));
-        AssertResolved(enclosing, type, local, $"((int?){qualifier}{Runtime}.ArrayOperations.Find(values, value))",
+        AssertResolved(enclosing, type, local, $"((int?){Runtime}.ArrayOperations.Find(values, value))",
             () => CapabilityAdapters.Rewrite(find, "values", receiver, ["value"]));
     }
 
@@ -115,7 +129,7 @@ public sealed class AdaptedCallNameEmissionTests
         var helpers = $"namespace {Runtime}\n{{\n    class ArrayOperations {{ }}\n    class NumericParsing {{ }}\n}}\n";
         var resolved = NameResolution.Resolve(
             [
-                new GeneratedSource("Helpers.cs", $"class MistText {{ }}\n{helpers}namespace Standard {{ class Void {{ }} }}\n", []),
+                new GeneratedSource("Helpers.cs", $"class {Text} {{ }}\n{helpers}namespace Standard {{ class Void {{ }} }}\n", []),
                 new GeneratedSource("Program.cs", $"namespace {enclosing};\n\n{type}\n\nclass Program\n{{\n    void Main()\n    {{\n        {local}\n        {call}\n    }}\n}}\n", []),
             ],
             new NamespaceIndex());

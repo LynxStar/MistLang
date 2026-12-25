@@ -18,7 +18,7 @@ public sealed class CapabilityAdapterTests
         var number = built.Type("Int32");
         var method = Parse(number, Optional(number), Optional(built.Type("String")));
         Assert.True(CapabilityAdapters.Supplies(method));
-        Assert.Equal("Mist.Backends.CSharpTranspiler.Runtime.NumericParsing.ParseInt32(input)",
+        Assert.Equal("Mist\u03bbRuntime.NumericParsing.ParseInt32(input)",
             CapabilityAdapters.Rewrite(method, null, null, ["input"]));
     }
 
@@ -73,7 +73,7 @@ public sealed class CapabilityAdapterTests
         { DeclaringType = array };
         Assert.True(CapabilityAdapters.Supplies(method));
         var receiver = new ConstructedType(array, [built.Type("Int32")]);
-        Assert.Equal("Mist.Backends.CSharpTranspiler.Runtime.ArrayOperations.Any(values)",
+        Assert.Equal("Mist\u03bbRuntime.ArrayOperations.Any(values)",
             CapabilityAdapters.Rewrite(method, "values", receiver, []));
     }
 

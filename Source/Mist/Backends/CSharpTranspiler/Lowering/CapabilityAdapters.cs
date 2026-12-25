@@ -10,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class CapabilityAdapters
 {
-    private const string RuntimeNamespace = "Mist.Backends.CSharpTranspiler.Runtime";
+    private static string RuntimeNamespace { get; } = IdentifierSpelling.Generated("Mist", "Runtime");
 
     [ThreadStatic]
     private static HashSet<string>? used;
@@ -160,11 +160,11 @@ internal static class CapabilityAdapters
     {
         using var stream = typeof(CapabilityAdapters).Assembly.GetManifestResourceStream($"Mist.Runtime.{name}.cs")!;
         using var reader = new StreamReader(stream);
-        var declaration = $"namespace {RuntimeNamespace};";
+        const string declaration = "namespace Mist.Backends.CSharpTranspiler.Runtime;";
         var source = reader.ReadToEnd();
         var body = source[(source.IndexOf(declaration, StringComparison.Ordinal) + declaration.Length)..];
         string[] imports = ["System", "System.Collections.Generic", "System.Globalization"];
-        return $"#nullable enable\n{declaration}\n\n{string.Concat(imports.Select(import => $"using global::{import};\n"))}{body}";
+        return $"#nullable enable\nnamespace {RuntimeNamespace};\n\n{string.Concat(imports.Select(import => $"using global::{import};\n"))}{body}";
     }
 
     private static string Use(string name)

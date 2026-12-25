@@ -47,6 +47,26 @@ public sealed class HeldOperandLifetimeTests
         Assert.False(plan.HoldsOperand(fresh));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOwnedArrayLiteralIsHeldAsAWholeOnlyAcrossALaterExit(bool propagates)
+    {
+        var array = Literal(f.New(1), f.New(2));
+        var take = new Method("TakeArray", f.Void,
+            [new Parameter("items", array.Type, new ParameterModifier(false, false, OwnershipKind.Owned)), new Parameter("n", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var shapes = new ResultModel();
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        Expression later = propagates ? shapes.Propagate(Ref(f.Local("outcome", result)), result) : HandBuiltModel.Literal(f.Int32, 2);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(f.Call(take, array, later))));
+
+        Assert.Equal(propagates, plan.HoldsOperand(array));
+        Assert.False(plan.HoldsOperand(array.Elements[1]));
+        Assert.Equal(propagates ? [new LifetimeMark(array, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+    }
+
     [Fact]
     public void AFreshOperandLentToAFrozenParameterIsNotHeldAsAHandedOne()
     {

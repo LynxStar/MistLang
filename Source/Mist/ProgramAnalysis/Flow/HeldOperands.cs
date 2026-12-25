@@ -74,7 +74,7 @@ internal static class HeldOperands
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany<Expression, Expression>(leaf =>
                 PatternBindings.Temporary(leaf) ? [leaf] : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(taken, leaf) : []),
-            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression
+            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
                 or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } ? [whole] : [],
         };
     }

@@ -130,6 +130,67 @@ public sealed class DropPropertyStoreEmissionTests
         Assert.DoesNotMatch(@"static \(?__e\d+\)? =>", read);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnAsyncStructDropReleasesTheDisplacedPropertyValue(bool awaitedInput, bool handoff)
+    {
+        var holder = f.RelevantStruct("AsyncHolder");
+        var present = f.RelevantStruct("Packed");
+        var type = f.Optional(present);
+        var property = AutoProperty("Kept", type, holder);
+        var argument = read();
+        var pending = f.Local("pending", f.TaskOf(present));
+        Expression input = awaitedInput ? Drop(pending) : Made(present);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), read(), input, type);
+        var drop = new Method("Drop", f.TaskOf(f.Void), [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(handoff ? Run(f.Call(Take(type), argument)) : Run(f.Call(f.Risky)), Run(store)),
+        };
+        _ = holder.MethodsList.RemoveAll(method => method.Name == "Drop");
+        holder.MethodsList.Add(drop);
+        f.AddSourceTypes(holder, present);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(property);
+        plan.Owe(property);
+        plan.Mark(store, property, owned: true);
+        if(handoff)
+        {
+            plan.Follow(property);
+            plan.Mark(argument, property, owned: false);
+        }
+
+        using var lifetime = LifetimeLowering.Enter(plan);
+        using var construction = ConstructionLowering.Enter();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        MethodEmitter.Emit(drop, emitReadonly: false, writer, new DiagnosticBag(), holder);
+        var emitted = writer.ToString();
+        var storage = BackingStorage.DeclaredField(property);
+        var written = Assert.Single(emitted.Split('\n'), line => line.Contains($"ref this.{storage}", StringComparison.Ordinal));
+
+        Assert.Contains(awaitedInput ? "MistExchange.TakeInto<" : "MistExchange.Assign<", written, StringComparison.Ordinal);
+        Assert.Contains(".Drop();", written, StringComparison.Ordinal);
+        Assert.DoesNotContain($"this.{storage} =", emitted, StringComparison.Ordinal);
+        if(awaitedInput)
+        {
+            Assert.True(written.IndexOf("await pending", StringComparison.Ordinal) < written.IndexOf($"ref this.{storage}", StringComparison.Ordinal), written);
+        }
+
+        if(handoff)
+        {
+            Assert.Contains($", ref {HandoffFlag(emitted)})", written, StringComparison.Ordinal);
+        }
+
+        Expression read()
+        {
+            return Read(holder, property.Name, type, new PropertyResult(property, holder, []));
+        }
+    }
+
     private static Property AutoProperty(string name, IMistType type, ConcreteType holder)
     {
         var property = new Property(name, type, default)

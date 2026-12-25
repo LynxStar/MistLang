@@ -423,7 +423,8 @@ internal static partial class BodyEmitter
         }
 
         var installed = $"{runtime}.Store({value}, out {state ?? "_"})";
-        var store = replaces && !carries ? ReplacementStore(slot, installed, target.Type, flag) : $"{slot} = {installed}";
+        var take = !blockingAwaits && ContainsAwait(assignment.Value);
+        var store = replaces ? ReplacementStore(slot, installed, target.Type, flag, take) : $"{slot} = {installed}";
         writer.Append($"{runtime}.Read({store}, {state ?? "true"})");
     }
 

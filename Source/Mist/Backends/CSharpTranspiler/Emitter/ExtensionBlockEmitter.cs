@@ -155,7 +155,21 @@ internal static class ExtensionBlockEmitter
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
         var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature}){ConfinedParts.Constraints(confined, ConstraintEmitter.Types(blockCopy ?? method.TypeParametersList).Select(TypeNameEmitter.Closed))}");
+        var constraints = ConfinedParts.Constraints(confined, ConstraintEmitter.Types(blockCopy ?? method.TypeParametersList).Select(TypeNameEmitter.Closed));
+        var construction = ConstructionLowering.TracksExtension(method) ? ConstructionLowering.CallParameter : null;
+        if(construction is not null)
+        {
+            writer.WriteLine($"{access}static {returnType} {target}({signature}){constraints}");
+            ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
+            var prefix = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
+            MethodEmitter.EmitConstructionForwarder(method, target, writer, prefix, parameters);
+            writer.WriteBlankLine();
+            arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: true);
+            signature = Parameters([$"{ConstructionLowering.Runtime()}.Call {construction}", .. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
+            access = "internal ";
+        }
+
+        writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature}){constraints}");
         ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
         using(writer.Block())
@@ -163,7 +177,7 @@ internal static class ExtensionBlockEmitter
             if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
-                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName]);
+                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName], construction: construction);
             }
         }
     }

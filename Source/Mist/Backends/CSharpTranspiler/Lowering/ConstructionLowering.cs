@@ -360,6 +360,11 @@ internal static partial class ConstructionLowering
 
     public static bool TracksCall(Method method)
     {
+        if(TracksExtension(method))
+        {
+            return true;
+        }
+
         return method is { Body: not null, DeclaringBlock: null, Modifiers.IsIntrinsic: false }
             && (method.DeclaringType is ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true }
                 || TracksLocalFunction(method))

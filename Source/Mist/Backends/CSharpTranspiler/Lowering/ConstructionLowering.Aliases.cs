@@ -152,16 +152,27 @@ internal static partial class ConstructionLowering
         return property is { Getter.IsAuto: true, Modifiers.IsRef: false, DeclaringType: ProgramModel.Model.Types.ConcreteType };
     }
 
+    public static bool TracksExtension(Method method)
+    {
+        var declaration = AsyncPromotion.Declaration(method);
+        return declaration is { DeclaringBlock.DeclarationNode: not null, Modifiers.IsIntrinsic: false }
+            && declaration.ParametersList.Any(parameter => PassesAliases(parameter.Type));
+    }
+
+    public static bool HasValueArm(IMistType type)
+    {
+        return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Any(member => !OptionalUnion.IsVoid(member) && !TypeNameEmitter.IsReferenceKind(member)) == true;
+    }
+
     private static bool HoldsReference(IMistType type)
     {
         var closed = TypeNameEmitter.Closed(type);
-        return LocalLifetimes.IsRelevant(closed)
-            && (UnionMembers.Of(closed) ?? [closed]).All(member => OptionalUnion.IsVoid(member) || TypeNameEmitter.IsReferenceKind(member));
+        return LocalLifetimes.IsRelevant(closed) && AliasKeys(closed).Any();
     }
 
     private static IEnumerable<object> AliasKeys(IMistType type)
     {
-        return (UnionMembers.Of(type) ?? [type]).Where(member => !OptionalUnion.IsVoid(member))
+        return (UnionMembers.Of(type) ?? [type]).Where(member => !OptionalUnion.IsVoid(member) && TypeNameEmitter.IsReferenceKind(member))
             .Select(member => (object?)PurityJudge.DefinitionOf(member) ?? OwnedTypes.Unwrapped(member));
     }
 
@@ -185,7 +196,7 @@ internal static partial class ConstructionLowering
 
     private static void View(Pattern pattern, HashSet<LocalVariable> views)
     {
-        if(pattern.Binding is { } binding)
+        if(pattern.Binding is { } binding && HoldsReference(binding.Type))
         {
             _ = views.Add(binding);
         }
@@ -219,9 +230,11 @@ internal static partial class ConstructionLowering
         for(var i = 0; i < arguments.Count && i < (parameters?.Count ?? closed?.Count ?? 0); i++)
         {
             var declared = parameters?[i].Type ?? closed![i];
-            if(parameters?[i].Modifier is not ({ IsRef: true } or { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen }) && HoldsReference(declared))
+            var target = closed?.ElementAtOrDefault(i) ?? declared;
+            if(parameters?[i].Modifier is not ({ IsRef: true } or { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen })
+                && (HoldsReference(declared) || HoldsReference(target)))
             {
-                yield return (arguments[i], declared, closed?.ElementAtOrDefault(i) ?? declared);
+                yield return (arguments[i], declared, target);
             }
         }
     }

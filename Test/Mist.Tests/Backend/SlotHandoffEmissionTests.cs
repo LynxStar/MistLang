@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -51,6 +52,100 @@ public sealed class SlotHandoffEmissionTests
 
         Assert.Equal(aliases, lines[1].Split(", false)", StringSplitOptions.None).Length - 1);
         Assert.Equal(replaced, lines[1].Split("Replace", StringSplitOptions.None).Length - 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnionSlotKeepsConstructionStateOnlyForTheValueCopy(bool property)
+    {
+        var mixed = new UnionType([f.Shared, f.RelevantStruct("Item"), f.Void]);
+        var read = Slot(property, mixed);
+        var take = TakeValue(mixed);
+
+        var emitted = Emit(take, read(), out var callee);
+
+        Assert.Matches(@"is var (?<pair>\S+) && \k<pair>\.Value.Payload is System.ValueType \? \k<pair> : MistConstruction.Read\(\k<pair>\.Value, false\)", emitted);
+        Assert.Contains("HasArgument(0)", callee, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APatternOverMixedStorageOnlyLendsTheReferencePayload(bool reference)
+    {
+        var item = f.RelevantStruct("Item");
+        var mixed = new UnionType([f.Shared, item, f.Void]);
+        var binding = f.Local("held", reference ? f.Shared : item);
+        var read = Slot(false, mixed);
+        var passed = Ref(binding);
+        _ = Hosted(Run(f.Is(read(), binding)), Run(f.Call(TakeValue(mixed), passed)));
+        f.AddSourceTypes(f.Holder, f.Shared, item, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        Assert.Equal(reference, ConstructionLowering.IsAliasRead(passed));
+    }
+
+    [Fact]
+    public void AnExtensionReceivesAliasStateAfterItsReceiver()
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            ResolvedReceiverType = f.Sink,
+            CarrierName = "Extensions",
+        };
+        var type = f.Optional(f.Shared);
+        var method = new Method("Look", f.Void, [new Parameter("value", type)], default)
+        {
+            DeclaringBlock = block,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        block.MethodsList.Add(method);
+        var receiver = Ref(f.Local("sink", f.Sink));
+        var caller = Calling(receiver, method, type);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+        var body = new CSharpWriter();
+        var any = false;
+        ExtensionBlockEmitter.Emit(block, body, new DiagnosticBag(), ref any);
+
+        Assert.Contains("Look(sink, MistConstruction.Begin(", EmittedMethod(caller), StringComparison.Ordinal);
+        Assert.Contains("Look(self, MistConstruction.Receive(), value)", body.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ǀconstructionCall.HasArgument(0)", body.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAmbientInterfaceUsesTheClosedParameterAndDispatchesWithTheAlias()
+    {
+        var contract = new AbstractType("IConsumer", "Native", new Scope(null), null, null)
+        {
+            Assembly = new MistAssembly("Native", MistAssemblyKind.Ambient),
+        };
+        var method = new Method("Consume", f.Void, [new Parameter("value", f.Plain)], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = contract,
+        };
+        var caller = Calling(Ref(f.Local("sink", contract)), method, f.Optional(f.Shared));
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Contains("MistConstruction.Dispatch<", emitted, StringComparison.Ordinal);
+        Assert.Contains("box.Kept, false)", emitted, StringComparison.Ordinal);
+        Assert.Contains("static (target, args) => target.Consume(args)", emitted, StringComparison.Ordinal);
+    }
+
+    private Method Calling(Expression receiver, Method method, IMistType closed)
+    {
+        var node = HandBuiltModel.Node();
+        var access = new MemberAccessExpression(node, receiver, method.Name, method.ReturnType);
+        var read = Slot(false, closed);
+        var caller = Hosted(Run(new InvocationExpression(node, access, [read()], method.ReturnType, method, [closed])));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        return caller;
     }
 
     [Fact]
@@ -136,7 +231,12 @@ public sealed class SlotHandoffEmissionTests
 
     private Method Take(params Parameter[] later)
     {
-        var take = new Method("Take", f.Void, [new Parameter("value", f.Optional(f.Shared)), .. later], new MemberModifiers { IsStatic = true })
+        return TakeValue(f.Optional(f.Shared), later);
+    }
+
+    private Method TakeValue(IMistType type, params Parameter[] later)
+    {
+        var take = new Method("Take", f.Void, [new Parameter("value", type), .. later], new MemberModifiers { IsStatic = true })
         {
             DeclaringType = f.Sink,
             Body = HandBuiltModel.Block(),

@@ -248,12 +248,15 @@ internal static partial class BodyEmitter
 
         if(ConstructionLowering.IsAliasRead(value))
         {
-            writer.Append($"{ConstructionLowering.Runtime()}.Read<{TypeNameEmitter.Emit(type)}>(");
-            EmitEntering(value, type, writer, diagnostics);
-            writer.Append(", false)");
+            EmitAliasRead(value, type, writer, diagnostics);
             return;
         }
 
+        EmitConstructionSource(value, type, writer, diagnostics);
+    }
+
+    private static void EmitConstructionSource(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(value is CoalesceExpression coalesce)
         {
             EmitConstructionCoalesce(coalesce, writer, diagnostics);
@@ -488,7 +491,7 @@ internal static partial class BodyEmitter
         }
 
         if(UnionMembers.Union(TypeNameEmitter.Closed(type)) is null
-            || !ConstructionLowering.Carries(TypeNameEmitter.Closed(operand.Type))
+            || !ConstructionLowering.CarriesValue(operand)
             || TypeNameEmitter.Emit(operand.Type) == TypeNameEmitter.Emit(type))
         {
             return false;

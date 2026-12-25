@@ -63,6 +63,21 @@ internal static partial class ConstructionLowering
 
         writer.WriteBlankLine();
         EmitConstrainedReceiverCapture(writer);
+        foreach(var returns in new[] { true, false })
+        {
+            var result = returns ? "TResult" : "void";
+            var extra = returns ? ", TResult" : "";
+            var invoke = TypeNames.Of(returns ? "System.Func" : "System.Action");
+            writer.WriteLine($"public static {result} Dispatch<T, TArgs{extra}>(Call call, T target, TArgs args, {invoke}<T, TArgs{extra}> invoke)");
+            using(writer.Block())
+            {
+                writer.WriteLine("using var scope = new DispatchScope(target?.GetType().Assembly == typeof(MistConstruction).Assembly ? call.WithBoxedReceiver(target) : default);");
+                writer.WriteLine($"{(returns ? "return " : "")}invoke(target, args);");
+            }
+
+            writer.WriteBlankLine();
+        }
+
         writer.WriteLine($"public static TResult Invoke<T, TArgs, TResult>(Call call, T target, TArgs args, {TypeNames.Of("System.Func")}<T, TArgs, TResult> invoke) where T : {callable}");
         using(writer.Block())
         {

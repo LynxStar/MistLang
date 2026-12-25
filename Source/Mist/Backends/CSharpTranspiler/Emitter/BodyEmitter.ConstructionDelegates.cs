@@ -83,35 +83,57 @@ internal static partial class BodyEmitter
     private static bool TryEmitConstructionDelegateCall(
         InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics, bool returnsConstruction)
     {
-        if(invocation.Method is not null || invocation.Receiver.Type is not IFunctionType function
-            || (!TracksDelegate(function) && !ConstructionLowering.TracksReceiverDelegateCalls)
-            || invocation.Arguments.Count != function.ParameterTypes.Count
-            || invocation.Arguments.Any(argument => argument is SpreadExpression))
+        if(invocation.Arguments.Any(argument => argument is SpreadExpression))
         {
             return false;
         }
 
-        var runtime = ConstructionLowering.Runtime();
-        var call = TemporaryName();
+        if(invocation.Method is { DeclaringType: AbstractType { Assembly.Kind: MistAssemblyKind.Ambient }, Modifiers: { IsStatic: false, IsRef: false } } method
+            && invocation.Receiver is MemberAccessExpression { IsConditional: false } access
+            && invocation.ParameterTypes is { } closed && invocation.Arguments.Count == closed.Count
+            && invocation.Arguments.Any(ConstructionLowering.StatesAlias) && !method.ParametersList.Any(parameter => parameter.Modifier.IsRef))
+        {
+            EmitDispatchedCall(invocation, access.Receiver, closed, invocation.Type, writer, diagnostics, null, access);
+            return true;
+        }
+
+        if(invocation.Method is not null || invocation.Receiver.Type is not IFunctionType function
+            || (!TracksDelegate(function) && !ConstructionLowering.TracksReceiverDelegateCalls)
+            || invocation.Arguments.Count != function.ParameterTypes.Count)
+        {
+            return false;
+        }
+
         var task = TaskResult.Of(function.ReturnType);
         var tracksTask = task is not null && ConstructionLowering.Carries(task);
         var finish = tracksTask ? "Track" : returnsConstruction ? "Result" : null;
+        EmitDispatchedCall(invocation, invocation.Receiver, function.ParameterTypes, function.ReturnType, writer, diagnostics, finish, null);
+        return true;
+    }
+
+    private static void EmitDispatchedCall(
+        InvocationExpression invocation, Expression receiver, IReadOnlyList<IMistType> parameters, IMistType returnType,
+        CSharpWriter writer, DiagnosticBag diagnostics, string? finish, MemberAccessExpression? access)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        var call = TemporaryName();
         if(finish is not null)
         {
             writer.Append($"{runtime}.{finish}({runtime}.Begin(out var {call}), ");
         }
 
-        var argumentTypes = function.ParameterTypes.Select(TypeNameEmitter.Emit).ToArray();
+        var argumentTypes = parameters.Select(TypeNameEmitter.Emit).ToArray();
         var argumentsType = argumentTypes.Length switch
         {
             0 => "int",
             1 => argumentTypes[0],
             _ => $"({string.Join(", ", argumentTypes)})",
         };
-        var result = OptionalUnion.IsVoid(function.ReturnType) ? "" : $", {TypeNameEmitter.Emit(function.ReturnType)}";
-        writer.Append($"{runtime}.Invoke<{TypeNameEmitter.Emit(invocation.Receiver.Type)}, {argumentsType}{result}>(");
+        var result = OptionalUnion.IsVoid(returnType) ? "" : $", {TypeNameEmitter.Emit(returnType)}";
+        var dispatch = access is null ? "Invoke" : "Dispatch";
+        writer.Append($"{runtime}.{dispatch}<{TypeNameEmitter.Emit(receiver.Type)}, {argumentsType}{result}>(");
         writer.Append(finish is null ? $"{runtime}.Begin(out var {call}), " : $"{call}, ");
-        EmitExpression(invocation.Receiver, writer, diagnostics);
+        EmitExpression(receiver, writer, diagnostics);
         writer.Append(", ");
 
         if(argumentTypes.Length == 0)
@@ -132,7 +154,7 @@ internal static partial class BodyEmitter
                     writer.Append(", ");
                 }
 
-                var parameter = function.ParameterTypes[index];
+                var parameter = parameters[index];
                 if(ConstructionLowering.Carries(parameter) || ConstructionLowering.StatesAlias(invocation.Arguments[index]))
                 {
                     writer.Append($"{call}.Argument({index}, ");
@@ -157,8 +179,18 @@ internal static partial class BodyEmitter
             1 => "args",
             _ => string.Join(", ", Enumerable.Range(1, argumentTypes.Length).Select(index => $"args.Item{index}")),
         };
-        writer.Append($", static (target, args) => target({forwarded})");
+        writer.Append(", static (target, args) => ");
+        if(access is null)
+        {
+            writer.Append("target");
+        }
+        else
+        {
+            using var bound = new BoundCallScope(new() { [receiver] = "target" });
+            EmitMemberAccess(access, (access.TypeArguments, invocation.Method!.TypeParametersList), writer, diagnostics);
+        }
+
+        writer.Append($"({forwarded})");
         writer.Append(finish is null ? ")" : "))");
-        return true;
     }
 }

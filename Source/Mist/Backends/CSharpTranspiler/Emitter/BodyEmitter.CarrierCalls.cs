@@ -65,8 +65,18 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(call, writer, diagnostics, afterReceiver: stated is not null || takesReceiver, callee.Receiver.Type, call.Parameters);
-        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method, relay: relay, receiver: relay is null ? null : callee.Receiver);
+        var preceding = stated is not null || takesReceiver;
+        string? construction = null;
+        if(ConstructionLowering.TracksExtension(call.Method) && call.Arguments.Any(ConstructionLowering.StatesAlias))
+        {
+            construction = TemporaryName();
+            writer.Append(preceding ? ", " : "");
+            writer.Append(ConstructionCallArgument(construction, returnsConstruction: false));
+            preceding = true;
+        }
+
+        EmitWitnesses(call, writer, diagnostics, preceding, callee.Receiver.Type, call.Parameters);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method, construction, relay: relay, receiver: relay is null ? null : callee.Receiver);
         writer.Append(")");
     }
 

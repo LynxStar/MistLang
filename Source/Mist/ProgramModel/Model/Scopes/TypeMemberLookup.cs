@@ -94,6 +94,11 @@ internal static class TypeMemberLookup
             reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
         }
 
+        if(type is EnumType { AmbientBase: { } enumBase } && enumBase() is MistType runtimeBase)
+        {
+            Enqueue(runtimeBase, reach, queue, seen, closings);
+        }
+
         if(type is ConcreteType or Newtype
             && ((type as ConcreteType)?.BaseType ?? resolveBase?.Invoke(type)) is { } concreteBase)
         {

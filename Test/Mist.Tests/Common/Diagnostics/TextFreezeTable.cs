@@ -470,6 +470,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.StaticOwnedField"] = "Static field 'arg0' of 'arg1' cannot be marked 'owned' or hold an owned value: a static field is reachable from everywhere, so its value would be shared.",
         ["ProgramAnalysisDiagnostics.OwnedValueInOrdinaryType"] = "Field 'arg0' of 'arg1' has owned value type 'arg2', but 'arg1' is not an owned type, and an ordinary type holds no owned value. arg3",
         ["ProgramAnalysisDiagnostics.OwnedCompositeMember"] = "This arg0 has owned value member 'arg1', so it is owned, and its member 'arg2' arg3. Every other member of an owned union or tuple must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine'.",
+        ["ProgramAnalysisDiagnostics.LegacyFlagsSyntax"] = "arg0.",
         ["ProgramAnalysisDiagnostics.PatternNeverMatches"] = "A value of type 'arg0' can never be 'arg1', so this pattern never matches.",
         ["ProgramAnalysisDiagnostics.PatternNarrowsToUnknown"] = "Narrowing to 'unknown' is not meaningful: the pattern is tautologically true and introduces no new type information. Remove the pattern or narrow to a concrete type.",
         ["ProgramAnalysisDiagnostics.PatternNarrowsToUnknownClosure"] = "Narrowing 'arg0' to 'arg1' is not meaningful: every 'arg0' already widens to 'arg1', so the pattern is tautologically true, and the binding it introduces only hides the members that write storage of the parameters closed with 'unknown'. Narrow to a concrete construction instead.",

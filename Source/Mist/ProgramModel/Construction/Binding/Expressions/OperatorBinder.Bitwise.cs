@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -31,7 +32,14 @@ internal static partial class OperatorBinder
         return chain.Finish();
     }
 
-    private static int Precedence(BinaryOperatorKind kind)
+    private static Expression FlagOperand(Expression operand, BindingContext ctx, BuilderContext context)
+    {
+        return operand is UnresolvedExpression { Node: IdentifierExpressionPrimaryNode { Name.Lexeme: var name } node }
+            && ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node)) is EnumMemberResult { DeclaringType: var type }
+            ? PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, type), name, ctx, context) : operand;
+    }
+
+    internal static int Precedence(BinaryOperatorKind kind)
     {
         return kind switch
         {
@@ -139,7 +147,7 @@ internal static partial class OperatorBinder
                 start = current;
             }
 
-            var split = range.End is { } last ? ParenthesizedValue.Split(last, ctx, context) : null;
+            var split = range.End is { } last ? ParenthesizedValue.Split(last, (ctx, context)) : null;
             var end = (split?.Left ?? range.End) is { } endNode ? BindUnary(endNode, ctx, context) : null;
             current = new RangeExpression(range, start, end, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
             if(split is { } tail)
@@ -151,7 +159,7 @@ internal static partial class OperatorBinder
 
         private void Read(UnaryNode unary)
         {
-            while(ParenthesizedValue.Split(unary, ctx, context) is { } split)
+            while(ParenthesizedValue.Split(unary, (ctx, context)) is { } split)
             {
                 current = BindUnary(split.Left, ctx, context);
                 Operator(unary, split.Kind);

@@ -74,6 +74,11 @@ internal static class DefaultSynthesis
             return NativeEnum.Holds(declared) ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Factory(type, []);
         }
 
+        if(EnumClosings.Declared(type) is { IsFlags: true })
+        {
+            return $"default({TypeNameEmitter.Emit(type)})";
+        }
+
         return DefaultWitnesses.CopiedDefault(type);
     }
 

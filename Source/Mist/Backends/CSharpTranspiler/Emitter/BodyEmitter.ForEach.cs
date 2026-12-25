@@ -87,13 +87,16 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var type = TypeNameEmitter.Emit(flags);
-        var members = string.Join(", ", FlagSet.FlagMembers(flags).Select(member => $"({type})({EmitLiteral((LiteralExpression)member.Value!)})"));
+        var type = TypeNameEmitter.Emit(Ancestry.Unwrap(collection.Type));
+        var members = string.Join(", ", FlagSet.FlagMembers(flags).Select(member => flags.Packing is null
+            ? $"({type})({EmitLiteral((LiteralExpression)member.Value!)})"
+            : $"{type}.{EnumMemberSpelling.Of(flags, member.Name)}"));
+        var zero = flags.Packing is null ? "0" : $"default({type})";
         var held = TemporaryName();
         var flag = TemporaryName();
 
         writer.Append("((");
         EmitExpression(collection, writer, diagnostics);
-        writer.Append($") switch {{ var {held} => {TypeNames.Of("System.Array")}.FindAll(new {type}[] {{ {members} }}, {flag} => ({held} & {flag}) != 0) }})");
+        writer.Append($") switch {{ var {held} => {TypeNames.Of("System.Array")}.FindAll(new {type}[] {{ {members} }}, {flag} => ({held} & {flag}) != {zero}) }})");
     }
 }

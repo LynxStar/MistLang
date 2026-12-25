@@ -71,7 +71,7 @@ The design must carefully disambiguate array literals from two existing uses of 
 3. WHEN an array literal is assigned to a variable with an explicit array type annotation (e.g. `int[] x = [1, 2, 3]`), THE Type_Checker SHALL validate that each element is assignable to the declared element type.
 4. WHEN an empty array literal `[]` is assigned to a variable with an explicit array type annotation (e.g. `int[] e = [];`), THE Type_Checker SHALL infer the array type from the declared element type.
 5. WHEN an empty array literal `[]` has no target type context (e.g. `var foo = [];`), THE Type_Checker SHALL report a diagnostic error indicating that empty array literals require an explicit element type annotation.
-6. WHERE a value of a .NET flags enum is expected, THE Type_Checker SHALL read an array literal as one value of that enum and not as an array. The flags-enums spec's Requirements 2 and 3 say where that is, and which literals stay arrays.
+6. An array literal SHALL always describe an array, never a flags value. WHERE a Flags_Type is expected, THE Compiler SHALL report an error showing `A | B` or `default`, as [packed-types](../packed-types/requirements.md) Requirement 12.6 says.
 
 ### Requirement 6: Type-Check Array Literal Elements
 

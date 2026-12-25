@@ -369,5 +369,6 @@ public class Program
         {
             Console.WriteLine($"Duplicate numbers: {identity.First} {identity.Second} {identityNumber} {returned.First} {returned.Second}");
         }
+        EnumDemo.Run();
     }
 }

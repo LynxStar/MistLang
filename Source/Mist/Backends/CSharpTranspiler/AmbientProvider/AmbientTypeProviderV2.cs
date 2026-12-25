@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
@@ -112,7 +113,15 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     {
         foreach(var declared in programModel.TypesByFQN.Values.OfType<EnumType>().Where(type => type.Assembly.HasMistSource))
         {
+            offer(declared);
+        }
+
+        void offer(EnumType declared)
+        {
+            declared.OfferAmbient = offer;
+            declared.FlagLimit = PackedEnumEmitter.Limit;
             declared.WhyNotAmbient = () => NativeEnum.WhyNot(declared);
+            declared.AmbientBase = () => NativeEnum.WhyNot(declared) is null ? programModel.FindType("System", "Enum") : null;
         }
     }
 

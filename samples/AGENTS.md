@@ -63,7 +63,7 @@ the record of which samples run.
 | `Variadics` (`emptyPackChain`), the section added 2026-10-15 | Classic never ran an omitted chain to a pack-only base closed empty; captured from v2 and read against the program by hand. |
 | `DefaultKeyword` (custom setter), the section added 2026-10-15 | Banks a default writing backing storage past a bodied setter, written after classic was retired; captured from v2 and read against the program by hand. |
 | `FirstClassFunctions`, `CallableInference`, `StructuredConcurrency`, `Primitives` and `StructInheritance`, the sections added 2026-10-20 | Bank MIST-1022's expression lowerings (a discarded lambda value, void lambdas and groups at an inferred-void result, an awaited async void value, wrapping constant arithmetic, a brace in interpolated text, a base-struct operator on derived operands), written after classic was retired; captured from v2 and read against the programs by hand. |
-| `PackedTypes` | MIST-4395's packed-struct and packed-group examples, written after classic was retired; captured from the standard pipeline and checked against each field update and protocol value by hand. |
+| `PackedTypes` | MIST-4395's packed-struct and packed-group examples, with MIST-4396's packed-enum section added 2026-12-25; written after classic was retired, captured from the standard pipeline and checked against each field update, flag mask, iteration and protocol value by hand. |
 
 `OptionalTypeParameters` is not V2-ONLY: its existing sample lines were cross-checked against
 classic even though it is composed only into `AllFeaturesV2`. Nor is the old

@@ -1,9 +1,12 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
@@ -41,6 +44,38 @@ public sealed class BitwiseBindingTests
         var result = ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
         Assert.Same(f.Built.Type("Byte"), result.Type);
         Assert.Equal(251, IntegralConstant.Fold(result));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareMemberUnderABitwiseOperatorHasItsEnumsType(bool complement)
+    {
+        var f = new BindingFragments();
+        var type = HandBuiltModel.Enum("E", f.Built.Type("Int32"));
+        type.MembersList.Add(new EnumMember("X", false, null));
+        f.Register(type);
+        var binding = new BindingContext(new BodyScope(new TypeScope(f.Types, type)), null);
+        var node = complement ? BitwiseSyntax.Not(BitwiseSyntax.Name("X")) : BitwiseSyntax.Or(BitwiseSyntax.Name("X"), BitwiseSyntax.Number(8));
+
+        var bound = ExpressionBinder.BindExpression(BindingFragments.Expression(node), binding, f.Builder);
+
+        var operand = bound is UnaryExpression unary ? unary.Operand : Assert.IsType<BinaryExpression>(bound).Left;
+        Assert.Same(type, operand.Type);
+        _ = Assert.IsType<ErrorType>(bound.Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ABareMemberAloneStaysUnresolved()
+    {
+        var f = new BindingFragments();
+        var type = HandBuiltModel.Enum("E", f.Built.Type("Int32"));
+        type.MembersList.Add(new EnumMember("X", false, null));
+        f.Register(type);
+        var binding = new BindingContext(new BodyScope(new TypeScope(f.Types, type)), null);
+
+        _ = Assert.IsType<UnresolvedExpression>(ExpressionBinder.BindExpression(BindingFragments.Expression(BitwiseSyntax.Name("X")), binding, f.Builder));
     }
 
     [Theory]

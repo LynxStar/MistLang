@@ -407,7 +407,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return earlier.Any(pattern => pattern is CatchAllPattern) ? ProgramAnalysisDiagnostics.SwitchArmUnreachable : null;
         }
 
-        return earlier.Any(pattern => Covers(pattern, later, input, interner)) || MatchedValues.Covered(earlier, later, input)
+        return (FlagPatterns.Type(input) is not null && MatchedValues.IsEmpty(later, input))
+                || earlier.Any(pattern => Covers(pattern, later, input, interner)) || MatchedValues.Covered(earlier, later, input)
                 || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;

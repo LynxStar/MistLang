@@ -51,8 +51,8 @@ separately, whole numbers first.
 5. `&=`, `|=`, `^=`, `<<=` and `>>=` SHALL work wherever `+=` does.
 6. IF an operand is not a whole number, THEN THE Compiler SHALL report an error at it. `bool` SHALL keep `&&`,
    `||` and `!` and gain none of these.
-7. An enum SHALL NOT become its number to be an operand. For an enum without `packed` the error SHALL name `packed`:
-   `Mode.Active | Mode.Paused` is what somebody writes who meant a set of flags.
+7. An enum SHALL NOT become its number to be an operand. For an ordinary enum without `packed` the error SHALL name `packed`:
+   `Mode.Active | Mode.Paused` is what somebody writes who meant a set of flags. Mist packed enums and .NET `[Flags]` enums accept these operators as [packed-types](../packed-types/requirements.md) Requirements 10 and 12 specify.
 
 ### Requirement 2: How Far a Shift Goes
 

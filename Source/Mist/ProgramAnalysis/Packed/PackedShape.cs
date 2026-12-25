@@ -85,6 +85,14 @@ internal sealed record PackedShape(IMistType Type, BigInteger Bits, string Kind,
 
         if(EnumClosings.Declared(bare) is { } enumeration)
         {
+            if(enumeration.IsFlags)
+            {
+                var flagWidth = enumeration.Packing is not null ? enumeration.FlagWidth : Natural(enumeration.UnderlyingType!.FullyQualifiedName);
+                var fallback = enumeration.MembersList.Find(member => member.IsDefault)?.FlagBits ?? 0;
+                var wide = flagWidth > 64 || enumeration.MembersList.Exists(member => member.Name == "value__");
+                return new PackedShape(type, flagWidth, wide ? "wideflags" : "flags", Default: fallback);
+            }
+
             var constants = new Dictionary<ProgramModel.Model.Members.EnumMember, object?>();
             var values = enumeration.MembersList.Select(member => DefaultConstant.Read(enumeration, member, constants) as Int128?).ToArray();
             var numbers = values.All(value => value is not null) && values.Distinct().Count() == values.Length;

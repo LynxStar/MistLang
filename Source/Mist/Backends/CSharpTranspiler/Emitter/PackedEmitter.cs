@@ -361,7 +361,7 @@ internal static class PackedEmitter
     {
         var first = $"ǀPackedBits{region}.First";
         var readOnly = self!.IsReadonly ? "" : "readonly ";
-        if(shape.Kind is "struct" or "decimal")
+        if(shape.Kind is "struct" or "decimal" or "wideflags")
         {
             var codec = codecs![descriptor];
             writer.WriteLine($"{getter}{readOnly}get => {codec}Read(in {first}, {offset});");

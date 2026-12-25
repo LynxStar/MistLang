@@ -1425,7 +1425,7 @@ internal static partial class BodyEmitter
                 break;
 
             case UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } complemented:
-                writer.Append($"unchecked(({TypeNameEmitter.Emit(complemented.Type)})(~({Render(complemented.Operand, diagnostics)})))");
+                writer.Append(RenderComplement(complemented, diagnostics));
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
@@ -1525,6 +1525,14 @@ internal static partial class BodyEmitter
             case CastExpression { Operator: null } cast when EnteringBase(cast.Operand.Type, cast.Type) is var (opening, closing):
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
+                break;
+
+            case CastExpression { Operator: null } cast when EnumClosings.CopyParameter(cast.Operand.Type, cast.TargetType) is { } source:
+                writer.Append(OperatorChains.Copy(source, cast.TargetType, CastLowering.Argument(cast, Render(cast.Operand, diagnostics))));
+                break;
+
+            case CastExpression cast when PackedEnumNumberEmitter.Cast(cast, diagnostics) is { } packedEnumNumber:
+                writer.Append(packedEnumNumber);
                 break;
 
             case CastExpression { LookupParameterType: not null } lookup
@@ -2314,6 +2322,11 @@ internal static partial class BodyEmitter
 
     private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
+        if(EnumVariantTested(pattern) is { } variant)
+        {
+            return $"({VariantTest(value, variant, diagnostics)})";
+        }
+
         var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
         return $"({value} is {text}{string.Concat(hoisted.Select(test => $" && {test.Text}"))})";
     }
@@ -2344,6 +2357,11 @@ internal static partial class BodyEmitter
         if(ClosedPatterns.IsOfAnotherType(comparison))
         {
             return BooleanPatternConditions.OfItsOwnType(comparison, value, bound => Render(bound, diagnostics));
+        }
+
+        if(FlagPatternEmitter.Test(comparison, value, bound => Render(bound, diagnostics)) is { } flags)
+        {
+            return flags;
         }
 
         var variant = ClrEnumNumber.ComparedVariant(comparison);

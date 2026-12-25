@@ -151,6 +151,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.AmbiguousCast;
         }
 
+        if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return ProgramAnalysisDiagnostics.InvalidPackedStorage;
+        }
+
         if(cast.ParameterType is { } parameter)
         {
             if(JudgeOperand(cast, parameter, interner) is not null)
@@ -194,6 +199,10 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 DiagnosticSnapshot.Type(cast.Operand.Type),
                 DiagnosticSnapshot.Type(cast.TargetType),
                 Signatures(cast.AmbiguousOperators));
+        }
+        else if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is { } numberReason)
+        {
+            context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(numberReason));
         }
         else if(cast.ParameterType is { } parameter)
         {

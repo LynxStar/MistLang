@@ -179,7 +179,7 @@ public sealed class AttributeFlagsBindingTests
     [InlineData("another enum", false)]
     [InlineData("nested", false)]
     [InlineData("nested", true)]
-    public void AnElementThatIsNotAMemberIsRefused(string form, bool isNamed)
+    public void AnInvalidFlagsLiteralIsRetainedForTheMigrationRule(string form, bool isNamed)
     {
         Declare(f.Access);
         Store(marker, "Rights", f.Access, isField: false);
@@ -194,9 +194,10 @@ public sealed class AttributeFlagsBindingTests
             _ => Literal(Read, number),
         };
 
-        _ = Apply(Marker, [isNamed ? Named("Rights", Literal(Write, element)) : Positional(Literal(Write, element))]);
+        var applied = Apply(Marker, [isNamed ? Named("Rights", Literal(Write, element)) : Positional(Literal(Write, element))]);
+        _ = Assert.IsType<FlagsLiteralExpression>(isNamed ? applied.NamedArguments[0].Value : applied.PositionalArguments[0]);
 
-        Assert.Equal(["MIST0704"], f.Errors);
+        Assert.Empty(f.Errors);
     }
 
     [Theory]
@@ -204,7 +205,7 @@ public sealed class AttributeFlagsBindingTests
     [InlineData("only numbers")]
     [InlineData("another enum")]
     [InlineData("nested")]
-    public void AnElementThatIsNotAMemberIsRefusedBesideAConstructorThatTakesNoLiteral(string form)
+    public void AnInvalidFlagsLiteralIsRetainedBesideOtherConstructorSignatures(string form)
     {
         Declare(f.Access);
         Declare(f.Integer);
@@ -220,7 +221,7 @@ public sealed class AttributeFlagsBindingTests
         }).PositionalArguments);
 
         Assert.Same(f.Access, bound.Type);
-        Assert.Equal(["MIST0704"], f.Errors);
+        Assert.Empty(f.Errors);
     }
 
     [Fact]

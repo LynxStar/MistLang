@@ -22,6 +22,9 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
     {
         switch(predicate)
         {
+            case ComparisonPattern flags when FlagPatterns.Contains(flags):
+                return null;
+
             case null:
                 return null;
 

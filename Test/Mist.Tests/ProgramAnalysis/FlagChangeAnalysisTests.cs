@@ -106,18 +106,13 @@ public sealed class FlagChangeAnalysisTests
         Assert.Equal(Admitted.Between(int.MinValue, int.MaxValue), known[^1]);
     }
 
-    [Theory]
-    [InlineData("member", "'Access.None' has no flag to test. Write 'found == []' to ask whether nothing is on.")]
-    [InlineData("literal", "'[]' has no flag to test. Write 'found == []' to ask whether nothing is on.")]
-    public void AnIndexThatNamesNoFlagIsRefusedAsForARead(string index, string message)
+    [Fact]
+    public void EveryBracketWriteNamesItsReplacement()
     {
-        Expression flags = index == "member" ? Member("None", 0L, 37) : new FlagsLiteralExpression(HandBuiltModel.Node(37), [], f.Access);
-
-        var finding = Assert.Single(f.Built.Analyze(new FlagReadAnalyzer(), Change(Target("local"), flags)));
-
-        Assert.Equal("MIST0701", finding.Number.Value);
-        Assert.Equal(message, finding.Message);
-        Assert.Equal(38, finding.Position().Start.Column);
+        var finding = Assert.Single(f.Built.Analyze(new FlagReadAnalyzer(), Change(Target("local"))));
+        Assert.Equal("MIST0731", finding.Number.Value);
+        Assert.Contains("x |= wanted", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("x &= ~wanted", finding.Message, StringComparison.Ordinal);
     }
 
     [Theory]

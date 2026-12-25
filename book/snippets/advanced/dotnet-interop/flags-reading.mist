@@ -8,19 +8,19 @@ public class Program
         return access switch
         {
             FileAccess.Read => "read only",
-            _ when access[FileAccess.Write] => "can write",
+            _ when access is FileAccess.Write => "can write",
             _ => "something else"
         };
     }
 
     public static void Main(string[] args)
     {
-        FileAccess access = [FileAccess.Read];
-        Console.WriteLine($"Read: {access[FileAccess.Read]}");
-        Console.WriteLine($"ReadWrite: {access[FileAccess.ReadWrite]}");
+        FileAccess access = FileAccess.Read;
+        Console.WriteLine($"Read: {access is FileAccess.Read}");
+        Console.WriteLine($"ReadWrite: {access is FileAccess.ReadWrite}");
 
-        FileAccess both = [FileAccess.Read, FileAccess.Write];
-        Console.WriteLine($"on: {both[FileAccess.Read]}");
+        FileAccess both = FileAccess.Read | FileAccess.Write;
+        Console.WriteLine($"on: {both is FileAccess.Read}");
         Console.WriteLine($"is: {both is FileAccess.Read}");
 
         Console.WriteLine(Describe(access));

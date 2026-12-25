@@ -1,3 +1,4 @@
+using System.Numerics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,6 +17,8 @@ internal sealed class EnumMember(
     internal EnumMemberNode? DeclarationNode { get; } = declarationNode;
 
     public bool IsDefault { get; } = isDefault;
+
+    internal BigInteger? FlagBits { get; set; }
 
     /// <summary>
     /// Phase 2 parks a written initializer unbound and Phase 3 replaces it, as a field initializer is;

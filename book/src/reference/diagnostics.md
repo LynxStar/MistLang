@@ -220,6 +220,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0703 | Flag used as a variable | A flag read out of a flags enum value with brackets is a bool computed from that value, so it cannot be passed or bound by 'ref', stepped, exchanged, or assigned with an operator such as '+='. Pass the variable that holds the whole value instead. | Error | Fixed | receiver: Name | None |
 | MIST0704 | Attribute flag is not a member | An array literal in an attribute argument builds a value of a .NET flags enum from the enum's own members. The attribute is stored with its declaration before the program runs, so a number, a variable, a call, a cast or a member of another enum cannot be one of the elements. Write each flag as a member, such as 'AttributeTargets.Class', or as another array literal of members. | Error | Fixed | type: Type | None |
 | MIST0730 | Invalid packed storage | Packed storage requires stampable components and a layout that fits its declared byte length. Individual components cannot be borrowed. | Error | Fixed | reason: Text | None |
+| MIST0731 | Replaced flags syntax | Flags values use bitwise operators and member patterns rather than brackets or array literals. | Error | Fixed | reason: Text | None |
 
 ## DEC
 

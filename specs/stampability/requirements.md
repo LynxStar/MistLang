@@ -18,7 +18,7 @@ This specification supersedes the blanket prohibition on type-parameter fields i
 
 - Changing defaults, constructor inference, synthetic default injection, or the `default` constraint.
 - Treating all value types, CLR `unmanaged` types, or `readonly` types as stampable.
-- Admitting reference types or ref structs, or a type that has no default to copy: an enum with no `default` member, a .NET enum that is not marked `[Flags]`, or a refinement that leaves out the default of the type it narrows.
+- Admitting reference types or ref structs, or a type that has no default to copy: an ordinary Mist enum with no `default` member, a .NET enum that is not marked `[Flags]`, or a refinement that leaves out the default of the type it narrows.
 - Changing unrelated generic constraint semantics, allocation grammar, or stack lifetimes. Indirect bounds such as `where U : T` do not gain stampability entailment from this feature; open allocation requires a directly declared `stampable` bound.
 - Inferring complete imported storage from public members alone. Imported layouts without complete metadata proof remain conservatively non-stampable.
 - Reading, porting, or extending the classic semantic implementation to implement v2.
@@ -47,7 +47,7 @@ This specification supersedes the blanket prohibition on type-parameter fields i
 4. THE classifier SHALL inspect inherited instance fields, automatic-property backing storage, and backing storage introduced by explicit `field` use in custom accessors, and SHALL ignore static fields and computed properties without backing storage.
 5. THE classifier SHALL accept intrinsic primitive types and supported tuples whose components are all stampable, subject to the existing category gates.
 6. THE classifier SHALL reject reference-bearing storage, reference types, ref structs, and other non-stampable categories. As [packed-types](../packed-types/requirements.md) Requirement 2.4 says, it SHALL judge these three by their default:
-   - an enum SHALL be stampable when it has a `default` member. An enum without one SHALL be refused, and so SHALL a .NET enum that is not marked `[Flags]`, because .NET marks no default;
+   - an enum SHALL be stampable when it has a `default` member, and a packed enum or .NET flags enum SHALL always be stampable. An ordinary Mist enum without a default SHALL be refused, and so SHALL a .NET enum that is not marked `[Flags]`, because .NET marks no default;
    - a refinement SHALL be stampable when the type it narrows is, and that type's default is one of its values. A default that the compiler cannot show to be one of its values SHALL be refused;
    - a newtype SHALL be stampable when its source is.
 

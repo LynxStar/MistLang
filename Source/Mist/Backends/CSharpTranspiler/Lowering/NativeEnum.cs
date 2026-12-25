@@ -40,9 +40,24 @@ internal sealed class NativeEnum
 
     private string? Obstacle(EnumType type)
     {
+        if(type.TypeParametersList.Count > 0)
+        {
+            return "C# enums cannot declare type parameters";
+        }
+
+        if(type.Packing is not null && type.FlagWidth > 64)
+        {
+            return "C# enums have at most 64 bits";
+        }
+
         if(type.UnderlyingType is not { } underlying || BodyEmitter.Unaliased(underlying) is not StructType backing || !IntegralConstant.IsIntegral(backing))
         {
             return $"a C# enum cannot be backed by '{(type.UnderlyingType is { } refused ? TypeDisplay.Mist(refused) : "unknown")}'";
+        }
+
+        if(type.Packing?.Length is { } length && length * 8 != BitwiseOperators.Width(backing))
+        {
+            return "a C# enum cannot occupy the declared byte length";
         }
 
         var names = new Dictionary<Int128, string>();

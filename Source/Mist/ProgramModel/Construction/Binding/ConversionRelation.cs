@@ -638,6 +638,12 @@ internal static class ConversionRelation
 
     public static IEnumerable<IMistType> Bases(IMistType type)
     {
+        if(EnumClosings.Declared(type)?.AmbientBase?.Invoke() is { } enumBase)
+        {
+            yield return enumBase;
+            yield break;
+        }
+
         var (declaring, substitution) = type switch
         {
             ConstructedType { Definition: MemberType definition } constructed

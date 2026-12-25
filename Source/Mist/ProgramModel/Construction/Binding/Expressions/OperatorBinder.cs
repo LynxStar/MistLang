@@ -183,7 +183,7 @@ internal static partial class OperatorBinder
 
             case BitwiseNotUnaryNode bitwiseNot:
                 {
-                    var operand = BitwiseOperands.ComplementOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx.TargetType);
+                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx, context), ctx.TargetType);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.BitwiseNot, operand.Type);
                     return MakeUnary(node, UnaryOperatorKind.BitwiseNot, operand, choice.Type, choice, ctx, context);
                 }
@@ -304,7 +304,7 @@ internal static partial class OperatorBinder
         verdict = null;
         if(BitwiseOperators.IsBinary(op))
         {
-            (left, right) = BitwiseOperands.Contextualize(op, left, right);
+            (left, right) = BitwiseOperands.Contextualize(op, FlagOperand(left, ctx, context), FlagOperand(right, ctx, context));
         }
 
         var interner = context.ProgramModel.TypeInterner;

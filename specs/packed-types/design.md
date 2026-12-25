@@ -1,7 +1,7 @@
 # Packed Types Design
 
 [The requirements](requirements.md) are built in four pieces, listed in [tasks.md](tasks.md). This document covers enum representation, stampability, packed structs and packed groups.
-Packed enums add their own sections in piece 4.
+Packed enum values add the representation described in choices 35 and 36 below.
 
 ## How an Enum Is Stored
 
@@ -146,8 +146,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 7. **A Mist attribute for classes may still be written on an enum.** Its emitted `AttributeUsage` gains `Enum`,
    `Struct` or both according to the declarations that carry it. A .NET attribute that .NET allows on classes alone, such as `ClassInterface`, is refused, as it
    is on a struct.
-8. **A .NET `[Flags]` enum is not stampable yet.** It becomes so with packed enums (piece 4), when Mist treats one as a
-   packed enum and its default is nothing on. Until then it has no default in Mist, and the message says so.
+8. **A .NET `[Flags]` enum is stampable.** Mist treats it as a packed enum and its default is nothing on.
+   An unmarked .NET enum still has no declared default and remains ineligible for stamped storage.
 9. **A refinement whose default cannot be judged is refused**, with a message that says it is not known to hold the
    default. This happens where a predicate reads a property that runs code,
    or a field whose declaration gives it a value.
@@ -308,7 +308,83 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     resolves this path before selecting its accessor or slot. A path absent from the measured shape is an
     internal compiler failure rather than a request for an undeclared slot.
 
-35. **A default is registered only for a closing the program has.** `DefaultClosings` pairs the closings of
+35. **Packed enum constants have an unbounded domain.** Their declaration evaluator uses `BigInteger`
+    rather than the fixed-width arithmetic of an executable integer expression. References reach earlier
+    members only. A complement is evaluated against the final owned mask, after later plain flags are
+    allocated, and does not advance the allocation cursor. A number does, also where a complement masks it:
+    in `A, B = 2 & ~A, C` the value of `B` is 2 and `C` is 4. The owned mask is the largest set of flags in
+    which each one is on in a member whose own numbers name it, so `~4` alone does not declare the flag 4.
+    Allocation and ownership are reconciled before the width, skips and member values are fixed. With
+    `A, B = 1 << (2 & ~A), C, D = 2`, they settle at 1, 4, 8 and 2: the later `D` makes the shift count 2,
+    and the following implicit `C` must stand above `B`.
+36. **Wide packed enum values contain bytes.** A packed enum that C# can represent uses a native `[Flags]`
+    enum and its integral backing. Wider declarations use a value struct with contiguous byte storage;
+    its bitwise operations and equality work on those bytes without allocating a backing object.
+    Static member initialization and text formatting may allocate. A loop snapshots the value before
+    selecting the single-bit members in bit order. Byte codecs carry the same value into packed regions.
+
+37. **Flag patterns describe sets of bits, not intervals of member positions.** Reachability and
+    completeness use a reduced ordered decision diagram, with shared nodes for equal branches.
+    A bare member constrains its on bits; zero and `== member` constrain every bit. This permits
+    complements and conjunctions without enumerating combinations. Numeric refinement learning
+    deliberately declines containment patterns. Imported flags retain every backing bit and require
+    a fallback for completeness, including inside an optional.
+
+38. **Packed enum number conversion validates the protocol bits.** A declared backing type retains
+    ordinary enum widening. A length alone requires explicit casts and an integral type at least as
+    wide. Conversion back returns an optional, rejects bits outside the owned and skipped masks,
+    and clears skipped bits. Signed backing values use their backing-width two's-complement bits.
+    The same masks apply when a packed struct decodes a component.
+39. **The wide enum tables obey the CLR's array element limit.** A .NET 10 Reflection.Emit probe
+    permits arrays of explicit-size structs at 65,535 bytes and throws `TypeLoadException` at
+    65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
+    so this backend refuses larger declarations with `MIST0730` at the member, skip or length.
+    The ambient provider supplies the number and its reason with the enum, as it does for native enums.
+    The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
+    avoiding a full byte initializer for every single flag.
+40. **Representable enums expose the native enum base members.** Ambient lookup supplies `System.Enum`
+    as a base only when the backend can emit that enum natively. Imported enums retain their native
+    base. Methods such as `HasFlag` therefore bind and convert their arguments through the same
+    native base relationship as C#.
+
+41. **An explicit enum length is also its ordinary byte size.** C# enum storage has only the
+    primitive backing sizes. A length such as three bytes therefore uses the byte struct even
+    when its flags fit in a machine word. It cannot widen silently to a four-byte native enum.
+42. **Legacy flag forms survive binding only for migration diagnostics.** Their bound nodes retain
+    the receiver, flags and expected type so Stage 5 can show the replacement at the written form,
+    including attributes and contextual overload positions. They never reach successful emission.
+    Genuine arrays keep their existing meaning and overload preference.
+
+43. **Attribute arguments require a native enum representation.** Members joined by `|` are C#
+    constants for every representable packed enum. Wider sets, explicit nonprimitive byte lengths
+    and a member named `value__` require a struct. C# rejects an attribute parameter of a struct
+    type with CS0181 at its use; Stage 5 reports `MIST0730` at the packed argument instead.
+44. **Flag comparisons select a union entry before testing its bits.** The comparison itself
+    remains a value test and establishes no binding or equality fact. Optional and unrelated
+    entries fail the enum type test; combinations keep the ordinary short-circuit rules.
+    Taking a flags value without a designated zero member fills it with the empty set.
+
+45. **A packed-enum newtype is a nominal flag clone.** Its own members retain the source's bits,
+    default, backing and reserved length. It uses the same native-enum or byte-value representation
+    as its source. A lossless copy reaches the source implicitly; a cast back copies the source
+    value directly, without an optional lookup. Numeric casts still follow Requirement 11.
+    Native enum copies use C# enum casts; byte-valued copies use `Unsafe.BitCast` between equal
+    layouts. Cloning occurs before signatures bind, just as class and struct newtypes do.
+    A generic newtype retains its parameters and uses the byte struct: C# cannot declare a generic enum.
+46. **A member's value cannot decide what its own `~` means.** In `A, B = 2 ^ ~A`, the flag 2 is on in `B`
+    only while the enum does not have it. No value satisfies that, so `MIST0730` at the member says to write
+    the flag as a number. The same holds for `A, B = ~0 << 1`, whose value would add a flag no number names.
+    A complemented shift count can also contradict the allocation of following implicit flags. In
+    `A, B = 1 << (2 & ~A), C`, owning flag 2 moves `C` above it and removes its only owner; not owning it
+    puts `C` back at 2. A repeated allocation state is `MIST0730` at the changing member and asks for
+    explicit numeric values for the dependent members.
+47. **Nothing in a packed enum member's value is a cast.** The parser reads `(R | W) ^ X` as a cast of `^X`
+    to `R | W`. In a member's value the parentheses always hold a value, even when a type has the same name,
+    and the operators around it keep their usual order: `(R | W) ^ R | X` is `((R | W) ^ R) | X`.
+48. **An enum without `packed` answers flag operators with the packed enum hint.** A member still cannot take
+    its value from another member by its bare name. Under `&`, `|`, `^`, `~`, `<<` or `>>` the name has its enum's
+    type, so `Q = X | Y` gets the same `MIST0200` as `Q = E.X | E.Y`: "Use a packed enum for flags".
+49. **A default is registered only for a closing the program has.** `DefaultClosings` pairs the closings of
     separate declarations when a type names parameters of both, and C# can name every such pair of an ordinary
     generic. A type emitted once per closing has only the copies `UnionSpecialization` planned, so
     `JointClosings` drops a pair that has no copy, wherever it would be named: in the shared registry and in a
@@ -319,7 +395,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     A stampable range has no `default` of its own. In bare storage it starts from its base's zero, and the struct
     around it keeps the defaults its other fields declare. A closing over a private enum is registered by the body
     that can name it, as one over a private struct is.
-36. **An exchange or a reference names a pack's element in the tuple that stores it.** `Item1` is a C# property
+50. **An exchange or a reference names a pack's element in the tuple that stores it.** `Item1` is a C# property
     and has no reference, so `a.Item1 :=: b` refers to `a.Item.Item1`. `StoredField` answers for every place
     that spells a field, so an element in a static holder, an inherited body or an accessor to private storage
     is found by its pack. An element and the same position of the pack are one location: `a.Item1 := a.Item.Item1`
@@ -338,7 +414,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
     it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,
     its own or inherited, directly or through a method of its class, stays usable in a default and in a pure scope.
-37. **A pack is stampable when it is constrained `stampable`.** Its constraint holds for every element, so the
+51. **A pack is stampable when it is constrained `stampable`.** Its constraint holds for every element, so the
     tuple `(Ts...)` is as stampable as a stored `T` with the constraint. Until its length is known the tuple has
     no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are
     judged for each closing (Requirements 3.4 and 4.7). A packed pack is one component, the tuple, so its elements

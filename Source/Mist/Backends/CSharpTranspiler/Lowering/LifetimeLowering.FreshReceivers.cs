@@ -11,6 +11,9 @@ internal static partial class LifetimeLowering
     [ThreadStatic]
     private static Dictionary<string, string>? constructed;
 
+    [ThreadStatic]
+    private static Dictionary<string, (HeldTask Held, bool OwesResult)>? started;
+
     public static List<(string Temp, string Flag, IMistType Type)> LendToScope(Statement statement, CSharpWriter writer)
     {
         return lent is null ? [] : HoldFresh(FreshReceivers.In(statement), writer);
@@ -46,6 +49,11 @@ internal static partial class LifetimeLowering
         _ = lent!.Remove(value, out var held);
         emit();
         lent[value] = held;
+    }
+
+    internal static (HeldTask Held, bool OwesResult)? StartedAs(string temp)
+    {
+        return started is not null && started.TryGetValue(temp, out var task) ? task : null;
     }
 
     internal static string? ConstructionOf(string temp)

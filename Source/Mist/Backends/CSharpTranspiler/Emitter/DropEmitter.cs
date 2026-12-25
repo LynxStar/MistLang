@@ -75,21 +75,8 @@ internal static class DropEmitter
 
     private static IEnumerable<string> Released(ConcreteType type, string? state, bool awaits)
     {
-        var own = DropInsertion.DroppableStorage(type).Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
-        if(type is not StructType)
-        {
-            return own;
-        }
-
-        var chain = new List<ConcreteType>();
-        for(var current = ((type.BaseType as ConstructedType)?.Definition ?? type.BaseType) as StructType;
-            current is not null && !ReferenceEquals(current, type) && !chain.Contains(current);
-            current = ((current.BaseType as ConstructedType)?.Definition ?? current.BaseType) as StructType)
-        {
-            chain.Insert(0, current);
-        }
-
-        return chain.SelectMany(DropInsertion.DroppableStorage).Select(slot => DropInsertion.StorageDrop(slot, state)).Concat(own);
+        return InstanceStorage.Layout(type).SelectMany(DropInsertion.DroppableStorage)
+            .Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
     }
 
     public static void ReportUnshared(ConcreteType type, DiagnosticBag diagnostics)

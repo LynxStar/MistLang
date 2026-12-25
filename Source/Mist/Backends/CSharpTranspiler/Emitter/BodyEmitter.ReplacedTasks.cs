@@ -58,7 +58,7 @@ internal static partial class BodyEmitter
 
         if(lent is not null)
         {
-            var last = owesLast ? $"{TaskCombinators.Member("Lend")}({slot}, {LentTo(lent, type, incoming)}); " : "";
+            var last = owesLast ? $"{TaskCombinators.Member("Lend")}({slot}, {LentTo(lent, type, incoming, owed.Values.Append(LifetimeLowering.Active.TaskOf(holder) ?? HeldTask.Nothing).Contains(HeldTask.Watched) ? HeldTask.Watched : HeldTask.Read)}); " : "";
             var running = $"{TaskCombinators.Member("Running")}({lent})";
             owing.Add((null, last + (blocking ? $"{running}.GetAwaiter().GetResult();" : $"await {running};")));
         }
@@ -108,10 +108,10 @@ internal static partial class BodyEmitter
         return replacedTasks?.GetValueOrDefault(local) ?? (local.Parameter is { } parameter ? replacedTasks?.GetValueOrDefault(parameter) : null);
     }
 
-    private static string LentTo(string list, IMistType type, string? incoming)
+    private static string LentTo(string list, IMistType type, string? incoming, HeldTask held)
     {
         var old = TemporaryName();
-        return $"{list}, static {old} => {TaskReleases.Pending(old, type)}{(incoming is null ? "" : $", {incoming}")}";
+        return $"{list}, static {old} => {TaskReleases.Owing(old, type, held)}{(incoming is null ? "" : $", {incoming}")}";
     }
 
     /// <summary>
@@ -141,7 +141,7 @@ internal static partial class BodyEmitter
             }
 
             writer.Append($"{TaskCombinators.Member("Lent")}({keyword}");
-            return $", {LentTo(lent.Lent!, local.Type, lent.Incoming)})";
+            return $", {LentTo(lent.Lent!, local.Type, lent.Incoming, lent.Owed[arguments[index]])})";
         }
 
         if(last != index || keyword.Length > 0 || (parameter is not null && AsyncLentLocations.TakesCell(callee, parameter)) || !ContainsAwait(arguments[index]))
@@ -158,7 +158,7 @@ internal static partial class BodyEmitter
                 var type = HandoffType(arguments[index], target, parameter, callee);
                 var types = type is null or "var" || AnonymousReach.Mentions(held.Type) ? "" : $"<{type}, {TypeNameEmitter.Emit(held.Type)}>";
                 writer.Append($"{TaskCombinators.Member("Lending")}{types}(");
-                closing += $", {LocalSlot(held)}, {LentTo(earlier.Lent!, held.Type, earlier.Incoming)})";
+                closing += $", {LocalSlot(held)}, {LentTo(earlier.Lent!, held.Type, earlier.Incoming, earlier.Owed[arguments[i]])})";
             }
         }
 
@@ -193,7 +193,7 @@ internal static partial class BodyEmitter
         EmitEntering(assignment.Value, local.Type, writer, diagnostics);
         var old = TemporaryName();
         var incoming = replaced.Incoming is { } passed ? $", {passed}" : "";
-        writer.Append($", {slot}, {replaced.Replaced}, static {old} => {TaskReleases.Pending(old, local.Type)}, {(held is HeldTask.Unread ? "false" : "true")}{incoming})");
+        writer.Append($", {slot}, {replaced.Replaced}, static {old} => {TaskReleases.Owing(old, local.Type, held)}, {(held is HeldTask.Unread ? "false" : "true")}{incoming})");
         return true;
     }
 

@@ -1,9 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -26,8 +30,7 @@ internal static class ConstructorInitializers
             var value = $"__initialized{index}";
             var valueType = TypeNameEmitter.Emit(BodyEmitter.InitializedSlot(entry) ?? entry.Value.Type);
             var init = ReadonlySetters.InitializedBy(allocation, entry);
-            var setter = init is null ? TrackedSetter(entry) : null;
-            if(setter is not null)
+            if(init is null && TrackedSetter(entry) is not null)
             {
                 valueType = $"({valueType}, {ConstructionLowering.Runtime()}.State)";
             }
@@ -35,12 +38,29 @@ internal static class ConstructorInitializers
             var keys = entry.Add is { } add ? ContextKeyWitnesses.Arguments(add, keys: null) : new List<string>();
             keys.Add(value);
             var assignment = init is not null ? InitializerWrites.Entry(allocation, entry, target, value).TrimEnd(';')
-                : (setter ?? entry.MemberName) is { } member
+                : (StoreName(entry) ?? entry.MemberName) is { } member
                 ? $"{target}.{member} = {value}" : $"{HiddenBaseCall.AddTarget(allocation, entry, target)}.Add({string.Join(", ", keys)})";
             result = $"(({TypeNames.Of("System.Func")}<{product}, {valueType}, {product}>)(({target}, {value}) => {{ {assignment}; return {target}; }}))({result}, {entering(entry)})";
         }
 
         return result;
+    }
+
+    public static string? StoreName(ObjectInitializerAssignment entry)
+    {
+        return TrackedSetter(entry) ?? (entry.Member is FieldResult { Field: var field } ? ReplacementSetter(field) : null);
+    }
+
+    private static string? ReplacementSetter(Field field)
+    {
+        return field is
+        {
+            DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true, IsReadonly: false },
+            Modifiers: { IsStatic: false, IsIntrinsic: false, IsReadonly: false },
+        }
+            && (OptionalUnion.InnerType(field.Type) is not null || TypeNameEmitter.IsReferenceKind(field.Type))
+            && LocalLifetimes.IsRelevant(field.Type)
+            ? $"{ConstructionLowering.FieldName(field)}ǀinit" : null;
     }
 
     public static string? TrackedSetter(ObjectInitializerAssignment entry)
@@ -63,29 +83,60 @@ internal static class ConstructorInitializers
 
     public static bool UsesReceiverState(ObjectInitializerAssignment entry)
     {
-        return StructProperty(entry) is not null || ConstructionLowering.TracksSetterReceiver(ComputedSetter(entry));
+        return ReceiverKey(entry) is not null || ConstructionLowering.TracksSetterReceiver(ComputedSetter(entry));
     }
 
-    public static Property? StructProperty(ObjectInitializerAssignment entry)
+    public static string? ReceiverKey(ObjectInitializerAssignment entry)
     {
-        return entry.Member is PropertyResult { Property: { Setter.IsAuto: true } property } && ConstructionLowering.TracksStructProperty(property)
-            ? property : null;
+        return entry switch
+        {
+            { Member: PropertyResult { Property: { Setter.IsAuto: true } property } }
+                when ConstructionLowering.TracksStructProperty(property) => ConstructionLowering.SetterKey(property),
+            { Member: FieldResult { Field: { DeclaringType: StructType } field }, TargetType: { } type }
+                when TrackedSetter(field, type) is not null => ConstructionLowering.FieldKey(field),
+            _ => null,
+        };
     }
 
-    public static void EmitTrackedSetter(Field field, IMistType type, CSharpWriter writer)
+    public static void EmitFieldSetter(Field field, IMistType type, CSharpWriter writer)
     {
+        var payload = IdentifierSpelling.Of(field.Name);
+        var access = UnionSpecialization.Admits(type, Accessibility.Internal, field.DeclaringType!)
+            ? "internal " : MemberAccessibility.Spell(field.Modifiers.Accessibility, field.DeclaringType, field);
         if(TrackedSetter(field, type) is not { } setter)
         {
+            if(ReplacementSetter(field) is { } replacement)
+            {
+                writer.WriteLine($"{access}{TypeNameEmitter.Emit(type)} {replacement}");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"set => {BodyEmitter.ReplacementStore($"this.{payload}", "value", type)};");
+                }
+            }
+
             return;
         }
 
         var runtime = ConstructionLowering.Runtime();
-        var payload = IdentifierSpelling.Of(field.Name);
         var state = ConstructionLowering.FieldName(field);
         var end = DropInsertion.ReleasesInstalled(type) ? BodyEmitter.ConstructionRelease(type) : "null";
-        writer.WriteLine($"internal ({TypeNameEmitter.Emit(type)}, {runtime}.State) {setter}");
+        writer.WriteLine($"{access}({TypeNameEmitter.Emit(type)}, {runtime}.State) {setter}");
         using(writer.Block())
         {
+            if(field.DeclaringType is StructType)
+            {
+                var key = ConstructionLowering.FieldKey(field);
+                writer.WriteLine("set");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"if (!{runtime}.TryEnterSetter({key}, out var ǀsetter)) {{ this.{payload} = value.Item1; return; }}");
+                    writer.WriteLine("var ǀreceiver = ǀsetter.Receiver;");
+                    writer.WriteLine($"{runtime}.Assign({runtime}.Locate(ref this.{payload}, ref {runtime}.State.Field(ref ǀreceiver, {key})), value, {end});");
+                }
+
+                return;
+            }
+
             writer.WriteLine($"set => {runtime}.Assign({runtime}.Locate(ref this.{payload}, ref this.{state}), value, {end});");
         }
     }
@@ -93,7 +144,7 @@ internal static class ConstructorInitializers
     private static string? TrackedSetter(Field field, IMistType type)
     {
         return !FieldEmitter.IsReadonly(field, field.DeclaringType?.IsReadonly == true)
-            && ConstructionLowering.TracksInstance(field, TypeNameEmitter.Closed(type))
+            && (ConstructionLowering.TracksInstance(field, TypeNameEmitter.Closed(type)) || ConstructionLowering.TracksStructField(field, TypeNameEmitter.Closed(type)))
             ? $"{ConstructionLowering.FieldName(field)}ǀinit" : null;
     }
 }

@@ -184,9 +184,9 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     internal void HoldTask(object owner, HeldTask held)
     {
         tasks[owner] = held;
-        if(owner is Parameter)
+        if(owner is Parameter parameter)
         {
-            Enter(owner, Holding.Unowned);
+            Enter(owner, TaskHolders.EntryOf(parameter));
         }
     }
 

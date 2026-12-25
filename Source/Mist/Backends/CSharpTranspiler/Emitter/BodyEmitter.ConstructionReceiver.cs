@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -43,22 +44,27 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    internal static void EmitConstructionReceiver(
-        ConcreteType owner, string call, string initial, bool initializeFields, CSharpWriter writer, Action<string> emit)
+    internal static IDisposable DeclareConstructionReceiver(ConcreteType owner, string initial, bool initializeFields, CSharpWriter writer)
     {
         var state = TemporaryName();
         var runtime = ConstructionLowering.Runtime();
-        using var receiver = EnterConstructionReceiver(state);
         writer.WriteLine($"{runtime}.State {state} = {initial};");
         if(initializeFields)
         {
-            foreach(var field in owner.FieldsList.Where(field => !field.Modifiers.IsStatic
-                && field.Initializer is not null && ConstructionLowering.Carries(field.Type)))
+            foreach(var key in InstanceStorage.Of(owner).Where(slot => slot.Initializer is not null).Select(StructFieldInitializers.StateKey).OfType<string>())
             {
-                writer.WriteLine($"{runtime}.State.Field(ref {state}, {ConstructionLowering.FieldKey(field)}) = true;");
+                writer.WriteLine($"{runtime}.State.Field(ref {state}, {key}) = true;");
             }
         }
 
+        return EnterConstructionReceiver(state);
+    }
+
+    internal static void EmitConstructionReceiver(
+        ConcreteType owner, string call, string initial, bool initializeFields, CSharpWriter writer, Action<string> emit)
+    {
+        using var receiver = DeclareConstructionReceiver(owner, initial, initializeFields, writer);
+        var state = constructionReceiver!;
         writer.WriteLine("try");
         using(writer.Block())
         {

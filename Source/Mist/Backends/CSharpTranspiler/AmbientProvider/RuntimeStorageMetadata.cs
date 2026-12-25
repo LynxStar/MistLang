@@ -13,8 +13,8 @@ internal sealed class RuntimeStorageMetadata : IDisposable
             return null;
         }
 
-        var directory = Path.GetDirectoryName(typeof(object).Assembly.Location);
-        if(directory is null || !Directory.Exists(directory))
+        var directory = InstalledRuntime.Directory();
+        if(!Directory.Exists(directory))
         {
             return null;
         }

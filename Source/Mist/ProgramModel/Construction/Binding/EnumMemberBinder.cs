@@ -66,18 +66,30 @@ internal static class EnumMemberBinder
     private static IMistType InferredBase(EnumType enumType, BuilderContext context)
     {
         var written = new List<IMistType>();
+        var repeated = false;
 
         foreach(var member in enumType.MembersList)
         {
-            member.Value = BodyBinder.BindInitializer(member.Value, null, enumType.Scope, context);
+            var value = BodyBinder.BindInitializer(member.Value, null, enumType.Scope, context);
 
-            if(member.Value?.Type is { } type and not ErrorType)
+            if(ReferenceEquals(value?.Type, enumType))
+            {
+                // Left unbound: another member's value names no type of its own, and BindAll converts it to the base.
+                repeated = true;
+                continue;
+            }
+
+            member.Value = value;
+
+            if(value?.Type is { } type and not ErrorType)
             {
                 written.Add(type);
             }
         }
 
-        return written.Count == 0 ? ErrorType.Instance : context.ProgramModel.TypeInterner.GetOrCreateUnionType(written);
+        return written.Count > 0 ? context.ProgramModel.TypeInterner.GetOrCreateUnionType(written)
+            : repeated ? context.Resolver.LookupWellKnown(WellKnownTypes.Byte)
+            : ErrorType.Instance;
     }
 
     private static Expression? Infer(

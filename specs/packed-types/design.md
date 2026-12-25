@@ -268,8 +268,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     reached closed layout adds named static codec methods inside that declaration. Their signatures name the
     closing they encode when that declaration can name the closing. Otherwise the codec is emitted at the
     packed use, which can name its private arguments, and reaches source fields through `UnsafeAccessor`.
-    Accessor holders carry the declaring type's generic parameters, enclosing parameters first, with their
-    original constraints. No body, enclosing generic declaration or ordinary use is specialized for a codec.
+    The declaration holds a codec only where C# lets an `internal` method there have the closing in its signature:
+    `Q<Hid>` with a private `Hid` beside a public `Q` is less accessible than `Q`, so its codec stands at the use.
+    An accessor holder is declared by `AccessorHolder`, as for every other field Mist reaches this way. It carries
+    the C# type parameters of the declaration it reaches, enclosing ones first, with their constraints and with
+    `TN` for a length parameter `N`. A declaration around it that is emitted once per closing has no generic form
+    in C#, so the holder names that copy and carries only the parameters that are still generic. Such a copy holds
+    the codecs of its own closing alone. The runtime counts the parameters of every type around a holder, so the
+    holder of a codec inside a generic declaration stands outside that declaration. No body, enclosing generic declaration or ordinary use is specialized for a codec.
     Types that own packed storage still specialize, together with their generic enclosing declarations.
     A nested codec measures the type after substituting its enclosing closing. An open or invalid shape is
     never emitted as a zero-width codec; the backend refuses that internal state.
@@ -277,8 +283,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     generic parameter positions. A generic accessor method uses method parameters instead and throws
     `MissingFieldException`, as a direct C# probe does on .NET 10 and 11. A generic holder preserves the field signature.
 
-33. **Component equality follows operator selection.** The same overload selection used for a written `==`
-    chooses a component's operator, including inherited operators, with its closing, wider operands and optional operands. The codec casts
+33. **Component equality uses an operator the component's own type declares.** The overload selection of a
+    written `==` chooses among those, with the closing, wider operands and optional operands. A component that only
+    inherits an operator is compared and hashed field by field (Requirement 8.1), its base's fields included: the
+    base's operator would ignore the fields the component adds. So the operator and the hash of choice 18 always
+    come from one type, and equal values stay one key (Requirement 8.4). The codec casts
     operands to the selected parameter types and uses the backend's operator-method route where required.
     Hashing follows choice 18. This selection applies to ordinary components. A packed struct's generated
     same-type operator compares its own fields, including inherited fields, without converting the whole

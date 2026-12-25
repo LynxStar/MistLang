@@ -97,7 +97,7 @@ internal sealed record AccessorHolder(string Name, IReadOnlyList<TypeParameter> 
     {
         using var closing = Target is null ? null : TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(Target));
         using var specialized = AccessorTarget.Enter(Widths ?? []);
-        writer.WriteLine($"{accessibility} static class {Name}<{string.Join(", ", Parameters.Select(TypeNameEmitter.Emit))}>");
+        writer.WriteLine($"{accessibility} static class {Name}{(Parameters.Count == 0 ? "" : $"<{string.Join(", ", Parameters.Select(TypeNameEmitter.Emit))}>")}");
         ConstraintEmitter.Emit(Parameters, writer);
 
         using(writer.Block())

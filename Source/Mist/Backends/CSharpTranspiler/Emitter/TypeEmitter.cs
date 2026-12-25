@@ -28,6 +28,11 @@ internal static partial class TypeEmitter
         if(type is TupleNewtype tupleNewtype)
         {
             TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            if(tupleNewtype.DeclaringType is null)
+            {
+                AccessorHolder.WritePending(home: null, writer);
+            }
+
             return;
         }
 

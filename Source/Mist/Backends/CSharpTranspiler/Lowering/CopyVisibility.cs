@@ -37,6 +37,12 @@ internal static class CopyVisibility
         return Sites(type).All(site => Exposes(declaring, site));
     }
 
+    public static bool ExposesInAssembly(MemberType declaring, IMistType type)
+    {
+        return Sites(type).All(site => site.Access is Accessibility.Public or Accessibility.Internal
+            || UnionSpecialization.GrantsAssemblyAccess(site.Type) || Exposes(declaring, site));
+    }
+
     private static bool Exposes(MemberType declaring, Site site)
     {
         return site.Access switch

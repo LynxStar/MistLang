@@ -34,6 +34,32 @@ public sealed class PackedEqualityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AnOrdinaryComponentUsesOnlyAnOperatorItDeclaresItself(bool declares)
+    {
+        var built = new HandBuiltModel();
+        var ancestor = HandBuiltModel.Struct("Base");
+        var owner = HandBuiltModel.Struct("Derived");
+        owner.BaseType = ancestor;
+        var wide = new ClassType("Object", "System", null, null, null);
+        ancestor.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, built.Type("Boolean"),
+            [new Parameter("left", ancestor), new Parameter("right", ancestor)], default)
+        { DeclaringType = ancestor });
+        if(declares)
+        {
+            owner.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, built.Type("Boolean"),
+                [new Parameter("left", owner), new Parameter("right", wide)], default)
+            { DeclaringType = owner });
+        }
+
+        var expression = PackedEquality.Expression(owner);
+
+        Assert.Equal(declares, expression is not null);
+        Assert.DoesNotContain("Base", expression ?? "", StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AutomaticPackedEqualityKeepsItsExactSignatureAheadOfWiderOperators(bool optional)
     {
         var built = new HandBuiltModel();

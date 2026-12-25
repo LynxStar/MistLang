@@ -27,7 +27,8 @@ internal static class PackedEquality
             return null;
         }
 
-        var (selected, tied) = OperatorSelection.Select(kind, [type, type], constants: null, interner);
+        var operand = OperatorAdmissibility.Underlying(type);
+        var (selected, tied) = OperatorSelection.Select(kind, [type, type], constants: null, interner, (operand as ConstructedType)?.Definition ?? operand);
         if(selected is null)
         {
             return tied.Count == 0 ? null : $"throw new {TypeNames.Of("System.InvalidOperationException")}({PackedEmitter.Quote("Packed component equality is ambiguous.")})";

@@ -41,12 +41,13 @@ internal sealed partial class PackedCodecEmitter
     private static void Visit(PackedShape shape)
     {
         if(shape.Error is not null || shape.Kind == "open" || (shape.Parts ?? []).Any(HasOpenShape)
-            || TypeParameterReach.Collect(shape.Type).Count > 0)
+            || TypeParameterReach.Collect(shape.Type).Count > 0 || TypeParameterReach.Spelled(shape.Type).Count > 0)
         {
             return;
         }
 
-        if(Declaration(shape.Type) is StructType structure && IsSource(structure) && PackedEmitter.CanName(shape.Type, structure))
+        if(Declaration(shape.Type) is StructType structure && IsSource(structure) && PackedEmitter.CanName(shape.Type, structure)
+            && CopyVisibility.ExposesInAssembly(structure, shape.Type))
         {
             if(!required!.TryGetValue(structure, out var shapes))
             {
@@ -71,6 +72,11 @@ internal sealed partial class PackedCodecEmitter
             && (type.TypeParametersList.Count > 0 || TypeParameterReach.Around(type.DeclaringType).Any(parameter => !UnionSpecialization.Specializes(parameter.DeclaringType!)));
     }
 
+    private static string? Copy(StructType declaration, IMistType type)
+    {
+        return AccessorTarget.WithinSpecialized(declaration, PackedStorage.Unwrap(type))?.Enclosing is { } enclosing ? TypeNameEmitter.Emit(enclosing) : null;
+    }
+
     private static string OwnPrefix(StructType owner, IMistType type)
     {
         return KeepsGenericDeclaration(owner)
@@ -87,10 +93,14 @@ internal sealed partial class PackedCodecEmitter
 
         if(KeepsGenericDeclaration(structure))
         {
+            var copy = Copy(structure, AccessorTarget.Itself(structure));
             using var unsubstituted = TypeNameEmitter.Unsubstituted();
             for(var index = 0; index < shapes.Count; index++)
             {
-                _ = new PackedCodecEmitter(writer, $"ǀPackedMemberCodec{index}_").Emit(shapes[index], own: true, ownPrefix: $"ǀPackedCodec{index}");
+                if(Copy(structure, shapes[index].Type) == copy)
+                {
+                    _ = new PackedCodecEmitter(writer, $"ǀPackedMemberCodec{index}_", structure).Emit(shapes[index], own: true, ownPrefix: $"ǀPackedCodec{index}");
+                }
             }
 
             return;

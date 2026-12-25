@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀPackedCodec")
+internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀPackedCodec", StructType? host = null)
 {
     private int sequence;
     private readonly Dictionary<IMistType, string> emitted = new(ReferenceEqualityComparer.Instance);
@@ -236,23 +236,22 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         var attribute = $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = {PackedEmitter.Quote(metadata)})]";
         if(PackedStorage.Unwrap(owner.Type) is ConstructedType { Definition: StructType definition } closing)
         {
-            var parameters = Parameters(definition).ToArray();
-            var substitution = TypeSubstitution.ForReceiver(closing);
-            var arguments = parameters.Length == 0 ? "" : $"<{string.Join(", ", parameters.Select(parameter => TypeNameEmitter.Emit(substitution.Apply(parameter, interner: null))))}>";
-            using var unsubstituted = TypeNameEmitter.Unsubstituted();
-            var open = OpenEnclosing(definition)!;
-            var original = definition.ImportedStorage is { } storage ? storage.Fields.First(field => field.Name == part.Name).Type
-                : part.Member switch { Field field => field.Type, Property property => property.Type, _ => part.Shape.Type };
-            var declared = parameters.Length == 0 ? "" : $"<{string.Join(", ", parameters.Select(parameter => parameter.Name))}>";
-            writer.WriteLine($"private static class {name}Accessor{declared}");
-            ConstraintEmitter.Emit(parameters, writer);
-            using(writer.Block())
+            var target = AccessorTarget.Opened(closing);
+            var widths = AccessorTarget.Widths(definition, closing);
+            var stem = $"{name}Accessor";
+            var holder = new AccessorHolder(host is null ? stem : AccessorHolder.NameFor(host, stem), AccessorTarget.Parameters(definition, target, widths), [attribute, Signature(definition, part, target, widths)], target, widths);
+            var arguments = holder.Parameters.Count == 0 ? "" : $"<{string.Join(", ", AccessorTarget.Arguments(definition, closing, target))}>";
+            if(host is not null && AccessorHolder.IsInsideAGeneric(host))
             {
-                writer.WriteLine(attribute);
-                writer.WriteLine($"internal static extern ref {TypeNameEmitter.Emit(original)} Get(ref {TypeNameEmitter.Emit(open)} value);");
+                holder.Place(host, writer);
+            }
+            else
+            {
+                using var unsubstituted = TypeNameEmitter.Unsubstituted();
+                holder.Write("private", writer);
             }
 
-            return value => $"{name}Accessor{arguments}.Get(ref {value})";
+            return value => $"{holder.Name}{arguments}.Get(ref {value})";
         }
 
         writer.WriteLine(attribute);
@@ -260,14 +259,15 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         return value => $"{name}(ref {value})";
     }
 
-    private static IEnumerable<TypeParameter> Parameters(MistType? type)
+    private static string Signature(StructType definition, PackedPart part, ConstructedType target, IReadOnlyList<(MemberType Type, IReadOnlyList<int> Widths)> widths)
     {
-        return type is MemberType owner ? Parameters(owner.DeclaringType).Concat(owner.TypeParametersList) : [];
-    }
-
-    private static ConstructedType? OpenEnclosing(MistType? type)
-    {
-        return type is MemberType owner ? new ConstructedType(owner, owner.TypeParametersList.Cast<IMistType>().ToArray(), OpenEnclosing(owner.DeclaringType)) : null;
+        var open = AccessorTarget.Itself(definition);
+        var storage = definition.ImportedStorage is { } imported ? imported.Fields.First(field => field.Name == part.Name).Type
+            : PackedShape.Of(open).Parts!.First(candidate => candidate.Name == part.Name && ReferenceEquals(candidate.Member, part.Member)).Shape.Type;
+        using var unsubstituted = TypeNameEmitter.Unsubstituted();
+        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(target));
+        using var specialized = AccessorTarget.Enter(widths);
+        return $"internal static extern ref {TypeNameEmitter.Emit(storage)} Get(ref {TypeNameEmitter.Emit(open)} value);";
     }
 
     private static string Bound(BigInteger value, bool signed)

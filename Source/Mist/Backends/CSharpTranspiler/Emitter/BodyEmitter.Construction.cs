@@ -3,7 +3,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -110,7 +109,7 @@ internal static partial class BodyEmitter
 
     private static bool IsStructField(Field field)
     {
-        return field is { Modifiers.IsStatic: false, DeclaringType: StructType { IsSupplied: false, IsRef: false } };
+        return field is { Modifiers.IsStatic: false, DeclaringType: StructType { IsSupplied: false } };
     }
 
     private static Field? ConstructionField(Expression place)
@@ -155,67 +154,6 @@ internal static partial class BodyEmitter
         var capture = TemporaryName();
         var member = capture + storage[separator..];
         return ConstructionFlag(place, member) is { } flag ? (receiver, capture, member, flag) : null;
-    }
-
-    private static string? ConstructedLocation(
-        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedRoot = null)
-    {
-        if(ConstructionReferenceCall(place) is { Method.Modifiers.ReturnsReadonlyRef: false } call)
-        {
-            return RenderConstructionReferenceResult(call, "ResultLocation", "ref ", diagnostics);
-        }
-
-        if(ConstructedGetterLocation(place, diagnostics) is { } getter)
-        {
-            return getter;
-        }
-
-        if(AbsorbedPropertyLocation(place, diagnostics) is { } absorbed)
-        {
-            return absorbed;
-        }
-
-        if(ReferenceEquals(place, savedIndex))
-        {
-            return $"{ConstructionLowering.Runtime()}.Element({savedRoot}.Array, {savedRoot}.Index)";
-        }
-
-        if(place is MemberAccessExpression { Receiver: var owner } && owner is not ThisExpression
-            && ConstructionField(place) is { Modifiers.IsReadonly: false } field && IsStructField(field)
-            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedRoot) is { } enclosing)
-        {
-            var ownerType = TypeNameEmitter.Emit(owner.Type);
-            var fieldType = TypeNameEmitter.Emit(place.Type);
-            var member = StoredField.Name(field);
-            return $"{ConstructionLowering.Runtime()}.Project<{ownerType}, {fieldType}>({enclosing}, {ConstructionLowering.FieldKey(field)}, static (ref {ownerType} value) => ref value.{member})";
-        }
-
-        if(ConstructedArrayElement(place, diagnostics) is { } element)
-        {
-            return element;
-        }
-
-        if(ConstructionFlag(place, storage) is not { } flag)
-        {
-            return null;
-        }
-
-        var runtime = ConstructionLowering.Runtime();
-        return CaptureConstructionReceiver(place, storage, savedRoot) is { } held
-            ? $"({held.Receiver} is var {held.Capture} ? {runtime}.Locate(ref {held.Value}, ref {held.Flag}) : default)"
-            : $"{runtime}.Locate(ref {storage}, ref {flag})";
-    }
-
-    private static string? ConstructedArrayElement(Expression place, DiagnosticBag diagnostics)
-    {
-        if(place is not IndexExpression { Indexer: null, Slice: null } index
-            || Indexability.ArrayElement(Unaliased(TypeNameEmitter.Closed(index.Receiver.Type))) is not { } element
-            || !ConstructionLowering.Carries(element))
-        {
-            return null;
-        }
-
-        return $"{ConstructionLowering.Runtime()}.Element({Render(index.Receiver, diagnostics)}, {Render(index.Index, diagnostics)})";
     }
 
     private static void EmitConstructedArray(ArrayLiteralExpression array, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -608,7 +546,7 @@ internal static partial class BodyEmitter
         {
             input.Append($"{runtime}.Read<{TypeNameEmitter.Emit(target.Type)}>(");
             EmitEntering(assignment.Value, target.Type, input, diagnostics);
-            input.Append(", false)");
+            input.Append(LocalLifetimes.IsRelevant(closed) ? ", true)" : ", false)");
         }
 
         var value = input.ToString();

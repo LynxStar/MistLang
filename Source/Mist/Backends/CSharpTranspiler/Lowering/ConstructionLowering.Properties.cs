@@ -58,10 +58,10 @@ internal static partial class ConstructionLowering
             ProjectedParameter: null,
         }
             && (property.Modifiers.IsStatic || property.DeclaringType is ClassType
-                || (property.DeclaringType is StructType { IsRef: false } structure && Tracks(structure)))
+                || (property.DeclaringType is StructType structure && TracksOwner(structure)))
             && ((property.HasBackingStorage && Carries(TypeNameEmitter.Closed(property.Type)))
                 || ((property.Getter is { IsAuto: true } || property.Setter is { IsAuto: true })
-                    && property is { Modifiers.IsStatic: false, DeclaringType: StructType owner } && Tracks(owner)));
+                    && property is { Modifiers.IsStatic: false, DeclaringType: StructType owner } && TracksOwner(owner)));
     }
 
     public static bool TracksStructProperty(Property property)
@@ -93,8 +93,8 @@ internal static partial class ConstructionLowering
     {
         return member switch
         {
-            Property { Modifiers.IsStatic: false, DeclaringType: StructType structure } => Tracks(structure),
-            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType structure } => Tracks(structure),
+            Property { Modifiers.IsStatic: false, DeclaringType: StructType structure } => TracksOwner(structure),
+            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType structure } => TracksOwner(structure),
             _ => false,
         };
     }

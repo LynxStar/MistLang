@@ -3202,12 +3202,6 @@ internal static partial class BodyEmitter
         writer.Append($"], {stamp})");
     }
 
-    private static bool TrackedConstructor(NewExpression expression)
-    {
-        return expression.Constructor is { } selected && ConstructionLowering.TracksConstructor(selected)
-            && ConstructorWitnesses.ForCreation(expression) is null && UnsafeReach.Construction(expression) is null;
-    }
-
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
         bool initialize = true, string? constructionAccessor = null)
     {

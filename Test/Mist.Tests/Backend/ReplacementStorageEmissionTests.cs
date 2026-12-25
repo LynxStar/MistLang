@@ -2,11 +2,14 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -66,6 +69,7 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains($"TryEnterSetter({key}, out var ǀsetter)", setter.ToString());
         Assert.Contains($"MistConstruction.Assign(MistConstruction.Locate(ref this.Slot, ref MistConstruction.State.Field(ref ǀreceiver, {key})), value,", setter.ToString());
         Assert.Contains(".ǀconstruction_Drop(", setter.ToString());
+        Assert.Matches(@"Begin\(out var (\w+)\), new Probe\.Container\(\1\) \{", construction.ToString());
         Assert.Matches($@"Slotǀinit = \w+\.InitializeProperty\(.*incoming.*, {Regex.Escape(key)}\)", construction.ToString());
     }
 
@@ -109,7 +113,79 @@ public sealed class ReplacementStorageEmissionTests
         Assert.Contains(".Drop();", writer.ToString());
     }
 
-    private string EmitSetter(ConcreteType owner, IMistType type, bool computedGetter = false)
+    [Fact]
+    public void AClassStoredInAStructFieldIsEligibleForTheNextReplacement()
+    {
+        var owner = f.RelevantStruct("Container");
+        var field = new Field("Item", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        f.AddSourceTypes(owner);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(field), f.New(5, f.Shared), f.Shared);
+        var drop = owner.MethodsList.Single();
+        drop.Body!.Statements = [LifetimeFragments.Run(assignment)];
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, field, Holding.Owned);
+        using var active = LifetimeLowering.Enter(plan);
+        using var construction = ConstructionLowering.Enter();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        MethodEmitter.Emit(drop, false, writer, diagnostics, owner);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref this.Item,", writer.ToString());
+        Assert.Contains("MistConstruction.Read<Shared>(new Shared(5), true)", writer.ToString());
+        Assert.Contains(".Drop();", writer.ToString());
+    }
+
+    [Fact]
+    public void AStackOnlyOwnerPassesItsStateSeparatelyFromItsPayload()
+    {
+        var owner = f.RelevantStruct("Container");
+        owner.Modifiers = owner.Modifiers with { IsRef = true };
+        var counted = f.RelevantStruct("Counted");
+        var field = new Field("Slot", counted, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        f.AddSourceTypes(owner, counted);
+        var local = f.Local("holder", owner);
+        var node = HandBuiltModel.Node();
+        var slot = new MemberAccessExpression(node, LifetimeFragments.Ref(local), field.Name, counted, member: new FieldResult(field, owner, []));
+        var store = new AssignmentExpression(node, slot, LifetimeFragments.Fresh(counted), counted);
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(
+            LifetimeFragments.Declare(local, LifetimeFragments.Fresh(owner)), LifetimeFragments.Run(store)));
+
+        Assert.Matches(@"new Probe\.Container\((__e\d+)\);\s*var (\w+) = \1\.ReturnConstructed;", emitted);
+        Assert.Contains("MistConstruction.Locate(ref holder.Slot, ref MistConstruction.State.Field(", emitted);
+        Assert.DoesNotContain("Project<Probe.Container", emitted);
+        Assert.Contains("MistConstruction.Assign(", EmitSetter(owner, counted, computedGetter: true));
+    }
+
+    [Fact]
+    public void ARefArgumentSharesTheAutoGettersBackingSlotState()
+    {
+        var owner = f.RelevantStruct("Container");
+        var parameter = new Parameter("slot", f.Shared, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var put = new Method("Put", f.Void, [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+        };
+        f.Sink.MethodsList.Add(put);
+        f.AddSourceTypes(owner, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+
+        var emitted = EmitSetter(owner, f.Shared, byRef: put);
+
+        var key = ConstructionLowering.PropertyKey(owner.PropertiesList.Single());
+        var cleanup = DropInsertion.StorageDrop(DropInsertion.DroppableStorage(owner).Single(), "state");
+        Assert.Contains($"ReferenceArgument(ref __Slot_field, ref MistConstruction.State.Field(ref ǀaccessorReceiver, {key})", emitted);
+        Assert.Equal($"if (state.Field({key})) {{ this.__Slot_field.Drop(); }}", cleanup);
+        Assert.True(ConstructionLowering.TracksProjectedParameter(parameter));
+    }
+
+    private string EmitSetter(ConcreteType owner, IMistType type, bool computedGetter = false, Method? byRef = null)
     {
         var node = HandBuiltModel.Node();
         var parameter = f.Local("value", type);
@@ -124,7 +200,14 @@ public sealed class ReplacementStorageEmissionTests
         owner.PropertiesList.Add(property);
         var target = new BackingFieldReferenceExpression(node, property);
         property.Getter.ExpressionBody = computedGetter ? target : null;
-        body.Statements = [LifetimeFragments.Run(new AssignmentExpression(node, target, LifetimeFragments.Ref(parameter), type))];
+        body.Statements = [LifetimeFragments.Run(byRef is null
+            ? new AssignmentExpression(node, target, LifetimeFragments.Ref(parameter), type)
+            : f.Call(byRef, target))];
+        if(byRef is not null)
+        {
+            ConstructionLowering.DiscoverCalls(f.Model.Model);
+        }
+
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 

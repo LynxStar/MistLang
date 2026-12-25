@@ -115,6 +115,15 @@ internal static partial class BodyEmitter
         return attribute.AttributeType.FullyQualifiedName == name;
     }
 
+    private static bool TrackedConstructor(NewExpression expression)
+    {
+        var tracked = expression.Constructor is { } selected
+            ? ConstructionLowering.TracksConstructor(selected)
+            : UsesImplicitStructConstructor(expression) && DefaultSynthesis.DeclarationWithDefault(expression.Type) is { } owner
+                && !DefaultSynthesis.UsesSentinel(owner) && ConstructionLowering.TracksStructFields(owner);
+        return tracked && ConstructorWitnesses.ForCreation(expression) is null && UnsafeReach.Construction(expression) is null;
+    }
+
     private static bool UsesImplicitStructConstructor(NewExpression creation)
     {
         return creation.Constructor is null && creation.Arguments.Count == 0

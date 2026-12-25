@@ -1,10 +1,51 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static partial class ConstructionLowering
 {
+    public static bool TracksOwner(IMistType type)
+    {
+        return Tracks(type) || IsStackOwner(type);
+    }
+
+    public static bool IsStackOwner(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is StructType { IsRef: true, IsIntrinsic: false }
+            && LocalLifetimes.IsRelevant(type);
+    }
+
+    public static bool TracksStructFields(IMistType type)
+    {
+        if(!TracksOwner(type))
+        {
+            return false;
+        }
+
+        for(var current = type; current is not null;)
+        {
+            if(((current as ConstructedType)?.Definition ?? current) is not StructType structure)
+            {
+                break;
+            }
+
+            if(structure.FieldsList.Any(field => !field.Modifiers.IsStatic && Carries(field.Type))
+                || structure.PropertiesList.Any(TracksStructProperty))
+            {
+                return true;
+            }
+
+            current = structure.BaseType;
+        }
+
+        return false;
+    }
+
     private static void EmitStorageState(CSharpWriter writer)
     {
         var fields = TypeNames.Of("System.Collections.Generic.Dictionary") + "<string, Flag>";

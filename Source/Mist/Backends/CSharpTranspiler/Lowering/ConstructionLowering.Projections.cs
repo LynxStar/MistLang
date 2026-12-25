@@ -173,8 +173,9 @@ internal static partial class ConstructionLowering
         return BodyEmitter.LocationOperand(value) switch
         {
             MemberAccessExpression { IsConditional: false, Member: FieldResult { Field: { Modifiers.IsStatic: false, DeclaringType: StructType } }, Receiver: var owner }
-                => Carries(owner.Type) || Projects(owner),
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType owner } } => Carries(owner),
+                => Carries(owner.Type) || IsStackOwner(owner.Type) || Projects(owner),
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType owner } } => TracksOwner(owner),
+            BackingFieldReferenceExpression backing => TracksStructProperty(backing.Property),
             LocalReferenceExpression { Local: var local } => TracksProjectedLocal(local) || (local.Parameter is { } parameter && TracksProjectedParameter(parameter)),
             InvocationExpression { Method: { } method } => projectedReturns?.Contains(AsyncPromotion.Declaration(method)) == true,
             Expression access when AsyncAccessors.Member(access) is { } member => projectedReturns?.Contains(member) == true,

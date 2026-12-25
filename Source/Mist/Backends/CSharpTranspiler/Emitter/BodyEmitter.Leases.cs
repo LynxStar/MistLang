@@ -89,6 +89,14 @@ internal static partial class BodyEmitter
         using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
         var construction = ConstructionLowering.Declare(local, writer);
+        var stackConstruction = !local.IsRef && ConstructionLowering.IsStackOwner(local.Type)
+            && declaration.Initializer is NewExpression creation && TrackedConstructor(creation)
+            && ConstructionLowering.TracksStructFields(local.Type) ? TemporaryName() : null;
+        if(stackConstruction is not null)
+        {
+            writer.WriteLine($"var {stackConstruction} = {ConstructionLowering.Runtime()}.Call.Create();");
+        }
+
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
         if(local.IsRef && awaitFollows && (lease == StructLease.AsDeclared || (following is not null && HasRebind(following, local))))
@@ -262,6 +270,12 @@ internal static partial class BodyEmitter
 
         if(declaration.Initializer is not null)
         {
+            if(stackConstruction is not null)
+            {
+                var state = ConstructionLowering.BindLocalState(local);
+                writer.WriteLine($"var {state} = {stackConstruction}.ReturnConstructed;");
+            }
+
             CapturedReceivers.EmitBinding(local, name, writer);
             if(returnedState is not null)
             {
@@ -327,7 +341,11 @@ internal static partial class BodyEmitter
                 else
                 {
                     using var throughBase = keyword.Length == 0 ? null : LocatingThroughBase(value);
-                    if(construction is not null)
+                    if(stackConstruction is not null && value is NewExpression allocation)
+                    {
+                        EmitNew(allocation, writer, diagnostics, stackConstruction);
+                    }
+                    else if(construction is not null)
                     {
                         EmitConstructedStore(value, local.Type, construction, writer, diagnostics);
                     }

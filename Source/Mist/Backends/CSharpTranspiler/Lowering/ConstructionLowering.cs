@@ -76,7 +76,7 @@ internal static partial class ConstructionLowering
     public static void DiscoverCalls(ProgramModel.Model.ProgramModel model)
     {
         DiscoverAliases(model);
-        if(!EmittedSources.Types(model).OfType<StructType>().Any(Tracks))
+        if(!EmittedSources.Types(model).OfType<StructType>().Any(TracksOwner))
         {
             return;
         }
@@ -198,9 +198,9 @@ internal static partial class ConstructionLowering
         return field is
         {
             Modifiers: { IsStatic: false, IsIntrinsic: false },
-            DeclaringType: StructType { IsIntrinsic: false, IsRef: false, Assembly.HasMistSource: true } owner,
+            DeclaringType: StructType { IsIntrinsic: false, Assembly.HasMistSource: true } owner,
         }
-            && Tracks(owner) && Carries(type);
+            && TracksOwner(owner) && Carries(type);
     }
 
     public static string? InstanceInitializerState(InstanceStorage slot)
@@ -216,32 +216,6 @@ internal static partial class ConstructionLowering
     public static string FieldKey(Field field)
     {
         return $"\"{field.DeclaringType?.FullyQualifiedName}.{field.Name}\"";
-    }
-
-    public static bool TracksStructFields(IMistType type)
-    {
-        if(!Tracks(type))
-        {
-            return false;
-        }
-
-        for(var current = type; current is not null;)
-        {
-            if(((current as ConstructedType)?.Definition ?? current) is not StructType structure)
-            {
-                break;
-            }
-
-            if(structure.FieldsList.Any(field => !field.Modifiers.IsStatic && Carries(field.Type))
-                || structure.PropertiesList.Any(TracksStructProperty))
-            {
-                return true;
-            }
-
-            current = structure.BaseType;
-        }
-
-        return false;
     }
 
     public static bool CarriesFieldState(IMistType type)
@@ -359,7 +333,7 @@ internal static partial class ConstructionLowering
     public static bool TracksReceiver(Method method)
     {
         return method is not Constructor and { DeclaringType: StructType owner, Modifiers.IsStatic: false }
-            && !AsyncPromotion.EmitsAsync(method) && Tracks(owner);
+            && !AsyncPromotion.EmitsAsync(method) && TracksOwner(owner);
     }
 
     public static bool TracksDeclaredDrop(IMistType type)

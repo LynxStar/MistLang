@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -171,8 +173,42 @@ internal static class EnumEmitter
     private static void EmitConstructor(EnumType type, string underlying, CSharpWriter writer)
     {
         var name = IdentifierSpelling.Of(type.Name);
+        var byText = ReadsByText(type.UnderlyingType!);
         writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]");
-        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\");");
+        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {(byText ? $"{IdentifierSpelling.Generated("Read", "")}(value) ?? " : "")}throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\");");
+
+        if(!byText)
+        {
+            return;
+        }
+
+        var text = $"{TypeNames.Of("System.Text.Json.JsonSerializer")}.Serialize<{underlying}>";
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static {name}? {IdentifierSpelling.Generated("Read", "")}({underlying} value)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"var read = {text}(value);");
+            writer.WriteLine($"{name}? found = null;");
+
+            foreach(var member in Declared(type))
+            {
+                writer.WriteLine($"if({text}({Q(type, member)}.Value) == read) {{ if(found is not null) return null; found = {Q(type, member)}; }}");
+            }
+
+            writer.WriteLine("return found;");
+        }
+    }
+
+    // A class that is read from JSON is a new object, which equals no variant's own where the class defines no equality.
+    public static bool ReadsByText(IMistType underlying)
+    {
+        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(underlying));
+        return held switch
+        {
+            UnionType union => union.Constituents.Any(ReadsByText),
+            StructType { Assembly.HasMistSource: false } => false,
+            _ => !IntegralConstant.IsIntegral(held) && !OptionalUnion.IsVoid(held) && held.FullyQualifiedName is not ("System.String" or "Standard.String"),
+        };
     }
 
     // MIST0167 keeps two constants from being equal, so only values that are computed have to be compared.

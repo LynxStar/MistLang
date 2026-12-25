@@ -12,6 +12,18 @@ public enum Heading : string { North = "N", default South = "S" }
 
 public enum Door { Open, Shut }
 
+public readonly class Point
+{
+    public int X { get; }
+
+    public Point(int x)
+    {
+        X = x;
+    }
+}
+
+public enum Corner : Point { default Near = new Point(1), Far = new Point(2) }
+
 public class Settings
 {
     public Mode? Mode { get; set; } = void;
@@ -56,6 +68,11 @@ public class Program
         if(JsonSerializer.Deserialize<Settings>(text) is Settings read)
         {
             Console.WriteLine($"json {read.Mode is Mode.Paused} {read.Heading == Heading.North} {read.Door == Door.Shut}");
+        }
+
+        if(JsonSerializer.Deserialize<Corner>(JsonSerializer.Serialize(Corner.Far)) is Corner corner)
+        {
+            Console.WriteLine($"json {corner == Corner.Far}");
         }
 
         if(JsonSerializer.Deserialize<List<Mode?>>("[null,{\"Value\":1}]") is List<Mode?> modes)

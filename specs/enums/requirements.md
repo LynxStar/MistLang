@@ -121,7 +121,7 @@ This document specifies the requirements for adding enum declarations to the Mis
 4. WHEN the enum has access modifiers, THE CSharp_Emitter SHALL apply the corresponding C# access modifier to the generated struct.
 5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the type of `Value`.
 6. TWO values of an enum SHALL be equal when they are the same member, or when their members' values are equal.
-7. THE CSharp_Emitter SHALL generate a public constructor that takes a value of the underlying type and gives the member that holds it, marked so that `System.Text.Json` uses it. A value written as JSON SHALL read back as the same member. IF no member holds the value, THEN the constructor SHALL throw a `JsonException` and SHALL NOT give another member.
+7. THE CSharp_Emitter SHALL generate a public constructor that takes a value of the underlying type and gives the member that holds it, marked so that `System.Text.Json` uses it. A value written as JSON with the default options SHALL read back as the same member. IF no member holds the value, THEN the constructor SHALL throw a `JsonException` and SHALL NOT give another member.
 8. THE operators `==` and `!=` between two `Object` values, and the pattern `is EnumName.MemberName` on an `Object`, SHALL tell members apart as they do between values of the enum. `Interlocked.Exchange` and `Interlocked.CompareExchange` SHALL accept a location that holds an enum, an optional enum, or an `Object` with an enum in it, inside and outside generic code.
 
 ### Requirement 10: Enum Visibility

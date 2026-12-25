@@ -67,7 +67,18 @@ public readonly struct CardinalDir : System.IEquatable<CardinalDir>
     }
 
     [System.Text.Json.Serialization.JsonConstructor]
-    public CardinalDir(Vec2 value) => this = (CardinalDir?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
+    public CardinalDir(Vec2 value) => this = (CardinalDir?)value ?? Readλ(value) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
+
+    private static CardinalDir? Readλ(Vec2 value)
+    {
+        var read = System.Text.Json.JsonSerializer.Serialize<Vec2>(value);
+        CardinalDir? found = null;
+        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Up.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Up; }
+        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Down.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Down; }
+        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Left.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Left; }
+        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Right.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Right; }
+        return found;
+    }
 
     public bool Equals(CardinalDir other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Vec2>.Default.Equals(Value, other.Value);
 

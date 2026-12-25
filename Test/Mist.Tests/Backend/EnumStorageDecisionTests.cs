@@ -58,6 +58,28 @@ public sealed class EnumStorageDecisionTests
     }
 
     [Theory]
+    [InlineData("integer", false)]
+    [InlineData("class", true)]
+    [InlineData("string", false)]
+    [InlineData("union of integer", false)]
+    [InlineData("union of class", true)]
+    public void AValueOfAClassIsReadByItsText(string underlying, bool byText)
+    {
+        var type = Enum(2);
+        var point = HandBuiltModel.Class("Point");
+        type.UnderlyingType = underlying switch
+        {
+            "integer" => integer,
+            "class" => point,
+            "string" => new HandBuiltModel().Type("String"),
+            "union of integer" => new UnionType([integer, new HandBuiltModel().Type("Void")]),
+            _ => new UnionType([integer, point]),
+        };
+
+        Assert.Equal(byText, EnumEmitter.ReadsByText(type.UnderlyingType));
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void OnlyComputedValuesAreComparedForEquality(bool constant, bool compared)

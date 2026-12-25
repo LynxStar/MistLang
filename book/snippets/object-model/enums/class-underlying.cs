@@ -51,7 +51,17 @@ public readonly struct Severity : System.IEquatable<Severity>
     }
 
     [System.Text.Json.Serialization.JsonConstructor]
-    public Severity(Label value) => this = (Severity?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
+    public Severity(Label value) => this = (Severity?)value ?? Readλ(value) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
+
+    private static Severity? Readλ(Label value)
+    {
+        var read = System.Text.Json.JsonSerializer.Serialize<Label>(value);
+        Severity? found = null;
+        if(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Critical.Value) == read) { if(found is not null) return null; found = Snippet.Severity.Critical; }
+        if(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Warning.Value) == read) { if(found is not null) return null; found = Snippet.Severity.Warning; }
+        if(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Info.Value) == read) { if(found is not null) return null; found = Snippet.Severity.Info; }
+        return found;
+    }
 
     public bool Equals(Severity other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Label>.Default.Equals(Value, other.Value);
 

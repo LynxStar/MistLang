@@ -3421,6 +3421,7 @@ Compatibility: 30, 0, True
 === EnumObjects Sample ===
 json {"Mode":{"Value":2},"Heading":{"Value":"N"},"Door":{"Value":1}}
 json True True True
+json True
 json [Void]
 json [Active]
 exchange Idle Paused

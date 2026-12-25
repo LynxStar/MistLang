@@ -123,27 +123,16 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 11. **An enum read by a serializer is the member that holds the value read.** It used to be a separate object that held the
     value, so `Deserialize<Mode>("{\"Value\":2}")` equalled `Mode.Paused` and printed `2`. It now prints `Paused`. The same
     goes for an enum .NET makes with `Activator.CreateInstance`.
-12. **A value read that no member holds is a `JsonException`.** `{"Value":9}` used to make a `Mode` that was no member. There is
-    no number to store for it, and giving the default instead would hide the mistake. The exception also comes for `{}`
-    where no member holds the zero of the underlying type, for `null` where a `Mode` is asked for and not a `Mode?`, and
-    for an enum of a class that does not define equality, since a class that is read is never equal to the member's own.
-13. **An enum has no identity as an object.** Each time one is held as an `Object` it is a new object. So .NET code that asks
-    which object it was given answers differently. No Mist code runs between the two, so this cannot be kept:
-
-    ```mist
-    var m = Mode.Active;
-    Console.WriteLine(Object.ReferenceEquals(m, m));   // was True, is False
-    Monitor.Enter(m);
-    Monitor.Exit(m);                                   // ran, now throws SynchronizationLockException
-    var weak = new WeakReference(m);
-    GC.Collect();
-    Console.WriteLine(weak.IsAlive);                   // was True, is False
-    var seen = new HashSet<Object>(ReferenceEqualityComparer.Instance);
-    seen.Add(m);
-    seen.Add(m);
-    Console.WriteLine(seen.Count);                     // was 1, is 2
-    ```
-
-    Lock on an object made for the purpose.
-14. **A plain read of a `Mode?` that another thread writes can be torn.** It is two fields where it was one reference. An
-    `Interlocked` call on it is still one step.
+12. **A value read that no member holds is a `JsonException`.** `{"Value":9}` used to make a `Mode` that was no member, and there
+    is no number to store for one. The same goes for `{}` where no member holds the zero of the underlying type, and for
+    `null` where a `Mode` is asked for and not a `Mode?`. A class that is read is a new object, equal to no member's own
+    unless the class defines equality. So for an enum of a class, or of a union with one, the member is the one whose
+    value alone has the same JSON text.
+13. **.NET treats an enum as it treats any struct.** What a .NET method does with one is .NET's affair, and no code is
+    emitted to change it:
+    - Each time an enum is held as an `Object` it is a new object, so `Object.ReferenceEquals(m, m)` is `False` and
+      `Monitor.Exit(m)` throws after `Monitor.Enter(m)`. Lock on an object made for the purpose. `==`, `is` and `switch` in
+      Mist compare the member, through `MistEnums.Same` and the patterns above, and need no identity.
+    - `JsonIgnoreCondition.WhenWritingDefault` leaves out a property that holds the default member.
+    - `JsonIgnoreCondition.WhenWritingNull` written on a property of a `Mode` is refused when the program runs.
+    - `ReferenceHandler.Preserve` writes no `$id` for an enum.

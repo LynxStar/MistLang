@@ -120,7 +120,7 @@ internal sealed class LifetimeOwners
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
             {
-                foreach(var slot in InstanceStorage.Of(holder))
+                foreach(var slot in InstanceStorage.Layout(holder).SelectMany(InstanceStorage.Of))
                 {
                     if(slot.Field is { } field && LocalLifetimes.IsTracked(field.Type))
                     {

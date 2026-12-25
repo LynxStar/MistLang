@@ -246,7 +246,7 @@ internal static partial class DropInsertion
         }
 
         return emitting is StructType && method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: StructType declaring }
-            && UnsafeReach.DerivesFrom(emitting, declaring) ? declaring : null;
+            && UnsafeReach.DerivesFrom(emitting, declaring) ? emitting : null;
     }
 
     /// <summary>
@@ -282,24 +282,27 @@ internal static partial class DropInsertion
 
     public static List<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
+        if(drop is not { Name: "Drop", ParametersList.Count: 0, Body: not null })
+        {
+            return [];
+        }
+
+        return [.. InstanceStorage.Layout(type).SelectMany(owner => ReleasedDeclaredStorage(drop, owner, lifetimes))];
+    }
+
+    private static IEnumerable<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedDeclaredStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
+    {
         var fields = ReleasedFields(drop, type, lifetimes);
         var released = InstanceStorage.Of(type).Where(slot => slot.Field is not null)
             .SelectMany(slot => fields.Where(owed => ReferenceEquals(owed.Field, slot.Field)).Select(owed => (Slot: slot, owed.Release)))
             .Concat(ReleasedProperties(drop, type, lifetimes));
-        return [.. InDeclarationOrder(released, owed => owed.Slot)];
+        return InDeclarationOrder(released, owed => owed.Slot);
     }
 
-    public static List<Field> FieldsOwedBy(Method drop, ConcreteType type)
+    public static List<InstanceStorage> StorageOwedBy(Method drop, ConcreteType type)
     {
-        return drop.Body is { } body
-            ? [.. ReleasedFields(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Field)]
-            : [];
-    }
-
-    public static List<InstanceStorage> PropertiesOwedBy(Method drop, ConcreteType type)
-    {
-        return drop.Body is { } body
-            ? [.. ReleasedProperties(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Slot)]
+        return drop is { Name: "Drop", ParametersList.Count: 0, Body: { } body }
+            ? [.. ReleasedStorage(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Slot)]
             : [];
     }
 

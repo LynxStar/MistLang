@@ -39,6 +39,32 @@ public sealed class PackedProjectionEmissionTests
     }
 
     [Theory]
+    [InlineData("assign")]
+    [InlineData("compound")]
+    public void PropertyProjectionWritesSelectTheAggregateAndPosition(string operation)
+    {
+        var (root, _) = Root();
+        var owner = Assert.IsType<StructType>(root.Type);
+        var auto = new PropertyAccessor { IsAuto = true };
+        var aggregate = new Property("Slot", new TupleType([number, number]), default) { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node(), Getter = auto, Setter = auto };
+        owner.PropertiesList.Add(aggregate);
+        var projection = new Property("Slot2", number, default)
+        {
+            DeclaringType = owner,
+            StorageSource = aggregate,
+            StorageElementIndex = 1,
+            Getter = auto,
+            Setter = auto,
+        };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), root, projection.Name, number,
+            member: new PropertyResult(projection, owner, []));
+
+        var emitted = Emit(Operation(operation, target));
+
+        Assert.Contains(PackedEmitter.PathName(["C", "Slot", "Item2"]), emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void NestedProjectionsKeepEveryAggregateBeforeADeeperField(bool exchange)

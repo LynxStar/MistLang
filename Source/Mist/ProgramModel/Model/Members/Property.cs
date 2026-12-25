@@ -19,6 +19,10 @@ internal sealed class Property(
 
     public MemberModifiers Modifiers { get; } = modifiers;
 
+    public Property? StorageSource { get; init; }
+
+    public int? StorageElementIndex { get; init; }
+
     public Scope? Scope { get; init; }
 
     public MemberType? DeclaringType { get; init; }

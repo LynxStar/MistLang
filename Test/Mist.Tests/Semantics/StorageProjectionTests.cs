@@ -32,6 +32,38 @@ public sealed class StorageProjectionTests
     }
 
     [Fact]
+    public void ClosedPropertyPackProjectionRetainsItsAggregateAndElement()
+    {
+        var (bundle, pack, _) = Bundle();
+        var aggregate = PropertyPack(bundle, pack);
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), model.Type("String")]))]);
+
+        var result = Assert.IsType<PropertyResult>(SpreadProjection.Find(receiver, bundle, "Slot2", context));
+
+        Assert.Same(aggregate, result.Property.StorageSource);
+        Assert.Equal(1, result.Property.StorageElementIndex);
+        Assert.Same(model.Type("String"), result.Property.Type);
+    }
+
+    [Fact]
+    public void FixedArityPropertyProjectionRetainsItsAggregateAndElement()
+    {
+        var (bundle, pack, _) = Bundle();
+        pack.PackLength = 2;
+        var aggregate = PropertyPack(bundle, pack);
+
+        var result = Assert.IsType<PropertyResult>(TypeMemberLookup.Find(bundle,
+            LookupRequest.Member("Slot2", MemberVisibility.InstanceOnly, null)));
+
+        Assert.Same(aggregate, result.Property.StorageSource);
+        Assert.Equal(1, result.Property.StorageElementIndex);
+        Assert.Same(pack.ElementAt(1), result.Property.Type);
+    }
+
+    [Fact]
     public void ClosedPackProjectionDoesNotAnswerToALeadingZero()
     {
         var (bundle, _, _) = Bundle();
@@ -71,6 +103,17 @@ public sealed class StorageProjectionTests
         Assert.Same(aggregate, result.Field.StorageSource);
         Assert.Equal(1, result.Field.StorageElementIndex);
         Assert.Same(pack.ElementAt(1), result.Field.Type);
+    }
+
+    private static Property PropertyPack(StructType bundle, TypeParameter pack)
+    {
+        var aggregate = new Property("Slot", new TupleType([new SpreadType(pack)]),
+            new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = bundle,
+        };
+        bundle.PropertiesList.Add(aggregate);
+        return aggregate;
     }
 
     private static (StructType Bundle, TypeParameter Pack, Field Aggregate) Bundle()

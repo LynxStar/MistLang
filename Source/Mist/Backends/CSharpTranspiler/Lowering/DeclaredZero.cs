@@ -34,6 +34,8 @@ internal static class DeclaredZero
             Newtype { SourceType: { } source } => Holds(source, visiting),
             ConstructedType { Definition: Newtype { SourceType: { } source } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
+            _ when EnumClosings.Declared(type) is { IsFlags: true } flags => flags.Packing is null
+                || flags.MembersList.Find(member => member.IsDefault)?.FlagBits is null or { IsZero: true },
             _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
                 && (!NativeEnum.Holds(declared) || NativeEnum.Number(declared, chosen) == 0),
             _ when PackedStorage.IsPacked(type) && !Declares(type) => true,

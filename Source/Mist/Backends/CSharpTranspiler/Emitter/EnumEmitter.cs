@@ -36,6 +36,11 @@ internal static class EnumEmitter
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, onEnum: true);
         if(NativeEnum.Holds(type))
         {
+            if(type.IsFlags)
+            {
+                writer.WriteLine($"[{TypeNames.Attribute("System.Flags")}]");
+            }
+
             writer.WriteLine($"{accessibility}enum {name} : {underlying}");
             using(writer.Block())
             {
@@ -45,6 +50,12 @@ internal static class EnumEmitter
                 }
             }
 
+            return;
+        }
+
+        if(type.Packing is not null)
+        {
+            PackedEnumEmitter.Emit(type, writer);
             return;
         }
 

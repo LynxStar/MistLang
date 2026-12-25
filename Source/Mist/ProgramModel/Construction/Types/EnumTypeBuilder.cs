@@ -27,6 +27,13 @@ internal sealed class EnumTypeBuilder
 
         typeDef.Modifiers = modifiers;
 
+        if(enumDecl.Packed is { } packed)
+        {
+            typeDef.Packing = PackedRegionBuilder.Create(packed, wholeType: true);
+            typeDef.IsFlags = true;
+            typeDef.HasFlagBacking = enumDecl.Type is not null;
+        }
+
         ResolveMembers(enumDecl, typeDef);
         ResolveUnderlyingType(enumDecl, typeDef);
     }
@@ -42,7 +49,7 @@ internal sealed class EnumTypeBuilder
         {
             typeDef.UnderlyingType = scopeResolver.Resolve(typeAnnotation, typeDef.Scope);
         }
-        else if(typeDef.MembersList.TrueForAll(member => member.Value is null))
+        else if(!typeDef.IsFlags && typeDef.MembersList.TrueForAll(member => member.Value is null))
         {
             typeDef.UnderlyingType = scopeResolver.LookupWellKnown(WellKnownTypes.Byte);
         }
@@ -66,6 +73,11 @@ internal sealed class EnumTypeBuilder
     private static void AddMember(EnumMemberNode memberNode, EnumType typeDef)
     {
         var name = memberNode.Name.Lexeme;
+        if(typeDef.IsFlags && name == "_")
+        {
+            return;
+        }
+
         var isDefault = memberNode.IsDefault is not null;
         var value = memberNode.Value is { } valueExpr ? new UnresolvedExpression(valueExpr) : null;
 

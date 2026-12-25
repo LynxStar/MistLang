@@ -1,7 +1,7 @@
 # Packed Types Design
 
 [The requirements](requirements.md) are built in four pieces, listed in [tasks.md](tasks.md). This document covers enum representation, stampability, packed structs and packed groups.
-Packed enums add their own sections in piece 4.
+Packed enum values add the representation described in choices 35 and 36 below.
 
 ## How an Enum Is Stored
 
@@ -146,8 +146,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 7. **A Mist attribute for classes may still be written on an enum.** Its emitted `AttributeUsage` gains `Enum`,
    `Struct` or both according to the declarations that carry it. A .NET attribute that .NET allows on classes alone, such as `ClassInterface`, is refused, as it
    is on a struct.
-8. **A .NET `[Flags]` enum is not stampable yet.** It becomes so with packed enums (piece 4), when Mist treats one as a
-   packed enum and its default is nothing on. Until then it has no default in Mist, and the message says so.
+8. **A .NET `[Flags]` enum is stampable.** Mist treats it as a packed enum and its default is nothing on.
+   An unmarked .NET enum still has no declared default and remains ineligible for stamped storage.
 9. **A refinement whose default cannot be judged is refused**, with a message that says it is not known to hold the
    default. This happens where a predicate reads a property that runs code,
    or a field whose declaration gives it a value.
@@ -307,6 +307,16 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     projection or a deeper field. Every write and exchange resolves this path before selecting its
     accessor or slot. A path absent from the measured shape is an internal compiler failure rather
     than a request for an undeclared slot.
+
+35. **Packed enum constants have an unbounded domain.** Their declaration evaluator uses `BigInteger`
+    rather than the fixed-width arithmetic of an executable integer expression. References reach earlier
+    members only. A complement is evaluated against the final owned mask, after later plain flags are
+    allocated, and does not advance the allocation cursor.
+36. **Wide packed enum values contain bytes.** A packed enum that C# can represent uses a native `[Flags]`
+    enum and its integral backing. Wider declarations use a value struct with contiguous byte storage;
+    its bitwise operations and equality work on those bytes without allocating a backing object.
+    Static member initialization and text formatting may allocate. A loop snapshots the value before
+    selecting the single-bit members in bit order. Byte codecs carry the same value into packed regions.
 
 ## Packed Struct and Group Layout
 

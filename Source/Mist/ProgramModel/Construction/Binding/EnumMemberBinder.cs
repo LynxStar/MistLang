@@ -22,6 +22,12 @@ internal static class EnumMemberBinder
 {
     public static void BindAll(EnumType enumType, BuilderContext context)
     {
+        if(enumType.Packing is not null)
+        {
+            PackedEnumBinder.Bind(enumType, context);
+            return;
+        }
+
         var underlying = enumType.UnderlyingType ??= InferredBase(enumType, context);
 
         if(underlying is ErrorType)

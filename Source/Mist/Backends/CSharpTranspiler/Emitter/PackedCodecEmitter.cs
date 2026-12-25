@@ -66,6 +66,13 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
 
                 writer.WriteLine("return value;");
             }
+            else if(shape.Kind == "wideflags")
+            {
+                writer.WriteLine($"var value = default({type});");
+                writer.WriteLine($"var fallback = {type}.__CreateDefault();");
+                writer.WriteLine($"for(var i = 0; i < {(shape.Bits + 7) / 8}; i++) value.Writeλ(i, (byte)({PackedScalarEmitter.Bits}.Read(in first, offset + i * 8L, (int){TypeNames.Of("System.Math")}.Min(8L, {shape.Bits}L - i * 8L)) ^ (natural ? 0UL : (ulong)fallback.Readλ(i))));");
+                writer.WriteLine("return value;");
+            }
             else if(shape.Kind == "decimal")
             {
                 var words = Enumerable.Range(0, 3).Select(index => $"unchecked((int){PackedScalarEmitter.Raw("first", $"offset + {index * 32}", 32)})");
@@ -88,6 +95,11 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
                     var (part, codec) = children[index];
                     writer.WriteLine($"{codec}Write(ref first, offset + {part.Offset}, {fields[index]("value")});");
                 }
+            }
+            else if(shape.Kind == "wideflags")
+            {
+                writer.WriteLine($"var fallback = {type}.__CreateDefault();");
+                writer.WriteLine($"for(var i = 0; i < {(shape.Bits + 7) / 8}; i++) {PackedScalarEmitter.Bits}.Write(ref first, offset + i * 8L, (int){TypeNames.Of("System.Math")}.Min(8L, {shape.Bits}L - i * 8L), (ulong)(value.Readλ(i) ^ fallback.Readλ(i)));");
             }
             else if(shape.Kind == "decimal")
             {

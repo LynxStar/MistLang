@@ -358,7 +358,7 @@ public sealed partial class MistPrettyPrinter
 
     private void EmitEnumDeclaration(EnumDeclarationNode enumDecl)
     {
-        var prefix = EmitAttributeLists(enumDecl.Attributes) + EmitModifiers(enumDecl.Modifiers);
+        var prefix = EmitAttributeLists(enumDecl.Attributes) + EmitModifiers(enumDecl.Modifiers) + (enumDecl.Packed is { } packed ? EmitPackedSpecifier(packed) + " " : "");
         var name = enumDecl.Name.Lexeme;
 
         var typeAnnotation = "";
@@ -418,6 +418,11 @@ public sealed partial class MistPrettyPrinter
     {
         var prefix = member.IsDefault is not null ? "default " : "";
         var name = member.Name.Lexeme;
+
+        if(member.Count is not null)
+        {
+            return $"{prefix}{name} : {EmitExpression(member.Count)}";
+        }
 
         if(member.Value is not null)
         {

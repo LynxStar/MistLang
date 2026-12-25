@@ -1,3 +1,4 @@
+using System.Numerics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,6 +22,16 @@ internal sealed class EnumType(
     public IMistType? UnderlyingType { get; internal set; }
 
     public bool IsFlags { get; internal set; }
+
+    internal PackedRegion? Packing { get; set; }
+
+    internal BigInteger FlagWidth { get; set; }
+
+    internal BigInteger OwnedFlags { get; set; }
+
+    internal BigInteger SkippedFlags { get; set; }
+
+    internal bool HasFlagBacking { get; set; }
 
     /// <summary>
     /// Why the target cannot hold this enum as an enum of its own, or null where it can. Only the ambient provider

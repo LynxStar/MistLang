@@ -181,13 +181,13 @@ rule AssociatedTypeSlotDeclaration : HasModifiers = modifiers:Modifier* TYPE nam
 
 // ─── Parser Rules — Enum Declarations ────────────────────────────────────────
 
-rule EnumDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* ENUM name:IDENTIFIER
+rule EnumDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* packed:PackedSpecifier? ENUM name:IDENTIFIER
     typeAnnotation:(COLON type:TypeReference)?
     LEFT_BRACE members:EnumMemberList? RIGHT_BRACE;
 
 rule EnumMemberList = EnumMember (COMMA EnumMember)* COMMA?;
 
-rule EnumMember = isDefault:DEFAULT? name:IDENTIFIER value:(EQUAL Expression)?;
+rule EnumMember = isDefault:DEFAULT? name:(IDENTIFIER | DISCARD) skip:(COLON count:Expression)? value:(EQUAL Expression)?;
 
 // ─── Parser Rules — Extension Block Declaration ──────────────────────────────
 

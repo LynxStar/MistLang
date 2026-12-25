@@ -57,7 +57,7 @@ internal static class Stampability
 
     private static string? EnumWhyNot(EnumType type)
     {
-        return !type.Assembly.HasMistSource ? "it is a .NET enum, and .NET marks no default member"
+        return type.IsFlags ? null : !type.Assembly.HasMistSource ? "it is a .NET enum, and .NET marks no default member"
             : type.MembersList.Exists(member => member.IsDefault) ? null : "it is an enum with no 'default' member";
     }
 

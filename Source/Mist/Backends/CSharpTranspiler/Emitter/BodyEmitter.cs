@@ -1424,7 +1424,7 @@ internal static partial class BodyEmitter
                 break;
 
             case UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } complemented:
-                writer.Append($"unchecked(({TypeNameEmitter.Emit(complemented.Type)})(~({Render(complemented.Operand, diagnostics)})))");
+                writer.Append(RenderComplement(complemented, diagnostics));
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):

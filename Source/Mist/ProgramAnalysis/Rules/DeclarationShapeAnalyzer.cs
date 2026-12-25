@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -209,11 +210,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static object? Constant(Expression? value)
+    internal static object? Constant(Expression? value)
     {
         return value switch
         {
             LiteralExpression { Value: string text } => text,
+            LiteralExpression { Value: BigInteger number } => number,
             LiteralExpression literal => IntegralConstant.Of(literal.Value),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression literal } => -IntegralConstant.Of(literal.Value),
             _ => null,

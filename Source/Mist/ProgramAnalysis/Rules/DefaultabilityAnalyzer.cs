@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -73,12 +74,13 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
             }
-            else if(node is NewExpression { Constructor: null, Type: ConstructedType constructed } allocation
+            else if(node is NewExpression { Constructor: null, Type: ConstructedType or TupleNewtype } allocation
+                && allocation.Type is var constructed
                 && Defaultability.DeclarationOf(constructed) is { } declaration
                 && !Defaultability.NeedsSentinel(declaration)
                 && !Explained(declaration, judged)
                 && (!Defaultability.HasImplicitConstructor(constructed)
-                    || (Defaultability.HasDefault(constructed) && !StorageDefaults.Fills(constructed))))
+                    || (Defaultability.HasDefault(constructed) && !StorageDefaults.Constructs(constructed, Assigned(allocation)))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }
@@ -101,11 +103,22 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
         };
     }
 
+    private static List<object> Assigned(NewExpression allocation)
+    {
+        return allocation.Initializer.Select(entry => entry.Member switch
+        {
+            FieldResult { Field: var field } => field,
+            PropertyResult { Property: var property } => (object?)property,
+            _ => null,
+        }).OfType<object>().ToList();
+    }
+
     private static List<Failure> Failures(ConcreteType type)
     {
         var failures = new List<Failure>();
 
-        foreach(var slot in InstanceStorage.Of(type).Where(slot => !Defaultability.IsUndecided(slot.Type)))
+        foreach(var slot in InstanceStorage.Of(type).Where(slot => !Defaultability.IsUndecided(slot.Type)
+            && Defaultability.SpreadShape(slot.Type)?.ElementTypes.Any(element => element is SpreadType) != true))
         {
             if(!Defaultability.StorageHasDefault(type, slot))
             {
@@ -113,11 +126,11 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             }
             else if(StorageDefaults.ZeroRefused(type, slot))
             {
-                failures.Add(new Failure(slot, Base: null, Through: null, ZeroRefused: true));
+                failures.Add(new Failure(slot, Base: null, Defaultability.AnsweredThrough(type, slot) as ConcreteType, ZeroRefused: true));
             }
         }
 
-        if(Defaultability.BaseWithoutDefault(type) is { } baseType)
+        if((Defaultability.BaseWithoutDefault(type) ?? StorageDefaults.BaseWithRefusedZero(type)) is { } baseType)
         {
             failures.Add(new Failure(Slot: null, baseType, Defaultability.DeclarationOf(baseType), ZeroRefused: false));
         }
@@ -135,7 +148,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
     private static bool Explained(ConcreteType? type, Dictionary<ConcreteType, List<Failure>> judged)
     {
         return type is not null && judged.TryGetValue(type, out var failures)
-            && failures.Exists(failure => !failure.ZeroRefused && (failure.Slot?.DeclarationNode ?? type.DeclarationNode) is not null);
+            && failures.Exists(failure => (failure.Slot?.DeclarationNode ?? type.DeclarationNode) is not null);
     }
 
     private static bool Reaches(

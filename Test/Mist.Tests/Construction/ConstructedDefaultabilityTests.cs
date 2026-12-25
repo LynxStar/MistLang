@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -256,6 +257,81 @@ public sealed class ConstructedDefaultabilityTests
         _ = Slot(owner, "Pair", new TupleType([shapes.Integer, owner]));
 
         Assert.False(Defaultability.HasDefault(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASiblingNestedTypeNeedsTheZeroOfTheEnclosingParameter(bool isStruct)
+    {
+        var outer = shapes.Type("Outer");
+        var parameter = Parameter(outer);
+        var cell = Nested(outer, "Cell", isStruct);
+        _ = Slot(cell, "Item", parameter);
+        var direct = Nested(outer, "Direct", isStruct: true);
+        _ = Slot(direct, "Held", cell);
+        var through = Nested(outer, "Through", isStruct: true);
+        _ = Slot(through, "Held", new TupleType([Construct(shapes.Box(isStruct: true), cell), shapes.Integer]));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(direct));
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(through));
+    }
+
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("newtype")]
+    [InlineData("box")]
+    [InlineData("optional")]
+    public void StorageThatSpreadsAPackHasADefaultOnlyWhereItNeedsNoElement(string storage)
+    {
+        var owner = shapes.Type("Owner", isStruct: true);
+        var pack = Pack(owner);
+        var tuple = new TupleType([shapes.Integer, new SpreadType(pack)]);
+        _ = Slot(owner, "Held", storage switch
+        {
+            "newtype" => Construct(Row(), new LiftedType(shapes.Integer, new TypePackValue([new SpreadType(pack)]))),
+            "box" => Construct(shapes.Box(isStruct: true), tuple),
+            "optional" => new UnionType([tuple, new ClassType("Void", "Standard", null, null, null)]),
+            _ => tuple,
+        });
+
+        Assert.Equal(storage == "optional", Defaultability.HasDefault(Construct(owner, Closing(shapes.Integer, shapes.String))));
+        Assert.Empty(Defaultability.ZeroNeeded(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVariadicTupleNewtypeHasADefaultExactlyWhenEveryElementHas(bool available)
+    {
+        var row = Construct(Row(), Closing(shapes.Integer, available ? shapes.Inner() : shapes.Connection()));
+
+        Assert.Equal(available, Defaultability.HasDefault(row));
+        Assert.Equal(available, Defaultability.HasDefault(Construct(shapes.Box(), row)));
+    }
+
+    private LiftedType Closing(params IMistType[] elements)
+    {
+        return new LiftedType(shapes.Integer, new TypePackValue([.. elements]));
+    }
+
+    private static TupleNewtype Row()
+    {
+        var row = new TupleNewtype("Row<>", "Probe", null, null);
+        row.Shape = new TupleType([new SpreadType(Pack(row))]);
+        return row;
+    }
+
+    private static TypeParameter Pack(ConcreteType owner)
+    {
+        var pack = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed };
+        owner.TypeParametersList.Add(pack);
+        return pack;
+    }
+
+    private static ConcreteType Nested(ConcreteType outer, string name, bool isStruct)
+    {
+        return isStruct ? new StructType(name, "Probe", new Scope(null), outer, null) : new ClassType(name, "Probe", new Scope(null), outer, null);
     }
 
     private IMistType Argument(string kind)

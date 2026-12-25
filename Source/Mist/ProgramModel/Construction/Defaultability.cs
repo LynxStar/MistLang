@@ -86,7 +86,7 @@ internal static class Defaultability
     /// </summary>
     private static IEnumerable<TypeParameter> ZeroesOf(TypeParameter parameter, HashSet<TypeParameter> needed)
     {
-        return needed.Contains(parameter)
+        return needed.Contains(parameter) && !parameter.IsPack
             ? [parameter]
             : needed.OfType<PackElementType>().Where(element => ReferenceEquals(element.Pack, parameter)).OrderBy(element => element.Index);
     }
@@ -164,8 +164,25 @@ internal static class Defaultability
         return null;
     }
 
+    public static ITupleType? NewtypeShape(IMistType type)
+    {
+        return DeclarationOf(type) is TupleNewtype { Shape: { } shape }
+            ? (ITupleType)TypeSubstitution.ForReceiver(type as ConstructedType).Apply(shape, interner: null)
+            : null;
+    }
+
+    public static ITupleType? SpreadShape(IMistType type)
+    {
+        return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType) ? NewtypeShape(type) : null;
+    }
+
     private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed)
     {
+        if(type is TupleNewtype { Shape: { } shape })
+        {
+            return HasZero(arguments.Apply(shape, interner: null), assumed);
+        }
+
         return !type.IsIntrinsic
             && StatesAZero(type)
             && !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance))
@@ -218,10 +235,18 @@ internal static class Defaultability
         {
             ConstructedType constructed => RefinementClosings.UnspecifiedSlot(constructed) is null
                 && DeclarationOf(constructed) is { } declaration
+                && !NeedsWholePack(declaration)
                 && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
             ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
             _ => false,
         };
+    }
+
+    // The default is written once for the declaration, where a pack has no elements to give a zero each.
+    private static bool NeedsWholePack(ConcreteType declaration)
+    {
+        return declaration is not TupleNewtype
+            && Needed(declaration, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance)).Any(parameter => parameter.IsPack);
     }
 
     private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed)
@@ -234,19 +259,29 @@ internal static class Defaultability
         return StorageZeroSources(type).Select(Unrefined);
     }
 
+    public static IMistType? ZeroSource(ConcreteType type, InstanceStorage slot)
+    {
+        return BlockEntry(type, slot) switch
+        {
+            DefaultBindingEntry binding => binding.BoundType,
+            null when slot.Initializer is null => slot.Type,
+            _ => null,
+        };
+    }
+
     public static IEnumerable<IMistType> StorageZeroSources(ConcreteType type)
     {
-        foreach(var slot in InstanceStorage.Of(type))
+        if(type is TupleNewtype { Shape: { } shape })
         {
-            var entry = BlockEntry(type, slot);
+            yield return shape;
+            yield break;
+        }
 
-            if(entry is DefaultBindingEntry { BoundType: { } bound })
+        foreach(var slot in InstanceStorage.Of(type).Where(slot => !slot.TypeIsFailed))
+        {
+            if(ZeroSource(type, slot) is { } source)
             {
-                yield return bound;
-            }
-            else if(entry is null && slot.Initializer is null)
-            {
-                yield return slot.Type;
+                yield return source;
             }
         }
 
@@ -279,10 +314,13 @@ internal static class Defaultability
         {
             TypeParameter parameter => [parameter],
             RefinedType refined => NeededBy(refined.BaseType, visiting),
+            SpreadType spread => NeededBy(spread.Operand, visiting),
             ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, visiting)).ToList(),
+            _ when NewtypeShape(type) is { } shape => NeededBy(shape, visiting),
             ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
                 .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
                 .ToList(),
+            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, visiting),
             _ => [],
         };
     }
@@ -302,9 +340,9 @@ internal static class Defaultability
 
     private static IEnumerable<ConcreteType> DeclarationsNeededBy(IMistType type)
     {
-        if(type is ITupleType tuple)
+        if((type as ITupleType ?? NewtypeShape(type)) is { } tuple)
         {
-            return tuple.ElementTypes.SelectMany(DeclarationsNeededBy);
+            return tuple.ElementTypes.SelectMany(element => DeclarationsNeededBy(Unrefined(element)));
         }
 
         if(DeclarationOf(type) is not { } declaration)

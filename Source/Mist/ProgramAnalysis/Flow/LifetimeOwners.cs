@@ -331,7 +331,7 @@ internal sealed class LifetimeOwners
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            Expression expression => LocalLifetimes.IsTracked(expression.Type) || LocalLifetimes.IsRelevant(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }

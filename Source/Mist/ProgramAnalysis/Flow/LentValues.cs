@@ -293,7 +293,7 @@ internal static class LentValues
             {
                 InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
-                NewExpression or CloneExpression or InvocationExpression => true,
+                NewExpression or CloneExpression or InvocationExpression or ArrayLiteralExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
                 _ => IsConversionCall(leaf),

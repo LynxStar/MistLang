@@ -2,10 +2,12 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -74,6 +76,69 @@ public sealed class HeldOperandLifetimeTests
         Assert.Equal(propagates, plan.HoldsOperand(array));
         Assert.False(plan.HoldsOperand(array.Elements[1]));
         Assert.Equal(propagates ? [new LifetimeMark(array, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData("made", true)]
+    [InlineData("made", false)]
+    [InlineData("returned", true)]
+    [InlineData("array", true)]
+    [InlineData("selected", true)]
+    [InlineData("propagated", true)]
+    [InlineData("propagated", false)]
+    public void AFreshRelevantArgumentIsHeldOnlyAcrossALaterExit(string made, bool propagates)
+    {
+        var shapes = new ResultModel();
+        var fresh = FreshRelevant(made, shapes);
+        var later = Later(shapes, propagates);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(f.Call(Keeping(fresh.Type), Argument(made, fresh), later))));
+
+        Assert.Equal(propagates, plan.HoldsOperand(fresh));
+        Assert.Equal(propagates ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Fact]
+    public void ANamedRelevantArgumentStaysItsLocals()
+    {
+        var named = Ref(f.Local("shared", f.Shared));
+
+        Assert.Empty(HeldOperands.Of(f.Call(Keeping(f.Shared), named, f.Call(f.Risky))));
+    }
+
+    [Theory]
+    [InlineData("argument", true)]
+    [InlineData("argument", false)]
+    [InlineData("entry", true)]
+    [InlineData("entry", false)]
+    public void AFreshRelevantValueOfAConstructionIsHeldOnlyWhereALaterEntryPropagates(string position, bool propagates)
+    {
+        var shapes = new ResultModel();
+        var fresh = f.New(1, f.Shared);
+        var count = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Count", Later(shapes, propagates), f.Int32);
+        var field = new Field("Kept", f.Shared, default, default) { DeclaringType = f.Box };
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), field.Name, fresh, f.Shared, member: new FieldResult(field, f.Box, []));
+        var constructor = new Constructor("Box", f.Box, [new Parameter("s", f.Shared)], default) { DeclaringType = f.Box };
+        var creation = position == "argument"
+            ? new NewExpression(HandBuiltModel.Node(), f.Box, [fresh], constructor, [count], [f.Shared])
+            : new NewExpression(HandBuiltModel.Node(), f.Box, [], null, [entry, count], []);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(creation)));
+
+        Assert.Equal(propagates, plan.HoldsOperand(fresh));
+        Assert.Equal(propagates ? [new LifetimeMark(fresh, Owned: false, AtArgument: true)] : [], plan.MarksAfter(fresh, atArgument: true));
+    }
+
+    [Fact]
+    public void APropagatedRelevantPayloadIsHeldBeforeTheLaterOperandCanLeave()
+    {
+        var shapes = new ResultModel();
+        var fresh = FreshRelevant("propagated", shapes);
+        var body = HandBuiltModel.Block(Run(f.Call(Keeping(f.Shared), fresh, Later(shapes, propagates: true))));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = Emitted(body);
+
+        var held = emitted.IndexOf("_ = MistOwnership.Taken(", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < emitted.LastIndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
     }
 
     [Fact]
@@ -252,6 +317,33 @@ public sealed class HeldOperandLifetimeTests
 
         Assert.Equal(mayThrow ? ["held operand"] : [], exits.Select(exit => exit.Name));
         Assert.All(exits, exit => Assert.Same(fresh.Node, exit.At));
+    }
+
+    private Expression FreshRelevant(string made, ResultModel shapes)
+    {
+        return made switch
+        {
+            "returned" => f.Call(new Method("Share", f.Shared, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }),
+            "array" => new ArrayLiteralExpression(HandBuiltModel.Node(), f.Shared, [f.New(1, f.Shared)], new ConstructedType(f.Model.Type("Array<,>"), [f.Shared])),
+            "propagated" => shapes.Propagate(Ref(f.Local("made", shapes.Result(f.Shared, shapes.Text))), shapes.Result(shapes.Integer, shapes.Text)),
+            _ => f.New(1, f.Shared),
+        };
+    }
+
+    private Expression Argument(string made, Expression fresh)
+    {
+        return made == "selected" ? f.Selected("switch", fresh, Ref(f.Local("other", f.Shared))) : fresh;
+    }
+
+    private Expression Later(ResultModel shapes, bool propagates)
+    {
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        return propagates ? shapes.Propagate(Ref(f.Local("outcome", result)), result) : HandBuiltModel.Literal(f.Int32, 2);
+    }
+
+    private Method Keeping(IMistType type)
+    {
+        return new Method("Keep", f.Void, [new Parameter("s", type), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
     }
 
     private (Statement Statement, Expression Later) Taking(string taker, Expression fresh, bool mayThrow)

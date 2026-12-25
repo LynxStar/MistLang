@@ -28,6 +28,20 @@ public sealed class LentTemporaryTests
         Assert.Contains(replace, LentValues.Once(statement));
     }
 
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Owned, false)]
+    public void AFreshArrayOfLinearElementsStaysTheCallersOnlyWhereItIsLent(OwnershipKind ownership, bool lent)
+    {
+        var type = new ConstructedType(f.Model.Type("Array<,>"), [f.Token]);
+        var array = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [f.New(1), f.New(2)], type);
+        var callee = new Method("Glance", f.Void, [new Parameter("items", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+
+        Assert.Equal(lent ? [array] : [], LentValues.Once(Run(f.Call(callee, array))));
+    }
+
     [Fact]
     public void ADeclarationHoldsItsFreshInitializerWhenTheCheckedTierLendsIt()
     {

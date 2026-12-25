@@ -226,6 +226,11 @@ internal static partial class BodyEmitter
             {
                 var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
                 hoisting.Bind(step.Expression, payload, isLocation);
+                if(LifetimeLowering.Active.HoldsOperand(propagation) && LifetimeLowering.LentAt(propagation) is not null)
+                {
+                    writer.WriteLine($"_ = {Render(propagation, diagnostics)};");
+                }
+
                 continue;
             }
 

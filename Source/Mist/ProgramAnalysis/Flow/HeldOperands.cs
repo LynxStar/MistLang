@@ -5,7 +5,7 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// A fresh linear operand stays its full expression's until the operation that takes it runs, so a later
+/// A fresh linear or relevant operand stays its full expression's until the operation that takes it runs, so a later
 /// operand that throws or propagates leaves while its end is still owed. A selection is held at the leaf that was
 /// chosen, never as a whole: a leaf that names a place stays its owner's, and holding it too would end it twice.
 /// </summary>
@@ -73,14 +73,19 @@ internal static class HeldOperands
         return Operands.Unwrapped(taken) switch
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany(leaf => HeldLeaf(taken, leaf)),
-            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
-                or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } ? [whole] : [],
+            var whole => (LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
+                or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }) || IsFreshRelevant(whole) ? [whole] : [],
         };
+    }
+
+    private static bool IsFreshRelevant(Expression operand)
+    {
+        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression);
     }
 
     private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)
     {
-        if(PatternBindings.Temporary(leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(leaf.Type)))
+        if(PatternBindings.Temporary(leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(leaf.Type)) || IsFreshRelevant(leaf))
         {
             return [leaf];
         }

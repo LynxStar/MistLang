@@ -32,7 +32,7 @@ public sealed class TaskHandoverTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("ignored", "Unread", false)]
     [InlineData("stored", "HandedOn", true)]
     [InlineData("stored on one path", "Unread", true)]
@@ -56,7 +56,7 @@ public sealed class TaskHandoverTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData("stored", "")]
     [InlineData("stored on both paths", "")]
     [InlineData("stored on one path", "Stored")]
@@ -71,7 +71,7 @@ public sealed class TaskHandoverTests
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     [InlineData(true)]
     [InlineData(false)]
     public void AGenericCalleeRecordsOnlyForATypeSomeCallFillsWithATask(bool passesTask)
@@ -82,6 +82,57 @@ public sealed class TaskHandoverTests
         var body = HandBuiltModel.Block(Run(f.Call(method, passesTask ? Ref(held) : HandBuiltModel.Literal(f.Int32, 1))));
 
         Assert.Equal(passesTask, new TaskElements([new SourceRoot(body, null, null!, null)]).MayBeTask(element));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    public void IndependentCallsOfTheSameCalleeHandOnTheTaskOnEitherBranch(bool returns, bool? condition)
+    {
+        var target = returns ? Returning(new Parameter("q", f.Task)) : f.Storing();
+        Statement handover()
+        {
+            var call = f.Call(target, Ref(pending));
+            return returns ? Return(call) : Run(call);
+        }
+
+        Expression branch = condition.HasValue ? HandBuiltModel.Literal(f.Boolean, condition.Value) : f.Condition();
+        var body = returns
+            ? HandBuiltModel.Block(new IfStatement(branch, HandBuiltModel.Block(handover()), null), handover())
+            : HandBuiltModel.Block(new IfStatement(branch, HandBuiltModel.Block(handover()), HandBuiltModel.Block(handover())));
+        var callee = new Method("Both", returns ? f.Task : f.Void, [pending], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
+        var call = f.Call(callee, Ref(held));
+
+        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(call, 0));
+        Assert.True(PassedTasks.MayHandOn(call, 0));
+        Assert.False(PassedTasks.Keeps(call, 0));
+        Assert.Empty(TaskHandovers.RecordedIn(callee));
+        Assert.DoesNotContain("await", EmitSuspending(returns ? Return(f.Call(callee, Started())) : Run(f.Call(callee, Started()))), StringComparison.Ordinal);
+        Assert.DoesNotContain("await", EmitSuspending(Declare(held, Started()), returns ? Return(call) : Run(call)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecursiveCallsDoNotHideAnIndependentHandover(bool mutual)
+    {
+        List<Statement> statements = [];
+        var callee = new Method("Again", f.Task, [pending], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = new Block(new BlockNode()) { Statements = statements } };
+        var other = new Parameter("q", f.Task);
+        var recursive = mutual
+            ? new Method("Through", f.Task, [other], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(Return(f.Call(callee, Ref(other)))) }
+            : callee;
+        var returning = Returning(new Parameter("r", f.Task));
+        statements.AddRange([Run(f.Call(recursive, Ref(pending))), Return(f.Call(returning, Ref(pending)))]);
+
+        Assert.Equal(HeldTask.HandedOn, PassedTasks.Of(f.Call(callee, Ref(held)), 0));
+        Assert.Empty(TaskHandovers.RecordedIn(callee));
     }
 
     [Theory]

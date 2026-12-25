@@ -113,8 +113,20 @@ internal static class PassedTasks
             return parameter.Type is TypeParameter element && callee.DeclaringType?.TypeParametersList.Contains(element) == true ? (HeldTask.HandedOn, true) : (HeldTask.Read, false);
         }
 
-        var (held, mayHandOn) = visited.Add(parameter) ? Within(callee, body, parameter, visited) : (HeldTask.Unread, false);
-        return (held is HeldTask.Unread && !IsOnlyBody(callee) ? HeldTask.Read : held, mayHandOn);
+        if(!visited.Add(parameter))
+        {
+            return (IsOnlyBody(callee) ? HeldTask.Unread : HeldTask.Read, false);
+        }
+
+        try
+        {
+            var (held, mayHandOn) = Within(callee, body, parameter, visited);
+            return (held is HeldTask.Unread && !IsOnlyBody(callee) ? HeldTask.Read : held, mayHandOn);
+        }
+        finally
+        {
+            _ = visited.Remove(parameter);
+        }
     }
 
     private static (HeldTask Held, bool MayHandOn) Within(Method callee, Block body, Parameter parameter, HashSet<object> visited)

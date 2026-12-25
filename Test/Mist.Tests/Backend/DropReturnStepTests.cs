@@ -53,7 +53,7 @@ public sealed class DropReturnStepTests
 
         Assert.Equal("(c.Drop())?.ǀdropReturned()", DropInsertion.DropChain("c", count));
         Assert.Equal("internal void ǀdropReturned() { (this.Drop())?.ǀdropReturned(); }", Step(count));
-        Assert.Equal("System.Array.ForEach((n.Drop()), __e1 => { __e1.ǀdropReturned(); })", DropInsertion.DropChain("n", node));
+        Assert.Equal("MistOwnership.EndedEach((n.Drop()), __e1 => { __e1.ǀdropReturned(); })", DropInsertion.DropChain("n", node));
     }
 
     [Theory]

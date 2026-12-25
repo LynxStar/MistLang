@@ -118,7 +118,8 @@ internal static partial class DropInsertion
         if(ArrayPayload(type) is { } element)
         {
             var item = BodyEmitter.TemporaryName();
-            return $"foreach (var {item} in {value}) {{ {AwaitedDrop(item, TypeNameEmitter.Closed(element))} }}";
+            LifetimeLowering.RequireRuntime();
+            return $"await {TypeNames.Of("MistOwnership")}.EndedEachAsync({value}, static async {item} => {{ {AwaitedDrop(item, TypeNameEmitter.Closed(element))} }});";
         }
 
         if(IsDroppableParameter(type) || IsOwnedParameter(type))

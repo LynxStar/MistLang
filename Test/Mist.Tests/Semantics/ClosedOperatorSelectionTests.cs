@@ -71,6 +71,18 @@ public sealed class ClosedOperatorSelectionTests
         Assert.Same(Integer, Binary(number, number).Type);
     }
 
+    [Theory]
+    [InlineData(MistAssemblyKind.Standard, true)]
+    [InlineData(MistAssemblyKind.Self, false)]
+    public void AClassWithoutAnEqualityOperator_IsComparedOnlyWhenStandardDeclaresIt(MistAssemblyKind kind, bool compared)
+    {
+        var (crate, _) = Generic("Crate");
+        crate.Assembly = new MistAssembly("Owner", kind);
+        var closed = Of(crate, Integer);
+
+        Assert.Equal(compared, Binary(closed, closed, BinaryOperatorKind.Equal).Type is not null);
+    }
+
     [Fact]
     public void AnOperatorOfAConstructedBase_IsReachedThroughTheDerivedOperand()
     {

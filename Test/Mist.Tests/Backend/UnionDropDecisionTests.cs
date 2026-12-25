@@ -224,10 +224,10 @@ public sealed class UnionDropDecisionTests
 
         BodyEmitter.ResetTemporaries();
 
-        Assert.Equal("System.Array.ForEach(xs, __e1 => { __e1.DropHeld(); })", DropInsertion.ScopeExitChain("xs", items.Type));
-        Assert.Equal("System.Array.ForEach(this.Items, __e2 => { __e2.DropHeld(); });", DropInsertion.FieldDrop(items));
-        Assert.Equal("System.Array.ForEach(xs, __e3 => { __e3.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(new UnionType([f.Shared, stream]))));
-        Assert.Equal("System.Array.ForEach(xs, __e4 => { __e4.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(f.Shared)));
+        Assert.Equal("MistOwnership.EndedEach(xs, __e1 => { __e1.DropHeld(); })", DropInsertion.ScopeExitChain("xs", items.Type));
+        Assert.Equal("MistOwnership.EndedEach(this.Items, __e2 => { __e2.DropHeld(); });", DropInsertion.FieldDrop(items));
+        Assert.Equal("MistOwnership.EndedEach(xs, __e3 => { __e3.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(new UnionType([f.Shared, stream]))));
+        Assert.Equal("MistOwnership.EndedEach(xs, __e4 => { __e4.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(f.Shared)));
         Assert.Null(DropInsertion.ExitAction(ArrayOf(file)));
     }
 

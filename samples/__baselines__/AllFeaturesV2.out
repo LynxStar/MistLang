@@ -3521,6 +3521,22 @@ drop page 3
 loans 1
 returned 5
 drop page 5
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 4
+  drop faulty 3
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True
 === Standard List ===
 stored in System.Collections.Generic.List`1, same True, other True
 clr list True, clr sum 4
@@ -3649,3 +3665,19 @@ optional
 field
   drop lin 98
   drop lin 99
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True

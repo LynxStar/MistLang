@@ -75,6 +75,7 @@ internal static class StoredLists
         }
 
         Used = true;
+        LifetimeLowering.RequireRuntime();
         return $"{BodyEmitter.StaticUnlessOwing(release)}{item} => {{ {release} }}";
     }
 
@@ -102,7 +103,7 @@ internal static class StoredLists
             member($"bool Remove<T>(this {list}<T> list, T item, {action}<T> end)",
                 "var index = list.IndexOf(item);", "if (index >= 0) { list.RemoveAt(index, end); }", "return index >= 0;");
             member($"void Clear<T>(this {list}<T> list, {action}<T> end)",
-                "var items = list.ToArray();", "list.Clear();", $"{TypeNames.Of("System.Array")}.ForEach(items, end);");
+                "var items = list.ToArray();", "list.Clear();", $"{TypeNames.Of("MistOwnership")}.EndedEach(items, end);");
             member($"void Insert<T>(this {list}<T> list, int index, T item, {action}<T> end)",
                 "try { list.Insert(index, item); }", "catch { end(item); throw; }");
             member($"T Set<T>(this {list}<T> list, {TypeNames.Of("System.Index")} index, T value, {action}<T> end)",

@@ -107,9 +107,10 @@ public sealed class DefaultabilityTests
     [InlineData("argument-taking-constructor-and-a-block", false)]
     [InlineData("ambient", false)]
     [InlineData("intrinsic", false)]
+    [InlineData("standard", false)]
     public void BaseWithoutDefault_NamesOnlyAMistBaseThatHasNone(string parent, bool named)
     {
-        var shaped = Shaped(parent is "ambient" or "intrinsic" ? "parameterless-constructor" : parent, isStruct: false);
+        var shaped = Shaped(parent is "ambient" or "intrinsic" or "standard" ? "parameterless-constructor" : parent, isStruct: false);
 
         if(parent == "ambient")
         {
@@ -118,6 +119,10 @@ public sealed class DefaultabilityTests
         else if(parent == "intrinsic")
         {
             shaped.Modifiers = Public with { IsIntrinsic = true };
+        }
+        else if(parent == "standard")
+        {
+            shaped.Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard);
         }
 
         var derived = HandBuiltModel.Class("Derived", shaped);

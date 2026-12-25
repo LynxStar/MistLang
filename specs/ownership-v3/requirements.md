@@ -354,7 +354,8 @@ the owner.
    owned value for every invocation. An array literal moves each owned input into storage.
    Exchange (Requirement 8) preserves ownership across rearrangement and replacement. A plain
    overwrite of an occupied owned element, a move by reading the index, and an escaping element
-   loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once.
+   loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once,
+   also when another element's `Drop()` throws. The last exception thrown then leaves the cleanup.
    An array of ordinary or copyable elements remains ordinary.
 6. An owned array with elements of type `borrowed T` retains an exclusive lease on each
    supplied lender. An array of `frozen T` retains a freeze. Each lender may read the

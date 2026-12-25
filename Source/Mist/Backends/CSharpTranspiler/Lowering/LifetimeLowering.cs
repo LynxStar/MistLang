@@ -510,6 +510,12 @@ internal static class LifetimeLowering
         }
     }
 
+    public static string EndEach(string items, string item, string release)
+    {
+        RequireRuntime();
+        return $"{TypeNames.Of("MistOwnership")}.EndedEach({items}, {item} => {{ {release} }})";
+    }
+
     public static void Emit(CSharpWriter writer)
     {
         writer.WriteLine("#nullable enable annotations");
@@ -531,6 +537,9 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("return end(value);");
             }
+
+            EmitEndedEach(writer, "void EndedEach", "System.Action", "end(item);");
+            EmitEndedEach(writer, $"async {TypeNames.Of("System.Threading.Tasks.Task")} EndedEachAsync", "System.Func", "await end(item);");
 
             writer.WriteBlankLine();
             var tasks = $"{TypeNames.Of("System.Collections.Generic.List")}<{TypeNames.Of("System.Threading.Tasks.Task")}>";
@@ -941,6 +950,28 @@ internal static class LifetimeLowering
         public void Dispose()
         {
             _ = flags?.Remove(owner);
+        }
+    }
+
+    // Every element is ended even when another's Drop throws. The last exception leaves, as it does from nested finally blocks.
+    private static void EmitEndedEach(CSharpWriter writer, string method, string callback, string end)
+    {
+        var returned = callback == "System.Func" ? $", {TypeNames.Of("System.Threading.Tasks.Task")}" : "";
+        var dispatch = TypeNames.Of("System.Runtime.ExceptionServices.ExceptionDispatchInfo");
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static {method}<T>(T[] items, {TypeNames.Of(callback)}<T{returned}> end)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"{dispatch}? thrown = null;");
+            writer.WriteLine("foreach (var item in items)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"try {{ {end} }}");
+                writer.WriteLine($"catch ({TypeNames.Of("System.Exception")} exception) {{ thrown = {dispatch}.Capture(exception); }}");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("thrown?.Throw();");
         }
     }
 

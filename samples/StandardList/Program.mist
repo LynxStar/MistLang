@@ -9,6 +9,17 @@ public owned class Own { public int Id; public Own(int id) { this.Id = id; } pub
 public class Plain { public int Id; public Plain(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop plain {this.Id}"); } }
 public linear struct LinS { public int Id; public LinS(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop lins {this.Id}"); } }
 
+public linear class Faulty
+{
+    private int id;
+    public Faulty(int id) { this.id = id; }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop faulty {this.id}");
+        if (this.id == 2) { _ = System.Convert.ToInt32("fault"); }
+    }
+}
+
 public class Program
 {
     public static void Main() { RunDemo(); }
@@ -25,6 +36,7 @@ public class Program
         Console.WriteLine("moved"); Take(Make());
         Console.WriteLine("optional"); Optional();
         Console.WriteLine("field"); Fielded();
+        Throwing();
     }
 
     private static void Stored()
@@ -199,6 +211,20 @@ public class Program
         Console.WriteLine(" end");
     }
     private static void Fielded() { var h = new Holder(); h.Put(new Lin(98)); h.Put(new Lin(99)); }
+
+    private static void Throwing()
+    {
+        Console.WriteLine("throwing");
+        Console.WriteLine($" clear {Failed(ClearThrowing)}");
+        Console.WriteLine($" removeat {Failed(RemoveThrowing)}");
+        Console.WriteLine($" end {Failed(EndThrowing)}");
+    }
+
+    private static bool Failed(func<int> run) { return System.Exception.Catch(run) is System.Exception; }
+    private static owned List<Faulty> Faults() { var xs = new List<Faulty>(); xs.Add(new Faulty(1)); xs.Add(new Faulty(2)); xs.Add(new Faulty(3)); xs.Add(new Faulty(4)); return xs; }
+    private static int ClearThrowing() { var xs = Faults(); xs.Clear(); return 0; }
+    private static int RemoveThrowing() { var xs = Faults(); xs.RemoveAt(1); return 0; }
+    private static int EndThrowing() { var xs = Faults(); return xs.Count; }
 }
 
 public linear class Holder

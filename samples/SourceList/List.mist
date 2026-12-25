@@ -146,11 +146,6 @@ public @discipline class List<@discipline T> : IEnumerable<T>
     public local void RemoveAt(int index)
     {
         RequireRange(index, this.count - 1 - index);
-        if (index >= 0 && index < this.backing.Length)
-        {
-            this.backing[index] =: void;
-        }
-
         var next = index + 1;
         while (next > 0 && next < this.count && next < this.backing.Length)
         {
@@ -158,8 +153,18 @@ public @discipline class List<@discipline T> : IEnumerable<T>
             next += 1;
         }
 
-        this.count -= 1;
+        this.EndLast();
+    }
+
+    private local void EndLast()
+    {
+        var last = this.count - 1;
+        this.count = last;
         this.Changed();
+        if (last >= 0 && last < this.backing.Length)
+        {
+            this.backing[last] =: void;
+        }
     }
 
     // System.Index refuses a negative distance with the exception the CLR raises for these positions.
@@ -171,15 +176,11 @@ public @discipline class List<@discipline T> : IEnumerable<T>
 
     public local void Clear()
     {
-        var i = 0;
-        while (i >= 0 && i < this.count && i < this.backing.Length)
+        this.Reverse();
+        while (this.count > 0)
         {
-            this.backing[i] =: void;
-            i += 1;
+            this.EndLast();
         }
-
-        this.count = 0;
-        this.Changed();
     }
 
     public local void Reverse()

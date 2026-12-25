@@ -143,7 +143,7 @@ internal static partial class DropInsertion
             var item = BodyEmitter.TemporaryName();
             var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{HeldChain(item, element, null)};";
             var source = absentable ? $"({receiver} ?? System.Array.Empty<{TypeNameEmitter.Emit(element)}>())" : receiver;
-            return $"System.Array.ForEach({source}, {item} => {{ {release} }})";
+            return LifetimeLowering.EndEach(source, item, release);
         }
 
         if(ExitAction(type) is not { } action)
@@ -156,7 +156,7 @@ internal static partial class DropInsertion
             var item = BodyEmitter.TemporaryName();
             var release = TaskResult.Awaits(stored) ? TaskReleases.Completion(item, stored, blocking: true) : $"{HeldChain(item, stored, null)};";
             var items = absentable ? $"({receiver}?.ToArray() ?? [])" : $"{receiver}.ToArray()";
-            return $"System.Array.ForEach({items}, {item} => {{ {release} }})";
+            return LifetimeLowering.EndEach(items, item, release);
         }
 
         if(StructDrop(type) is { } drop && AsyncStructReceiver.NeedsCell(drop))

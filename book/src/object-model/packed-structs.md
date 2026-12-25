@@ -36,7 +36,11 @@ can lose one another's changes: protect the whole region when tasks must coordin
 The whole packed struct can be passed by reference. An individual component cannot be a `ref`
 or `out` argument, a `ref` local or a `ref` result, even if it occupies whole bytes. A readonly
 method can be called on a struct component; a mutating method is refused because it would
-change a copy. A `readonly ref` parameter can receive a component as it receives a property value.
+change a copy. A `readonly ref` parameter refuses a component as it refuses a property.
+
+A property of a packed struct works as it does in any struct. The storage of an automatic property is
+packed, and reading the property gives a copy, so `marker.Place.X = 3` is an error when `Place` is a
+property. Assign the whole property instead.
 
 Explicit numeric casts require a written length of at most eight bytes and fields and skips
 that fill it exactly. Converting from a number returns an optional packed value: an invalid

@@ -220,8 +220,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     type is too large"). The same type can be held by reference in a byte buffer and its fields read
     and written. Mist retains that target limitation rather than substituting a different array layout.
 
-23. **Inherited storage follows its effective receiver.** An inherited field or stored property becomes a component
-    when any struct between its declaration and the receiver packs it. Validation uses the substituted type
+23. **Inherited storage follows its effective receiver.** The storage of an inherited field or automatic
+    property is packed when any struct between its declaration and the receiver packs it. Validation uses the substituted type
     at the original entry, including inherited open parameters. An ordinary base keeps its own storage and
     behavior. Bodies inherited into a packed struct use the same component writeback and reference/mutation
     rules as directly declared bodies; a replaced body that is not emitted is not judged there.
@@ -230,12 +230,19 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     name to calls, method groups, inherited declarations and specialized copies. A by-value `readonly`
     parameter has the same emitted signature.
 
-25. **Component rules use the type that holds the body.** A packed struct's own body, and bodies held by
-    an ordinary descendant, receive the same component checks as inherited bodies. Unqualified inherited
-    names keep that effective receiver during assignment checks and accessor emission. A nested write
-    through stored component properties changes the root storage, so readonly inference judges that
-    root rather than the ordinary copy returned by a property read. Computed properties still end a
-    component path. Inference retains the declaring type of each accessor while judging its body.
+25. **A component is a field, or a field reached through fields.** An automatic property stays a property: its
+    storage is packed, and reading it gives a copy. So `x.I.A = 6` through a property `I` is `MIST0210` and
+    `x.I.Bump()` changes a copy, as in a struct that is not packed. This holds for every accessor form, inside
+    and outside the struct. Assigning the property itself runs its setter, also where the property belongs to a
+    component, because the setter only stores the value. Inside an accessor, `field` names the storage, which is a
+    component.
+26. **One routine says whether an expression names packed storage.** `PackedComponents.Root` answers from the
+    receiver, and the binder records the implicit one on a bare field or property name. `Written` adds the
+    automatic property that an assignment may end in. A body inherited from an ordinary base is judged again for
+    the packed struct that inherits it, and each use is reported once, however many structs inherit it.
+27. **`System.Text.Json` writes the public fields of a packed struct.** They are C# properties, and the serializer
+    writes properties. It leaves out the fields of a struct that is not packed, because those are C# fields. C#
+    cannot let fields share bits, so a packed field cannot be a C# field.
 
 ## Packed Struct and Group Layout
 
@@ -267,7 +274,7 @@ the component path. A compound assignment there selects its receiver once, reads
 enclosing body and then writes it into the region as it is at that moment. So the right operand may await, and
 a neighbour that changes meanwhile keeps its new value. Reflection
 provides access to private imported fields as well as emitted component accessors; this is a
-correctness implementation and does not yet cache reflection lookups. A path stops at a computed property: its result is an ordinary
+correctness implementation and does not yet cache reflection lookups. A path stops at a property: its result is an ordinary
 value, and a class returned there retains its own writable locations. Storage metadata also supplies the
 fields of intrinsic Standard structs such as `Index` and `Range`, rather than their projected properties.
 

@@ -24,7 +24,6 @@ internal sealed partial class ReadonlyInference(
     Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null,
     Func<object, bool>? keepsReceiver = null, Func<object, bool>? readonlyConstructor = null, ConstructorSignatures? constructors = null)
 {
-    private readonly Dictionary<PropertyAccessor, MemberType> accessorOwners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
     private readonly CloneDerivation cloneDerivation = clones ?? FlowGraphs.Shared.Clones;
@@ -66,13 +65,8 @@ internal sealed partial class ReadonlyInference(
         return IsReadonlyAccessor(indexer.Getter, indexer.Modifiers, indexer.DeclaringType);
     }
 
-    public bool IsReadonlySetter(PropertyAccessor setter, MemberType? declaringType = null)
+    public bool IsReadonlySetter(PropertyAccessor setter)
     {
-        if(declaringType is not null)
-        {
-            accessorOwners[setter] = declaringType;
-        }
-
         return !setter.IsAuto && Settle(setter);
     }
 
@@ -108,11 +102,6 @@ internal sealed partial class ReadonlyInference(
         if(declaringType is AbstractType)
         {
             return BodilessReadonly(accessor, declared);
-        }
-
-        if(declaringType is not null)
-        {
-            accessorOwners[accessor] = declaringType;
         }
 
         return declared.IsReadonly || accessor.IsAuto || Settle(accessor);
@@ -262,12 +251,6 @@ internal sealed partial class ReadonlyInference(
 
     private bool Writes(Expression target, Origins origins, object member)
     {
-        var owner = member is PropertyAccessor accessor ? accessorOwners.GetValueOrDefault(accessor) : ScopeTypeOf(member);
-        if(PackedComponents.Root(target, owner) is { } packed && !ReferenceEquals(packed, target))
-        {
-            return Writes(packed, origins, member);
-        }
-
         return target switch
         {
             _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,

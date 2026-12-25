@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Root(compound.Target, ImplicitReceiver) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Written(compound.Target, ImplicitReceiver) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }
@@ -318,7 +318,7 @@ internal static partial class BodyEmitter
 
     private static bool IsReceiverLocation(Expression receiver)
     {
-        return receiver is not LocalReferenceExpression && StorageLocations.NotALocation(receiver) is null;
+        return receiver is not LocalReferenceExpression && NotALocation(receiver) is null;
     }
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
@@ -384,7 +384,7 @@ internal static partial class BodyEmitter
             || (expression is CompoundAssignmentExpression compound
                 && (MayWriteConstructedContents(compound.Target)
                     || (PackedPath(compound.Target) is { } packed && !UpdatesPackedNatively(compound, packed))
-                    || (IsFlagChange(compound) && StorageLocations.NotALocation(compound.Target) is not null && !WritesNatively(compound))
+                    || (IsFlagChange(compound) && NotALocation(compound.Target) is not null && !WritesNatively(compound))
                     || ((CarriedOperator.Applies(compound) || EnteringTarget(compound) is not null)
                         && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound.Target).Any()))))
             ? "_ = " : "";

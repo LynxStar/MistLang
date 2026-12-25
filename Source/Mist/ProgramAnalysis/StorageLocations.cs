@@ -64,11 +64,13 @@ internal static class StorageLocations
     /// setter, which <see cref="Rules.AccessorAnalyzer"/> judges, unless it is reached through a struct that
     /// is itself a value, whose copy the write would be lost on.
     /// </summary>
-    public static string? NotAssignable(Expression target, IMistType? self = null)
+    public static string? NotAssignable(Expression target)
     {
-        if(PackedComponents.Root(target, self) is { } packed)
+        if(PackedComponents.Written(target) is { } packed)
         {
-            return packed is MemberAccessExpression access ? CopiedHolder(false, access.Receiver, self) : null;
+            return packed is MemberAccessExpression access && CopiedHolder(false, access.Receiver) is { } copied
+                ? $"a {(access.Member is PropertyResult ? "property" : "field")} of {copied}"
+                : null;
         }
 
         return target switch
@@ -76,17 +78,17 @@ internal static class StorageLocations
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
-            SpreadExpression spread => NotAssignable(spread.Operand, self),
+            SpreadExpression spread => NotAssignable(spread.Operand),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access
-                => CopiedHolder(property.Modifiers.IsStatic, access.Receiver, self) is { } holder ? $"a property of {holder}" : null,
-            IndexExpression { Indexer: not null } index => CopiedHolder(isStatic: false, index.Receiver, self) is { } holder ? $"the indexer of {holder}" : null,
+                => CopiedHolder(property.Modifiers.IsStatic, access.Receiver) is { } holder ? $"a property of {holder}" : null,
+            IndexExpression { Indexer: not null } index => CopiedHolder(isStatic: false, index.Receiver) is { } holder ? $"the indexer of {holder}" : null,
             IndexExpression index when !Indexability.IsRange(index.Index.Type) && !IsText(index.Receiver.Type) => null,
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
             TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             ThisExpression receiver when !OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => "'this'",
             TupleLiteralExpression => "a tuple literal",
-            _ => NotALocation(target, self),
+            _ => NotALocation(target),
         };
     }
 
@@ -116,9 +118,9 @@ internal static class StorageLocations
         return Requirement.Unrefined(receiver).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
     }
 
-    private static string? CopiedHolder(bool isStatic, Expression receiver, IMistType? self = null)
+    private static string? CopiedHolder(bool isStatic, Expression receiver)
     {
-        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver, self) : null;
+        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
     }
 
     public static bool HoldsElements(IMistType receiver)

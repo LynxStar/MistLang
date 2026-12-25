@@ -129,7 +129,8 @@ public sealed class InheritedPackedStorageTests
         var owner = Derived(ancestor, packed);
         var access = Access(owner, member);
 
-        Assert.Same(packed ? access : null, PackedComponents.Root(access));
+        Assert.Same(packed && !property ? access : null, PackedComponents.Root(access));
+        Assert.Same(packed ? access : null, PackedComponents.Written(access));
     }
 
     [Theory]
@@ -199,7 +200,11 @@ public sealed class InheritedPackedStorageTests
 
     internal static MemberAccessExpression Access(StructType owner, object member)
     {
-        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", owner));
+        return Access(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", owner)), member);
+    }
+
+    internal static MemberAccessExpression Access(Expression receiver, object member)
+    {
         return member is Property property
             ? new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, property.DeclaringType!, []))
             : new MemberAccessExpression(HandBuiltModel.Node(), receiver, ((Field)member).Name, ((Field)member).Type, member: new FieldResult((Field)member, ((Field)member).DeclaringType!, []));

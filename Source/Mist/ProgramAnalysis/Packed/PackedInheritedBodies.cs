@@ -12,10 +12,10 @@ namespace Mist.ProgramAnalysis.Packed;
 
 internal static class PackedInheritedBodies
 {
-    public static void Analyze(AnalysisContext context, StructType owner)
+    public static void Analyze(AnalysisContext context, StructType owner, HashSet<(object Node, MistDiagnostic Diagnostic)> reported)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(owner).ToList();
-        foreach(var (ancestor, _, closing) in chain)
+        foreach(var (ancestor, _, closing) in chain.Skip(1))
         {
             foreach(var (root, member) in SourceBodies.OfMembers(ancestor))
             {
@@ -24,7 +24,7 @@ internal static class PackedInheritedBodies
                     continue;
                 }
 
-                Walk(root, owner, context);
+                Walk(root, owner, context, reported);
             }
 
             bool replaced(object? member, ConcreteType declaring)
@@ -53,7 +53,7 @@ internal static class PackedInheritedBodies
         };
     }
 
-    private static void Walk(object root, StructType owner, AnalysisContext context)
+    private static void Walk(object root, StructType owner, AnalysisContext context, HashSet<(object Node, MistDiagnostic Diagnostic)> reported)
     {
         var inference = context.Purity;
         walk(root, scrutinee: null);
@@ -65,7 +65,7 @@ internal static class PackedInheritedBodies
 
         void reference(Expression expression, string position)
         {
-            if(describe(expression) is { } what)
+            if(describe(expression) is { } what && reported.Add((expression, ProgramAnalysisDiagnostics.ReferenceToNonLocation)))
             {
                 context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, expression.Node, [expression], new NameValue(what), new EnumValue(position));
             }
@@ -115,7 +115,7 @@ internal static class PackedInheritedBodies
             if(mutable is { } hit)
             {
                 var at = node is Expression site ? site.Node : node is ForEachStatement loop ? loop.Collection.Node : null;
-                if(at is not null)
+                if(at is not null && reported.Add((node, hit.Diagnostic)))
                 {
                     context.Report(hit.Diagnostic, at, [], new NameValue(hit.Member), new NameValue(hit.Receiver));
                 }
@@ -127,9 +127,10 @@ internal static class PackedInheritedBodies
                 CompoundAssignmentExpression compound => compound.Target,
                 _ => null,
             };
-            if(target is not null && PackedComponents.Root(target, owner) is null
-                && StorageLocations.NotAssignable(target, context.OwnerOf(target)) is null
-                && PositionDecision.ReceiverSet(target) is { } receiver && describe(receiver) is { } held)
+            if(target is not null && PackedComponents.Written(target, owner) is null
+                && StorageLocations.NotAssignable(target) is null
+                && PositionDecision.ReceiverSet(target) is { } receiver && describe(receiver) is { } held
+                && reported.Add((target, ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable)))
             {
                 context.Report(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, target.Node, [target],
                     new NameValue(PackedComponents.Member(target) is Property property ? property.Name : "this[]"), new NameValue(held));

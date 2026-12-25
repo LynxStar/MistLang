@@ -246,7 +246,10 @@ internal static class PackedEmitter
                 writer.WriteLine($"set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{region}.First), {bytes}, {start}, {childDescriptor}, value);");
             }
 
-            EmitFlattened(names, start, child.Shape, childDescriptor, region, bytes, writer);
+            if(child.Member is not Property)
+            {
+                EmitFlattened(names, start, child.Shape, childDescriptor, region, bytes, writer);
+            }
         }
     }
 

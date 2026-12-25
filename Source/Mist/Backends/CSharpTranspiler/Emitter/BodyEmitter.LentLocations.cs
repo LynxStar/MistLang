@@ -407,7 +407,7 @@ internal static partial class BodyEmitter
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || HeldSelection(source) is not null || IsDirectLocation(receiver),
             ResultPropagationExpression propagation => ResultPayloads.HasLocation(propagation),
-            _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
+            _ => NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
         };
     }
 

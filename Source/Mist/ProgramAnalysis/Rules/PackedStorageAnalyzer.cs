@@ -15,12 +15,13 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var entriesReported = new HashSet<(SyntaxNode Node, string Reason)>();
+        var inheritedReported = new HashSet<(object Node, MistDiagnostic Diagnostic)>();
         foreach(var owner in context.Types.OfType<MemberType>())
         {
             if(owner is StructType { BaseType: not null } packed
                 && ConformanceAnalyzer.ReceiverChain(packed).Any(link => link.Type.PackedRegions.Exists(region => region.WholeType)))
             {
-                PackedInheritedBodies.Analyze(context, packed);
+                PackedInheritedBodies.Analyze(context, packed, inheritedReported);
             }
 
             foreach(var region in owner.PackedRegions)

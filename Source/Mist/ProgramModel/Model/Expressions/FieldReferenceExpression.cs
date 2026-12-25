@@ -18,6 +18,8 @@ internal sealed class FieldReferenceExpression(
 {
     public Field Field { get; } = field;
 
+    public IMistType? ImplicitReceiver { get; init; }
+
     public MemberAccessExpression? Through { get; init; }
 
     public override IMistType Type => type ?? Field.Type;

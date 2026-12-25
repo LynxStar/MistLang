@@ -77,7 +77,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     localWrite.Report(context, "assigned to");
                     break;
 
-                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target, context.OwnerOf(assignment)) is { } value:
+                case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
 
@@ -103,7 +103,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     localWrite.Report(context, "assigned to");
                     break;
 
-                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target, context.OwnerOf(compound)) is { } value:
+                case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
                     break;
 

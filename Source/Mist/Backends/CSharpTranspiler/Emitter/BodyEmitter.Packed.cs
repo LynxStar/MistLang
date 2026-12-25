@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
@@ -37,6 +38,11 @@ internal static partial class BodyEmitter
         var width = PackedCasts.Width(from);
         var mask = width == 64 ? "0xFFFFFFFFFFFFFFFFUL" : $"0x{(1UL << width) - 1:X}UL";
         return $"{TypeNameEmitter.Emit(to)}.ǀPackedFrom(unchecked((ulong)({value})) & {mask})";
+    }
+
+    internal static string? NotALocation(Expression expression)
+    {
+        return StorageLocations.NotALocation(expression, ImplicitReceiver);
     }
 
     private static string? PackedWrite(Expression target, Expression? value, CompoundAssignmentExpression? compound, DiagnosticBag diagnostics)
@@ -122,7 +128,7 @@ internal static partial class BodyEmitter
 
     private static PackedTarget? PackedPath(Expression target)
     {
-        if(PackedComponents.Root(target, ImplicitReceiver) is not { } root)
+        if(PackedComponents.Written(target, ImplicitReceiver) is not { } root)
         {
             return null;
         }
@@ -151,17 +157,7 @@ internal static partial class BodyEmitter
         }
 
         var shape = PackedShape.Of(TypeNameEmitter.Closed(root.Type));
-        var direct = path.Count == 1 || PackedComponents.Member(root) is not ProgramModel.Model.Members.Property rootProperty
-            || (AccessorEmitter.IsBodiless(rootProperty.Getter) && AccessorEmitter.IsBodiless(rootProperty.Setter));
-        for(var current = target; current is MemberAccessExpression access && !ReferenceEquals(current, root); current = access.Receiver)
-        {
-            if(PackedComponents.Member(current) is ProgramModel.Model.Members.Property property
-                && !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
-            {
-                direct = false;
-            }
-        }
-
+        var direct = true;
         foreach(var name in path.Skip(1))
         {
             if(shape.Parts?.FirstOrDefault(part => part.Name == name) is not { } child)

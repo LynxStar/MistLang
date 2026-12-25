@@ -53,11 +53,15 @@ internal static class IdentifierBinder
         return result switch
         {
             VariableResult variable => new LocalReferenceExpression(node, variable.Variable, BodyScope.NarrowedIn(ctx.Scope, variable.Variable)),
-            FieldResult field => new FieldReferenceExpression(node, field.Field, Reached(field.Field.Type, field.BaseConstructions, context)),
+            FieldResult field => new FieldReferenceExpression(node, field.Field, Reached(field.Field.Type, field.BaseConstructions, context))
+            {
+                ImplicitReceiver = AccessSite.Of(ctx.Scope).Owner,
+            },
             PropertyResult property => new PropertyReferenceExpression(
                 node, property.Property, Reached(property.Property.Type, property.BaseConstructions, context))
             {
                 BaseConstructions = property.BaseConstructions,
+                ImplicitReceiver = AccessSite.Of(ctx.Scope).Owner,
             },
             TypeResult { IsFailed: true } => new ErrorExpression(node),
             TypeResult { Slot: { } slot } closed => new TypeReferenceExpression(node, context.ProgramModel.TypeInterner.ReadOf(slot, closed.Type)),

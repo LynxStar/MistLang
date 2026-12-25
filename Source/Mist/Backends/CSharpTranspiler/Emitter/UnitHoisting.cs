@@ -301,7 +301,7 @@ internal static partial class UnitHoisting
     private static bool ReadsElementValue(Operand operand)
     {
         return operand is { Reading: Reading.Receiver, Expression: IndexExpression index }
-            && !Indexability.IsRange(index.Index.Type) && StorageLocations.NotALocation(index) is not null;
+            && !Indexability.IsRange(index.Index.Type) && BodyEmitter.NotALocation(index) is not null;
     }
 
     private static bool IsLocationReading(Reading reading)

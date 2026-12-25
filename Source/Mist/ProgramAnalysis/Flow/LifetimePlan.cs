@@ -118,6 +118,13 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         answers[expression] = answer;
     }
 
+    public ReceiverCarry CarryOf(Expression receiver)
+    {
+        return Carried.GetValueOrDefault(receiver);
+    }
+
+    public IReadOnlyDictionary<Expression, ReceiverCarry> Carried { get; init; } = new Dictionary<Expression, ReceiverCarry>();
+
     public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;
 
     public Lazy<IReadOnlySet<Expression>> StoredSlots { get; init; } = new(new HashSet<Expression>());

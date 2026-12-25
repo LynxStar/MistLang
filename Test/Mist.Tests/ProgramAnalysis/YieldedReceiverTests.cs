@@ -1,5 +1,8 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -176,6 +179,117 @@ public sealed class YieldedReceiverTests
 
         Assert.Empty(YieldedReceivers.In(statement));
         Assert.Equal([fresh], LentValues.Once(statement));
+    }
+
+    [Theory]
+    [InlineData("ref argument")]
+    [InlineData("ref local")]
+    [InlineData("ref return")]
+    [InlineData("tuple element argument")]
+    public void AFieldUsedAsALocationIsNeverWrappedAsAnAnswer(string use)
+    {
+        var contract = new AbstractType("ILook", "Probe", null, null, null);
+        var fresh = f.New(1, f.Shared);
+        Expression whole = use == "tuple element argument" ? FieldOf(fresh, "Both", f.Model.Interner.GetOrCreateTupleType([contract, f.Int32])) : fresh;
+        var part = FieldOf(whole, "Part", contract);
+        Statement statement = use switch
+        {
+            "ref local" => Declare(Alias("r", contract), part),
+            "ref return" => new ReturnStatement(part, contract, isRef: true),
+            _ => Run(f.Call(new Method("Set", f.Void, [ByRef("p", contract)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, part)),
+        };
+
+        Assert.Empty(YieldedReceivers.In(statement));
+        Assert.Equal([fresh], LentValues.Once(statement));
+    }
+
+    [Theory]
+    [InlineData("field", nameof(ReceiverCarry.Scope))]
+    [InlineData("field through a call", nameof(ReceiverCarry.Scope))]
+    [InlineData("stack-only view", nameof(ReceiverCarry.Scope))]
+    [InlineData("argument by value", nameof(ReceiverCarry.None))]
+    [InlineData("copy", nameof(ReceiverCarry.None))]
+    public void AReceiverIsKeptForTheScopeOnlyWhereTheDeclaredLocalStillReachesIt(string initializer, string carry)
+    {
+        var fresh = f.New(1, f.Shared);
+        var (local, value) = Reaching(initializer, fresh);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, value)));
+
+        Assert.Equal(carry, plan.CarryOf(fresh).ToString());
+    }
+
+    [Theory]
+    [InlineData("returned directly")]
+    [InlineData("returned through a local")]
+    [InlineData("returned through two locals")]
+    [InlineData("rebound")]
+    public void AReceiverReachedFromBeyondItsScopeIsReleasedByNoScope(string leaves)
+    {
+        var fresh = f.New(1, f.Shared);
+        var value = FieldOf(fresh, "V", f.Int32);
+        var alias = Alias("r", f.Int32);
+        var second = Alias("q", f.Int32);
+        var body = leaves switch
+        {
+            "returned directly" => HandBuiltModel.Block(ReturnRef(value)),
+            "returned through a local" => HandBuiltModel.Block(Declare(alias, value), ReturnRef(Ref(alias))),
+            "returned through two locals" => HandBuiltModel.Block(Declare(alias, value), Declare(second, Ref(alias)), ReturnRef(Ref(second))),
+            _ => HandBuiltModel.Block(Declare(alias, value), new RefRebindStatement(HandBuiltModel.Node(), Ref(second), Ref(alias))),
+        };
+
+        Assert.Equal(ReceiverCarry.Beyond, LocalLifetimes.Plan(body).CarryOf(fresh));
+    }
+
+    [Fact]
+    public void AViewStoredBackIntoItsOwnLocalStaysInItsScope()
+    {
+        var fresh = f.New(1, f.Shared);
+        var (local, value) = Reaching("stack-only view", fresh);
+        var slice = CallOn(Ref(local), new Method("Slice", local.Type, [], default) { DeclaringType = (StructType)local.Type });
+        var body = HandBuiltModel.Block(Declare(local, value), Run(Assign(local, slice)));
+
+        Assert.Equal(ReceiverCarry.Scope, LocalLifetimes.Plan(body).CarryOf(fresh));
+    }
+
+    private (LocalVariable Local, Expression Value) Reaching(string initializer, Expression fresh)
+    {
+        var view = HandBuiltModel.Struct("View");
+        view.Modifiers = new MemberModifiers { IsRef = true };
+        var part = FieldOf(fresh, "V", f.Int32);
+        return initializer switch
+        {
+            "field through a call" => (Alias("r", f.Int32), f.Call(RefReturning(ByRef("p", f.Int32)), part)),
+            "argument by value" => (Alias("r", f.Int32), f.Call(RefReturning(new Parameter("n", f.Int32)), part)),
+            "stack-only view" => (f.Local("r", view), CallOn(fresh, new Method("All", view, [], default) { DeclaringType = f.Shared })),
+            "copy" => (f.Local("r", f.Int32), part),
+            _ => (Alias("r", f.Int32), part),
+        };
+    }
+
+    private Method RefReturning(Parameter parameter)
+    {
+        return new Method("Pick", f.Int32, [parameter], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink };
+    }
+
+    private static MemberAccessExpression FieldOf(Expression whole, string name, IMistType type)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), whole, name, type, member: new FieldResult(new Field(name, type, default, default), whole.Type, []));
+    }
+
+    private static LocalVariable Alias(string name, IMistType type)
+    {
+        return new LocalVariable(name, type) { IsRef = true };
+    }
+
+    private static Parameter ByRef(string name, IMistType type)
+    {
+        return new Parameter(name, type, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted));
+    }
+
+    private static ReturnStatement ReturnRef(Expression value)
+    {
+        return new ReturnStatement(value, value.Type, isRef: true);
     }
 
     private Expression InterfaceAnswer(string kind, Expression fresh)

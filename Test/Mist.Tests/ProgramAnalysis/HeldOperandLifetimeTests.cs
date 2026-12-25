@@ -175,6 +175,28 @@ public sealed class HeldOperandLifetimeTests
     }
 
     [Theory]
+    [InlineData(nameof(ReceiverCarry.None), "Drop Risky")]
+    [InlineData(nameof(ReceiverCarry.Scope), "Risky Drop")]
+    [InlineData(nameof(ReceiverCarry.Beyond), "Risky")]
+    public void AReceiverBehindARefLocalIsReleasedWhereItsPlanSays(string carry, string order)
+    {
+        var fresh = f.New(1, f.Shared);
+        var field = new Field("V", f.Int32, default, default) { DeclaringType = f.Shared };
+        var part = new MemberAccessExpression(HandBuiltModel.Node(), fresh, field.Name, f.Int32, member: new FieldResult(field, f.Shared, []));
+        var body = HandBuiltModel.Block(Declare(new LocalVariable("r", f.Int32) { IsRef = true }, part), Run(f.Call(f.Risky)));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())
+        {
+            Carried = new Dictionary<Expression, ReceiverCarry> { [fresh] = Enum.Parse<ReceiverCarry>(carry) },
+        });
+
+        var emitted = Emitted(body);
+
+        var risky = emitted.IndexOf("Risky(", StringComparison.Ordinal);
+        Assert.Equal(order.StartsWith("Drop", StringComparison.Ordinal), emitted[..risky].Contains(".Drop();", StringComparison.Ordinal));
+        Assert.Equal(order != "Risky", emitted[risky..].Contains(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("plain", "Equals(answer, held)")]
     [InlineData("interface", "Equals(answer, held)")]
     [InlineData("interface result", "Equals(answer.Value.Payload, held)")]

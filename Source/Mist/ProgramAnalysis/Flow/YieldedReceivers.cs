@@ -53,12 +53,15 @@ internal static class YieldedReceivers
         var awaits = new Dictionary<Expression, Expression>(ReferenceEqualityComparer.Instance);
         var passed = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var discarded = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var locations = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             if(node is ExpressionStatement statement)
             {
                 _ = discarded.Add(Operands.Unwrapped(statement.Expression));
             }
+
+            locations.UnionWith(CarriedReceivers.Locations(node).Concat(ValueNames.Stores(node)).Select(Operands.Unwrapped));
 
             if(node is not Expression use)
             {
@@ -99,6 +102,11 @@ internal static class YieldedReceivers
                 _ = discarded.Add(source);
             }
 
+            if(locations.Contains(use) && OwnedTypes.IsValueHolder(receiver.Type))
+            {
+                _ = locations.Add(source);
+            }
+
             if(passed.Contains(use))
             {
                 continue;
@@ -110,7 +118,7 @@ internal static class YieldedReceivers
             }
 
             var at = awaits.GetValueOrDefault(use, use);
-            if(Answer(use, receiver, at.Type, discarded.Contains(at)) is { } answer)
+            if(!locations.Contains(use) && Answer(use, receiver, at.Type, discarded.Contains(at)) is { } answer)
             {
                 yield return (at, answer);
             }
@@ -163,7 +171,7 @@ internal static class YieldedReceivers
         return method.Modifiers.IsRef || method.ReturnsWholeLoan;
     }
 
-    private static Expression? PartOf(Expression part)
+    internal static Expression? PartOf(Expression part)
     {
         return part switch
         {

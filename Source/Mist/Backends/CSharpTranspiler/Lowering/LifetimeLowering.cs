@@ -167,7 +167,7 @@ internal static class LifetimeLowering
             unheld.AddRange(owed);
         }
 
-        var held = once.Where(value => !unheld.Contains(value))
+        var held = once.Where(value => !unheld.Contains(value) && Active.CarryOf(value) is not ReceiverCarry.Beyond)
             .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
@@ -217,7 +217,7 @@ internal static class LifetimeLowering
         }
 
         var switchOwners = SwitchFieldOwners(root);
-        return [.. LentValues.Within(root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
+        return [.. LentValues.Within(root).Where(value => Active.CarryOf(value) is not ReceiverCarry.Beyond && !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
     }
@@ -225,6 +225,11 @@ internal static class LifetimeLowering
     internal static List<Expression?> SwitchFieldOwners(Expression root)
     {
         return [.. BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner)];
+    }
+
+    internal static IEnumerable<Expression> StatementReceivers(Expression initializer)
+    {
+        return LentValues.InitializerReceivers(initializer).Where(receiver => Active.CarryOf(receiver) is ReceiverCarry.None);
     }
 
     internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)
@@ -235,7 +240,7 @@ internal static class LifetimeLowering
         }
 
         var operands = BodyEmitter.MaySuspendHolding(declaration) ? BodyEmitter.StackOnlyOperands(initializer) : [];
-        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Concat(BodyEmitter.StackOnlyArguments(declaration))
+        var receivers = StatementReceivers(initializer).Concat(operands).Concat(BodyEmitter.StackOnlyArguments(declaration))
             .Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
         return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
             || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))

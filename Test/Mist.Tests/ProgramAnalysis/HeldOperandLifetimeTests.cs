@@ -135,15 +135,24 @@ public sealed class HeldOperandLifetimeTests
     [Theory]
     [InlineData("argument", true)]
     [InlineData("argument", false)]
-    [InlineData("entry", true)]
-    [InlineData("entry", false)]
+    [InlineData("field", true)]
+    [InlineData("field", false)]
+    [InlineData("property", true)]
+    [InlineData("property", false)]
     public void AFreshRelevantValueOfAConstructionIsHeldOnlyWhereALaterEntryPropagates(string position, bool propagates)
     {
         var shapes = new ResultModel();
         var fresh = f.New(1, f.Shared);
         var count = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Count", Later(shapes, propagates), f.Int32);
-        var field = new Field("Kept", f.Shared, default, default) { DeclaringType = f.Box };
-        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), field.Name, fresh, f.Shared, member: new FieldResult(field, f.Box, []));
+        LookupResult member = position == "property"
+            ? new PropertyResult(new Property("Kept", f.Shared, default)
+            {
+                DeclaringType = f.Box,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true },
+            }, f.Box, [])
+            : new FieldResult(new Field("Kept", f.Shared, default, default) { DeclaringType = f.Box }, f.Box, []);
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Kept", fresh, f.Shared, member: member);
         var constructor = new Constructor("Box", f.Box, [new Parameter("s", f.Shared)], default) { DeclaringType = f.Box };
         var creation = position == "argument"
             ? new NewExpression(HandBuiltModel.Node(), f.Box, [fresh], constructor, [count], [f.Shared])

@@ -666,7 +666,12 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     internal static bool Stores(ObjectInitializerAssignment entry)
     {
-        return entry.Member is FieldResult { Field: var field } && (Keeps(field) || (!field.Modifiers.IsStatic && IsRelevant(field.Type)));
+        return entry.Member switch
+        {
+            FieldResult { Field: var field } => Keeps(field) || (!field.Modifiers.IsStatic && IsRelevant(field.Type)),
+            PropertyResult { Property.Modifiers.IsStatic: false } => entry.TargetType is { } target && IsRelevant(target),
+            _ => false,
+        };
     }
 
     private static bool Keeps(Field field)

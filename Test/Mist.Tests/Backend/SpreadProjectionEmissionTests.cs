@@ -49,14 +49,22 @@ public sealed class SpreadProjectionEmissionTests : ProgramModelProbe
         {
             public int Extra;
         }
+
+        public packed struct Tight<Type[2]:Ts> where Ts : stampable
+        {
+            public bool Ready;
+            public Ts... Item;
+        }
+
+        public struct Tied : Tight<int, bool> { }
         """;
 
-    protected override string Preamble { get; } = "var row = new Row<int, string>(1, \"a\"); var flat = new Flat();";
+    protected override string Preamble { get; } = "var row = new Row<int, string>(1, \"a\"); var flat = new Flat(); var tied = new Tied();";
 
     [Theory]
     [InlineData("public T1 Item1 { get => Item.Item1; set => Item.Item1 = value; }")]
-    [InlineData("public T2 Settable2 { get => Settable.Item2; set { var aggregate = Settable; aggregate.Item2 = value; Settable = aggregate; } }")]
-    [InlineData("public T1 Kept1 { get => Kept.Item1; private set { var aggregate = Kept; aggregate.Item1 = value; Kept = aggregate; } }")]
+    [InlineData("public T2 Settable2 { get => Settable.Item2; set { var aggregate\u03bb = Settable; aggregate\u03bb.Item2 = value; Settable = aggregate\u03bb; } }")]
+    [InlineData("public T1 Kept1 { get => Kept.Item1; private set { var aggregate\u03bb = Kept; aggregate\u03bb.Item1 = value; Kept = aggregate\u03bb; } }")]
     [InlineData("public T2 Fixed2 { get => Fixed.Item2; }")]
     public void AProjectionWritesWhereItsMemberCan_AndAPropertysBackWhole(string expected)
     {
@@ -65,10 +73,17 @@ public sealed class SpreadProjectionEmissionTests : ProgramModelProbe
 
     [Theory]
     [InlineData("public int Item1 { get => Item.Item1; set => Item.Item1 = value; }")]
-    [InlineData("public string Slot2 { get => Slot.Item2; private set { var aggregate = Slot; aggregate.Item2 = value; Slot = aggregate; } }")]
+    [InlineData("public string Slot2 { get => Slot.Item2; private set { var aggregate\u03bb = Slot; aggregate\u03bb.Item2 = value; Slot = aggregate\u03bb; } }")]
     public void AStructAbsorbingAVariadicBase_CarriesItsProjections(string expected)
     {
         Assert.Contains(expected, Lines(Emit("Flat", width: null)));
+    }
+
+    [Fact]
+    public void AnElementOfAPackedPackIsWrittenThroughItsWholePack()
+    {
+        Assert.Contains("public bool Item2 { get => Item.Item2; set { var aggregate\u03bb = Item; aggregate\u03bb.Item2 = value; Item = aggregate\u03bb; } }",
+            Lines(Emit("Tied", width: null)));
     }
 
     [Fact]

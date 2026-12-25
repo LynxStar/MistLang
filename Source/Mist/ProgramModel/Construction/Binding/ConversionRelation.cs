@@ -122,6 +122,11 @@ internal static class ConversionRelation
             return true;
         }
 
+        if(IsFirstOfSpread(from, to) || IsFirstOfSpread(to, from))
+        {
+            return true;
+        }
+
         if(IsIndeterminate(from) || IsIndeterminate(to))
         {
             return false;
@@ -226,6 +231,15 @@ internal static class ConversionRelation
         {
             yield return inherited;
         }
+    }
+
+    /// <summary>
+    /// The element at a spread that more types follow keeps the spread as its type. Where the pack holds an element, that
+    /// is the pack's first, and a closing whose pack holds none has no first element to convert to or from.
+    /// </summary>
+    private static bool IsFirstOfSpread(IMistType element, IMistType spread)
+    {
+        return element is PackElementType { Index: 0, Pack: var pack } && spread is SpreadType { Operand: TypeParameter operand } && ReferenceEquals(pack, operand);
     }
 
     /// <summary>

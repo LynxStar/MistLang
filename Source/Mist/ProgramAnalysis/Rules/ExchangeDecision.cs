@@ -1,5 +1,9 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -16,15 +20,16 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class ExchangeDecision
 {
-    public static string? NotAnOperand(Expression operand)
+    public static string? NotAnOperand(Expression operand, bool byReference = false)
     {
-        if(Conditional(operand))
+        if(InvalidPath(operand) is { } reason)
         {
-            return "a conditional access";
+            return reason;
         }
 
         return operand switch
         {
+            MemberAccessExpression { Type: SpreadType, Member: FieldResult { Field: var element } } when !byReference => Undetermined(element),
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
@@ -33,6 +38,15 @@ internal static class ExchangeDecision
             InvocationExpression => "the result of a call",
             _ => StorageLocations.NotAssignable(operand) ?? Unnamed(operand),
         };
+    }
+
+    /// <summary>
+    /// A swap in ordinary storage passes two references and never writes their type, so it works even where the type is a
+    /// spread. A replacement, a take and an exchange in packed storage must write it, and a spread is no C# type.
+    /// </summary>
+    public static bool IsByReference(object node)
+    {
+        return node is SwapExpression swap && !InPackedStorage(swap.Left) && !InPackedStorage(swap.Right);
     }
 
     public static IReadOnlyList<(Expression Operand, string Action, string Symbol)> Operands(object node)
@@ -55,6 +69,11 @@ internal static class ExchangeDecision
         {
             return ReferenceEquals(one, other)
                 && (ReferenceEquals(oneHolder, otherHolder) || (oneHolder is not null && otherHolder is not null && Assignability.Identical(oneHolder, otherHolder)));
+        }
+
+        if(Element(first) is var (pack, position) && Element(second) is var (otherPack, otherPosition))
+        {
+            return position == otherPosition && SameLocation(pack, otherPack);
         }
 
         return (first, second) switch
@@ -95,7 +114,40 @@ internal static class ExchangeDecision
         return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source) && Holds(source, receiver);
     }
 
-    private static bool Conditional(Expression operand)
+    private static (Expression Pack, int Position)? Element(Expression operand)
+    {
+        return operand switch
+        {
+            FieldReferenceExpression { Field: { StorageSource: { } pack, StorageElementIndex: { } position } } named
+                => (new FieldReferenceExpression(named.Node, pack) { ImplicitReceiver = named.ImplicitReceiver }, position),
+            MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } } found } access
+                => (new MemberAccessExpression(access.Node, access.Receiver, pack.Name, pack.Type, member: found with { Field = pack }), position),
+            MemberAccessExpression { Member: FieldResult found, Receiver: var tuple } when tuple.Type is ITupleType
+                && LocalStoragePath.Keys(tuple.Type, found.Field) is [int position] => (tuple, position),
+            _ => null,
+        };
+    }
+
+    private static string Undetermined(Field element)
+    {
+        return $"element '{element.Name}', which depends on a pack of unknown length";
+    }
+
+    private static bool InPackedStorage(Expression operand)
+    {
+        return PackedComponents.Written(Normalized(operand)) is not null;
+    }
+
+    private static bool DependsOnOpenPack(IMistType holder, Field pack, int position)
+    {
+        return holder is ConstructedType { Definition: IHasTypeParameters definition } receiver
+            && pack.Type is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter declared }] }
+            && definition.TypeParametersList.Contains(declared)
+            && TypeSubstitution.ForReceiver(receiver).Apply(pack.Type, interner: null) is TupleType held
+            && held.ElementTypes.Take(Math.Min(position + 1, held.ElementTypes.Count - 1)).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } });
+    }
+
+    private static string? InvalidPath(Expression operand)
     {
         var current = Normalized(operand);
 
@@ -104,7 +156,10 @@ internal static class ExchangeDecision
             switch(current)
             {
                 case MemberAccessExpression { IsConditional: true }:
-                    return true;
+                    return "a conditional access";
+                case MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } element }, Receiver.Type: var holder }
+                    when DependsOnOpenPack(holder, pack, position):
+                    return Undetermined(element);
                 case MemberAccessExpression access:
                     current = Normalized(access.Receiver);
                     continue;
@@ -112,7 +167,7 @@ internal static class ExchangeDecision
                     current = Normalized(index.Receiver);
                     continue;
                 default:
-                    return false;
+                    return null;
             }
         }
     }
@@ -121,6 +176,7 @@ internal static class ExchangeDecision
     {
         return Normalized(operand) switch
         {
+            var element when Element(element) is var (pack, _) => pack,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
             IndexExpression element when IsElement(element) => element.Receiver,
             _ => null,

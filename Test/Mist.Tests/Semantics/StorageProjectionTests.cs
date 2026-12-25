@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -61,6 +62,51 @@ public sealed class StorageProjectionTests
         Assert.Same(aggregate, result.Property.StorageSource);
         Assert.Equal(1, result.Property.StorageElementIndex);
         Assert.Same(pack.ElementAt(1), result.Property.Type);
+    }
+
+    [Theory]
+    [InlineData("Item1", "Int32")]
+    [InlineData("Item2", null)]
+    public void AnElementOfAnOpenPackHasTheElementsOwnType(string name, string? closed)
+    {
+        var (bundle, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), new SpreadType(pack)]))]);
+
+        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, name, context));
+        var read = TypeSubstitution.ForMember(receiver, result, interner: null).Apply(result.Field.Type, interner: null);
+
+        Assert.Same(closed is null ? pack.ElementAt(0) : model.Type(closed), read);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnElementIsCountedThroughAnOpenPackOnlyWhereItComesLast(bool followed, bool counted)
+    {
+        var (_, inherited, _) = Bundle();
+        var (_, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        IMistType[] written = followed ? [new SpreadType(pack), model.Type("Int32")] : [new SpreadType(pack)];
+        var closing = TypeSubstitution.Empty.With(inherited, new LiftedType(model.Type("Type"), new TypePackValue(written)));
+
+        Assert.Same(counted ? pack.ElementAt(1) : inherited.ElementAt(1), closing.Apply(inherited.ElementAt(1), interner: null));
+    }
+
+    [Fact]
+    public void AnElementKeepsTheSpreadWhereMoreFollowsIt()
+    {
+        var (bundle, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([new SpreadType(pack), model.Type("Boolean")]))]);
+
+        var field = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item1", context)).Field;
+
+        Assert.Same(pack, Assert.IsType<SpreadType>(field.Type).Operand);
     }
 
     [Fact]

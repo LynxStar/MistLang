@@ -221,6 +221,11 @@ internal static class PackedEmitter
             && op.ParametersList.All(parameter => TypeIdentity.Same(TypeNameEmitter.Closed(parameter.Type), closed)));
     }
 
+    public static bool Stores(object member)
+    {
+        return layouts?.Exists(entry => entry.Layout.Parts.Any(part => ReferenceEquals(part.Member, member))) == true;
+    }
+
     public static bool EmitMember(object member, MemberModifiers modifiers, IMistType type, CSharpWriter writer, string? storageName = null)
     {
         if(layouts is null)

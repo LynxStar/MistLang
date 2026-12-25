@@ -254,6 +254,7 @@ internal sealed partial class ReadonlyInference(
         return target switch
         {
             _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,
+            SpreadExpression { Operand: var pack } => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own && StoresInThisStruct(pack),
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
             LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
@@ -397,6 +398,22 @@ internal sealed partial class ReadonlyInference(
             LocalReferenceExpression local => origins.OfStorage(local),
             InvocationExpression call => origins.OfReferent(call),
             _ => origins.This,
+        };
+    }
+
+    /// <summary>
+    /// C# refuses a spread into a pack only where the member is marked <c>readonly</c> and the pack is stored in the struct
+    /// <c>this</c> itself. A spread anywhere else leaves the inferred promise alone, so the programs relying on it still compile.
+    /// </summary>
+    private static bool StoresInThisStruct(Expression pack)
+    {
+        return pack switch
+        {
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false }, Receiver: var receiver } =>
+                OwnedTypes.IsValue(receiver.Type) && (receiver is ThisExpression || StoresInThisStruct(receiver)),
+            _ => false,
         };
     }
 

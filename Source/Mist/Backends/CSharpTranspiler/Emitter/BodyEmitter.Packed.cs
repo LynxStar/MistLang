@@ -197,8 +197,9 @@ internal static partial class BodyEmitter
         }
 
         var shape = PackedShape.Of(TypeNameEmitter.Closed(root.Type));
-        var direct = true;
-        for(var index = 1; index < path.Count; index++)
+        var measured = PackedComponents.Member(root) is ProgramModel.Model.Members.Field { StorageSource: not null } or ProgramModel.Model.Members.Property { StorageSource: not null } ? 2 : 1;
+        var direct = measured == 1 || PackedEmitter.Flattens(shape.Type);
+        for(var index = measured; index < path.Count; index++)
         {
             if(PackedStorage.Unwrap(shape.Type) is NamedTupleType named && named.ElementNames.ToList().IndexOf(path[index]) is var position && position >= 0)
             {
@@ -207,6 +208,11 @@ internal static partial class BodyEmitter
 
             if(shape.Parts?.FirstOrDefault(part => part.Name == path[index]) is not { } child)
             {
+                if(MissingPackElements.Of(target).Any())
+                {
+                    return null;
+                }
+
                 throw new InvalidOperationException($"Packed storage path '{string.Join(".", path)}' has no part '{path[index]}' in '{shape.Type.FullyQualifiedName}'.");
             }
 

@@ -299,10 +299,25 @@ internal static class StructStamp
         };
     }
 
+    /// <summary>
+    /// The default of a type closed over a part that has none of its own, such as a range. <see cref="Supplied"/> answers
+    /// for a stampable part as it does inside an element's stamp, since the zero it starts from is one of its values.
+    /// </summary>
+    public static string? DefaultWithParts(IMistType type)
+    {
+        return Supplying(type, Use.Element);
+    }
+
     private static string? Default(IMistType type, Use use)
     {
+        return Supplying(type, use is Use.Element or Use.Witness && (DeclaredZero.Declares(type) || ClosingWitnesses.LendsTo(type)) ? use : null)
+            ?? (use == Use.Registration ? DefaultWithParts(type) : null);
+    }
+
+    private static string? Supplying(IMistType type, Use? supplying)
+    {
         var enclosing = building;
-        building = use is Use.Element or Use.Witness && (DeclaredZero.Declares(type) || ClosingWitnesses.LendsTo(type)) ? use : null;
+        building = supplying;
 
         try
         {

@@ -61,7 +61,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is DefaultExpression { Type: not UnknownType } fill && fills.Contains(fill))
+            if(node is DefaultExpression { Type: not (UnknownType or SpreadType) } fill && fills.Contains(fill))
             {
                 if(!Explained(Defaultability.DeclarationOf(fill.Type), judged) && !StorageDefaults.Fills(fill.Type))
                 {

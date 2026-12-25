@@ -223,7 +223,7 @@ internal static class DefaultEmitter
                 continue;
             }
 
-            var zero = DefaultSynthesis.StorageZero(slot.Type);
+            var zero = DefaultSynthesis.StorageZero(slot.Type) ?? StorageStamping.Declared(slot.Type);
             if(zero is null)
             {
                 EmissionDiagnostics.Report(diagnostics, "storage default", TypeDisplay.Mist(slot.Type), slot.DeclarationNode);

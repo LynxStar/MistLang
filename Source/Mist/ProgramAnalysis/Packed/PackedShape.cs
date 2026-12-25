@@ -78,6 +78,11 @@ internal sealed record PackedShape(IMistType Type, BigInteger Bits, string Kind,
             return new PackedShape(type, 0, "error", Error: reason);
         }
 
+        if(bare is ITupleType tuple && tuple.ElementTypes.Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
+        {
+            return new PackedShape(type, 0, "open");
+        }
+
         if(EnumClosings.Declared(bare) is { } enumeration)
         {
             if(enumeration.IsFlags)

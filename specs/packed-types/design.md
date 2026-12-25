@@ -384,6 +384,43 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 48. **An enum without `packed` answers flag operators with the packed enum hint.** A member still cannot take
     its value from another member by its bare name. Under `&`, `|`, `^`, `~`, `<<` or `>>` the name has its enum's
     type, so `Q = X | Y` gets the same `MIST0200` as `Q = E.X | E.Y`: "Use a packed enum for flags".
+49. **A default is registered only for a closing the program has.** `DefaultClosings` pairs the closings of
+    separate declarations when a type names parameters of both, and C# can name every such pair of an ordinary
+    generic. A type emitted once per closing has only the copies `UnionSpecialization` planned, so
+    `JointClosings` drops a pair that has no copy, wherever it would be named: in the shared registry and in a
+    registration a body makes. A generic nested in a copied type is itself generic, so the plan does not list its
+    closings. It is kept when some use in the program closes it together with that copy. Where a limit cuts the
+    list of uses short, the list proves nothing and the closing is kept. A range and its base are one type in C#
+    but close separate copies, so `CopiedArguments` tells them apart wherever an argument reaches a copied type.
+    A stampable range has no `default` of its own. In bare storage it starts from its base's zero, and the struct
+    around it keeps the defaults its other fields declare. A closing over a private enum is registered by the body
+    that can name it, as one over a private struct is.
+50. **An exchange or a reference names a pack's element in the tuple that stores it.** `Item1` is a C# property
+    and has no reference, so `a.Item1 :=: b` refers to `a.Item.Item1`. `StoredField` answers for every place
+    that spells a field, so an element in a static holder, an inherited body or an accessor to private storage
+    is found by its pack. An element and the same position of the pack are one location: `a.Item1 := a.Item.Item1`
+    is `MIST0519`, as `a.X := a.X` is. An element of a pack declared as a property is a property, and an exchange
+    of it is `MIST0516`. Inside a type or a method whose pack is still open, `this.Item1` has the type of the
+    pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
+    type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
+    emitted, because the closings that do hold it are valid programs.
+    Where more types follow a pack of unknown length, as in `Bag<Ts..., bool>`, no type is right for `Item1` in every
+    closing: it is the pack's first element, or `bool` when the pack is empty. `Item1` keeps the spread `Ts...` as
+    its type there, and reads and assignments carry the value between it and the first element of the same pack.
+    An exchange has to name the location, so `:=:`, `=:` and `:=` refuse `Item1` and every element after the pack with
+    `MIST0516`, as an operand and on the path to one. The value that `=:` stores is only read, so it can be such an
+    element. Through the tuple, `a.Item.Item1 :=: b.Item.Item1` swaps two references without writing their type and is
+    admitted in ordinary storage. In packed storage, and for `=:` and `:=`, it is `MIST0516` too.
+    C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
+    it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,
+    its own or inherited, directly or through a method of its class, stays usable in a default and in a pure scope.
+51. **A pack is stampable when it is constrained `stampable`.** Its constraint holds for every element, so the
+    tuple `(Ts...)` is as stampable as a stored `T` with the constraint. Until its length is known the tuple has
+    no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are
+    judged for each closing (Requirements 3.4 and 4.7). A packed pack is one component, the tuple, so its elements
+    lie next to each other with no unused bits, and an element is written by writing the tuple back.
+    An array of an ordinary struct that stores a pack is filled as one of a struct that stores a tuple is: a tuple
+    field has no default (`MIST0181`), so its elements start from zero.
 
 ## Packed Struct and Group Layout
 

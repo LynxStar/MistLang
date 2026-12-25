@@ -188,6 +188,11 @@ internal sealed partial class UnionSpecialization
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
     }
 
+    public static bool CopiesTypes()
+    {
+        return active is { types.Count: > 0 };
+    }
+
     public static bool IsSharedBase(MistType? type)
     {
         return active?.shared?.Declares(type) == true;
@@ -220,6 +225,20 @@ internal sealed partial class UnionSpecialization
     public static IReadOnlyList<ConstructedType> InstancesOf(MemberType definition)
     {
         return active?.types.GetValueOrDefault(definition) ?? [];
+    }
+
+    public static bool IsPlanned(ConstructedType closing)
+    {
+        for(var link = closing; link is not null; link = link.Enclosing)
+        {
+            if(link.Definition is MemberType definition && Specializes(definition)
+                && !InstancesOf(definition).Any(instance => InstanceKey(instance) == InstanceKey(link)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static IEnumerable<ConstructedType> InstancesInScope(MemberType definition)

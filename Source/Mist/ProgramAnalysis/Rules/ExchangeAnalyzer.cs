@@ -18,7 +18,7 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
             var located = true;
             foreach(var (operand, action, symbol) in ExchangeDecision.Operands(node))
             {
-                located &= Judge(context, operand, action, symbol);
+                located &= Judge(context, operand, action, symbol, ExchangeDecision.IsByReference(node));
             }
 
             switch(node)
@@ -60,9 +60,9 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
         return ExchangeDecision.SameLocation(left, right) || ExchangeDecision.Holds(left, right) || ExchangeDecision.Holds(right, left);
     }
 
-    private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol)
+    private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol, bool byReference)
     {
-        if(ExchangeDecision.NotAnOperand(operand) is not { } what)
+        if(ExchangeDecision.NotAnOperand(operand, byReference) is not { } what)
         {
             return true;
         }

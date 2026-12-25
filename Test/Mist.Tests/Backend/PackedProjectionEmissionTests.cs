@@ -102,6 +102,48 @@ public sealed class PackedProjectionEmissionTests
     }
 
     [Fact]
+    public void AProjectionOfAPackedFieldPackIsMeasuredFromItsElement()
+    {
+        var (owner, region) = Packet();
+        var inner = HandBuiltModel.Struct("Inner");
+        var leaf = Declare(inner, "X", number);
+        var pack = Declare(owner, "Item", new TupleType([number, inner]));
+        region.Entries.Add(new PackedEntry(pack, 0, HandBuiltModel.Node()));
+        var element = new Field("Item2", inner, default, default) { StorageSource = pack, StorageElementIndex = 1 };
+
+        var emitted = Emit(Operation("assign", Access(Access(Value(owner), element), leaf)));
+
+        Assert.Contains(PackedEmitter.PathName(["Item", "Item2", "X"]), emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AProjectionOfAPackedPropertyPackIsMeasuredFromItsElement()
+    {
+        var (owner, region) = Packet();
+        var auto = new PropertyAccessor { IsAuto = true };
+        var pack = new Property("Item", new TupleType([number, number]), default) { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node(), Getter = auto, Setter = auto };
+        owner.PropertiesList.Add(pack);
+        region.Entries.Add(new PackedEntry(pack, 0, HandBuiltModel.Node()));
+        var element = new Property("Item2", number, default) { DeclaringType = owner, StorageSource = pack, StorageElementIndex = 1, Getter = auto, Setter = auto };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Value(owner), element.Name, number, member: new PropertyResult(element, owner, []));
+
+        Assert.Contains(PackedEmitter.PathName(["Item", "Item2"]), Emit(Operation("compound", target)), StringComparison.Ordinal);
+    }
+
+    private static (StructType Owner, PackedRegion Region) Packet()
+    {
+        var owner = HandBuiltModel.Struct("Packet");
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        owner.PackedRegions.Add(region);
+        return (owner, region);
+    }
+
+    private static LocalReferenceExpression Value(StructType owner)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", owner));
+    }
+
+    [Fact]
     public void AnUnresolvedStoragePathIsAnInternalFailure()
     {
         var (root, _) = Root();

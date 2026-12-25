@@ -65,7 +65,7 @@ internal sealed class AbsorbedStorage : IDisposable
         return member switch
         {
             _ when current is null || ReceiverSpelling.Carries => null,
-            Field { Modifiers.IsStatic: false } field when current.Holds(field) => $"{AsRef}(in this.{IdentifierSpelling.Of(field.Name)})",
+            Field { Modifiers.IsStatic: false } field when current.Holds(StoredField.Of(field)) => $"{AsRef}(in this.{StoredField.Name(field)})",
             Property property when current.Holds(property) && !ReadsState(property) => current.Backing(property),
             _ => null,
         };

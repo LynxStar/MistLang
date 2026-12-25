@@ -84,6 +84,21 @@ public sealed class StampVisibilityDecisionTests
         Assert.Equal<DeclaredType>([hidden], StampVisibility.Hidden(Construct(box, Construct(box, hidden))));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Public, true)]
+    [InlineData(Accessibility.Private, false)]
+    public void EnumArgument_IsHiddenByItsOwnLink(Accessibility link, bool nameable)
+    {
+        var program = Top("Program");
+        var mode = new EnumType("Mode", "Probe", new Scope(null), program, null) { Modifiers = new MemberModifiers { Accessibility = link } };
+        var box = Construct(shapes.Box(isStruct: true), mode);
+
+        Assert.Equal(nameable, StampVisibility.Nameable(box));
+        Assert.True(StampVisibility.Reaches(program, mode));
+        Assert.Equal(nameable, StampVisibility.Reaches(Top("Other"), mode));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void ConstructedType_IsHiddenByAHiddenDefinition()

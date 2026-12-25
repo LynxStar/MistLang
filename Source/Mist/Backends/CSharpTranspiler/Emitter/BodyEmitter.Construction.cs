@@ -55,7 +55,7 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var fieldName = IdentifierSpelling.Of(field.Name);
+        var fieldName = StoredField.Name(field);
         if(!storage.EndsWith("." + fieldName, StringComparison.Ordinal))
         {
             return null;
@@ -186,7 +186,7 @@ internal static partial class BodyEmitter
         {
             var ownerType = TypeNameEmitter.Emit(owner.Type);
             var fieldType = TypeNameEmitter.Emit(place.Type);
-            var member = IdentifierSpelling.Of(field.Name);
+            var member = StoredField.Name(field);
             return $"{ConstructionLowering.Runtime()}.Project<{ownerType}, {fieldType}>({enclosing}, {ConstructionLowering.FieldKey(field)}, static (ref {ownerType} value) => ref value.{member})";
         }
 

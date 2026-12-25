@@ -1010,6 +1010,7 @@ internal static partial class BodyEmitter
         }
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
+        MissingPackElements.Refuse(expression, diagnostics);
 
         if(EmitEvaluatingCaptures(expression, writer, diagnostics))
         {
@@ -1968,7 +1969,7 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(fieldRef)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
                     ?? AbsorbedStorage.Place(fieldRef.Field)
-                    ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
+                    ?? FieldReceiver.Of(StoredField.Of(fieldRef.Field)) + StoredField.Name(fieldRef.Field));
                 break;
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
                 writer.Append(ProjectedValue(declaring, projected.Property.ProjectedParameter, diagnostics)
@@ -3499,7 +3500,9 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess)
+            ?? (memberName is null && memberAccess.Member is FieldResult { Field: { StorageSource: not null } element } ? StoredField.Name(element) : null)
+            ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 

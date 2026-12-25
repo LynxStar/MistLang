@@ -52,7 +52,7 @@ internal sealed partial class TypeSubstitution
     public static TypeSubstitution ForMember(
         ConstructedType? receiver, LookupResult found, TypeInterner? interner, IMistType? source = null)
     {
-        return ForPath(receiver, ReachedThrough(found), interner).WithAssociatedTypes(source, interner);
+        return ForPath(SpreadProjection.IsClosed(found) ? null : receiver, ReachedThrough(found), interner).WithAssociatedTypes(source, interner);
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ internal sealed partial class TypeSubstitution
         if(type is PackElementType element)
         {
             return TryGetPack(element.Pack, out var bound) && bound is LiftedType { Value: TypePackValue closing }
-                ? ElementAt(closing, element.Index) ?? type
+                ? ElementAt(closing, element) ?? type
                 : type;
         }
 
@@ -439,13 +439,15 @@ internal sealed partial class TypeSubstitution
     }
 
     /// <summary>
-    /// The type a pack's element at <paramref name="index"/> is once the pack is closed with
-    /// <paramref name="closing"/>: the type written there, or the element of a fixed-size pack spread
-    /// across that position. Null where a spread of no fixed size comes first, which no index can be
-    /// counted past.
+    /// The type <paramref name="element"/> is once its pack is closed with <paramref name="closing"/>: the
+    /// type written there, or the element of a pack spread across that position. No index can be counted
+    /// past a spread of no fixed size, and only a pack of no fixed size either can end in one. Null
+    /// where the element cannot be counted to.
     /// </summary>
-    private static IMistType? ElementAt(TypePackValue closing, int index)
+    private static IMistType? ElementAt(TypePackValue closing, PackElementType element)
     {
+        var index = element.Index;
+
         foreach(var written in closing.Elements)
         {
             if(written is not SpreadType spread)
@@ -461,7 +463,9 @@ internal sealed partial class TypeSubstitution
 
             if(spread.Operand is not TypeParameter { PackLength: { } length } spliced)
             {
-                return null;
+                return element.Pack.PackLength is null && spread.Operand is TypeParameter { IsPack: true } open && ReferenceEquals(written, closing.Elements[^1])
+                    ? open.ElementAt(index)
+                    : null;
             }
 
             if(index < length)

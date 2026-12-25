@@ -116,4 +116,5 @@ RuntimeDependentValues = { path = "../RuntimeDependentValues" }
 ClrFlags = { path = "../ClrFlags" }
 BitwiseOperators = { path = "../BitwiseOperators" }
 EnumObjects = { path = "../EnumObjects" }
+EnumTypeArguments = { path = "../EnumTypeArguments" }
 PackedTypes = { path = "../PackedTypes" }

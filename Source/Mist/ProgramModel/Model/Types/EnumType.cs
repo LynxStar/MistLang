@@ -22,6 +22,12 @@ internal sealed class EnumType(
 
     public bool IsFlags { get; internal set; }
 
+    /// <summary>
+    /// Why the target cannot hold this enum as an enum of its own, or null where it can. Only the ambient provider
+    /// knows, so it supplies the answer. It is asked anew each time because the members' values bind after it is supplied.
+    /// </summary>
+    internal Func<string?>? WhyNotAmbient { get; set; }
+
     public List<EnumMember> MembersList { get; } = [];
 
     public List<AttributeData> AttributesList { get; } = [];

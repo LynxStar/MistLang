@@ -95,6 +95,13 @@ internal static class OverloadFailure
             return;
         }
 
+        if(choice.RefusedEnum is { } refusal)
+        {
+            ReportRefusedEnum(refusal, node, diagnostics, frames);
+
+            return;
+        }
+
         if(choice.UninferredConflict is { } conflict)
         {
             var declared = choice.Uninferred[0].TypeParametersList;
@@ -130,6 +137,16 @@ internal static class OverloadFailure
         ProjectedWithholding.Report(diagnostics,
             ProgramModelDiagnostics.AmbiguousOverload, node, frames,
             SnapshotCallee(candidates, description), SnapshotTied(choice.Ambiguous));
+    }
+
+    internal static void ReportRefusedEnum(
+        EnumBoundRefusal refusal, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics, ImmutableArray<Frame> frames)
+    {
+        ProjectedWithholding.Report(diagnostics,
+            ProgramAnalysisDiagnostics.ConstraintNotSatisfied, refusal.Node ?? node, frames,
+            DiagnosticSnapshot.Type(refusal.Argument), new OptionalValue(SlotKind.Type, DiagnosticSnapshot.Type(refusal.Bound)),
+            new OptionalValue(SlotKind.Name, null), new NameValue(refusal.Parameter.Name),
+            new OptionalValue(SlotKind.Name, new NameValue($" because {refusal.Reason}")));
     }
 
     /// <summary>

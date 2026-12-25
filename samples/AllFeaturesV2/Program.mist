@@ -134,6 +134,7 @@ public class Program
         ClrFlags.Program.RunDemo();
         BitwiseOperators.Program.RunDemo();
         EnumObjects.Program.RunDemo();
+        EnumTypeArguments.Program.RunDemo();
         PackedTypes.Program.RunDemo();
     }
 }

@@ -71,6 +71,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         var wellKnownTypes = ResolveWellKnownTypes(programModel);
         NameIntrinsicRuntimeTypes(programModel);
         NameIntrinsicsByClrName(programModel, wellKnownTypes);
+        OfferNativeEnums(programModel);
 
         var metadata = new ClrMetadataRows();
         var upFront = UpFrontAssemblies.Of(LoadedAssemblies, metadataContext, metadata);
@@ -104,6 +105,14 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     {
         resolver?.RuntimeStorage.Dispose();
         metadataContext?.Dispose();
+    }
+
+    private static void OfferNativeEnums(ProgramModelType programModel)
+    {
+        foreach(var declared in programModel.TypesByFQN.Values.OfType<EnumType>().Where(type => type.Assembly.HasMistSource))
+        {
+            declared.WhyNotAmbient = () => NativeEnum.WhyNot(declared);
+        }
     }
 
     private static MistType? DeclaredByClrName(ProgramModelType programModel, string clrName)

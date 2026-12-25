@@ -171,11 +171,25 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     `Console.WriteLine(Mode.Active)` prints `Active`, as the same C# enum does. Mist’s binder picks
     the object overload. Interpolation also prints `Active`.
 
-15. **The internal enum encoding is separate from protocol numbers.** XOR with the default keeps
+15. **A native enum satisfies `where T : Enum`.** `Enum.GetNames<Mode>()` and `JsonStringEnumConverter<Mode>` compile and
+    give what the same C# enum gives. `NativeEnum` alone knows which enums C# can hold, so the ambient provider hands its
+    answer to each `EnumType` as `WhyNotAmbient`, and the constraint rule asks that. A struct enum is refused with the
+    reason. While bodies bind, a member's value may not be known yet; the enum is then admitted, and analysis judges the
+    same type argument again.
+    - Of `F<T>(T) where T : Enum` and `F<T>(T) where T : struct`, a Mist enum takes the second, as it did when it met only
+      that one. C# cannot declare such a pair. For a .NET enum the call stays ambiguous.
+    - An overloaded method group that no overload can fill because of this bound gives the same `MIST0178`, at the group,
+      also where it is an argument of an overloaded or inferred call. Inside a tuple argument the same explanation applies
+      only when the other elements and arguments fit that candidate. An independent mismatch keeps the general overload
+      diagnostic. A group that fails for another reason keeps `MIST0387`.
+    - A refinement of an enum does not satisfy the constraint, for a Mist enum or a .NET one: `GetValues` would
+      return values the refinement excludes.
+
+16. **The internal enum encoding is separate from protocol numbers.** XOR with the default keeps
     zero-initialized buffers valid without changing the numbers exposed by explicit conversions.
-16. **Reflection is confined to the generated packing helper.** It reconstructs ordinary copies,
+17. **Reflection is confined to the generated packing helper.** It reconstructs ordinary copies,
     including private fields of imported structs, without changing their declarations or layouts.
-17. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
+18. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
     such a component preserves the equal-key invariant even when its operator ignores fields.
 
 ## Packed Struct and Group Layout

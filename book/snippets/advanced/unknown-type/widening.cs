@@ -10,10 +10,11 @@ public class MyList<T> : MyListǀ1ǀAny
     int MyListǀ1ǀAny.ǀCall_Size() => this.Size();
     object MyListǀ1ǀAny.ǀCall_GetAt(int index) => this.GetAt(index);
 
-    public MyList()
+    public MyList(T empty)
     {
         this.count = default(int);
         this.count = 0;
+        MistǀReceiver<T>.Rebind(ref this.item0, empty);
     }
 
     public int Size()
@@ -43,7 +44,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        MyList<int> ints = new MyList<int>();
+        MyList<int> ints = new MyList<int>(0);
         ints.Add(42);
         Snippet.MyListǀ1ǀAny widened = ints;
         System.Console.WriteLine(System.FormattableString.Invariant($"size: {((Snippet.MyListǀ1ǀAny)(object)widened).ǀCall_Size()}"));

@@ -266,7 +266,7 @@ The rules are:
 {{#endtab }}
 {{#endtabs }}
 
-If a constructor fails to assign a non-defaultable field on any code path, the compiler emits `MIST0223` naming the unassigned field.
+If a constructor fails to assign a non-defaultable field on any code path, the compiler emits `MIST0223` naming the unassigned field. A field whose type is a type parameter, such as `T` or a pack `Ts...`, has no default unless the parameter is declared `where T : default`, so the constructor must assign it too. A tuple or a pack of fixed length may be assigned one element at a time.
 
 The analysis is control-flow sensitive. An assignment in only one branch does not discharge a field's constructor obligation; every path that reaches the end must assign it. A `this(...)` chain relies on its target constructor's assignments and does not repeat storage initialization. A base constructor initializes its own storage portion once.
 

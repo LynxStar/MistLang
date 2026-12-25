@@ -47,10 +47,13 @@ public class MyList<T>
     public T item1;
     public T item2;
 
-    public MyList()
+    public MyList(T empty)
     {
         this.count = 0;
         this.notes = 0;
+        this.item0 = empty;
+        this.item1 = empty;
+        this.item2 = empty;
     }
 
     public int Size()
@@ -234,7 +237,7 @@ public class Program
         //    compile time, so the DLR only sees reachability-safe
         //    calls at runtime.
         Console.WriteLine("--- Covariant widening ---");
-        var ints = new MyList<int>();
+        var ints = new MyList<int>(0);
         ints.Add(10);
         ints.Add(20);
         ints.Add(30);

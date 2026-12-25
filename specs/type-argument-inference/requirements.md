@@ -168,7 +168,7 @@ namespace TypeArgumentInference;
 // ─── Supporting types ────────────────────────────────────────────────────
 
 // Minimal List<T> to support the proof code (Mist stdlib does not include List<T>).
-public class List<T> {
+public class List<T> where T : default {
     public T item0;
     public int count;
 
@@ -212,7 +212,7 @@ public class Program {
     }
 
     // PROOF: Type parameter inferred from constructed type argument (List<T>)
-    public static T FirstOf<T>(List<T> items) {
+    public static T FirstOf<T>(List<T> items) where T : default {
         return items[0];
     }
 

@@ -96,7 +96,7 @@ internal static class StorageDefaults
             {
                 var type = closing.Apply(slot.Type, interner: null);
                 if(!slot.TypeIsFailed && Defaultability.StartsFromZero(declaration, slot) && Defaultability.StorageHasDefault(declaration, slot)
-                    && !Defaultability.IsUndecided(type) && !Fills(type))
+                    && !Fills(type))
                 {
                     yield return (slot.Member, type);
                 }

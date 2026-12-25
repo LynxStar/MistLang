@@ -17,7 +17,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A read settles only the slots it needs to avoid repeated complaints on that path. Pattern bindings
-/// become assigned only on success. A constructor tracks storage whose lack of a default is known,
+/// become assigned only on success. A constructor tracks storage no default is known for,
 /// including fields read through explicit <c>this</c>, exchanged or lent as a slot.
 /// </summary>
 internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
@@ -34,6 +34,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 ? Unassigned(owner, constructor.Modifiers.IsStatic)
                 : [];
             var storage = unassigned.ConvertAll(slot => slot.Member);
+            var elements = new StorageElements(unassigned);
 
             var graph = context.GraphOf(root);
             var functionReads = LocalFunctionReads.Of(graph);
@@ -48,7 +49,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 .Distinct<LocalVariable>(ReferenceEqualityComparer.Instance);
 
             var slots = new LocalAssignmentSlots(tracked, root.Root);
-            var flow = new DefiniteAssignment(context, slots, storage, constructor, functionReads);
+            var flow = new DefiniteAssignment(context, slots, storage, elements, constructor, functionReads);
             var solution = flow.Judge(graph, DefiniteAssignment.Nothing);
 
             if(constructor is null || !solution.ReachesExit)
@@ -89,7 +90,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         }
 
         return InstanceStorage.Of(owner)
-            .Where(slot => !Defaultability.IsUndecided(slot.Type) && !StorageDefaults.HasConstructorDefault(slot))
+            .Where(slot => !StorageDefaults.HasConstructorDefault(slot))
             .Select(slot => (slot.Member, slot.Type))
             .Concat(StorageDefaults.InheritedWithoutDefault(owner))
             .ToList();
@@ -110,6 +111,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         AnalysisContext context,
         LocalAssignmentSlots slots,
         IReadOnlyList<object> storage,
+        StorageElements elements,
         Constructor? constructor,
         IReadOnlyDictionary<Method, IReadOnlySet<LocalStoragePath>> functionReads) : IFlowLattice<ImmutableHashSet<object>>
     {
@@ -134,11 +136,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 { Kind: FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } declared }
                     => state.Union(slots.Written(new LocalStoragePath(declared))),
                 { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }
-                    => state.Union(Written(assignment.Target)),
+                    => elements.Completed(state.Union(Written(assignment.Target))),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
-                    => state.Union(Written(compound.Target)),
+                    => elements.Completed(state.Union(Written(compound.Target))),
                 { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
-                    => state.Union(Exchanges.Written(step.Node).SelectMany(Written)),
+                    => elements.Completed(state.Union(Exchanges.Written(step.Node).SelectMany(Written))),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),
@@ -204,13 +206,13 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     break;
 
                 case LambdaExpression or AsyncBlockExpression when graph.Nested.TryGetValue(step.Node, out var nested):
-                    _ = new DefiniteAssignment(context, slots, [], constructor: null, functionReads).Judge(nested, state);
+                    _ = new DefiniteAssignment(context, slots, [], new StorageElements([]), constructor: null, functionReads).Judge(nested, state);
                     break;
 
                 case LocalFunctionStatement function when graph.Nested.TryGetValue(step.Node, out var nested):
                     var entry = state.Union(slots.All).Except(PatternLocals(function.Body).Concat(InitializedLocals(function.Body))
                         .SelectMany(variable => slots.Required(new LocalStoragePath(variable))));
-                    _ = new DefiniteAssignment(context, slots, [], constructor: null, functionReads).Judge(nested, entry);
+                    _ = new DefiniteAssignment(context, slots, [], new StorageElements([]), constructor: null, functionReads).Judge(nested, entry);
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression
@@ -285,10 +287,30 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
             if(Operands.Unwrapped(target) is ThisExpression)
             {
-                return storage;
+                return storage.SelectMany(elements.Whole);
             }
 
-            return DirectStorage(target) is { } member ? [member] : [];
+            if(DirectStorage(target) is { } member)
+            {
+                return member switch
+                {
+                    Field { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
+                    Property { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
+                    _ => elements.Whole(member),
+                };
+            }
+
+            return target is MemberAccessExpression { Member: FieldResult { Field: var element }, Receiver: { Type: ITupleType tuple } receiver }
+                && DirectStorage(receiver) is { } holder && IndexOf(tuple, element) is { } index
+                    ? elements.Part(holder, index)
+                    : [];
+        }
+
+        private static int? IndexOf(ITupleType tuple, Field element)
+        {
+            return tuple is NamedTupleType { Underlying: TupleType underlying } named
+                ? underlying.DeclaredIndex(element, named.ElementNames)
+                : (tuple as TupleType)?.DeclaredIndex(element, aliases: null);
         }
 
         private object? DirectStorage(Expression target)

@@ -138,7 +138,9 @@ public sealed class ConstructorStorageAssignmentTests
     [InlineData("need-under-a-constructor", "none", false)]
     [InlineData("need-under-an-initializer", "none", false)]
     [InlineData("integer", "none", false)]
-    [InlineData("open", "none", false)]
+    [InlineData("open", "none", true)]
+    [InlineData("open", "every-branch", false)]
+    [InlineData("open-with-a-default", "none", false)]
     public void AFieldInheritedWithoutADefault_IsOwedByTheConstructorOverABaseThatDeclaresNone(string shape, string assignment, bool refused)
     {
         var (root, held) = Holding("Root");
@@ -149,6 +151,7 @@ public sealed class ConstructorStorageAssignmentTests
         {
             "integer" => model.Type("Int32"),
             "open" => DeclarationFragments.Parameter(owner, owner.Scope, "V"),
+            "open-with-a-default" => Open(owner, "default"),
             _ => NonDefaultable(),
         };
         owner.BaseType = new ConstructedType(shape == "need-through-a-middle-base" ? middle : root, [argument]);
@@ -166,6 +169,79 @@ public sealed class ConstructorStorageAssignmentTests
             held.Name, argument, member: new FieldResult(held, root, []));
 
         AssertAssignment(owner, target, assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("parameter", "none", true)]
+    [InlineData("parameter", "one-branch", true)]
+    [InlineData("parameter", "every-branch", false)]
+    [InlineData("stampable", "none", true)]
+    [InlineData("default", "none", false)]
+    [InlineData("pack", "none", true)]
+    [InlineData("pack", "every-branch", false)]
+    [InlineData("tuple", "none", true)]
+    public void AFieldOfAnOpenType_IsOwedUnlessItsConstraintPromisesADefault(string open, string assignment, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var parameter = Open(owner, open);
+        IMistType type = open switch
+        {
+            "pack" => new TupleType([new SpreadType(parameter)]),
+            "tuple" => new TupleType([parameter, Number()]),
+            _ => parameter,
+        };
+        var field = new Field("Item", type, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        AssertAssignment(owner, new FieldReferenceExpression(HandBuiltModel.Node(20), field), assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("fixed-pack", "0", true)]
+    [InlineData("fixed-pack", "01", false)]
+    [InlineData("fixed-pack", "10", false)]
+    [InlineData("tuple", "1", true)]
+    [InlineData("tuple", "0", false)]
+    [InlineData("tuple-in-this", "0", false)]
+    [InlineData("labelled-tuple", "0", false)]
+    [InlineData("tuple-with-text", "0", true)]
+    [InlineData("tuple-with-text", "01", false)]
+    public void AssigningEveryElementWithoutAZeroDefault_AssignsTheStorage(string storage, string assigned, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var pack = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed, PackLength = 2 };
+        var text = new ClassType("String", "Standard", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true } };
+        var tuple = new TupleType(storage switch
+        {
+            "fixed-pack" => [new SpreadType(pack)],
+            "tuple-with-text" => [NonDefaultable(), text],
+            _ => [NonDefaultable(), Number()],
+        });
+        var field = new Field("Item", storage == "labelled-tuple" ? new NamedTupleType(tuple, ["first", "second"]) : tuple, OwnershipKind.Unrestricted, Public)
+        {
+            DeclaringType = owner,
+        };
+        owner.FieldsList.Add(field);
+
+        Expression element(int index)
+        {
+            if(storage == "fixed-pack")
+            {
+                return new FieldReferenceExpression(HandBuiltModel.Node(20),
+                    new Field($"Item{index + 1}", pack.ElementAt(index), default, default) { StorageSource = field, StorageElementIndex = index });
+            }
+
+            var positional = tuple.PositionalFields[index];
+            Expression whole = storage == "tuple-in-this"
+                ? new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, field.Type, member: new FieldResult(field, owner, []))
+                : new FieldReferenceExpression(HandBuiltModel.Node(20), field);
+            return new MemberAccessExpression(HandBuiltModel.Node(20), whole, positional.Name, positional.Type, member: new FieldResult(positional, tuple, []));
+        }
+
+        var body = HandBuiltModel.Block([.. assigned.Select(index => Write(element(index - '0')))]);
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, Declare(owner, body));
+
+        Assert.Equal(refused ? ["MIST0223"] : [], findings.Select(finding => finding.Number.Value));
     }
 
     [Theory]
@@ -356,6 +432,27 @@ public sealed class ConstructorStorageAssignmentTests
         var need = HandBuiltModel.Class("Need");
         need.ConstructorsList.Add(new Constructor(need.Name, need, [new Parameter("value", model.Type("Int32"))], Public));
         return need;
+    }
+
+    private static TypeParameter Open(ConcreteType owner, string constraint)
+    {
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "V");
+
+        if(constraint is "default" or "stampable")
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(constraint == "default" ? TypeParameterConstraintKind.Default : TypeParameterConstraintKind.Stampable));
+        }
+        else if(constraint == "pack")
+        {
+            parameter.PackKind = TypePackKind.Unbracketed;
+        }
+
+        return parameter;
+    }
+
+    private static StructType Number()
+    {
+        return new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true } };
     }
 
     private void AssertAssignment(ConcreteType owner, Expression target, string assignment, bool refused)

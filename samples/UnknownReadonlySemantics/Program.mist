@@ -28,9 +28,12 @@ public class MyList<T>
     public T item1;
     public T item2;
 
-    public MyList()
+    public MyList(T empty)
     {
         this.count = 0;
+        this.item0 = empty;
+        this.item1 = empty;
+        this.item2 = empty;
     }
 
     // Inferred readonly: only reads `this.count`
@@ -110,7 +113,7 @@ public class GenericHelper<T>
     // mutate a MyList<T> because T is an open type parameter.
     public int BuildListAndCount(T first, T second)
     {
-        var list = new MyList<T>();
+        var list = new MyList<T>(first);
         list.Add(first);
         list.Add(second);
         return list.Count;
@@ -142,7 +145,7 @@ public class Program
 
         // ─── (a) Readonly member access on MyList<unknown> ───────────────
         Console.WriteLine("--- Readonly member access on MyList<unknown> ---");
-        var ints = new MyList<int>();
+        var ints = new MyList<int>(0);
         ints.Add(10);
         ints.Add(20);
         ints.Add(30);
@@ -168,7 +171,7 @@ public class Program
 
         // The variable `widened` can be reassigned — the readonly context
         // applies to member access, not to the variable binding itself.
-        var strings = new MyList<string>();
+        var strings = new MyList<string>("");
         strings.Add("hello");
         strings.Add("world");
 
@@ -181,7 +184,7 @@ public class Program
         Console.WriteLine("--- Pattern narrowing to MyList<int> ---");
 
         // Create a list with room to add more items
-        var narrowSource = new MyList<int>();
+        var narrowSource = new MyList<int>(0);
         narrowSource.Add(5);
         MyList<unknown> toNarrow = narrowSource;
 
@@ -199,7 +202,7 @@ public class Program
         // ─── (d) Covariant widening from MyList<int> to MyList<unknown> ──
         Console.WriteLine("--- Covariant widening from MyList<int> ---");
 
-        var fresh = new MyList<int>();
+        var fresh = new MyList<int>(0);
         fresh.Add(100);
         fresh.Add(200);
 

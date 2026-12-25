@@ -491,6 +491,28 @@ internal static class LifetimeLowering
         }
     }
 
+    public static void EmitSwappedFlags(SwapExpression swap, CSharpWriter writer)
+    {
+        var stores = Active.SwappedAt(swap)
+            .Where(side => FlagOf(side.Owner) is not null)
+            .Select(side => (Flag: FlagOf(side.Owner)!, Value: side.Holding switch
+            {
+                Holding.Owned => "true",
+                Holding.Unowned => "false",
+                _ => FlagOf(side.Source!)!,
+            }))
+            .ToList();
+
+        if(stores is [var only])
+        {
+            writer.WriteLine($"{only.Flag} = {only.Value};");
+        }
+        else if(stores.Count > 1)
+        {
+            writer.WriteLine($"({string.Join(", ", stores.Select(store => store.Flag))}) = ({string.Join(", ", stores.Select(store => store.Value))});");
+        }
+    }
+
     private static void EmitLocationHandoff(CSharpWriter writer, string method, string direction, bool readOnly = false)
     {
         var output = direction == "out";

@@ -609,6 +609,10 @@ internal static partial class BodyEmitter
 
                         writer.Append(";");
                         writer.AppendLine();
+                        if(exprStmt.Expression is SwapExpression swap)
+                        {
+                            LifetimeLowering.EmitSwappedFlags(swap, writer);
+                        }
                     }, writer);
                     break;
                 }

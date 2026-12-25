@@ -321,7 +321,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is ReplaceExpression replace && TryEmitConstructedReplacement(replace, writer, diagnostics))
+        if(value is ReplaceExpression replace && TryEmitMarkedStore(replace, output => TryEmitConstructedReplacement(replace, output, diagnostics), writer))
         {
             return;
         }
@@ -335,7 +335,7 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(TryEmitConstructedAssignment(assignment, assignment.Target, writer, diagnostics))
+            if(TryEmitMarkedStore(assignment, output => TryEmitConstructedAssignment(assignment, assignment.Target, output, diagnostics), writer))
             {
                 return;
             }
@@ -612,9 +612,9 @@ internal static partial class BodyEmitter
         var staticField = ConstructionField(target) is { Modifiers.IsStatic: true };
         var releasesClosedStatic = staticField && !ReferenceEquals(closed, target.Type) && ConstructionLowering.Tracks(closed);
         var end = "null";
-        if(releasesClosedStatic || LifetimeLowering.Active.Replaces(assignment, out _))
+        if(LifetimeLowering.Active.Replaces(assignment, out var owner) || releasesClosedStatic)
         {
-            end = ConstructionRelease(closed);
+            end = ConstructionRelease(closed, owner is Field ? LifetimeLowering.FlagOf(owner) : null);
         }
         else if(staticField && closed is TypeParameter)
         {
@@ -656,13 +656,15 @@ internal static partial class BodyEmitter
         };
     }
 
-    internal static string ConstructionRelease(IMistType type)
+    internal static string ConstructionRelease(IMistType type, string? flag = null)
     {
         type = TypeNameEmitter.Closed(type);
         var old = TemporaryName();
         var state = ConstructionLowering.CarriesFieldState(type) ? TemporaryName() : "_";
         var release = DropInsertion.EndChain(old, type, blocking: true, state);
-        return $"{StaticUnlessOwing(release)}({old}, {state}) => {{ {release} }}";
+        return flag is null
+            ? $"{StaticUnlessOwing(release)}({old}, {state}) => {{ {release} }}"
+            : $"({old}, {state}) => {{ if ({flag}) {{ {release} }} }}";
     }
 
     private static (string? Capture, string Location, string Storage) ReplayConstructionLocation(
@@ -679,6 +681,21 @@ internal static partial class BodyEmitter
         var storage = RenderLocation(target, diagnostics);
         var replayed = ConstructedLocation(target, storage, diagnostics, root as IndexExpression, name);
         return ($"{saved.Value} is var {name}", replayed ?? location, storage);
+    }
+
+    private static bool TryEmitMarkedStore(Expression store, Func<CSharpWriter, bool> emit, CSharpWriter writer)
+    {
+        var stored = new CSharpWriter();
+        if(!emit(stored))
+        {
+            return false;
+        }
+
+        var marks = LifetimeLowering.MarksAfter(store);
+        LifetimeLowering.Open(marks, writer);
+        writer.Append(stored.ToString());
+        LifetimeLowering.Close(marks, writer);
+        return true;
     }
 
     private static bool TryEmitConstructedReplacement(ReplaceExpression replace, CSharpWriter writer, DiagnosticBag diagnostics)

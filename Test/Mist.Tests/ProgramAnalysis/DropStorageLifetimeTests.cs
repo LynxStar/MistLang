@@ -84,6 +84,109 @@ public sealed class DropStorageLifetimeTests
         Assert.Equal(LifetimeRelease.Guarded, LocalLifetimes.Plan(body, drop, f.Holder).ReleaseOf(slot));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExchangeStoreRenewsAHandedOnFieldOnThePathItRuns(bool conditional)
+    {
+        var (slot, read) = Slot(property: false);
+        var passed = read();
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), read(), f.New(7, f.Shared), f.Shared);
+        Statement store = conditional ? f.If(HandBuiltModel.Block(Run(replace))) : Run(replace);
+        var body = HandBuiltModel.Block(Run(f.Call(TakeShared(), passed)), store);
+        var drop = f.HolderDrop(body);
+
+        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(slot));
+        Assert.Contains(plan.MarksAfter(passed), mark => ReferenceEquals(mark.Owner, slot) && !mark.Owned);
+        Assert.Contains(plan.MarksAfter(replace), mark => ReferenceEquals(mark.Owner, slot) && mark.Owned);
+        Assert.DoesNotContain(plan.MarksAfter(replace.Value), mark => ReferenceEquals(mark.Owner, slot));
+    }
+
+    [Fact]
+    public void ATakeStoresNothingInAHandedOnField()
+    {
+        var (slot, read) = Slot(property: false);
+        var take = new ReplaceExpression(HandBuiltModel.Node(), read(), f.New(0, f.Shared), f.Shared, isTake: true);
+        var body = HandBuiltModel.Block(Run(f.Call(TakeShared(), read())), Declare(f.Local("taken", f.Shared), take));
+        var drop = f.HolderDrop(body);
+
+        Assert.Equal(LifetimeRelease.None, LocalLifetimes.Plan(body, drop, f.Holder).ReleaseOf(slot));
+    }
+
+    [Theory]
+    [InlineData("none", null, null)]
+    [InlineData("always", "Owned", "Unowned")]
+    [InlineData("branch", "Owned", "Owned, Unowned")]
+    public void ASwapExchangesWhatEachFieldOwes(string handoff, string? left, string? right)
+    {
+        var (slot, read) = Slot(property: false);
+        var other = new Field("Other", f.Shared, default, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(other);
+        var swap = new SwapExpression(HandBuiltModel.Node(), read(), Ref(other), f.Void);
+        var passes = Run(f.Call(TakeShared(), read()));
+        var body = handoff switch
+        {
+            "always" => HandBuiltModel.Block(passes, Run(swap)),
+            "branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(passes)), Run(swap)),
+            _ => HandBuiltModel.Block(Run(swap)),
+        };
+        var drop = f.HolderDrop(body);
+
+        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+
+        Assert.Equal(left, plan.SwappedAt(swap).Where(side => ReferenceEquals(side.Owner, slot)).Select(side => side.Holding.ToString()).SingleOrDefault());
+        Assert.Equal(right, plan.SwappedAt(swap).Where(side => ReferenceEquals(side.Owner, other)).Select(side => side.Holding.ToString()).SingleOrDefault());
+        Assert.Equal(left is null ? LifetimeRelease.AtExit : LifetimeRelease.Guarded, plan.ReleaseOf(slot));
+    }
+
+    [Fact]
+    public void ASwapWithAnUntrackedLocationRenewsTheHandedOnField()
+    {
+        var (slot, read) = Slot(property: false);
+        var local = f.Local("fresh", f.Shared);
+        var swap = new SwapExpression(HandBuiltModel.Node(), read(), Ref(local), f.Void);
+        var body = HandBuiltModel.Block(Declare(local, f.New(7, f.Shared)), Run(f.Call(TakeShared(), read())), Run(swap));
+        var drop = f.HolderDrop(body);
+
+        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+
+        Assert.Equal([new SwappedHolding(slot, null, Holding.Owned)], plan.SwappedAt(swap));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(slot));
+    }
+
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("always", false)]
+    [InlineData("branch", true)]
+    public void AStoreInConstructionStateReleasesOnlyAnOldValueStillHeld(string handoff, bool guarded)
+    {
+        var type = f.RelevantStruct("Packed");
+        var field = new Field("Packed", type, default, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(field);
+        var take = new Method("Take", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true });
+        var passes = Run(f.Call(take, Ref(field)));
+        var write = Store(field, Made(type));
+        var body = handoff switch
+        {
+            "always" => HandBuiltModel.Block(passes, Run(write)),
+            "branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(passes)), Run(write)),
+            _ => HandBuiltModel.Block(Run(write)),
+        };
+        var drop = f.HolderDrop(body);
+
+        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+
+        Assert.Equal(handoff != "always", plan.Replaces(write, out _));
+        Assert.Equal(guarded, plan.ReplacementFields.Contains(field));
+    }
+
+    private Method TakeShared()
+    {
+        return new Method("Take", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true });
+    }
+
     private (object Slot, Func<Expression> Read) Slot(bool property)
     {
         if(property)

@@ -259,6 +259,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
+        foreach(var side in Swapped(state, step))
+        {
+            state = state.SetItem(side.Owner, side.Holding);
+        }
+
         foreach(var change in Changes(state, step))
         {
             state = state.SetItem(change.Owner, change.Owned ? Holding.Owned : Holding.Unowned);
@@ -369,6 +374,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             var target = ReplacementLifetimes.UsesConstructionState(assignment.Target) ? null : owners.TargetOf(assignment.Target);
             var holding = plan.ConstructionBefore(assignment) is ConstructionFact.Empty ? Holding.Unowned
+                : target is Field && owners.IsAliasable(target) && state.TryGetValue(target, out var slot) ? slot
                 : ReplacementLifetimes.UsesLocationConstruction(assignment.Target) ? Holding.Owned
                 : target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
             var source = Operands.Unwrapped(assignment.Value);
@@ -380,6 +386,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             {
                 plan.Replace(assignment, target, holding);
             }
+        }
+
+        if(step.Node is SwapExpression swap && Swapped(state, step) is { Count: > 0 } swapped)
+        {
+            RecordSwap(swap, swapped, state, plan);
         }
 
         var ending = EndsAt(step);
@@ -641,6 +652,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
             CompoundAssignmentExpression compound => compound.Target,
             ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
+            ReplaceExpression { IsTake: false } replace when owners.AliasableAt(replace.Slot) is Field => replace.Slot,
             _ => null,
         };
         if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)

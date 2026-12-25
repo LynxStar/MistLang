@@ -142,53 +142,6 @@ internal static partial class OperatorBinder
         return widened ? union.Constituents.FirstOrDefault(constituent => ConversionRelation.IsHeldAsItself(target, constituent)) : reached;
     }
 
-    private static Expression BindAdditive(AdditiveNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindMultiplicative(node.Left, ctx, context);
-
-        foreach(var group in node.Group0)
-        {
-            var op = MapOperator(group.Operator.Lexeme);
-            var right = BindMultiplicative(group.Right, ctx, context);
-            left = MakeBinary(node, left, op, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindMultiplicative(MultiplicativeNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindRange(node.Left, ctx, context);
-
-        foreach(var group in node.Group0)
-        {
-            var op = MapOperator(group.Operator.Lexeme);
-            var right = BindRange(group.Right, ctx, context);
-            left = MakeBinary(node, left, op, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindRange(RangeNode node, BindingContext ctx, BuilderContext context)
-    {
-        if(node is NonRangeRangeNode nonRange)
-        {
-            return BindUnary(nonRange.Operand, ctx, context);
-        }
-
-        if(node is not RangeExpressionRangeNode range)
-        {
-            return new UnresolvedExpression(node);
-        }
-
-        var start = range.Start is { } startNode ? BindUnary(startNode, ctx, context) : null;
-        var end = range.End is { } endNode ? BindUnary(endNode, ctx, context) : null;
-
-        return new RangeExpression(
-            node, start, end, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
-    }
-
     private static Expression BindUnary(UnaryNode node, BindingContext ctx, BuilderContext context)
     {
         switch(node)

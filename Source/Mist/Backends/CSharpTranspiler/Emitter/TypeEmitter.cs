@@ -27,7 +27,7 @@ internal static partial class TypeEmitter
     {
         if(type is TupleNewtype tupleNewtype)
         {
-            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer, diagnostics);
             return;
         }
 

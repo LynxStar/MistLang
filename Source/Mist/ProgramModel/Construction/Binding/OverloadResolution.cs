@@ -247,11 +247,11 @@ internal static partial class OverloadResolution
         Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
     {
         return method.DeclarationNode is null
-            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner, callerConditions));
+            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(parameter, substitution, interner, callerConditions));
     }
 
     internal static bool AdmitsCondition(
-        Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+        TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
     {
         if(parameter is { EnclosingParameter.ProjectedOwnership: OwnershipKind.Owned, ConstraintsList: [{ Kind: TypeParameterConstraintKind.Owned }] })
         {
@@ -260,7 +260,7 @@ internal static partial class OverloadResolution
 
         var argument = substitution.Apply(parameter.EnclosingParameter ?? parameter, interner);
         argument = callerConditions?.FirstOrDefault(condition => ReferenceEquals(condition.EnclosingParameter, argument)) ?? argument;
-        var closing = new TypeArgumentClosing(parameter, argument, method.DeclarationNode!, substitution);
+        var closing = new TypeArgumentClosing(parameter, argument, null!, substitution);
         return parameter.ConstraintsList.All(constraint => (argument is TypeParameter
             ? ConstraintEntailment.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)
             : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);

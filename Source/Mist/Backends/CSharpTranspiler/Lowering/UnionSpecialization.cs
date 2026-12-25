@@ -840,6 +840,7 @@ internal sealed partial class UnionSpecialization
         var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
         var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried.Of, _ => false);
+        var conditions = new MemberConditions();
         var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carriedBy,
             constructed => constructed.Enclosing is null && constructed.Definition is MemberType { DeclaringType: not null } nested && types.ContainsKey(nested));
 
@@ -987,12 +988,12 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
-            foreach(var union in unions.Of(sourceWidths.Keys))
+            foreach(var union in unions.Of(sourceWidths.Keys).Where(union => conditions.Admit(union, substitution)))
             {
                 _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in constructions.Of(sourceWidths.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed)))
+            foreach(var constructed in constructions.Of(sourceWidths.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed) && conditions.Admit(constructed, substitution)))
             {
                 var isOpen = carried.Of(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter)));
                 if(!isOpen && carriedBy(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter))))
@@ -1028,7 +1029,7 @@ internal sealed partial class UnionSpecialization
             foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(parameters.Overlaps(sourceWidths.Keys) && !blocks.IsOnlyInAnother(owner, call))
+                if(parameters.Overlaps(sourceWidths.Keys) && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 

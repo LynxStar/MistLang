@@ -48,7 +48,7 @@ public class Cell__QualifiedStorage_Page
 
     public void Drop()
     {
-        System.Array.ForEach(this.data, __e2 => { __e2?.Drop(); });
+        MistOwnership.EndedEach(this.data, __e2 => { __e2?.Drop(); });
     }
 }
 

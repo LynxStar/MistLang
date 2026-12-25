@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -64,7 +65,10 @@ public sealed class SequenceLendingEmissionTests
     {
         var union = f.Model.Interner.GetOrCreateUnionType([f.Shared, f.RelevantStruct("Packed")]);
 
-        Assert.EndsWith(", static union => union.Payload)", Emit(Call(Any(union), sequence, Lambda(union))), StringComparison.Ordinal);
+        var emitted = Emit(Call(Any(union), sequence, Lambda(union)));
+
+        Assert.StartsWith("source.ǀAny(", emitted, StringComparison.Ordinal);
+        Assert.Contains(".HasArgument(0, item.Payload)", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -81,13 +85,7 @@ public sealed class SequenceLendingEmissionTests
     [Fact]
     public void AQueryKeepsItsLambdaATreeBesideACallThatLends()
     {
-        var take = new Method("Matches", f.Boolean, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true })
-        {
-            DeclaringType = f.Sink,
-            Body = HandBuiltModel.Block(),
-            DeclarationNode = HandBuiltModel.Node(),
-        };
-        f.Sink.MethodsList.Add(take);
+        var take = Matches();
         var item = f.Local("item", f.Shared);
         var inner = Call(Any(f.Shared), sequence, Lambda(f.Shared));
         var lambda = Lambda(item, new BinaryExpression(HandBuiltModel.Node(), f.Call(take, Ref(item)), BinaryOperatorKind.LogicalAnd, inner, f.Boolean));
@@ -96,6 +94,47 @@ public sealed class SequenceLendingEmissionTests
 
         Assert.DoesNotContain("MistConstruction", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("ǀAny", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, @"^source\.Any\(\(Probe\.Shared item\) => MistConstruction\.Within\((?<call>\w+) => \S*Sink\.Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.Read<Probe\.Shared>\(\S*Held, false\)\)\)\)\)$")]
+    [InlineData(true, @"^source\.Any\(\(Probe\.Shared item\) => MistConstruction\.Within\((?<call>\w+) => MistConstruction\.Invoke<.+>\(\k<call>, test, \k<call>\.Argument\(0, .*Read<Probe\.Shared>\(\S*Held, false\)\)+, static \(target, args\) => target\(args\)\)\)\)$")]
+    public void AQueryStatesTheFieldItPassesAndStaysATree(bool isDelegate, string tree)
+    {
+        Assert.Matches(tree, Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), Passing(isDelegate, Held())))));
+    }
+
+    [Fact]
+    public void AQueryNoTreeCanHoldStatesTheFieldItPassesAsAnyOtherLambda()
+    {
+        var item = f.Local("item", f.Shared);
+        var chosen = new CoalesceExpression(HandBuiltModel.Node(), Held(), Held(), f.Shared);
+
+        Assert.StartsWith("source.Any(MistConstruction.Remember<", Emit(Call(Any(f.Shared), query, Lambda(item, Passing(isDelegate: true, chosen)))), StringComparison.Ordinal);
+    }
+
+    private FieldReferenceExpression Held()
+    {
+        return Ref(new Field("Held", f.Shared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+    }
+
+    private InvocationExpression Passing(bool isDelegate, Expression argument)
+    {
+        return isDelegate
+            ? new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("test", new FunctionType([f.Shared], f.Boolean))), [argument], f.Boolean, null, null)
+            : f.Call(Matches(), argument);
+    }
+
+    private Method Matches()
+    {
+        var matches = new Method("Matches", f.Boolean, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        f.Sink.MethodsList.Add(matches);
+        return matches;
     }
 
     private string Emit(Expression emitted, params Expression[] others)

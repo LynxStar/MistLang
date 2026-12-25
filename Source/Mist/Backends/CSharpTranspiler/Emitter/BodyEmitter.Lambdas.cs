@@ -87,10 +87,10 @@ internal static partial class BodyEmitter
 
         var function = (IFunctionType)callee.Local.Type;
         var tracked = TracksDelegate(function) ? TemporaryName() : null;
+        using var entered = EnterCall(tracked, writer);
         if(returnsConstruction)
         {
-            var runtime = ConstructionLowering.Runtime();
-            writer.Append($"{runtime}.Result({runtime}.Begin(out var {tracked}), ");
+            writer.Append($"{ConstructionLowering.Runtime()}.Result({BeginCall(tracked!)}, ");
         }
 
         writer.Append($"{LocalNames.Identifier(callee.Local)}({callee.Passing} this");
@@ -126,7 +126,7 @@ internal static partial class BodyEmitter
 
         using var query = ConstructionLowering.EnterQuery(lambda);
         var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
-        var track = target is IFunctionType function && TracksDelegate(function);
+        var track = target is IFunctionType function && (ConstructionLowering.WithinQuery ? CarriesConstruction(function) : TracksDelegate(function));
         var call = track ? TemporaryName() : null;
         using var construction = EnterConstructionCall(call);
         using var lifetimes = EnterLifetimes(lambda);

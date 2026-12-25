@@ -47,12 +47,12 @@ internal static partial class ConstructionLowering
 
     private static bool CarriesListCallbackValue(IMistType type)
     {
-        return !withinQuery && listCallbackValues?.Contains(TypeNameEmitter.Closed(type)) == true;
+        return listCallbackValues?.Contains(TypeNameEmitter.Closed(type)) == true;
     }
 
     public static bool PassesAliases(IMistType type)
     {
-        return !withinQuery && aliasedTypes is { Count: > 0 } && HoldsReference(type) && AliasKeys(type).Any(aliasedTypes.Contains);
+        return aliasedTypes is { Count: > 0 } && HoldsReference(type) && AliasKeys(type).Any(aliasedTypes.Contains);
     }
 
     public static bool CarriesValue(Expression value)
@@ -71,12 +71,12 @@ internal static partial class ConstructionLowering
     /// </summary>
     public static bool StatesAlias(Expression argument)
     {
-        return !withinQuery && aliasArguments?.Contains(argument) == true;
+        return aliasArguments?.Contains(argument) == true && !IsQueryInput(Operands.Unwrapped(argument));
     }
 
     public static bool IsAliasRead(Expression value)
     {
-        return aliasReads?.ContainsKey(value) == true;
+        return aliasReads?.ContainsKey(value) == true && !IsQueryInput(value);
     }
 
     public static string? AliasState(Expression value)
@@ -92,7 +92,7 @@ internal static partial class ConstructionLowering
         aliasArguments = null;
         listCallbackValues = null;
         queriedLambdas = null;
-        withinQuery = false;
+        WithinQuery = false;
     }
 
     private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
@@ -150,6 +150,7 @@ internal static partial class ConstructionLowering
         }
         while(aliasArguments.Count != previous);
 
+        DiscoverTrees(nodes);
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 

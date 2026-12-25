@@ -396,6 +396,15 @@ public relevant class SharedResource
     }
 }
 
+public relevant class ResourceHolder
+{
+    public SharedResource Held = new SharedResource("field");
+
+    public void Drop()
+    {
+    }
+}
+
 // ─── Affine: at most once ───────────────────────────────────────────────────
 
 // PROOF: an owned affine local drops automatically at exit from its with installation
@@ -615,6 +624,10 @@ public class Program
 
         var query = Queryable.AsQueryable<SharedResource>(native).Where((r) => r.GetId() == "held-1");
         Console.WriteLine($"  query: {query.ToString().Contains("Where(r => (r.GetId() == ")} {query.Count()}");
+
+        var holder = new ResourceHolder();
+        var passing = Queryable.AsQueryable<SharedResource>(native).Where((r) => isSecond(holder.Held) || r.GetId() == "held-1");
+        Console.WriteLine($"  query passing a field: {passing.ToString().Contains("Where(r => ")} {passing.Count()}, released {holder.Held.IsReleased()}");
         Console.WriteLine("  leaving");
     }
 
@@ -723,7 +736,9 @@ public class Program
   SharedResource(made-2).Drop() called
   made on demand: True
   query: True 1
+  query passing a field: True 1, released False
   leaving
+  SharedResource(field).Drop() called
   SharedResource(held-1).Drop() called
   SharedResource(held-2).Drop() called
   SharedResource(held-2).Drop() no-op

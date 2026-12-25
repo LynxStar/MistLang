@@ -2118,13 +2118,14 @@ internal static partial class BodyEmitter
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
                 || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
                 || (ConstructionLowering.TracksParameters(called)
-                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
+                && ConstructionLowering.States(invocation.Arguments)))
             ? TemporaryName() : null);
         var existingCall = capturesResult || referenceConstruction is not null;
+        using var entered = referenceConstruction is null ? EnterCall(construction, writer) : null;
         if(capturesResult)
         {
             var runtime = ConstructionLowering.Runtime();
-            writer.Append($"{runtime}.{(tracksTask ? "Track" : "Result")}({runtime}.Begin(out var {construction}), ");
+            writer.Append($"{runtime}.{(tracksTask ? "Track" : "Result")}({BeginCall(construction!)}, ");
         }
 
         string? marker = null;
@@ -2272,10 +2273,6 @@ internal static partial class BodyEmitter
         if(ending is { Release: var release })
         {
             writer.Append(invocation.Arguments.Count == 0 ? release : $", {release}");
-        }
-        else if(lentElement is not null && ConstructionLowering.HoldsPayload(lentElement))
-        {
-            writer.Append(", static union => union.Payload");
         }
 
         writer.Append(capturesResult ? "))" : ")");
@@ -3288,7 +3285,9 @@ internal static partial class BodyEmitter
         }
 
         var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
-        var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
+        var construction = splitConstructor is null && TrackedConstructor(newExpression)
+            && (existingConstruction is not null || !ConstructionLowering.WithinQuery || ConstructionLowering.States(newExpression.Arguments)) ? existingConstruction ?? TemporaryName() : null;
+        using var entered = existingConstruction is null ? EnterCall(construction, writer) : null;
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;

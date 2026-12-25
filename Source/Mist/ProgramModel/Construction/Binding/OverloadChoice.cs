@@ -40,6 +40,8 @@ internal sealed class OverloadChoice<T>
     /// </summary>
     public IReadOnlyList<T> Unresolvable { get; init; } = [];
 
+    public EnumBoundRefusal? RefusedEnum { get; init; }
+
     /// <summary>
     /// Some <see cref="Unresolvable"/> candidate is refused by nothing but a target-dependent argument
     /// built on a value that already failed, which the argument, still unbound, cannot itself say.

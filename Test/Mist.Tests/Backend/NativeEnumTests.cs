@@ -121,6 +121,45 @@ public sealed class NativeEnumTests
         Assert.Equal('b', NativeEnum.Number(type, next));
     }
 
+    [Theory]
+    [InlineData("backing", "a C# enum cannot be backed by 'string'")]
+    [InlineData("computed", "the value of its member 'Other' is not a C# constant")]
+    [InlineData("duplicate", "its members 'Value' and 'Other' have the same number, which a C# enum cannot tell apart")]
+    [InlineData("reserved", "C# reserves the enum member name 'value__'")]
+    [InlineData("none", null)]
+    [InlineData("unbound", null)]
+    public void AnObstacleIsNamedOnceEveryValueIsBound(string shape, string? expected)
+    {
+        var type = Code("Int32", 1);
+        var number = type.UnderlyingType!;
+        type.UnderlyingType = shape == "backing" ? new StructType("String", "Standard", null, null, null) : number;
+        type.MembersList.Add(new EnumMember(shape == "reserved" ? "value__" : "Other", false, shape switch
+        {
+            "computed" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number)),
+            "duplicate" => HandBuiltModel.Literal(number, 1),
+            "unbound" => null,
+            _ => HandBuiltModel.Literal(number, 2),
+        }));
+
+        Assert.Equal(expected, NativeEnum.WhyNot(type));
+    }
+
+    [Fact]
+    public void AskingBeforeTheValuesBindDoesNotSettleTheRepresentation()
+    {
+        var type = Code("Int32", 1);
+        var next = new EnumMember("Next", false, null);
+        type.MembersList.Add(next);
+        Assert.Null(NativeEnum.WhyNot(type));
+
+        next.Value = HandBuiltModel.Literal(type.UnderlyingType!, 1);
+        Assert.NotNull(NativeEnum.WhyNot(type));
+
+        next.Value = HandBuiltModel.Literal(type.UnderlyingType!, 2);
+        Assert.Null(NativeEnum.WhyNot(type));
+        Assert.True(NativeEnum.Holds(type));
+    }
+
     private static EnumType Holding(Expression value, string backing)
     {
         var type = Code(backing, 0);

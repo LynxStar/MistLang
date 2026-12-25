@@ -118,6 +118,17 @@ internal static class OverloadFailure
             return;
         }
 
+        if(choice.RefusedEnum is { } refusal)
+        {
+            ProjectedWithholding.Report(diagnostics,
+                ProgramAnalysisDiagnostics.ConstraintNotSatisfied, node, frames,
+                DiagnosticSnapshot.Type(refusal.Argument), new OptionalValue(SlotKind.Type, DiagnosticSnapshot.Type(refusal.Bound)),
+                new OptionalValue(SlotKind.Name, null), new NameValue(refusal.Parameter.Name),
+                new OptionalValue(SlotKind.Name, new NameValue($" because {refusal.Reason}")));
+
+            return;
+        }
+
         if(choice.Unresolvable.Count > 0)
         {
             ProjectedWithholding.Report(diagnostics,

@@ -3438,3 +3438,23 @@ object True False False
 object True False False
 object paused
 overload object object object
+=== EnumTypeArguments Sample ===
+defined True Active
+inferred True Shut
+names Mode
+  Idle
+  Active
+  Paused
+names Side
+  Left
+  Right
+value First False
+value Second True
+value Third False
+value Middle 10
+value High 5000000000
+value Low -5
+json "Third" Third
+json {"Mode":"Paused"}
+bound enum Active enum Right struct
+bound <Shut> <Friday>

@@ -173,6 +173,8 @@ Enum values support pattern matching with the `is` keyword.
 
 When each member has a distinct constant number and the backing type is one of the eight C# integer types, Mist emits a .NET enum. It takes the width of that type. A name-only enum takes one byte and an `int` enum takes four. .NET can sort these values, parse their names and use them as dictionary keys. By default, `System.Text.Json` writes a number. With `JsonStringEnumConverter` it writes a name.
 
+Such an enum also meets the constraint `System.Enum`, so `Enum.GetNames<Mode>()`, `Enum.GetValues<Mode>()` and `JsonStringEnumConverter<Mode>` work, and so does your own `where T : Enum`. An enum stored as a struct is refused there with `MIST0178`, which gives the reason.
+
 A number read from .NET can have no matching member. It prints as a number. A Mist cast still looks for a member and returns an absent value when there is no match.
 
 Other enums use a struct that stores the member position. This includes string and union values, values computed at run time, members that share a number, and the member name `value__` reserved by C#. Up to 256 members fit in one byte. The underlying values are shared. JSON carries a `Value` property and reading it selects the first equal member. If none matches, the constructor throws `JsonException`.

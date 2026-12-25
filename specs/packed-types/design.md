@@ -171,3 +171,12 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     from selecting a different method. A lone `Pick(int)` still takes a non-optional numeric enum.
     `Console.WriteLine(Mode.Active)` prints `Active`, as the same C# enum does. Mist’s binder picks
     the object overload. Interpolation also prints `Active`.
+15. **A native enum satisfies `where T : Enum`.** `Enum.GetNames<Mode>()` and `JsonStringEnumConverter<Mode>` compile and
+    give what the same C# enum gives. `NativeEnum` alone knows which enums C# can hold, so the ambient provider hands its
+    answer to each `EnumType` as `WhyNotAmbient`, and the constraint rule asks that. A struct enum is refused with the
+    reason. While bodies bind, a member's value may not be known yet; the enum is then admitted, and analysis judges the
+    same type argument again.
+    - Of `F<T>(T) where T : Enum` and `F<T>(T) where T : struct`, a Mist enum takes the second, as it did when it met only
+      that one. C# cannot declare such a pair. For a .NET enum the call stays ambiguous.
+    - A refinement of an enum does not satisfy the constraint, for a Mist enum or a .NET one: `GetValues` would
+      return values the refinement excludes.

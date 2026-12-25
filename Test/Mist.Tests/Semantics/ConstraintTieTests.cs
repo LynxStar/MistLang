@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -62,6 +63,45 @@ public sealed class ConstraintTieTests
         Method[] candidates = [Declare(new TypeConstraint(first)), Declare(new TypeConstraint(second))];
 
         Assert.Same(candidates[1], Select(candidates, only).Selected);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMistEnumTakesTheEnumBoundOnlyWhereNoOtherOverloadDoes(bool rival)
+    {
+        var mode = MistEnum(null);
+        var system = Declare(new TypeConstraint(SystemEnum()));
+        var other = Declare(rival ? new KeywordConstraint(TypeParameterConstraintKind.Struct) : new TypeConstraint(first));
+
+        Assert.Same(rival ? other : system, Select([system, other], mode).Selected);
+    }
+
+    [Fact]
+    public void AnEnumTheTargetCannotHoldIsRefusedWithTheReason()
+    {
+        var mode = MistEnum("it is computed");
+        Method[] candidates = [Declare(new TypeConstraint(SystemEnum())), Declare(new TypeConstraint(first))];
+        var diagnostics = new DiagnosticBag();
+
+        OverloadFailure.Report(Select(candidates, mode), candidates, [], "method 'F'", HandBuiltModel.Node(), diagnostics);
+
+        var reported = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0178", reported.Number.Value);
+        Assert.EndsWith("because it is computed.", reported.Message, StringComparison.Ordinal);
+    }
+
+    private static ClassType SystemEnum()
+    {
+        return new ClassType("Enum", "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true };
+    }
+
+    private EnumType MistEnum(string? obstacle)
+    {
+        var mode = HandBuiltModel.Enum("Mode", built.Type("Int32"));
+        mode.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        mode.WhyNotAmbient = () => obstacle;
+        return mode;
     }
 
     private Method Declare(TypeParameterConstraint constraint)

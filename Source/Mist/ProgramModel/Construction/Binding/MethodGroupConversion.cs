@@ -120,7 +120,7 @@ internal static class MethodGroupConversion
             return Receiver(group, candidate, interner);
         }
 
-        Dictionary<Method, Match> closedBy(IReadOnlyList<Method> candidates, bool proof)
+        Dictionary<Method, Match> closedBy(IReadOnlyList<Method> candidates, bool proof, bool defers)
         {
             var closings = candidates
                 .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
@@ -128,15 +128,20 @@ internal static class MethodGroupConversion
                 .ToList();
             return closings
                 .Where(match => !OverloadResolution.BreaksOverload(
-                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, group.CallerConditions))
+                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, group.CallerConditions)
+                    && !(defers && OverloadResolution.DefersToOthers(
+                        match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner)))
                 .ToDictionary(match => match.Method);
         }
 
         var closed = new Dictionary<Method, Match>();
 
-        foreach(var (candidates, proof) in new[] { (group.Candidates, false), (group.Candidates, true), (group.LessSpecific, false), (group.LessSpecific, true) })
+        foreach(var defers in new[] { true, false })
         {
-            closed = closed.Count == 0 ? closedBy(candidates, proof) : closed;
+            foreach(var (candidates, proof) in new[] { (group.Candidates, false), (group.Candidates, true), (group.LessSpecific, false), (group.LessSpecific, true) })
+            {
+                closed = closed.Count == 0 ? closedBy(candidates, proof, defers) : closed;
+            }
         }
 
         var matches = ExtensionRanking.MostSpecific(

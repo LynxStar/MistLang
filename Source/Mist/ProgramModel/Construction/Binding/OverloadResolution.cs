@@ -141,10 +141,16 @@ internal static partial class OverloadResolution
             closed = [.. closed.Except(inapplicable)];
             if(closed.Count == 0)
             {
-                return new OverloadChoice<T> { Selected = null, Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)] };
+                return new OverloadChoice<T>
+                {
+                    Selected = null,
+                    Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)],
+                    RefusedEnum = inapplicable.Select(candidate => RefusedEnum((candidate.Method as Method)!, candidate.Substitution, interner)).FirstOrDefault(refusal => refusal is not null),
+                };
             }
         }
 
+        closed = WithoutDeferred(closed, arguments, interner, candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
         closed = WithoutRefusedRivals(WithoutHidden(closed, interner), interner);
 
         if(closed.Count == 0)

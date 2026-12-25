@@ -1,0 +1,117 @@
+using Standard;
+using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace EnumTypeArguments;
+
+public enum Mode { default Idle, Active, Paused }
+
+public enum Late { First, default Second, Third }
+
+public enum Door { Open, Shut }
+
+public enum Depth : long { Low = -5, default Middle = 10, High = 5000000000 }
+
+public class Panel<T>
+{
+    public enum Side { default Left, Right }
+}
+
+public class Labelled<T> where T : Enum
+{
+    readonly T item;
+
+    public Labelled(T item)
+    {
+        this.item = item;
+    }
+
+    public string Label()
+    {
+        return $"<{item}>";
+    }
+}
+
+public class Report
+{
+    [JsonConverter(JsonStringEnumConverter<Mode>)]
+    public Mode Mode { get; set; } = Mode.Idle;
+}
+
+public class Program
+{
+    static string Kind<T>(T value) where T : Enum
+    {
+        return $"enum {value}";
+    }
+
+    static string Kind<T>(T value) where T : IDisposable
+    {
+        return "disposable";
+    }
+
+    static string Stored<T>(T value) where T : Enum
+    {
+        return "enum";
+    }
+
+    static string Stored<T>(T value) where T : struct
+    {
+        return "struct";
+    }
+
+    static void Names(string title, string[] names)
+    {
+        Console.WriteLine($"names {title}");
+
+        foreach(var name in names)
+        {
+            Console.WriteLine($"  {name}");
+        }
+    }
+
+    static void Values()
+    {
+        foreach(var value in Enum.GetValues<Late>())
+        {
+            Console.WriteLine($"value {value} {value == Late.Second}");
+        }
+
+        foreach(var value in Enum.GetValues<Depth>())
+        {
+            long number = value;
+            Console.WriteLine($"value {value} {number}");
+        }
+    }
+
+    static void Json()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new JsonStringEnumConverter<Late>());
+        var text = JsonSerializer.Serialize<Late>(Late.Third, options);
+        Console.WriteLine($"json {text} {JsonSerializer.Deserialize<Late>(text, options)}");
+
+        var report = new Report();
+        report.Mode = Mode.Paused;
+        Console.WriteLine($"json {JsonSerializer.Serialize<Report>(report)}");
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== EnumTypeArguments Sample ===");
+        Console.WriteLine($"defined {Enum.IsDefined<Mode>(Mode.Active)} {Enum.GetName<Mode>(Mode.Active)}");
+        Console.WriteLine($"inferred {Enum.IsDefined(Door.Shut)} {Enum.GetName(Door.Shut)}");
+        Names("Mode", Enum.GetNames<Mode>());
+        Names("Side", Enum.GetNames<Panel<int>.Side>());
+        Values();
+        Json();
+        Console.WriteLine($"bound {Kind(Mode.Active)} {Kind(Panel<int>.Side.Right)} {Stored(Mode.Active)}");
+        Console.WriteLine($"bound {new Labelled<Door>(Door.Shut).Label()} {new Labelled<DayOfWeek>(DayOfWeek.Friday).Label()}");
+    }
+
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+}

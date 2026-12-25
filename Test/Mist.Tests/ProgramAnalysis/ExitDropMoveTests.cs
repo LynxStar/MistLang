@@ -139,13 +139,15 @@ public sealed class ExitDropMoveTests
     [InlineData("never", true)]
     [InlineData("on one branch", true)]
     [InlineData("always", false)]
+    [InlineData("another value always", true)]
     public void ADeclaredDropEndsAnAutomaticPropertyItDoesNotHandOnAlongEveryPath(string shape, bool ends)
     {
-        var keeper = Keeper("Keeper", f.Shared);
+        var made = new PropertyAccessor { Body = HandBuiltModel.Block(Return(f.New(1, f.Shared))) };
+        var keeper = Keeper("Keeper", f.Shared, shape == "another value always" ? made : null);
         var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), keeper.PropertiesList[0]));
         var body = shape switch
         {
-            "always" => HandBuiltModel.Block(handOn),
+            "always" or "another value always" => HandBuiltModel.Block(handOn),
             "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
             _ => HandBuiltModel.Block(),
         };
@@ -164,14 +166,14 @@ public sealed class ExitDropMoveTests
         Assert.Empty(PurityJudge.Drops(Keeper("Counter", f.Int32), awaitable: false));
     }
 
-    private static ClassType Keeper(string name, ClassType stored)
+    private static ClassType Keeper(string name, ClassType stored, PropertyAccessor? getter = null)
     {
         var keeper = HandBuiltModel.Class(name);
         keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
         keeper.PropertiesList.Add(new Property("Note", stored, default)
         {
             DeclaringType = keeper,
-            Getter = new PropertyAccessor { IsAuto = true },
+            Getter = getter ?? new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         });
         return keeper;

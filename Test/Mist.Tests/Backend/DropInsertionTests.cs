@@ -245,6 +245,51 @@ public sealed class DropInsertionTests
         Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
+    [Theory]
+    [InlineData("relevant", "automatic", false)]
+    [InlineData("relevant", "field", false)]
+    [InlineData("relevant", "arrow to field", false)]
+    [InlineData("relevant", "another value", true)]
+    [InlineData("relevant", "arrow to another value", true)]
+    [InlineData("relevant", "another value or field", true)]
+    [InlineData("affine", "field", false)]
+    [InlineData("affine", "another value", true)]
+    [InlineData("affine", "another value or field", false)]
+    public void HandingOnWhatAGetterReturnsEndsOnlyTheStorageItReads(string stored, string getter, bool owed)
+    {
+        var type = stored == "relevant" ? f.Shared : f.Once;
+        var keeper = HandBuiltModel.Class("Keeper");
+        var hasBody = getter != "automatic" && !getter.StartsWith("arrow", StringComparison.Ordinal);
+        var body = HandBuiltModel.Block();
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = getter == "automatic", Body = hasBody ? body : null },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), note);
+        note.Getter.ExpressionBody = getter switch
+        {
+            "arrow to field" => field,
+            "arrow to another value" => f.New(1, type),
+            _ => null,
+        };
+        body.Statements = getter switch
+        {
+            "field" => [Return(field)],
+            "another value or field" => [f.If(HandBuiltModel.Block(Return(f.New(1, type)))), Return(field)],
+            _ => [Return(f.New(1, type))],
+        };
+        keeper.PropertiesList.Add(note);
+        var drop = new Method("Drop", f.Void, [], default)
+        {
+            DeclaringType = keeper,
+            Body = HandBuiltModel.Block(Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note))),
+        };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+    }
+
     /// <summary>
     /// A hand-off is recognised by the binding it reaches, not by a local that shares its name.
     /// </summary>

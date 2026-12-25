@@ -67,7 +67,8 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
         Assert.Contains($"ǀgetter.Call.Receiver.Field({key})", writer.ToString());
         Assert.Contains("ǀstoreProperty_Slot = MistConstruction.StoreProperty(", body);
         Assert.Contains("MistConstruction.BeforeGetter(\"Slot\", MistConstruction.State.Share(ref ", body);
-        Assert.Contains(key, body);
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref field, ref MistConstruction.State.Field(ref ǀreceiver, " + key, writer.ToString());
+        Assert.Contains(".Drop();", writer.ToString());
     }
 
     [Fact]
@@ -109,7 +110,7 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
             Declare(f.Local("result", value), ReadProperty(Element(items, holder), property))));
 
         Assert.Matches(@"MistConstruction\.Element\(items, 0\) is var (__e\d+) \? \(\1\.Value\.ǀstoreProperty_Slot = "
-            + @"MistConstruction\.StoreProperty\(.+, ref \1\.Constructed, ""Probe\.Holder\.property\.Slot""\)\)", emitted);
+            + @"MistConstruction\.StoreProperty\(.+, ref \1\.Constructed, ""property\.Slot""\)\)", emitted);
         Assert.Matches(@"MistConstruction\.Element\(items, 0\) is var (__e\d+) \? MistConstruction\.GetterResult<Probe\.Counted>"
             + @"\(MistConstruction\.BeforeGetter\(""Slot"", MistConstruction\.State\.Share\(ref \1\.Constructed\)\), \1\.Value\.Slot,", emitted);
     }

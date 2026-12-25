@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -17,6 +18,45 @@ namespace Mist.Tests.Backend;
 public sealed class ReplacementLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARelevantReferenceAutoSetterReleasesOnlyPresentBackingStorage()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref field, value, static (__e\d+) => \{ if \(\1 is not null\) \{ \1\.Drop\(\);", writer.ToString());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUserSetterDoesNotAcquireAnImplicitReleaseFromAnAutoGetter()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(f.Call(f.Risky))) },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Risky()", writer.ToString());
+        Assert.DoesNotContain(".Drop()", writer.ToString());
+    }
 
     [Fact]
     [Trait("Tier", "2")]

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -80,19 +81,24 @@ internal static partial class BodyEmitter
         var slot = RenderLocation(target, diagnostics);
         var value = new CSharpWriter();
         EmitEntering(assignment.Value, target.Type, value, diagnostics);
+        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
+        var take = Operands.Unwrapped(assignment.Value) is ReplaceExpression { IsTake: true };
+        var store = ReplacementStore(slot, value.ToString(), target.Type, flag, take);
+        writer.Append(test is null ? store : ExchangeLowering.Conditional(test, store, TypeNameEmitter.Emit(assignment.Type)));
+    }
+
+    internal static string ReplacementStore(string slot, string value, IMistType type, string? flag = null, bool take = false)
+    {
         var old = TemporaryName();
-        var release = DropInsertion.EndChain(old, target.Type, blocking: true);
-        var slotType = TypeNameEmitter.Closed(target.Type);
+        var release = DropInsertion.EndChain(old, type, blocking: true);
+        var slotType = TypeNameEmitter.Closed(type);
         if(TypeNameEmitter.IsReferenceKind(slotType) && !TaskResult.IsValueTask(slotType))
         {
             // Even a non-optional reference slot can initially hold CLR null before its first store.
             release = $"if ({old} is not null) {{ {release} }}";
         }
 
-        var flag = owner is null ? null : LifetimeLowering.FlagOf(owner);
-        var take = Operands.Unwrapped(assignment.Value) is ReplaceExpression { IsTake: true };
-        var store = ExchangeLowering.Assign(slot, value.ToString(), TypeNameEmitter.Emit(target.Type), old, release, flag, take);
-        writer.Append(test is null ? store : ExchangeLowering.Conditional(test, store, TypeNameEmitter.Emit(assignment.Type)));
+        return ExchangeLowering.Assign(slot, value, TypeNameEmitter.Emit(type), old, release, flag, take);
     }
 
     private static string RenderLocation(Expression location, DiagnosticBag diagnostics)

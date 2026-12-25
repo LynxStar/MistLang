@@ -331,7 +331,7 @@ internal static partial class BodyEmitter
             && TryEmitWithAccessorLocation(receiver,
                 (assignment.Value, RenderConstructionValue(assignment.Value, target.Type, diagnostics)), writer, diagnostics,
                 (location, value) => writer.Append($"({location}.Value.{ConstructionLowering.PropertyStore(property)} = "
-                    + $"{ConstructionLowering.Runtime()}.StoreProperty({value}, ref {location}.Constructed, {ConstructionLowering.PropertyKey(property)}))")))
+                    + $"{ConstructionLowering.Runtime()}.StoreProperty({value}, ref {location}.Constructed, {ConstructionLowering.SetterKey(property)}))")))
         {
             return true;
         }
@@ -387,7 +387,7 @@ internal static partial class BodyEmitter
         EmitConstructionValue(assignment.Value, target.Type, writer, diagnostics);
         if(receiverState is not null)
         {
-            writer.Append($", ref {receiverState}, {ConstructionLowering.PropertyKey(property)})");
+            writer.Append($", ref {receiverState}, {ConstructionLowering.SetterKey(property)})");
         }
 
         writer.Append(")");

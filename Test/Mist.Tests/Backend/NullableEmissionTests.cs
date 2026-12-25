@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -15,21 +14,6 @@ namespace Mist.Tests.Backend;
 
 public sealed class NullableEmissionTests
 {
-    [Fact]
-    [Trait("Tier", "2")]
-    public void EnumFallbackKeepsTheNonoptionalMistStringContract()
-    {
-        var underlying = HandBuiltModel.Struct("Token");
-        underlying.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
-        var enumeration = HandBuiltModel.Enum("Choice", underlying);
-        var writer = new CSharpWriter();
-
-        EnumEmitter.Emit(enumeration, writer, new DiagnosticBag());
-
-        Assert.Contains("public override string ToString()", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("return Value.ToString()!;", writer.ToString(), StringComparison.Ordinal);
-    }
-
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(false)]

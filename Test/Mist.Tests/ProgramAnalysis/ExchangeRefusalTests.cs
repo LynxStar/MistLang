@@ -168,16 +168,31 @@ public sealed class ExchangeRefusalTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATakeFromFlagsWithoutAZeroMemberUsesTheEmptySet(bool packed)
+    {
+        var type = Enum(defaultVariant: false);
+        type.IsFlags = true;
+        type.Packing = packed ? new PackedRegion(HandBuiltModel.Node(), true, null, null) : null;
+        var declaration = new LocalDeclarationStatement(new LocalVariable("t", type), Taken(HandBuiltRefinements.Local(type, "source")));
+
+        Assert.Empty(h.Built.Analyze(new DefaultabilityAnalyzer(), HandBuiltModel.Block(declaration)));
+    }
+
+    [Theory]
     [InlineData("enum-with-no-default-variant")]
     [InlineData("union-without-void")]
-    [InlineData("tuple")]
+    [InlineData("tuple-holding-an-enum-with-no-default-variant")]
+    [InlineData("tuple-holding-a-refinement-without-its-zero")]
     public void ATakeFromATypeTheEmitterCannotDefaultIsRefused(string shape)
     {
         var type = shape switch
         {
             "enum-with-no-default-variant" => Enum(defaultVariant: false),
             "union-without-void" => h.Built.Interner.GetOrCreateUnionType([h.Int, h.String]),
-            _ => h.Built.Interner.GetOrCreateTupleType([h.Int, h.Int]),
+            "tuple-holding-an-enum-with-no-default-variant" => h.Built.Interner.GetOrCreateTupleType([h.Int, Enum(defaultVariant: false)]),
+            _ => h.Built.Interner.GetOrCreateTupleType([h.Refine(h.Int, ComparisonKind.GreaterThan, 0L), h.Int]),
         };
         var declaration = new LocalDeclarationStatement(new LocalVariable("t", type), Taken(HandBuiltRefinements.Local(type, "source")));
 

@@ -198,6 +198,22 @@ internal sealed class Monomorph
         return index >= 0 && index < expansion.Count ? expansion[index] : null;
     }
 
+    public PackElementType? Declared(TypeParameter element)
+    {
+        for(var i = 0; i < expansions.Count; i++)
+        {
+            for(var index = 0; index < expansions[i].Count; index++)
+            {
+                if(ReferenceEquals(expansions[i][index], element))
+                {
+                    return Packs[i].ElementAt(index);
+                }
+            }
+        }
+
+        return parent?.Declared(element);
+    }
+
     private int ElementCount()
     {
         return expansions.Sum(expansion => expansion.Count) + (parent?.ElementCount() ?? 0);

@@ -72,9 +72,7 @@ internal static partial class PostfixBinder
                 return converted;
             }
 
-            ProjectedWithholding.Report(context.Diagnostics,
-                ambiguous ? ProgramModelDiagnostics.MethodGroupAmbiguous : ProgramModelDiagnostics.MethodGroupNotConverted,
-                group.Node, ProjectedWithholding.Frames(group, ctx.Scope, context.ProgramModel.TypeInterner), new NameValue(group.MemberName));
+            MethodGroupConversion.Report(group, ctx.TargetType, ambiguous, context, ctx.Scope);
 
             return new ErrorExpression(group.Node);
         }
@@ -448,7 +446,7 @@ internal static partial class PostfixBinder
 
         var substitution = TypeSubstitution.ForMember(constructed, found, interner, projected);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
-        var resolved = substitution.Apply(MemberTypeOf(found), interner);
+        var resolved = substitution.Apply(MemberTypeOf(found, constructed), interner);
 
         var lifted = OptionalLifting.Lift(
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
@@ -569,7 +567,7 @@ internal static partial class PostfixBinder
             (reached.Count == 0
                 ? TypeSubstitution.ForMember(reaching, found, interner, receiver.Type)
                 : TypeSubstitution.ForPath(reaching, path, interner).WithAssociatedTypes(receiver.Type, interner))
-                .Apply(MemberTypeOf(found), interner),
+                .Apply(MemberTypeOf(found, constructed), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
@@ -679,13 +677,14 @@ internal static partial class PostfixBinder
     /// No method-group arm: a group has no single type to contribute and is intercepted before this
     /// is reached.
     /// </summary>
-    private static IMistType MemberTypeOf(LookupResult found)
+    private static IMistType MemberTypeOf(LookupResult found, ConstructedType? constructed)
     {
         return found switch
         {
             FieldResult field => field.Field.Type,
             PropertyResult property => property.Property.Type,
-            EnumMemberResult member => member.DeclaringType,
+            EnumMemberResult member => constructed is { Definition: EnumType } && ReferenceEquals(constructed.Definition, member.DeclaringType)
+                ? constructed : member.DeclaringType,
             TypeResult type => type.Type,
             _ => ErrorType.Instance,
         };

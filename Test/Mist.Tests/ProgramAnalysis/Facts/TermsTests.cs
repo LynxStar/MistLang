@@ -12,6 +12,46 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class TermsTests
 {
+    [Fact]
+    public void AFullWidthUnsignedComplementIsAnExactTerm()
+    {
+        var h = new HandBuiltRefinements();
+        var type = h.Built.Type("UInt64");
+        var expression = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.BitwiseNot, h.Literal(0UL, type), type);
+
+        Assert.Equal(new Term(new BigInteger(ulong.MaxValue)), Terms.Read(expression, Bindings.Empty));
+    }
+
+    [Theory]
+    [InlineData(nameof(BinaryOperatorKind.BitwiseAnd), ulong.MaxValue, ulong.MaxValue)]
+    [InlineData(nameof(BinaryOperatorKind.BitwiseOr), 0UL, ulong.MaxValue)]
+    [InlineData(nameof(BinaryOperatorKind.ExclusiveOr), 1UL, ulong.MaxValue - 1)]
+    [InlineData(nameof(BinaryOperatorKind.LeftShift), 1UL, ulong.MaxValue - 1)]
+    [InlineData(nameof(BinaryOperatorKind.RightShift), 0UL, ulong.MaxValue)]
+    [InlineData(nameof(BinaryOperatorKind.RightShift), 63UL, 1UL)]
+    public void NestedUnsignedComplementsKeepFullWidthConstantTerms(string kind, ulong right, ulong expected)
+    {
+        var h = new HandBuiltRefinements();
+        var type = h.Built.Type("UInt64");
+        var complement = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.BitwiseNot, h.Literal(0UL, type), type);
+        var expression = h.Binary(complement, Enum.Parse<BinaryOperatorKind>(kind), h.Literal(right, type), type);
+
+        Assert.Equal(new Term(new BigInteger(expected)), Terms.Read(expression, Bindings.Empty));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(64)]
+    public void InvalidShiftsOfUnsignedComplementsHaveNoConstantTerm(int count)
+    {
+        var h = new HandBuiltRefinements();
+        var type = h.Built.Type("UInt64");
+        var complement = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.BitwiseNot, h.Literal(0UL, type), type);
+        var expression = h.Binary(complement, BinaryOperatorKind.RightShift, h.Literal(count), type);
+
+        Assert.Null(Terms.Read(expression, Bindings.Empty));
+    }
+
     [Theory]
     [InlineData("literal")]
     [InlineData("largeUnsigned")]

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -42,7 +43,7 @@ internal static class OperatorChains
             return entered is null ? [] : [entered];
         }
 
-        return entered is null && !EntersInterface(to) && !LeavesClrEnum(steps) ? [.. steps.SkipLast(1)] : steps;
+        return entered is null && EnumClosings.CopySource(from) is null && !EntersInterface(to) && !LeavesClrEnum(steps) ? [.. steps.SkipLast(1)] : steps;
     }
 
     public static bool EntersInterface(IMistType? to)
@@ -95,12 +96,37 @@ internal static class OperatorChains
 
     public static string Unwound(IMistType from, IMistType? to, string operand)
     {
-        return Steps(from, to).Aggregate(operand, (value, step) => $"({TypeNameEmitter.Emit(step)})({value})");
+        foreach(var step in Steps(from, to))
+        {
+            operand = EnumClosings.CopySource(from) is { } source && TypeIdentity.Same(source, step)
+                ? Copy(from, step, operand) : $"({TypeNameEmitter.Emit(step)})({operand})";
+            from = step;
+        }
+
+        return operand;
+    }
+
+    public static (string Opening, string Closing)? Copying(IMistType from, IMistType to)
+    {
+        return EnumClosings.CopySource(from) is { } source && TypeIdentity.Same(source, to) && !Native(from, to)
+            ? ($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.BitCast<{TypeNameEmitter.Emit(from)}, {TypeNameEmitter.Emit(to)}>(", ")") : null;
+    }
+
+    public static string Copy(IMistType from, IMistType to, string value)
+    {
+        return Native(from, to) ? $"(({TypeNameEmitter.Emit(to)})({value}))"
+            : $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.BitCast<{TypeNameEmitter.Emit(from)}, {TypeNameEmitter.Emit(to)}>({value})";
+    }
+
+    private static bool Native(IMistType from, IMistType to)
+    {
+        return EnumClosings.Declared(PackedStorage.Unwrap(from)) is { } source && NativeEnum.Holds(source)
+            && EnumClosings.Declared(PackedStorage.Unwrap(to)) is { } target && NativeEnum.Holds(target);
     }
 
     private static IMistType? Next(IMistType type)
     {
-        return EnumClosings.Declared(type) is null ? ConversionRelation.CloneSourceOf(type) : EnumClosings.Underlying(type);
+        return EnumClosings.Declared(type) is null ? ConversionRelation.CloneSourceOf(type) : EnumClosings.CopySource(type) ?? EnumClosings.Underlying(type);
     }
 
     private static bool LeavesClrEnum(List<IMistType> steps)

@@ -78,7 +78,7 @@ Key characteristics:
 1. THE Grammar SHALL define a `CastExpression` rule that consists of a left parenthesis, a type reference, a right parenthesis, followed by a `Unary` expression.
 2. THE Grammar SHALL include `CastExpression` as a variant in the `Unary` rule, at the same precedence level as `LogicalNot` and `Negate`.
 3. WHEN a cast expression is parsed, THE Parser SHALL produce an AST node that captures the target type reference and the operand expression.
-4. THE Parser SHALL disambiguate between a `CastExpression` and a `ParenthesizedExpression` by recognizing that a cast expression has a type reference inside the parentheses followed by a unary expression, while a parenthesized expression has a general expression inside the parentheses.
+4. WHEN a `CastExpression` could also be a parenthesized value followed by `^` or `-`, THE binder SHALL keep the cast if the target resolves as a type, even if it also names a value, and otherwise bind the parenthesized expression and the binary operator at its usual precedence.
 
 ### Requirement 4: Pretty-Printer Support for Cast Operators
 

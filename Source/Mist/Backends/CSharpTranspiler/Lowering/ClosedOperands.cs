@@ -21,6 +21,11 @@ internal static class ClosedOperands
 
     public static string? CastAt(IMistType written, IMistType slot)
     {
+        if(EnumClosings.IsStoredInPlace(BodyEmitter.Unaliased(written)) && IsRoot(slot) && !UnknownUnions.Widens(written, slot))
+        {
+            return TypeNameEmitter.EmitUnannotated(slot);
+        }
+
         return Is(written) && TypeParameterReach.Collect(slot).Count == 0 && !UnknownUnions.Widens(written, slot)
             && (IsRoot(slot) || ConversionRelation.Inherits(Present(written), BodyEmitter.Unaliased(slot))
                 || (Closed(written) is ITupleType held && BodyEmitter.Unaliased(slot) is ITupleType asked && !ConversionRelation.IsIdentity(held, asked)))

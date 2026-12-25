@@ -72,6 +72,7 @@ internal sealed class OverloadNames : IDisposable
         using var unannotated = TypeNameEmitter.Oblivious();
         var names = new Dictionary<Method, string>(ReferenceEqualityComparer.Instance);
         var markers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
+        var equalityCollisions = new HashSet<Method>(ReferenceEqualityComparer.Instance);
 
         foreach(var family in families)
         {
@@ -93,6 +94,12 @@ internal sealed class OverloadNames : IDisposable
 
         foreach(var type in types ?? [])
         {
+            foreach(var method in type is StructType structure ? PackedEmitter.EqualityCollisions(structure) : [])
+            {
+                _ = names.TryAdd(method, Named(method));
+                _ = equalityCollisions.Add(method);
+            }
+
             foreach(var (member, marker) in Discriminated(type, [.. Closings(type, copies)]))
             {
                 markers[member] = marker;
@@ -105,6 +112,7 @@ internal sealed class OverloadNames : IDisposable
         }
 
         var renamed = new HashSet<Method>(widened ?? [], ReferenceEqualityComparer.Instance);
+        renamed.UnionWith(equalityCollisions);
 
         foreach(var method in renamed)
         {

@@ -154,7 +154,7 @@ internal static partial class BodyEmitter
             if(HeldTarget(field, receiver) is { } target)
             {
                 return new StaticLocationCapture(Holder(target, receiver, diagnostics), "null",
-                    storage => $"{storage}.{IdentifierSpelling.Of(field.Name)}");
+                    storage => $"{storage}.{StoredField.Name(field)}");
             }
 
             var address = RenderBoundLocation(root, readOnly: true, diagnostics);

@@ -43,6 +43,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public bool ClrDeclaresUnmanaged { get; internal set; }
 
+    public bool ClrDeclaresClass { get; internal set; }
+
     public bool ClrDeclaresOut { get; init; }
 
     public bool ClrDeclaresIn { get; init; }

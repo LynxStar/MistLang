@@ -27,7 +27,12 @@ internal static partial class TypeEmitter
     {
         if(type is TupleNewtype tupleNewtype)
         {
-            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer, diagnostics);
+            if(tupleNewtype.DeclaringType is null)
+            {
+                AccessorHolder.WritePending(home: null, writer);
+            }
+
             return;
         }
 
@@ -70,6 +75,8 @@ internal static partial class TypeEmitter
             flattened = new StructFlattener(diagnostics).Flatten(structType);
         }
 
+        using var packed = PackedEmitter.Enter(type, flattened);
+
         // Mist has no object base and no `override`, so a type declaring == has no Equals or
         // GetHashCode it could keep in step, and C#'s demand for them is the target's rather than the
         // program's. Suppressed instead of synthesized.
@@ -94,7 +101,7 @@ internal static partial class TypeEmitter
             writer.WriteLine(mark);
         }
 
-        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
+        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, targets: EnumAttributes.Targets(type));
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
 
@@ -117,6 +124,12 @@ internal static partial class TypeEmitter
             var bodyStart = writer.Length;
             var concrete = type as ConcreteType;
             var anyEmitted = false;
+            PackedEmitter.EmitStorage(typeName, writer);
+            if(type is StructType && !PackedStorage.IsPacked(type))
+            {
+                PackedCodecEmitter.EmitOwn((IMistType?)instance ?? type, writer);
+            }
+
             var inStruct = type is StructType;
             var readonlyMembers = ReadonlyEmission.For(type);
             var inheritedSlots = InheritedSlots.Of(type, diagnostics);
@@ -236,7 +249,7 @@ internal static partial class TypeEmitter
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
-                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(StaticDefaults.Initializer(property)));
                 SeparateMember(writer, ref anyEmitted);
                 if(ClosingProperties.IsKeyed(property))
                 {

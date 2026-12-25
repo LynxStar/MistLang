@@ -105,7 +105,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0011"),
         Title: "Unsupported enum pattern combinator",
         Template: "The enum variant '{variant}' cannot be combined with 'and', 'or' or 'not' yet, because matching one is an equality comparison rather than a C# pattern.",
-        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a record class whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
+        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a struct whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -309,6 +309,16 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name), new Slot("pack", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic StorageTooLarge = new(
+        DiagnosticNumber.Mint("MIST0733"),
+        Title: "Value too large for .NET",
+        Template: "'{type}' takes {bytes} bytes, and .NET allows at most {limit} for {use}. The limit is the C# backend's, not the language's.",
+        Description: "Mist sets no limit on how large a value is, but .NET refuses to load an array whose elements take more than 65,535 bytes, or a class whose fields take more than about 128 MB. A packed enum counts as an array element, because the C# backend keeps the values its names stand for in an array. Make the type smaller, or hold each large value in a class and store that instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("bytes", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity), new Slot("use", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic UnsharedDrop = new(
         DiagnosticNumber.Mint("MIST0572"),

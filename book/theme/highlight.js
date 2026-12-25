@@ -1332,7 +1332,7 @@ begin:n.concat(c,"(\\s*\\.\\s*",c,")*",n.lookahead(/\s*=\s*[^#\s]/)),
 className:"attr",starts:{end:/$/,contains:[s,l,t,i,r,a]}}]}}})()
 ;hljs.registerLanguage("ini",e)})();// Mist language definition for highlight.js 11.x
 hljs.registerLanguage("mist", function(hljs) {
-  var MODIFIERS = 'public private protected internal sealed static readonly pure local mutable owned frozen borrowed borrow ref implicit explicit intrinsic async linear affine relevant stampable';
+  var MODIFIERS = 'public private protected internal sealed static readonly pure local mutable owned frozen borrowed borrow ref implicit explicit intrinsic async linear affine relevant stampable packed';
   var RESERVED_TYPES = 'int uint long ulong short ushort byte sbyte float double decimal bool char string regex void unknown var func';
   var KEYWORDS = 'namespace using class struct abstract enum extension type where ' +
     'if else while for foreach in return new break is and or not ' +
@@ -1432,7 +1432,7 @@ hljs.registerLanguage("mist", function(hljs) {
       // Operators (yellow)
       {
         className: 'operator',
-        match: /=>|&&|\|\||[!=<>]=?|[+\-*/%&|^~]/
+        match: /=>|&&|\|\||<<=?|>>=?|[&|^]=|[!=<>]=?|[+\-*/%&|^~]/
       },
 
       // Type/class declarations — PascalCase after class/struct/abstract/enum/namespace/type (aqua)

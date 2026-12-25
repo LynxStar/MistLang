@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -31,7 +30,7 @@ internal static partial class BodyEmitter
             return ReferenceEquals(discardedChange, compound) ? native : $"({native}, {Render(change.On, diagnostics)}).Item2";
         }
 
-        if(StorageLocations.NotALocation(compound.Target) is not null)
+        if(NotALocation(compound.Target) is not null)
         {
             return FlagChangeThroughAccessors(compound, change, diagnostics);
         }
@@ -112,7 +111,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        if(StorageLocations.NotALocation(target) is null)
+        if(NotALocation(target) is null)
         {
             return IsConstantOrLocal(flags) && !MayWriteConstructedContents(target);
         }

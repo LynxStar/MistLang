@@ -11,16 +11,16 @@ public class Program
     public static void Main(string[] args)
     {
         FileAttributes both =
-            [FileAttributes.ReadOnly, FileAttributes.Hidden];
-        FileAttributes more = [both, FileAttributes.System];
-        FileAttributes none = [];
+            FileAttributes.ReadOnly | FileAttributes.Hidden;
+        FileAttributes more = both | FileAttributes.System;
+        FileAttributes none = default;
 
         Console.WriteLine($"{both}");
         Console.WriteLine($"{more}");
-        Console.WriteLine($"{none == []}");
-        Console.WriteLine(Describe([FileAccess.Read, FileAccess.Write]));
+        Console.WriteLine($"{none == default(FileAttributes)}");
+        Console.WriteLine(Describe(FileAccess.Read | FileAccess.Write));
 
-        var typed = (FileAccess)[FileAccess.Read];
+        var typed = FileAccess.Read;
         var array = [FileAccess.Read, FileAccess.Write];
         Console.WriteLine($"{typed}, {array.Length} elements");
     }

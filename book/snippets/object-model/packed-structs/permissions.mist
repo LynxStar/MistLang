@@ -1,0 +1,41 @@
+using Standard;
+
+namespace PackedPermissions;
+
+public packed enum Permission : ushort
+{
+    default None,
+    Read,
+    Write,
+    Execute,
+    Delete,
+    All = Read | Write | Execute | Delete,
+    AllExceptDelete = All & ~Delete,
+}
+
+public packed struct State
+{
+    public bool Ready;
+    public Permission Access;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        State state = new() { Ready = true, Access = Permission.Read | Permission.Write };
+        Console.WriteLine($"read: {state.Access is Permission.Read}, exact: {state.Access is == Permission.Read}");
+        Console.WriteLine($"named set: {Permission.All is Permission.AllExceptDelete}");
+        state.Access |= Permission.Execute;
+        ushort stored = state.Access;
+        Permission? loaded = (Permission)stored;
+        Console.WriteLine($"number: {stored}, loaded: {loaded ?? Permission.None}, neighbour: {state.Ready}");
+        foreach(var flag in state.Access)
+        {
+            state.Access &= ~flag;
+            Console.WriteLine($"visited: {flag}");
+        }
+
+        Console.WriteLine($"after: {state.Access}");
+    }
+}

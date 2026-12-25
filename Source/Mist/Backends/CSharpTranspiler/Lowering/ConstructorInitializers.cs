@@ -15,12 +15,12 @@ internal static class ConstructorInitializers
 {
     // Each application completes its assignment before the next value is evaluated, with values passed
     // as arguments so a ref local or parameter needs no closure capture.
-    public static string Apply(NewExpression allocation, Func<Expression, string> render, Func<ObjectInitializerAssignment, string> entering)
+    public static string Apply(NewExpression allocation, Func<Expression, string> render, Func<ObjectInitializerAssignment, string> entering, string? seed = null)
     {
         var constructed = new NewExpression(allocation.Node, allocation.Type, allocation.Arguments,
             allocation.Constructor, [], allocation.ParameterTypes)
         { ContextTypes = allocation.ContextTypes, EmptySpreads = allocation.EmptySpreads, IsLeftToCSharp = allocation.IsLeftToCSharp };
-        var result = render(constructed);
+        var result = seed ?? render(constructed);
         var product = TypeNameEmitter.Emit(allocation.Type);
 
         for(var index = 0; index < allocation.Initializer.Count; index++)

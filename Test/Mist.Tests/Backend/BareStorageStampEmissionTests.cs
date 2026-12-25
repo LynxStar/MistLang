@@ -47,6 +47,28 @@ public sealed class BareStorageStampEmissionTests
         Assert.Equal("stackalloc Zero[2]", Emit(Stackalloc(Zero())));
     }
 
+    [Fact]
+    public void StorageOfAStructWithAConstructor_StartsEachFieldAtTheDefaultItsTypeDeclares()
+    {
+        var eight = shapes.Type("Eight", isStruct: true);
+        _ = Slot(eight, "Y", Intrinsic(), HandBuiltModel.Literal(Intrinsic(), 8L));
+        var made = Made(eight);
+        var value = $"Made.__FromParts(Eight.__CreateDefault(), default({StructAncestorFactory.MarkerType}))";
+
+        Assert.Equal($"MistStamp.Array(new Made[2], {value})", Emit(Creation(made)));
+        Assert.Equal($"MistStamp.Span(stackalloc Made[2], {value})", Emit(Stackalloc(made)));
+        Assert.Equal(value, StructStamp.ForStaticStorage(made, new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void StorageOfAStructWithAConstructor_LeavesItsFieldInitializersToTheConstructor()
+    {
+        var made = Made(shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+
+        Assert.Equal("new Made[2]", Emit(Creation(made)));
+        Assert.Null(StructStamp.ForStaticStorage(made, new DiagnosticBag()));
+    }
+
     [Theory]
     [InlineData("UInt32")]
     [InlineData("Int64")]
@@ -90,6 +112,17 @@ public sealed class BareStorageStampEmissionTests
         Assert.Equal(
             "MistStamp.Array(new Probe.Box<Seven>[2], Probe.Box<Seven>.__CreateDefault(() => Seven.__CreateDefault()))",
             Emit(Creation(box)));
+    }
+
+    [Fact]
+    public void GenericStructClosedOverARange_KeepsTheDefaultsOfItsOtherFields()
+    {
+        var pair = shapes.Box(isStruct: true, name: "Pair");
+        _ = Slot(pair, "Declared", Seven());
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Pair<Count>[2], Probe.Pair<Count>.__CreateDefault(() => default(Count)))",
+            Emit(Creation(Construct(pair, HandBuiltModel.Refined(shapes.Type("Count", isStruct: true, isIntrinsic: true), "Level")))));
     }
 
     [Fact]
@@ -559,6 +592,14 @@ public sealed class BareStorageStampEmissionTests
         var seven = shapes.Type("Seven", isStruct: true);
         _ = Slot(seven, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
         return seven;
+    }
+
+    private ConcreteType Made(IMistType held, Expression? initializer = null)
+    {
+        var made = shapes.Type("Made", isStruct: true);
+        _ = Slot(made, "X", held, initializer);
+        _ = Constructor(made);
+        return made;
     }
 
     private ConcreteType Zero()

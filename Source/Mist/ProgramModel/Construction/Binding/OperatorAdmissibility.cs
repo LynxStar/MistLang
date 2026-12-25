@@ -29,7 +29,33 @@ internal static class OperatorAdmissibility
         BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown,
         IReadOnlyList<Int128?>? constants = null, TypeInterner? interner = null)
     {
+        if(BitwiseOperators.IsBinary(op))
+        {
+            var first = Underlying(left);
+            var second = Underlying(right);
+            if(!BitwiseOperators.IsShift(op) && EnumClosings.Declared(first) is { IsFlags: true })
+            {
+                return OperatorChoice.Typed(TypeIdentity.Same(first, second) ? first : null);
+            }
+
+            if(BitwiseOperators.Width(first) == 0 || BitwiseOperators.Width(second) == 0)
+            {
+                return OperatorChoice.None;
+            }
+
+            var preservesLeft = BitwiseOperators.IsShift(op)
+                || (first.FullyQualifiedName == second.FullyQualifiedName && !Is(first, WellKnownTypes.Char));
+            return OperatorChoice.Typed(preservesLeft ? first : Binary(BinaryOperatorKind.Add, first, second, wellKnown, constants, interner).Type);
+        }
+
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
+        if((EnumClosings.Declared(Underlying(left))?.Packing is not null || EnumClosings.Declared(Underlying(right))?.Packing is not null)
+            && !(equality && TypeIdentity.Same(Underlying(left), Underlying(right)))
+            && !(op is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate && (Is(Underlying(left), WellKnownTypes.String) || Is(Underlying(right), WellKnownTypes.String))))
+        {
+            return OperatorChoice.None;
+        }
+
         if(IsIndeterminate(left, allowTypeParameter: false) || IsIndeterminate(right, allowTypeParameter: false))
         {
             return OperatorChoice.Typed(left);
@@ -47,6 +73,12 @@ internal static class OperatorAdmissibility
             && (selected is not null || tied.Count > 0)
             && !(open && tied.Append(selected).Any(candidate => candidate is { Declaration.Modifiers.IsIntrinsic: true })))
         {
+            if(equality && selected is not null && (PackedStorage.IsPacked(left) || PackedStorage.IsPacked(right))
+                && (!TypeIdentity.Same(left, selected.ParameterTypes[0]) || !TypeIdentity.Same(right, selected.ParameterTypes[1])))
+            {
+                return OperatorChoice.Typed(PackedStorage.Compares(left, right) ? wellKnown(WellKnownTypes.Boolean) : null);
+            }
+
             return new OperatorChoice(selected?.ReturnType, selected, tied);
         }
 
@@ -63,6 +95,12 @@ internal static class OperatorAdmissibility
     {
         var leftBase = Underlying(left);
         var rightBase = Underlying(right);
+        if((EnumClosings.Declared(leftBase)?.Packing is not null || EnumClosings.Declared(rightBase)?.Packing is not null)
+            && op is not (BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual or BinaryOperatorKind.Concatenate)
+            && !Is(leftBase, WellKnownTypes.String) && !Is(rightBase, WellKnownTypes.String))
+        {
+            return null;
+        }
 
         return op switch
         {
@@ -74,6 +112,7 @@ internal static class OperatorAdmissibility
                 => Promoted(leftBase, rightBase) is not null
                     || (Is(leftBase, WellKnownTypes.Boolean) && Is(rightBase, WellKnownTypes.Boolean))
                     || (Is(leftBase, WellKnownTypes.String) && Is(rightBase, WellKnownTypes.String))
+                    || PackedStorage.Compares(leftBase, rightBase)
                     || SameEnum(left, right)
                     || SameForeignOrAnonymous(left, right)
                     ? wellKnown(WellKnownTypes.Boolean)
@@ -103,6 +142,10 @@ internal static class OperatorAdmissibility
     public static OperatorChoice Unary(UnaryOperatorKind op, IMistType operand, TypeInterner? interner = null)
     {
         var underlying = Underlying(operand);
+        if(op == UnaryOperatorKind.BitwiseNot)
+        {
+            return OperatorChoice.Typed(BitwiseOperators.Width(underlying) > 0 || EnumClosings.Declared(underlying) is { IsFlags: true } ? underlying : null);
+        }
 
         if(underlying is ErrorType or UnknownType or UnionType)
         {

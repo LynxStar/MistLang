@@ -36,7 +36,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ConstraintNotSatisfied, closing.Node, [],
                     DiagnosticSnapshot.Type(closing.Argument), new OptionalValue(SlotKind.Type, null),
-                    new OptionalValue(SlotKind.Name, new NameValue($"Type[{closing.Parameter.PackLength}]")), new NameValue(closing.Parameter.Name));
+                    new OptionalValue(SlotKind.Name, new NameValue($"Type[{closing.Parameter.PackLength}]")), new NameValue(closing.Parameter.Name), Because(null));
             }
 
             if(closing.Parameter.HasInvalidConstraints || closing.Argument is TypeParameter { HasInvalidConstraints: true })
@@ -64,6 +64,15 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                         ? AppliedSlotConstraints.Closed(constraint, argument, filling.Closing, closing.Closing, filling.Conformer, context.Model.TypeInterner, fillsSlot: false) : constraint);
                 }
             }
+        }
+
+        foreach(var closing in ClrClassBounds.Refused(closures.Closings, closures.OpenClosings).Where(closing => context.IsInSource(closing.Node)))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.ConstraintNotSatisfied, closing.Node, [],
+                DiagnosticSnapshot.Type(closing.Argument), new OptionalValue(SlotKind.Type, null),
+                new OptionalValue(SlotKind.Name, new NameValue("class")), new NameValue(closing.Parameter.Name),
+                Because("it is an enum, which is stored in place, and .NET asks for a reference type"));
         }
 
         foreach(var node in context.Nodes)
@@ -318,8 +327,25 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 DiagnosticSnapshot.Type(argument),
                 new OptionalValue(SlotKind.Type, constraint is TypeConstraint typed ? DiagnosticSnapshot.Type(typed.ConstraintType) : null),
                 new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
-                new NameValue(closing.Parameter.Name));
+                new NameValue(closing.Parameter.Name),
+                Because(WhyNot(argument, constraint)));
         }
+    }
+
+    internal static string? WhyNot(IMistType argument, TypeParameterConstraint constraint)
+    {
+        return constraint switch
+        {
+            { Kind: TypeParameterConstraintKind.Stampable } => Stampability.WhyNotStampable(argument),
+            TypeConstraint bound when IsMistEnumBase(WithoutRefinement(argument), bound.ConstraintType)
+                => EnumClosings.Declared(WithoutRefinement(argument))!.WhyNotAmbient?.Invoke(),
+            _ => null,
+        };
+    }
+
+    private static OptionalValue Because(string? reason)
+    {
+        return new OptionalValue(SlotKind.Name, reason is null ? null : new NameValue($" because {reason}"));
     }
 
     private static void ReportNoValue(AnalysisContext context, SyntaxNode node, IMistType argument, TypeParameter slot)
@@ -402,12 +428,19 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// <see cref="EnumType"/> holds no base type, so the one every CLR enum has is answered here. A Mist enum is
-    /// emitted as a class and has no such base.
+    /// <see cref="EnumType"/> holds no base type, so the one every CLR enum has is answered here. A Mist enum has it
+    /// where <see cref="EnumType.WhyNotAmbient"/> gives no reason against it.
     /// </summary>
     private static bool IsClrEnumBase(IMistType argument, IMistType constraint)
     {
-        return argument is EnumType { Assembly.Kind: MistAssemblyKind.Ambient } && constraint.FullyQualifiedName == "System.Enum";
+        return IsMistEnumBase(argument, constraint)
+            ? EnumClosings.Declared(argument) is { WhyNotAmbient: { } judge } && judge() is null
+            : argument is EnumType { Assembly.Kind: MistAssemblyKind.Ambient } && constraint.FullyQualifiedName == "System.Enum";
+    }
+
+    internal static bool IsMistEnumBase(IMistType argument, IMistType constraint)
+    {
+        return EnumClosings.Declared(argument) is { Assembly.HasMistSource: true } && constraint.FullyQualifiedName == "System.Enum";
     }
 
     /// <summary>
@@ -467,8 +500,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         {
             TypeParameterConstraintKind.Class => ReferenceShape(argument) is TypeParameter parameter
                 ? ConstraintEntailment.GuaranteesKeyword(parameter, kind)
-                : !IsValueShape(argument),
-            TypeParameterConstraintKind.Struct => IsValueShape(argument) && !OptionalUnion.IsOptional(WithoutRefinement(argument)),
+                : EnumClosings.IsStoredInPlace(argument) || !IsValueShape(argument),
+            TypeParameterConstraintKind.Struct => (IsValueShape(argument) || EnumClosings.IsStoredInPlace(argument)) && !OptionalUnion.IsOptional(WithoutRefinement(argument)),
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
                 : Stampability.IsStampable(argument),
@@ -478,7 +511,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(argument)),
-            TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
+            TypeParameterConstraintKind.Default => StorageDefaults.HasDefault(argument),
             _ => true,
         };
     }

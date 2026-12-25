@@ -7,7 +7,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class TupleArgumentConversion
 {
-    internal readonly record struct Trials(ILambdaTrials? Lambdas, IContextualExpressionTrials? Contextual, Func<IMistType, IMistType>? ConstructTask);
+    internal readonly record struct Trials(ILambdaTrials? Lambdas, IContextualExpressionTrials? Contextual, Func<IMistType, IMistType>? ConstructTask)
+    {
+        internal Action<EnumBoundRefusal>? AdmitRefusal { get; init; }
+    }
 
     public static bool IsDeferred(Expression expression)
     {
@@ -49,7 +52,7 @@ internal static class TupleArgumentConversion
                 || (lambdas is not null && NeedsLambdaTarget(lambda, slot, interner))
                 => lambdas?.Fits(lambda, slot) ?? (ContextualLambdaTarget.Of(slot, interner) is not null),
             UnboundContextualExpression value => contextual?.Fits(value, slot) ?? true,
-            MethodGroupExpression group => MethodGroupConversion.Accepts(group, slot, interner, constructTask),
+            MethodGroupExpression group => MethodGroupConversion.Accepts(group, slot, interner, constructTask, trials.AdmitRefusal),
             TupleLiteralExpression nested when fitsValue is not null
                 => fitsValue?.Invoke(nested, slot) == true || Target(nested, slot, interner, trials, fitsValue) is not null,
             TupleLiteralExpression nested when Accepts(nested, slot, interner, trials, targetIsFailed) => true,

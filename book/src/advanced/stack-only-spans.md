@@ -44,9 +44,14 @@ Only **stampable** types are valid as `stackalloc` element types. A type is stam
 | Structs whose instance storage is recursively stampable | ✅ |
 | Closed generics with stampable substituted storage | ✅ |
 | Type parameters constrained by `where T : stampable` | ✅ |
+| Enums with a `default` member | ✅ |
+| Refinements whose values include the default, such as `int >= 0` | ✅ |
+| Newtypes of a stampable type | ✅ |
 | Reference types (classes, abstract types) | ❌ |
 | Non-stampable structs (structs with reference-type fields) | ❌ |
 | Ref structs | ❌ |
+| Enums with no `default` member, and .NET enums | ❌ |
+| Refinements that leave the default out, such as `int >= 1` | ❌ |
 | Unconstrained type parameters | ❌ |
 
 The compiler uses the same [stampability proof](../type-system/stampability.md) for bare arrays and stack allocation. The optional declaration modifier is not required; concrete and closed generic element types can qualify by inference. A `struct` constraint alone cannot prove the absence of reference-bearing fields.

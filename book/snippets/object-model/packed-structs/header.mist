@@ -1,0 +1,31 @@
+using Standard;
+using System.Runtime.CompilerServices;
+
+namespace PackedHeader;
+
+public type Version = int >= 0 and < 16;
+public enum Kind { default Data, Ack, Nack, Ping, Pong }
+
+public packed(2) struct Header
+{
+    public Version Version;
+    _ : 1;
+    public Kind Kind;
+    public byte Length;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Header header = new() { Version = 3, Kind = Kind.Ping, Length = 42 };
+        ushort word = (ushort)header;
+        Console.WriteLine($"{Unsafe.SizeOf<Header>()} bytes: {word}");
+        Header? read = (Header)word;
+        if(read is Header h)
+        {
+            h.Length = 200;
+            Console.WriteLine((ushort)h);
+        }
+    }
+}

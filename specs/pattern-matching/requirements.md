@@ -63,6 +63,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
    f. **Property pattern**: an optional type reference followed by `{` property subpattern list `}` optionally followed by an identifier for binding.
    g. **List pattern**: `[` comma-separated element patterns `]` where each element is either a Pattern or a Slice_Pattern (`..` optionally followed by an identifier).
    h. **Parenthesized pattern**: `(` Pattern `)` for explicit grouping.
+   i. **Exact constant pattern**: `==` followed by a constant expression, in `is` and switch arms, composed with `and`, `or` and `not`. For existing non-packed types it matches the same values as the constant alone. It does not extend type bounds: `int == 5` remains an error.
 6. THE Grammar SHALL define a `PropertySubpattern` rule as a name identifier, a colon, and a Pattern (e.g., `Name: "John"`).
 7. THE Grammar SHALL define a `ListPatternElement` rule that is either a Pattern or a Slice_Pattern (`DOTDOT` optionally followed by an identifier).
 8. WHEN a pattern is parsed, THE Parser SHALL produce an AST node that captures the pattern kind and all sub-components (type references, identifiers, subpatterns, operators, constants).
@@ -90,7 +91,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 3. THE Pretty_Printer SHALL format a var pattern as `var identifier`.
 4. THE Pretty_Printer SHALL format a discard pattern as `_`.
 5. THE Pretty_Printer SHALL format a constant pattern as the literal value.
-6. THE Pretty_Printer SHALL format a relational pattern as `operator constant` (e.g., `> 0`, `<= 100`).
+6. THE Pretty_Printer SHALL retain `==` on an exact constant pattern and SHALL format a relational pattern as `operator constant` (e.g., `> 0`, `<= 100`).
 7. THE Pretty_Printer SHALL format a property pattern as `{ Name: subpattern, ... }`, optionally preceded by a type name and optionally followed by an identifier.
 8. THE Pretty_Printer SHALL format a list pattern as `[element1, element2, ..]`.
 9. THE Pretty_Printer SHALL format a slice pattern as `..` optionally followed by an identifier.
@@ -179,7 +180,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 2. WHEN a property pattern references an undefined property, THE Compiler SHALL emit a diagnostic that names the property, the type being matched, and the location.
 3. WHEN a constant pattern has an incompatible type, THE Compiler SHALL emit a diagnostic that names the expected type (from the scrutinee) and the actual constant type.
 4. WHEN a relational pattern is applied to a non-comparable type, THE Compiler SHALL emit a diagnostic that names the type and explains that relational patterns require comparable types.
-5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types. WHERE the type is a .NET flags enum, the diagnostic SHALL also say to compare with `==`, as in `x == [FileAccess.Read]`, or to test the flag, as in `x[FileAccess.Read]`.
+5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types. WHERE the type is a Flags_Type, the diagnostic SHALL show `x is FileAccess.Read` for containment or `x is == FileAccess.Read` for exact equality, as [packed-types](../packed-types/requirements.md) Requirement 9 says.
 6. WHEN an `or` pattern has inconsistent variable bindings across alternatives, THE Compiler SHALL emit a diagnostic listing the variable names that differ.
 7. WHEN a `not` pattern attempts to introduce a variable, THE Compiler SHALL emit a diagnostic explaining that negated patterns cannot bind variables.
 

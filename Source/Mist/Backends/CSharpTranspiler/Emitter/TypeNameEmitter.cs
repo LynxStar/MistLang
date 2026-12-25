@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -487,7 +488,7 @@ internal static partial class TypeNameEmitter
     /// </summary>
     internal static string Qualified(DeclaredType type)
     {
-        var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
+        var carried = type is IHasTypeParameters generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var expansions = MonomorphReference.Expansions(carried);
         var name = expansions.Count == 0 ? MistType.StripArity(type.Name) : MonomorphSet.SpecializedName(type.Name, [.. expansions.Values.Select(expansion => expansion.Count)]);
         var spelled = carried.SelectMany(parameter => expansions.GetValueOrDefault(parameter) ?? [parameter]).Concat(SlotLift.Synthesized(carried)).ToList();

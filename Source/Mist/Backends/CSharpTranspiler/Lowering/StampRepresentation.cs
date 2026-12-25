@@ -41,7 +41,7 @@ internal sealed class StampRepresentation : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = StaticDefaults.Bodies(model).Select(root => root.Root).ToList();
         var allocated = roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var managed = Decide(closings, SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0), allocated);

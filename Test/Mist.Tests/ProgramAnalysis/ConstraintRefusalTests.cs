@@ -562,6 +562,58 @@ public sealed class ConstraintRefusalTests
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new TypeConstraint(bound), built.Interner, built.Model.Clones)?.Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, true, null, null)]
+    [InlineData(true, true, null, null)]
+    [InlineData(false, true, "it is computed", "MIST0178")]
+    [InlineData(true, true, "it is computed", "MIST0178")]
+    [InlineData(false, false, null, "MIST0178")]
+    public void AMistEnumSatisfiesASystemEnumConstraintWhereTheProviderSeesNoObstacle(bool nested, bool judged, string? obstacle, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("TEnum", 0, new Scope(null), null);
+        var (argument, constraint) = EnumArgument(built, nested, judged, obstacle);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, true, "it is computed")]
+    [InlineData(true, true, "it is computed")]
+    [InlineData(false, false, null)]
+    public void EnumRefusalUsesTheProviderReason(bool nested, bool judged, string? obstacle)
+    {
+        var (argument, constraint) = EnumArgument(new HandBuiltModel(), nested, judged, obstacle);
+
+        Assert.Equal(obstacle, ConstraintAnalyzer.WhyNot(argument, constraint));
+    }
+
+    [Theory]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, true, "it is computed")]
+    [InlineData(true, true, "it is computed")]
+    [InlineData(false, false, null)]
+    public void RefinementPreservesTheEnumRefusalReason(bool nested, bool judged, string? obstacle)
+    {
+        var (argument, constraint) = EnumArgument(new HandBuiltModel(), nested, judged, obstacle);
+
+        Assert.Equal(obstacle, ConstraintAnalyzer.WhyNot(HandBuiltModel.Refined(argument), constraint));
+    }
+
+    private static (IMistType Argument, TypeConstraint Constraint) EnumArgument(HandBuiltModel built, bool nested, bool judged, string? obstacle)
+    {
+        var mode = HandBuiltModel.Enum("Mode", built.Type("Int32"));
+        mode.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        mode.WhyNotAmbient = judged ? () => obstacle : null;
+        IMistType argument = nested ? new ConstructedType(mode, [built.Type("Int32")]) : mode;
+        var constraint = new TypeConstraint(new ClassType("Enum", "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true });
+        return (argument, constraint);
+    }
+
     private static (ClassType Source, ClassType Clone) Copyable(ClassType source, ClassType clone)
     {
         source.Modifiers = new MemberModifiers { IsReadonly = true };

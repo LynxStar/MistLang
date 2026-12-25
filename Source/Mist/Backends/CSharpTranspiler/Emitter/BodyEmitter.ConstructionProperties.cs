@@ -180,7 +180,7 @@ internal static partial class BodyEmitter
                     return;
                 }
             }
-            else if(StorageLocations.NotALocation(receiver) is not null)
+            else if(NotALocation(receiver) is not null)
             {
                 var argument = indexArgument();
                 EmitWithAccessorValue(receiver, writer, diagnostics,
@@ -259,7 +259,7 @@ internal static partial class BodyEmitter
 
     private static string? AccessorLocation(Expression receiver, DiagnosticBag diagnostics)
     {
-        return StorageLocations.NotALocation(receiver) is null
+        return NotALocation(receiver) is null
             && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null
             ? ConstructedLocation(receiver, RenderLocation(receiver, diagnostics), diagnostics) : null;
     }

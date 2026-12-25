@@ -22,7 +22,7 @@ public sealed class RecoveryBindingAnalysisBoundaryTests
             BindingFragments.Expression(BindingFragments.Identifier("box")),
             BindingFragments.Expression(BindingFragments.Identifier("one")));
         var additive = ((RelationalComparisonRelationalNode)((AssignmentFormExpressionNode)initializer)
-            .Assignment.Target.Left.Left.Left.Left).Left;
+            .Assignment.Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
         var location = HandBuiltModel.Node(37);
         additive.Span = location.Span;
         additive.Origin = location.Origin;

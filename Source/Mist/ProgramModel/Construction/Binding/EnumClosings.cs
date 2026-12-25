@@ -17,8 +17,26 @@ internal static class EnumClosings
 
     public static IMistType? Underlying(IMistType? type)
     {
-        return Declared(type)?.UnderlyingType is { } underlying
+        return Declared(type) is { } declaration && (declaration.Packing is null || declaration.HasFlagBacking)
+            && declaration.UnderlyingType is { } underlying
             ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(underlying, interner: null)
             : null;
+    }
+
+    public static IMistType? CopySource(IMistType type)
+    {
+        return Declared(PackedStorage.Unwrap(type)) is { PackedSourceType: { } source }
+            ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(source, interner: null) : null;
+    }
+
+    public static IMistType? CopyParameter(IMistType from, IMistType to)
+    {
+        return !TypeIdentity.Same(from, to) && CopySource(to) is { } source && ConversionClassifier.IsImplicit(from, source, interner: null) ? source : null;
+    }
+
+    public static bool IsStoredInPlace(IMistType argument)
+    {
+        var present = ConversionRelation.Unrefined(argument);
+        return Declared(OptionalUnion.InnerType(present) is { } inner ? ConversionRelation.Unrefined(inner) : present) is { Assembly.HasMistSource: true };
     }
 }

@@ -13,6 +13,11 @@ internal static class PropertyEmitter
         Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics,
         bool hides = false, bool deferInitializer = false, StructType? self = null)
     {
+        if(BackingStorage.DeclaredField(property) is null && PackedEmitter.EmitMember(property, property.Modifiers, property.Type, writer))
+        {
+            return;
+        }
+
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
             IntrinsicCloneEmitter.EmitProperty(property, writer);
@@ -80,7 +85,7 @@ internal static class PropertyEmitter
             writer.Write("}");
         }
 
-        if(!deferInitializer && storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
+        if(!deferInitializer && storage is null && StaticDefaults.Initializer(property) is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
         {
             writer.Append(" = ");
             hosted = EmitInitializer(property, initializer, separateStorage, writer, diagnostics);
@@ -120,18 +125,24 @@ internal static class PropertyEmitter
     private static StatementHost.Hosted? EmitDeclaredField(
         Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer, StructType? self)
     {
+        if(PackedEmitter.EmitMember(property, property.Modifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Private }, property.Type, writer, name))
+        {
+            return null;
+        }
+
         var isStatic = property.Modifiers.IsStatic;
         var modifiers = $"{BackingStorage.Accessibility(property)} {(isStatic ? "static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "readonly " : "")}";
 
-        if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
+        var initializer = StaticDefaults.Initializer(property);
+        if(deferInitializer || initializer is null || (!isStatic && DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
         {
-            var stamp = !deferInitializer && isStatic && property.Initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
+            var stamp = !deferInitializer && isStatic && initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
             writer.WriteLine($"{modifiers}{typeName} {name}{(stamp is null ? "" : $" = {stamp}")};");
             return null;
         }
 
         writer.Write($"{modifiers}{typeName} {name} = ");
-        var hosted = EmitInitializer(property, property.Initializer, ConstructionLowering.TracksPropertyStorage(property) && !ConstructionLowering.TracksStructProperty(property), writer, diagnostics);
+        var hosted = EmitInitializer(property, initializer, ConstructionLowering.TracksPropertyStorage(property) && !ConstructionLowering.TracksStructProperty(property), writer, diagnostics);
         writer.Append(";");
         writer.AppendLine();
         return hosted;

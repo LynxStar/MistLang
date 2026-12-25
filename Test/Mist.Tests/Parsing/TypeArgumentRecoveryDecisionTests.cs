@@ -1,11 +1,8 @@
 using System.Collections.Immutable;
-
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
-
 using Storm.Runtime;
-
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 using ParsedOrigin = Mist.Common.Source.ParsedOrigin;
 using SourceText = Mist.Common.Source.SourceText;
@@ -156,15 +153,15 @@ public sealed class TypeArgumentRecoveryDecisionTests
         return new AssignmentFormExpressionNode { Assignment = new AssignmentNode { Target = chain } };
     }
 
-    private static (VoidCoalescingNode Chain, AdditiveNode[] Operands) Chain(ImmutableArray<Token> tokens, int from, int to, SourceText source)
+    private static (VoidCoalescingNode Chain, BitwiseOrNode[] Operands) Chain(ImmutableArray<Token> tokens, int from, int to, SourceText source)
     {
-        var operands = new List<AdditiveNode> { new() { Origin = new ParsedOrigin(source) } };
+        var operands = new List<BitwiseOrNode> { new() { Origin = new ParsedOrigin(source) } };
         var groups = ImmutableArray.CreateBuilder<RelationalComparisonRelationalNodeGroup0>();
         for(var i = from; i < to; i++)
         {
             if(tokens[i].Kind is (int)TokenKind.LESS_THAN or (int)TokenKind.GREATER_THAN)
             {
-                var right = new AdditiveNode { Origin = new ParsedOrigin(source) };
+                var right = new BitwiseOrNode { Origin = new ParsedOrigin(source) };
                 operands.Add(right);
                 groups.Add(new RelationalComparisonRelationalNodeGroup0 { Operator = tokens[i], Right = right });
             }

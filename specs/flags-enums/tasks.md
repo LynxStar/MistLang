@@ -1,5 +1,10 @@
 # Implementation Plan
 
+> **Replaced by [packed-types](../packed-types/requirements.md), Requirements 9 to 12.**
+> The bracket syntax described below is historical and is refused. Build values with `|`,
+> test members with `is`, change flags with `|=`, `&=` and `^=`, and write `default` for zero.
+
+
 Carbonek project MIST is the record of this work; this list is the spec's own breakdown, not a queue.
 
 Each numbered task lands on `main` alone, with its tests, and leaves every program that compiles today compiling and

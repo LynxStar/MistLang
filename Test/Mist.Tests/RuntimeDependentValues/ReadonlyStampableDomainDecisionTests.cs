@@ -3,8 +3,11 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -70,6 +73,18 @@ public sealed class ReadonlyStampableDomainDecisionTests
     public void ATypeWhoseValueIsNotItsIdentityIsNoDomain(string shape)
     {
         Assert.Null(DependentDomains.Primitive(Refused(shape)));
+    }
+
+    [Theory]
+    [InlineData("a range with 0", true)]
+    [InlineData("a range without 0", false)]
+    [InlineData("a range of an enum with its default", true)]
+    [InlineData("a range of an enum without its default", false)]
+    public void AReadonlyStructHoldingARangeIsAdmittedWhenTheRangeHoldsItsDefault(string range, bool admitted)
+    {
+        var setting = Struct("Setting", isReadonly: true, ("Level", Range(range)));
+
+        Assert.Equal(admitted ? DependentKind.ReadonlyStampable : null, DependentDomains.KindOf(setting));
     }
 
     [Fact]
@@ -179,6 +194,32 @@ public sealed class ReadonlyStampableDomainDecisionTests
             "a refinement of a readonly struct holding a double" => HandBuiltModel.Refined(doubled, "Positive"),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
+    }
+
+    private RefinedType Range(string range)
+    {
+        var refine = new HandBuiltRefinements();
+        var mode = HandBuiltModel.Enum("Mode", int32);
+        mode.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        mode.MembersList.Add(new EnumMember("Active", false, HandBuiltModel.Literal(int32, 0)));
+        mode.MembersList.Add(new EnumMember("Idle", true, HandBuiltModel.Literal(int32, 1)));
+
+        return range switch
+        {
+            "a range with 0" => refine.Between(int32, 0L, 7L),
+            "a range without 0" => refine.Refine(int32, ComparisonKind.GreaterThanOrEqual, 1L),
+            "a range of an enum with its default" => Only(mode, "Idle"),
+            "a range of an enum without its default" => Only(mode, "Active"),
+            _ => throw new ArgumentOutOfRangeException(nameof(range), range, null),
+        };
+    }
+
+    private static RefinedType Only(EnumType type, string name)
+    {
+        var member = type.MembersList.First(member => member.Name == name);
+        var named = new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), type), name, type, member: new EnumMemberResult(member, type));
+        return HandBuiltRefinements.RefinePattern(type, new ComparisonPattern(HandBuiltModel.Node(), type, ComparisonKind.Equal, named));
     }
 
     private static StructType Primitive(string name)

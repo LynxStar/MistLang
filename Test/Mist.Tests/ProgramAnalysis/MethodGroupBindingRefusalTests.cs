@@ -1,9 +1,11 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -90,6 +92,115 @@ public sealed class MethodGroupBindingRefusalTests
         var settled = MethodGroupConversion.Settle([Group(f.Function("Twice", f.Built.Type("Int32"), f.Built.Type("Int32")))], null, TypeSubstitution.Empty, f.Builder);
         _ = Assert.IsType<ErrorExpression>(Assert.Single(settled));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, "it is computed", "MIST0178")]
+    [InlineData(true, "it is computed", "MIST0178")]
+    [InlineData(false, null, null)]
+    [InlineData(true, null, null)]
+    public void AnOverloadedGroupSaysWhyAnEnumCannotFillItsBound(bool stated, string? obstacle, string? expected)
+    {
+        var f = new BindingFragments();
+        var (mode, group) = EnumGroup(f, obstacle, stated);
+
+        var settled = MethodGroupConversion.Settle(
+            [group], [new Parameter("callback", new FunctionType([mode], f.Built.Type("String")))], TypeSubstitution.Empty, f.Builder);
+
+        Assert.Equal(expected is null, Assert.Single(settled) is FunctionReferenceExpression);
+        var reported = f.Diagnostics.ToImmutableArray().SingleOrDefault();
+        Assert.Equal(expected, reported?.Number.Value);
+        Assert.Equal(expected is not null, reported?.Message.EndsWith("because it is computed.", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public void AnOverloadedGroupThatMissesItsTargetIsNotBlamedOnTheEnum()
+    {
+        var f = new BindingFragments();
+        var (_, group) = EnumGroup(f, "it is computed", stated: true);
+
+        _ = MethodGroupConversion.Settle(
+            [group], [new Parameter("callback", new FunctionType([f.Built.Type("Int32")], f.Built.Type("String")))], TypeSubstitution.Empty, f.Builder);
+
+        Assert.Equal("MIST0387", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallGivenARefusedGroupKeepsTheReason(bool inferred)
+    {
+        var f = new BindingFragments();
+        var (text, number) = (f.Built.Type("String"), f.Built.Type("Int32"));
+        var (mode, group) = EnumGroup(f, "it is computed", stated: false);
+        List<Method> candidates = [];
+        if(inferred)
+        {
+            var apply = f.Function("Apply", f.Built.Type("Void"));
+            var (input, result) = (BindingFragments.Parameter(apply, "T"), BindingFragments.Parameter(apply, "R"));
+            apply.ParametersList.AddRange([new Parameter("value", input), new Parameter("callback", new FunctionType([input], result))]);
+            candidates.Add(apply);
+        }
+        else
+        {
+            candidates.AddRange([
+                f.Function("Take", text, mode, new FunctionType([number], text)), f.Function("Take", text, mode, new FunctionType([mode], text))]);
+        }
+
+        var choice = OverloadResolution.Select(candidates, [HandBuiltModel.Literal(mode), group], null, null, f.Built.Interner);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal("it is computed", choice.RefusedEnum?.Reason);
+        Assert.Same(group.Node, choice.RefusedEnum?.Node);
+    }
+
+    [Theory]
+    [InlineData(true, "it is computed", true)]
+    [InlineData(false, "it is computed", true)]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, true)]
+    [InlineData(true, "it is computed", false)]
+    [InlineData(false, "it is computed", false)]
+    public void TupleGroupRefusalRequiresTheOtherElementToFit(bool stated, string? obstacle, bool fits)
+    {
+        var f = new BindingFragments();
+        var (text, number) = (f.Built.Type("String"), f.Built.Type("Int32"));
+        var (mode, group) = EnumGroup(f, obstacle, stated);
+        var value = HandBuiltModel.Literal(fits ? number : text);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [group, value], [null, null], new TupleType([group.Type, value.Type]));
+        var takeMode = f.Function("Take", text, new TupleType([new FunctionType([mode], text), number]));
+        var takeNumber = f.Function("Take", text, new TupleType([new FunctionType([number], text), number]));
+
+        var choice = OverloadResolution.Select([takeNumber, takeMode], [tuple], null, null, f.Built.Interner);
+
+        Assert.Same(obstacle is null ? takeMode : null, choice.Selected);
+        Assert.Equal(fits ? obstacle : null, choice.RefusedEnum?.Reason);
+        Assert.Same(fits && obstacle is not null ? group.Node : null, choice.RefusedEnum?.Node);
+    }
+
+    private static (EnumType Mode, MethodGroupExpression Group) EnumGroup(BindingFragments f, string? obstacle, bool stated)
+    {
+        var mode = HandBuiltModel.Enum("Mode", f.Built.Type("Int32"));
+        mode.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        mode.WhyNotAmbient = () => obstacle;
+        var owner = HandBuiltModel.Class("Q");
+        var system = new ClassType("Enum", "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true };
+        var other = new AbstractType("IFoo", "A", new Scope(null), null, null);
+
+        return (mode, new MethodGroupExpression(HandBuiltModel.Node(30), null, "Three", [declare(system), declare(other)], null)
+        {
+            StatedTypeArguments = stated ? [mode] : null,
+        });
+
+        Method declare(IMistType bound)
+        {
+            var item = new TypeParameter("T", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(bound));
+            var method = DeclarationFragments.Method(owner, "Three", f.Built.Type("String"), item);
+            method.TypeParametersList.Add(item);
+            method.ConstraintOverloadName = $"Three{owner.MethodsList.Count}";
+            return method;
+        }
     }
 
     private static MethodGroupExpression Group(Method method, IReadOnlyList<IMistType>? stated = null)

@@ -72,6 +72,7 @@ internal static class ReferenceReceivers
     {
         return Passed(argument, type) switch
         {
+            { } read when PackedComponents.Root(read) is not null => true,
             PropertyReferenceExpression => true,
             MemberAccessExpression { IsConditional: false, Member: PropertyResult or TypeResult { Type: TypeParameter } } => true,
             MemberAccessExpression { Member: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),

@@ -35,10 +35,10 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return false;
     }
 
-    public IEnumerable<(AdditiveNode Operand, ImmutableArray<SourceSpan> Arguments)> FindAmbiguousTypeArguments(
+    public IEnumerable<(BitwiseOrNode Operand, ImmutableArray<SourceSpan> Arguments)> FindAmbiguousTypeArguments(
         VoidCoalescingNode expression, ExpressionNode? assignmentValue)
     {
-        var angles = new List<(Token Operator, AdditiveNode Left)>();
+        var angles = new List<(Token Operator, BitwiseOrNode Left)>();
         CollectComparisonAngles(expression, angles);
         var targetAngleCount = angles.Count;
         if(assignmentValue is not null && angles.Any(angle => angle.Operator.Kind == (int)TokenKind.LESS_THAN))
@@ -63,10 +63,10 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
     }
 
-    public IEnumerable<(AdditiveNode Operand, ImmutableArray<SourceSpan> Arguments, int End)> FindSplitCallTypeArguments(
+    public IEnumerable<(BitwiseOrNode Operand, ImmutableArray<SourceSpan> Arguments, int End)> FindSplitCallTypeArguments(
         IEnumerable<ExpressionNode> expressions)
     {
-        var angles = new List<(Token Operator, AdditiveNode Left)>();
+        var angles = new List<(Token Operator, BitwiseOrNode Left)>();
         var openings = new List<(int Angle, int AfterArgument)>();
         foreach(var expression in expressions)
         {
@@ -93,7 +93,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
     }
 
-    private static void CollectAssignmentAngles(ExpressionNode? expression, List<(Token Operator, AdditiveNode Left)> angles)
+    private static void CollectAssignmentAngles(ExpressionNode? expression, List<(Token Operator, BitwiseOrNode Left)> angles)
     {
         while(expression is AssignmentFormExpressionNode form)
         {
@@ -102,7 +102,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
     }
 
-    private static void CollectComparisonAngles(SyntaxNode node, List<(Token Operator, AdditiveNode Left)> angles)
+    private static void CollectComparisonAngles(SyntaxNode node, List<(Token Operator, BitwiseOrNode Left)> angles)
     {
         if(node is RelationalComparisonRelationalNode comparison)
         {
@@ -127,7 +127,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     }
 
     private (ImmutableArray<SourceSpan> Arguments, int End) FindComparisonList(
-        int start, List<(Token Operator, AdditiveNode Left)> angles, int first, bool requireCall = false)
+        int start, List<(Token Operator, BitwiseOrNode Left)> angles, int first, bool requireCall = false)
     {
         for(var i = first; i < angles.Count; i++)
         {

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -60,51 +61,53 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            if(node is DefaultExpression { Type: not UnknownType } fill && fills.Contains(fill))
+            if(node is DefaultExpression { Type: not (UnknownType or SpreadType) } fill && fills.Contains(fill))
             {
-                if(!Explained(Defaultability.DeclarationOf(fill.Type), judged) && !Fills(fill.Type))
+                if(!Explained(Defaultability.DeclarationOf(fill.Type), judged) && !StorageDefaults.Fills(fill.Type))
                 {
                     context.Report(ProgramAnalysisDiagnostics.TakeSourceNotDefaultable, fill.Node, [fill], RefinementFindings.Snapshot(fill.Type));
                 }
             }
-            else if(node is DefaultExpression { Type: ConcreteType { IsIntrinsic: false } or ConstructedType or TypeParameter } defaulted
+            else if(node is DefaultExpression
+            {
+                Type: (MemberType and not ConcreteType { IsIntrinsic: true }) or EnumType or ConstructedType or TypeParameter or ITupleType or UnionType or IFunctionType or RefinedType
+            } defaulted
                 && !Explained(Defaultability.DeclarationOf(defaulted.Type), judged)
-                && !Defaultability.HasDefault(defaulted.Type))
+                && !StorageDefaults.Fills(defaulted.Type))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
             }
-            else if(node is NewExpression { Constructor: null, Type: ConstructedType constructed } allocation
+            else if(node is NewExpression { Constructor: null, Arguments.Count: 0, Type: ConstructedType or TupleNewtype } allocation
+                && allocation.Type is var constructed
                 && Defaultability.DeclarationOf(constructed) is { } declaration
                 && !Defaultability.NeedsSentinel(declaration)
                 && !Explained(declaration, judged)
-                && !Defaultability.HasImplicitConstructor(constructed))
+                && (Defaultability.NewtypeShape(constructed) is not null
+                    ? !StorageDefaults.Constructs(constructed, Assigned(allocation))
+                    : !Defaultability.HasImplicitConstructor(constructed)
+                        || (Defaultability.HasDefault(constructed) && !StorageDefaults.Constructs(constructed, Assigned(allocation)))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }
         }
     }
 
-    /// <summary>
-    /// What a take's fill is judged by, which is what the emitter can build: an enum has a default only by naming
-    /// a variant, although <see cref="Defaultability.HasDefault"/> answers for its synthesized instance, and a
-    /// refinement has its base's zero only when the predicate admits it. A source that can hold void is filled
-    /// with void and never reaches here.
-    /// </summary>
-    private static bool Fills(IMistType type)
+    private static List<object> Assigned(NewExpression allocation)
     {
-        return type switch
+        return allocation.Initializer.Select(entry => entry.Member switch
         {
-            RefinedType refined => StorageDefaults.Fills(refined),
-            _ when EnumClosings.Declared(type) is { MembersList: var variants } => variants.Exists(variant => variant.IsDefault),
-            _ => Defaultability.HasDefault(type),
-        };
+            FieldResult { Field: var field } => field,
+            PropertyResult { Property: var property } => (object?)property,
+            _ => null,
+        }).OfType<object>().ToList();
     }
 
     private static List<Failure> Failures(ConcreteType type)
     {
         var failures = new List<Failure>();
 
-        foreach(var slot in InstanceStorage.Of(type).Where(slot => !Defaultability.IsUndecided(slot.Type)))
+        foreach(var slot in InstanceStorage.Of(type).Where(slot => !Defaultability.IsUndecided(slot.Type)
+            && Defaultability.SpreadShape(slot.Type)?.ElementTypes.Any(element => element is SpreadType) != true))
         {
             if(!Defaultability.StorageHasDefault(type, slot))
             {
@@ -112,11 +115,11 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             }
             else if(StorageDefaults.ZeroRefused(type, slot))
             {
-                failures.Add(new Failure(slot, Base: null, Through: null, ZeroRefused: true));
+                failures.Add(new Failure(slot, Base: null, Defaultability.AnsweredThrough(type, slot) as ConcreteType, ZeroRefused: true));
             }
         }
 
-        if(Defaultability.BaseWithoutDefault(type) is { } baseType)
+        if((Defaultability.BaseWithoutDefault(type) ?? StorageDefaults.BaseWithRefusedZero(type)) is { } baseType)
         {
             failures.Add(new Failure(Slot: null, baseType, Defaultability.DeclarationOf(baseType), ZeroRefused: false));
         }
@@ -134,7 +137,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
     private static bool Explained(ConcreteType? type, Dictionary<ConcreteType, List<Failure>> judged)
     {
         return type is not null && judged.TryGetValue(type, out var failures)
-            && failures.Exists(failure => !failure.ZeroRefused && (failure.Slot?.DeclarationNode ?? type.DeclarationNode) is not null);
+            && failures.Exists(failure => (failure.Slot?.DeclarationNode ?? type.DeclarationNode) is not null);
     }
 
     private static bool Reaches(

@@ -47,9 +47,8 @@ internal static class AppliedSlotLifts
 
     public static IMistType? Erased(IMistType type, bool optional = false)
     {
-        if(type is AssociatedType applied && Lifts(applied) && (!optional || applied.ConstraintsList.Exists(
-            constraint => constraint.Kind is TypeParameterConstraintKind.Class
-                or TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable)))
+        if(type is AssociatedType applied && Lifts(applied) && (!optional || ClassBounds.Holds(applied) || applied.ConstraintsList.Exists(
+            constraint => constraint.Kind is TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable)))
         {
             return null;
         }

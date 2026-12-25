@@ -99,7 +99,7 @@ internal static class AccessorTarget
         return level is not null && (IsNamed(level) || IsSpecialized(level.Enclosing));
     }
 
-    private static ConstructedType Opened(ConstructedType level)
+    internal static ConstructedType Opened(ConstructedType level)
     {
         var enclosing = level.Enclosing is { } parent ? Opened(parent) : null;
         return new ConstructedType(level.Definition, IsNamed(level) ? level.TypeArguments : ((MemberType)level.Definition).TypeParametersList, enclosing);

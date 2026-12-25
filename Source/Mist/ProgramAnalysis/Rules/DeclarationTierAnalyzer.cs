@@ -119,7 +119,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
 
         var narrowed = $"take its value with ':=' and narrow what you took with 'is owned {TypeDisplay.Mist(type)}'";
         var take = TaskResult.IsTask(type) ? $"Declare it optional, {narrowed}"
-            : Defaultability.HasDefault(type) ? "Take its value with ':='"
+            : StorageDefaults.HasDefault(type) ? "Take its value with ':='"
             : union || OwnedTypes.Unwrapped(type) is TypeParameter ? null
             : $"Make it optional, {narrowed}";
 

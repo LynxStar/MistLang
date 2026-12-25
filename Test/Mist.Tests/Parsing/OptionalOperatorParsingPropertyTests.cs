@@ -76,7 +76,7 @@ public class OptionalOperatorParsingPropertyTests
         var logicalAnd = logicalOr.Left;
         var equality = logicalAnd.Left;
         var relational = (RelationalComparisonRelationalNode)equality.Left;
-        var additive = relational.Left;
+        var additive = relational.Left.Left.Left.Left.Left;
         var multiplicative = additive.Left;
         var unary = (PostfixExpressionUnaryNode)multiplicative.Left.UnwrapRange()!;
         var postfix = unary.Primary;
@@ -211,7 +211,7 @@ public class OptionalOperatorParsingPropertyTests
     private static string GetIdentifierFromRelational(RelationalNode node)
     {
         var relComp = (RelationalComparisonRelationalNode)node;
-        return GetIdentifierFromAdditive(relComp.Left);
+        return GetIdentifierFromAdditive(relComp.Left.Left.Left.Left.Left);
     }
 
     private static string GetIdentifierFromAdditive(AdditiveNode node)

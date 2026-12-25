@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -8,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class TupleNewtypeEmitter
 {
-    public static void Emit(TupleNewtype clone, CSharpWriter writer)
+    public static void Emit(TupleNewtype clone, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(clone.Shape is not { } shape
             || (Monomorph.PacksIn(clone.TypeParametersList).Count > 0
@@ -25,6 +26,7 @@ internal static class TupleNewtypeEmitter
 
         using(writer.Block())
         {
+            PackedCodecEmitter.EmitOwn(clone, writer);
             var elements = TupleNewtypes.Elements(shape, spread => TypeNameEmitter.Expand([spread]))
                 .Select((element, index) => (Type: TypeNameEmitter.Emit(element.Type), Name: TupleNewtypes.StorageName(element.Label, index)))
                 .ToList();
@@ -45,6 +47,12 @@ internal static class TupleNewtypeEmitter
                         writer.WriteLine($"this.{element.Name} = {element.Name};");
                     }
                 }
+            }
+
+            if(!DefaultSynthesis.IsUnwritten(clone) && DefaultSynthesis.IsDefaultable(clone))
+            {
+                var anyEmitted = elements.Count > 0;
+                DefaultEmitter.Emit(clone, writer, diagnostics, ref anyEmitted);
             }
 
             foreach(var conversion in clone.CastOperatorsList)

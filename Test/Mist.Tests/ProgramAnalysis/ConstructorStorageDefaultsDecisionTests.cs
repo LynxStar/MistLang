@@ -61,6 +61,14 @@ public sealed class ConstructorStorageDefaultsDecisionTests
     [InlineData("nondefaultable", false)]
     [InlineData("non-negative", true)]
     [InlineData("positive", false)]
+    [InlineData("tuple-of-class", true)]
+    [InlineData("tuple-of-designated-enum", true)]
+    [InlineData("tuple-of-non-negative", true)]
+    [InlineData("tuple-of-tuple-of-struct", true)]
+    [InlineData("tuple-of-unmarked-enum", false)]
+    [InlineData("tuple-of-nondefaultable", false)]
+    [InlineData("tuple-of-positive", false)]
+    [InlineData("tuple-of-tuple-of-positive", false)]
     public void ConstructorEntry_UsesTheSlotsSemanticDefault(string shape, bool defaulted)
     {
         var owner = HandBuiltModel.Class("Holder");
@@ -144,6 +152,12 @@ public sealed class ConstructorStorageDefaultsDecisionTests
 
     private IMistType Shaped(string shape)
     {
+        const string tupleOf = "tuple-of-";
+        if(shape.StartsWith(tupleOf, StringComparison.Ordinal))
+        {
+            return model.Interner.GetOrCreateTupleType([Shaped("intrinsic"), Shaped(shape[tupleOf.Length..])]);
+        }
+
         var integer = model.Type("Int32");
         integer.Modifiers = Public with { IsIntrinsic = true };
         var need = HandBuiltModel.Class("Need");

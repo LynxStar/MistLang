@@ -25,7 +25,39 @@ The `Box<string>` declaration and construction are valid. It is its use as an el
 
 The analysis includes inherited fields, automatic-property backing storage, and backing storage created by explicit `field` use in custom accessors. Static fields and computed properties without backing storage do not contribute to an instance. An unused generic parameter does not need a bound merely because it appears in the declaration.
 
-This inference covers source-defined structs, intrinsic primitives, and supported tuples. Arbitrary imported CLR structs remain conservatively non-stampable because the compiler cannot yet prove their complete instance layout.
+This inference covers source-defined structs, intrinsic primitives, supported tuples, and the enums, ranges and newtypes described next. Arbitrary imported CLR structs remain conservatively non-stampable because the compiler cannot yet prove their complete instance layout.
+
+## Enums, Ranges and Newtypes
+
+These three are stampable when they have a default to stamp:
+
+- An **enum** is stampable when it marks a member `default`. The member may stand anywhere in the list and hold any value.
+- A **refinement**, such as a range, is stampable when the type it narrows is, and that type's default is one of its values. `int >= 0 and < 8` holds 0, so it qualifies.
+- A **newtype** is stampable when its source is.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/stampability/enums-ranges-newtypes.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/stampability/enums-ranges-newtypes.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+Every new element holds its type's default, so the program prints `Idle, 0, 0` and then `Idle`. `Idle` is the second member of `Mode`, and it is what a new `Mode` array is filled with.
+
+Without a default there is nothing to stamp, so an enum with no `default` member is refused, and so is a range that leaves out 0:
+
+```
+error MIST0225: Cannot create a bare array 'new Month[size]' because it is a
+      refinement, and the default of 'int' is not one of its values. ...
+```
+
+A .NET enum such as `DayOfWeek` is refused too, because .NET marks no default member.
 
 ## An Explicit Declaration Guarantee
 
@@ -81,7 +113,11 @@ The C# backend uses `unmanaged` for the representation guarantee needed by gener
 | Reference type or struct containing reference storage | No |
 | Ref struct | No |
 | Unconstrained stored type parameter | No proof |
-| Enum, newtype, or refinement type | Excluded by the current rules |
+| Enum with a `default` member | Yes |
+| Enum with no `default` member, or a .NET enum | No |
+| Refinement of a stampable type whose default is one of its values | Yes |
+| Refinement that leaves the default out, such as `int >= 1` | No |
+| Newtype of a stampable type | Yes |
 | Imported CLR struct with complete, recursively stampable instance storage | Yes |
 | Imported CLR struct with unknown or incomplete storage | No proof |
 

@@ -39,7 +39,14 @@ internal static class DefaultSynthesis
     /// </summary>
     public static string? Expression(IMistType type, string? construction = null)
     {
-        type = DefaultWitnesses.Unfilled(TypeNameEmitter.Closed(type));
+        type = TypeNameEmitter.Closed(type);
+
+        if(type is ITupleType tuple)
+        {
+            return TupleDefault(tuple);
+        }
+
+        type = DefaultWitnesses.Unfilled(type);
 
         if(DefaultWitnesses.RestatedSource(type) is { } passed)
         {
@@ -62,6 +69,11 @@ internal static class DefaultSynthesis
             return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
+        if(IsUnwritten(type))
+        {
+            return UnwrittenDefault(type);
+        }
+
         if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);
@@ -69,10 +81,32 @@ internal static class DefaultSynthesis
 
         // An enum is defaultable exactly when it designates a variant, there being no other way to
         // choose between them -- unlike a class, whose fields each have a zero of their own.
-        return EnumClosings.Declared(type) is { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault)
-            ? Factory(type, [])
-            : DefaultWitnesses.CopiedDefault(type)
-            ;
+        if(EnumClosings.Declared(type) is { } declared && declared.MembersList.Find(member => member.IsDefault) is { } chosen)
+        {
+            return NativeEnum.Holds(declared) ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Factory(type, []);
+        }
+
+        if(EnumClosings.Declared(type) is { IsFlags: true })
+        {
+            return $"default({TypeNameEmitter.Emit(type)})";
+        }
+
+        return DefaultWitnesses.CopiedDefault(type);
+    }
+
+    // A newtype that spreads a pack has a factory for no width, so its default enters through its cast.
+    public static bool IsUnwritten(IMistType type)
+    {
+        return Defaultability.SpreadShape(type) is not null;
+    }
+
+    public static string? UnwrittenDefault(IMistType type)
+    {
+        type = TypeNameEmitter.Closed(type);
+        return IsUnwritten(type) && Defaultability.DeclarationOf(type) is { CloneSourceType: { } source }
+            && StorageZero(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(source, interner: null)) is { } value
+            ? $"(({TypeNameEmitter.EmitNamed(type)}){value})"
+            : null;
     }
 
     public static ConcreteType? DeclarationWithDefault(IMistType type)
@@ -89,7 +123,25 @@ internal static class DefaultSynthesis
 
     public static string? StorageZero(IMistType type)
     {
+        type = TypeNameEmitter.Closed(type);
+        if(PackedStorage.IsPacked(type) && !DeclaredZero.DeclaresWithin(type))
+        {
+            return $"default({TypeNameEmitter.Emit(type)})";
+        }
+
         return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
+    }
+
+    private static string? TupleDefault(ITupleType tuple)
+    {
+        var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToArray();
+        if(parts.Any(part => part is null))
+        {
+            return null;
+        }
+
+        var values = string.Join(", ", parts);
+        return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(tuple)}({values})" : $"({values})";
     }
 
     public static bool IsDefaultable(MemberType type)

@@ -692,7 +692,7 @@ internal static partial class BodyEmitter
             writer.Append(factory is not null ? $"{factory}(" : $"(({TypeNameEmitter.Emit(entry.Constituent)})");
         }
 
-        writer.Append("(");
+        writer.Append(tupleLiteral.Elements.Count > 1 ? "(" : $"new {TypeNameEmitter.Emit(tupleLiteral.Type)}(");
         var inferred = IsInferredElement(tupleLiteral);
         var typeless = inferred || IsUntargeted(tupleLiteral);
 

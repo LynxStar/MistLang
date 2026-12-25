@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Generators;
 
@@ -23,7 +24,7 @@ public static class MistAstGenerator
         var unary = new PostfixExpressionUnaryNode { Primary = postfix };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -37,7 +38,7 @@ public static class MistAstGenerator
         var logAnd = logOr.Left;
         var equality = logAnd.Left;
         var relational = (RelationalComparisonRelationalNode)equality.Left;
-        var additive = relational.Left;
+        var additive = relational.Left.Left.Left.Left.Left;
         var multiplicative = additive.Left;
 
         // Generated compound expressions always use the pass-through (NonRange) range
@@ -106,7 +107,7 @@ public static class MistAstGenerator
         var leftMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = leftUnary } };
         var rightMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = rightUnary } };
         var add = new AdditiveNode { Left = leftMult, Group0 = ImmutableArray.Create(new AdditiveNodeGroup0 { Operator = Tok(op), Right = rightMult }) };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -120,7 +121,7 @@ public static class MistAstGenerator
         var rightUnary = ExtractUnary(right);
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = leftUnary }, Group0 = ImmutableArray.Create(new MultiplicativeNodeGroup0 { Operator = Tok(op), Right = new NonRangeRangeNode { Operand = rightUnary } }) };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -136,7 +137,7 @@ public static class MistAstGenerator
         var rightMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = rightUnary } };
         var leftAdd = new AdditiveNode { Left = leftMult };
         var rightAdd = new AdditiveNode { Left = rightMult };
-        var rel = new RelationalComparisonRelationalNode { Left = leftAdd, Group0 = ImmutableArray.Create(new RelationalComparisonRelationalNodeGroup0 { Operator = Tok(op), Right = rightAdd }) };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(leftAdd), Group0 = ImmutableArray.Create(new RelationalComparisonRelationalNodeGroup0 { Operator = Tok(op), Right = BitwiseSyntax.Wrap(rightAdd) }) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -152,8 +153,8 @@ public static class MistAstGenerator
         var rightMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = rightUnary } };
         var leftAdd = new AdditiveNode { Left = leftMult };
         var rightAdd = new AdditiveNode { Left = rightMult };
-        var leftRel = new RelationalComparisonRelationalNode { Left = leftAdd };
-        var rightRel = new RelationalComparisonRelationalNode { Left = rightAdd };
+        var leftRel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(leftAdd) };
+        var rightRel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(rightAdd) };
         var leftEq = new EqualityNode { Left = leftRel };
         var rightEq = new EqualityNode { Left = rightRel };
         var logAnd = new LogicalAndNode { Left = leftEq, Equalitys = [rightEq] };
@@ -170,8 +171,8 @@ public static class MistAstGenerator
         var rightMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = rightUnary } };
         var leftAdd = new AdditiveNode { Left = leftMult };
         var rightAdd = new AdditiveNode { Left = rightMult };
-        var leftRel = new RelationalComparisonRelationalNode { Left = leftAdd };
-        var rightRel = new RelationalComparisonRelationalNode { Left = rightAdd };
+        var leftRel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(leftAdd) };
+        var rightRel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(rightAdd) };
         var leftEq = new EqualityNode { Left = leftRel };
         var rightEq = new EqualityNode { Left = rightRel };
         var leftLogAnd = new LogicalAndNode { Left = leftEq };
@@ -187,7 +188,7 @@ public static class MistAstGenerator
         var notUnary = new LogicalNotUnaryNode { Operand = innerUnary };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = notUnary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -201,7 +202,7 @@ public static class MistAstGenerator
         var negUnary = new NegateUnaryNode { Operand = innerUnary };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = negUnary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };

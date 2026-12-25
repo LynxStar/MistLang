@@ -309,6 +309,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner, bool isNamed = false)
     {
+        if(comparison.IsExactEquality && comparison.Bound.Type is not ErrorType && !Comparability.IsConstant(comparison.Bound))
+        {
+            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+        }
+
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
@@ -397,7 +402,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
-        return earlier.Any(pattern => Covers(pattern, later, input, interner)) || MatchedValues.Covered(earlier, later, input)
+        if(later is CatchAllPattern)
+        {
+            return earlier.Any(pattern => pattern is CatchAllPattern) ? ProgramAnalysisDiagnostics.SwitchArmUnreachable : null;
+        }
+
+        return (FlagPatterns.Type(input) is not null && MatchedValues.IsEmpty(later, input))
+                || earlier.Any(pattern => Covers(pattern, later, input, interner)) || MatchedValues.Covered(earlier, later, input)
                 || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;

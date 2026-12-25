@@ -54,6 +54,8 @@ internal static class ProgramAnalysisRunner
         new LoopExitAnalyzer(),
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
+        new PackedStorageAnalyzer(),
+        new PackedEnumAnalyzer(),
         new TupleDisciplineAnalyzer(),
         new OwnershipCheckAnalyzer(),
         new DisciplineAnalyzer(),

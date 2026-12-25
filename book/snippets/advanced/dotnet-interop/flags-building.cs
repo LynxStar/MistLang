@@ -12,14 +12,14 @@ public class Program
 
     public static void Main(string[] args)
     {
-        FileAttributes both = (FileAttributes.ReadOnly | FileAttributes.Hidden);
-        FileAttributes more = (both | FileAttributes.System);
-        FileAttributes none = (FileAttributes)0;
+        FileAttributes both = unchecked((FileAttributes)(((FileAttributes)(FileAttributes.ReadOnly)) | ((FileAttributes)(FileAttributes.Hidden))));
+        FileAttributes more = unchecked((FileAttributes)(((FileAttributes)(both)) | ((FileAttributes)(FileAttributes.System))));
+        FileAttributes none = default(FileAttributes);
         System.Console.WriteLine($"{both}");
         System.Console.WriteLine($"{more}");
-        System.Console.WriteLine($"{none == (FileAttributes)0}");
-        System.Console.WriteLine(Describe((FileAccess.Read | FileAccess.Write)));
-        FileAccess typed = ((FileAccess)((FileAccess.Read)));
+        System.Console.WriteLine($"{none == default(FileAttributes)}");
+        System.Console.WriteLine(Describe(unchecked((FileAccess)(((FileAccess)(FileAccess.Read)) | ((FileAccess)(FileAccess.Write))))));
+        FileAccess typed = FileAccess.Read;
         FileAccess[] array = new FileAccess[] { FileAccess.Read, FileAccess.Write };
         System.Console.WriteLine(System.FormattableString.Invariant($"{typed}, {array.Length} elements"));
     }

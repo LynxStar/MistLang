@@ -8,6 +8,11 @@ internal static class IntegerOperandFold
 {
     public static Int128? Fold(IMistType type, BinaryOperatorKind op, Int128 left, Int128 right)
     {
+        if(BitwiseOperators.IsBinary(op))
+        {
+            return BitwiseOperators.Fold(type, op, left, right);
+        }
+
         Int128? result = op switch
         {
             BinaryOperatorKind.Add => left + right,

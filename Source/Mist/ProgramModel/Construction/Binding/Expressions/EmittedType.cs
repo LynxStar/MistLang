@@ -9,8 +9,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// What C# sees of a Mist type once it is emitted, where that differs from what Mist sees: an optional reference
-/// is the reference itself, an enum Mist declares is a class, and a construction closed with <c>unknown</c> is
-/// <c>dynamic</c>. A question about C#'s choice has to be asked of these.
+/// is the reference itself, and a construction closed with <c>unknown</c> is <c>dynamic</c>. A question about C#'s choice has to be asked of these.
 /// </summary>
 internal static class EmittedType
 {
@@ -63,9 +62,8 @@ internal static class EmittedType
             UnionType union => !OptionalUnion.IsOptional(union) || IsValue(OptionalUnion.InnerType(union)!),
             TypeParameter parameter => parameter.ConstraintsList.Exists(constraint =>
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
-            EnumType => IsForeign(type),
             Newtype { SourceType: { } source } => source is ConcreteType { IsIntrinsic: true } || IsValue(source),
-            StructType or ITupleType => true,
+            StructType or EnumType or ITupleType => true,
             _ => IsPrimitive(type) && type.FullyQualifiedName != WellKnownTypes.String.FullyQualifiedName,
         };
     }

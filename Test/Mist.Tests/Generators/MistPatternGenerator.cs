@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Generators;
 
@@ -31,7 +32,7 @@ public static class MistPatternGenerator
 
     private static ExpressionNode WrapIsExpression(AdditiveNode scrutinee, PatternNode pattern)
     {
-        var rel = new IsExpressionRelationalNode { Left = scrutinee, Pattern = pattern };
+        var rel = new IsExpressionRelationalNode { Left = BitwiseSyntax.Wrap(scrutinee), Pattern = pattern };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -170,25 +171,25 @@ public static class MistPatternGenerator
         var ltPattern = Gen.Choose(1, 100).Select(n =>
             (PrimaryPatternNode)new LessThanRelationalPatternPrimaryPatternNode
             {
-                Constant = MakeConstantExpression(n.ToString()),
+                Constant = BitwiseSyntax.Bound(MakeConstantExpression(n.ToString())),
             });
 
         var gtPattern = Gen.Choose(0, 99).Select(n =>
             (PrimaryPatternNode)new GreaterThanRelationalPatternPrimaryPatternNode
             {
-                Constant = MakeConstantExpression(n.ToString()),
+                Constant = BitwiseSyntax.Bound(MakeConstantExpression(n.ToString())),
             });
 
         var ltePattern = Gen.Choose(1, 100).Select(n =>
             (PrimaryPatternNode)new LessThanOrEqualRelationalPatternPrimaryPatternNode
             {
-                Constant = MakeConstantExpression(n.ToString()),
+                Constant = BitwiseSyntax.Bound(MakeConstantExpression(n.ToString())),
             });
 
         var gtePattern = Gen.Choose(0, 99).Select(n =>
             (PrimaryPatternNode)new GreaterThanOrEqualRelationalPatternPrimaryPatternNode
             {
-                Constant = MakeConstantExpression(n.ToString()),
+                Constant = BitwiseSyntax.Bound(MakeConstantExpression(n.ToString())),
             });
 
         return Gen.OneOf(ltPattern, gtPattern, ltePattern, gtePattern);
@@ -209,7 +210,7 @@ public static class MistPatternGenerator
                            Pattern = WrapPrimaryPattern(
                                new GreaterThanRelationalPatternPrimaryPatternNode
                                {
-                                   Constant = MakeConstantExpression(constVal.ToString()),
+                                   Constant = BitwiseSyntax.Bound(MakeConstantExpression(constVal.ToString())),
                                }),
                        },
                    },
@@ -285,11 +286,11 @@ public static class MistPatternGenerator
                    Inner = MakeAndPattern(
                        new GreaterThanRelationalPatternPrimaryPatternNode
                        {
-                           Constant = MakeConstantExpression(lo.ToString()),
+                           Constant = BitwiseSyntax.Bound(MakeConstantExpression(lo.ToString())),
                        },
                        new LessThanRelationalPatternPrimaryPatternNode
                        {
-                           Constant = MakeConstantExpression(hi.ToString()),
+                           Constant = BitwiseSyntax.Bound(MakeConstantExpression(hi.ToString())),
                        }),
                };
     }
@@ -305,11 +306,11 @@ public static class MistPatternGenerator
                select MakeAndPattern(
                    new GreaterThanRelationalPatternPrimaryPatternNode
                    {
-                       Constant = MakeConstantExpression(lo.ToString()),
+                       Constant = BitwiseSyntax.Bound(MakeConstantExpression(lo.ToString())),
                    },
                    new LessThanRelationalPatternPrimaryPatternNode
                    {
-                       Constant = MakeConstantExpression(hi.ToString()),
+                       Constant = BitwiseSyntax.Bound(MakeConstantExpression(hi.ToString())),
                    });
     }
 

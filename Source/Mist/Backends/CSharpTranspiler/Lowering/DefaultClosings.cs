@@ -50,18 +50,21 @@ internal sealed class DefaultClosings
     private readonly Dictionary<IMistType, int> depths = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IMistType, int> sizes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(IMistType, TypeSubstitution), string?> read = [];
-    private readonly Dictionary<(IMistType, bool), string> names = [];
+    private readonly Dictionary<(IMistType, bool, bool), string> names = [];
     private readonly TypeInterner interner = new();
     private readonly CloneDerivation clones;
+    private readonly CopiedArguments copied;
     private int nesting = Nesting;
     private int paired;
     private int nested;
     private int spelled;
     private int queued;
+    private bool isCut;
 
     private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
     {
         this.clones = clones;
+        copied = new CopiedArguments(fills.SelectMany(fill => fill));
         var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => (entry.Fill, entry.Declarations), (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
         var recursive = Recursive(open);
 
@@ -70,6 +73,7 @@ internal sealed class DefaultClosings
             var count = reached.GetValueOrDefault(closing.Owner);
             if(!closing.IsBounded && (bounded[(closing.Owner, closing.Name)] || count >= Limit))
             {
+                isCut |= !bounded[(closing.Owner, closing.Name)];
                 continue;
             }
 
@@ -86,6 +90,7 @@ internal sealed class DefaultClosings
                 {
                     if(declarations.Count > 1 && ++paired > Paired)
                     {
+                        isCut = true;
                         break;
                     }
 
@@ -129,6 +134,26 @@ internal sealed class DefaultClosings
                 .Where(closed => !derived.Contains(type) || closings.Depth(closed) <= closings.nesting))
             .Distinct()
             .Where(closings.IsAdmitted);
+    }
+
+    /// <returns>Null when a limit left some closing out, so that the list tells nothing about a type missing from it.</returns>
+    public static IReadOnlyList<IMistType>? Joined(ProgramModelClass model, MemberType definition)
+    {
+        var parameters = definition.TypeParametersList.Union(TypeParameterReach.Around(definition.DeclaringType)).ToList();
+        var fills = ClosingFills.Of(model).Where(fill => !fill.Arguments.Any(AnonymousTypeArguments.HasNoName))
+            .SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
+            .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        var closings = new DefaultClosings(parameters, fills, model.Clones);
+        var open = closings.interner.GetOrCreateConstructedType(definition, definition.TypeParametersList, Around(definition.DeclaringType, closings.interner));
+        var joined = closings.Substitutions(closings.Declarations([open]), fixedAt: null, ties: []).Select(substitution => substitution.Apply(open, closings.interner)).ToList();
+        return closings.isCut ? null : joined;
+    }
+
+    private static ConstructedType? Around(MistType? declaring, TypeInterner interner)
+    {
+        return declaring is not MemberType { } owner ? null
+            : TypeParameterReach.Around(owner).Count == 0 ? null
+            : interner.GetOrCreateConstructedType(owner, owner.TypeParametersList, Around(owner.DeclaringType, interner));
     }
 
     public static Func<IMistType, bool> Admission(ProgramModelClass model)
@@ -251,10 +276,11 @@ internal sealed class DefaultClosings
     private bool IsKept(TypeParameter owner, IReadOnlyList<IMistType> arguments, bool isBounded)
     {
         var depth = arguments.Max(Depth);
-
-        return depth > nesting
+        var isKept = depth > nesting
             ? isBounded && spelled + arguments.Sum(argument => (long)Size(argument)) <= Spelled
             : isBounded || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit;
+        isCut |= !isKept;
+        return isKept;
     }
 
     private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isBounded)
@@ -316,10 +342,12 @@ internal sealed class DefaultClosings
 
     private string Name(TypeParameter parameter, IMistType argument)
     {
-        if(!names.TryGetValue((argument, parameter.IsDependent), out var name))
+        var isCopied = copied.Reach(parameter);
+
+        if(!names.TryGetValue((argument, parameter.IsDependent, isCopied), out var name))
         {
-            name = parameter.IsDependent ? argument.FullyQualifiedName : TypeNameEmitter.Emit(argument);
-            names[(argument, parameter.IsDependent)] = name;
+            name = parameter.IsDependent ? argument.FullyQualifiedName : TypeNameEmitter.Emit(argument) + (isCopied ? $"|{argument.FullyQualifiedName}" : "");
+            names[(argument, parameter.IsDependent, isCopied)] = name;
         }
 
         return name;

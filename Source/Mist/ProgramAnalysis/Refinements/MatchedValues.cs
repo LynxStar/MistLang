@@ -43,7 +43,7 @@ internal static class MatchedValues
 
     public static Admitted? Domain(IMistType input)
     {
-        return IntegralDomain(input) ?? (EnumClosings.Declared(Requirement.Unrefined(input)) is { } enumType ? Variants(enumType) : null);
+        return IntegralDomain(input) ?? (EnumClosings.Declared(Requirement.Unrefined(input)) is { IsFlags: false } enumType ? Variants(enumType) : null);
     }
 
     /// <summary>

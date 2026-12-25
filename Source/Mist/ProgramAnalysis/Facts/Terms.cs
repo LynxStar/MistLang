@@ -32,6 +32,13 @@ internal static class Terms
             return new Term((BigInteger)large);
         }
 
+        if(((expression is BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } bitwise && BitwiseOperators.IsBinary(bitwise.OperatorKind))
+                || expression is UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot, Operator: null or { Modifiers.IsIntrinsic: true } })
+            && IntegralConstant.Fold(expression) is { } folded)
+        {
+            return new Term((BigInteger)folded);
+        }
+
         if(expression is LiteralExpression real && RealNumbers.Whole(real.Value) is { } whole)
         {
             return new Term(whole);

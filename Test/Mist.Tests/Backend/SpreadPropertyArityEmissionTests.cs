@@ -45,6 +45,6 @@ public sealed class SpreadPropertyArityEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var lines = writer.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return lines[2..^1];
+        return [.. lines[2..].TakeWhile(line => !line.StartsWith("public Holder_", StringComparison.Ordinal))];
     }
 }

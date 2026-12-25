@@ -15,12 +15,17 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
+            var located = true;
+            foreach(var (operand, action, symbol) in ExchangeDecision.Operands(node))
+            {
+                located &= Judge(context, operand, action, symbol, node is ReplaceExpression { IsTake: false }
+                    ? ExchangeDecision.NotReplaceable(operand) : ExchangeDecision.NotAnOperand(operand, ExchangeDecision.IsByReference(node)));
+            }
+
             switch(node)
             {
                 case SwapExpression swap:
-                    var left = Judge(context, swap.Left, "swap", ":=:");
-                    var right = Judge(context, swap.Right, "swap", ":=:");
-                    if(left && right && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
+                    if(located && OwnedTypes.IsOwnedValue(swap.Left.Type, context.Model.Clones) && Overlaps(swap.Left, swap.Right))
                     {
                         context.Report(
                             ProgramAnalysisDiagnostics.ExchangeOperandHoldsTheOther, swap.Node, [swap.Left, swap.Right], new EnumValue("swap"),
@@ -29,13 +34,8 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 
                     break;
 
-                case ReplaceExpression replace:
-                    _ = replace.IsTake ? Judge(context, replace.Slot, "take from", ":=")
-                        : Judge(context, replace.Slot, "replace", "=:", ExchangeDecision.NotReplaceable(replace.Slot));
-                    break;
-
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is { } take:
-                    if(!Judge(context, assignment.Target, "take into", ":=") || ExchangeDecision.NotAnOperand(take.Slot) is not null)
+                    if(!located || ExchangeDecision.NotAnOperand(take.Slot) is not null)
                     {
                         break;
                     }
@@ -59,11 +59,6 @@ internal sealed class ExchangeAnalyzer : IProgramAnalyzer
     private static bool Overlaps(Expression left, Expression right)
     {
         return ExchangeDecision.SameLocation(left, right) || ExchangeDecision.Holds(left, right) || ExchangeDecision.Holds(right, left);
-    }
-
-    private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol)
-    {
-        return Judge(context, operand, action, symbol, ExchangeDecision.NotAnOperand(operand));
     }
 
     private static bool Judge(AnalysisContext context, Expression operand, string action, string symbol, string? refused)

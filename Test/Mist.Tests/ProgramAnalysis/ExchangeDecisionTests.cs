@@ -30,6 +30,22 @@ public sealed class ExchangeDecisionTests
         Assert.Null(ExchangeDecision.NotAnOperand(h.At(items, h.Literal(0L))));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, false)]
+    public void AFieldPathRequiresAKnownPackPosition(int? width, bool refused)
+    {
+        var pack = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed };
+        owner.TypeParametersList.Add(pack);
+        var forwarded = new TypeParameter("Us", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed, PackLength = width };
+        var aggregate = new Field("Item", new TupleType([new SpreadType(pack)]), default, default) { DeclaringType = owner };
+        var part = new Field("Item2", HandBuiltModel.Struct("Part"), default, default) { StorageSource = aggregate, StorageElementIndex = 1 };
+        var holder = new ConstructedType(owner, [new LiftedType(h.Built.Type("Type"), new TypePackValue([new SpreadType(forwarded), part.Type]))]);
+        var access = FieldOf(HandBuiltRefinements.Local(holder, "a"), part);
+
+        Assert.Equal(refused, ExchangeDecision.NotAnOperand(FieldOf(access, Field("X"))) is not null);
+    }
+
     [Fact]
     public void ARefLocalIsAnOperand()
     {
@@ -89,6 +105,7 @@ public sealed class ExchangeDecisionTests
     [InlineData("by reference", "property 'Count'")]
     [InlineData("abstract", "property 'Count'")]
     [InlineData("conditional", "a conditional access")]
+    [InlineData("pack element", "property 'Count'")]
     public void AReplaceTakesOnlyAPropertyWithTwoAutomaticAccessors(string shape, string? refused)
     {
         var count = new Property("Count", h.Int, new MemberModifiers { IsStatic = shape == "static", IsRef = shape == "by reference" })
@@ -96,6 +113,7 @@ public sealed class ExchangeDecisionTests
             DeclaringType = shape == "abstract" ? new AbstractType("Counted", "Probe", null, null, null) : owner,
             Getter = new PropertyAccessor { IsAuto = shape != "authored getter" },
             Setter = shape == "get only" ? null : new PropertyAccessor { IsAuto = shape != "authored setter" },
+            StorageSource = shape == "pack element" ? new Property("Counts", h.Int, default) : null,
         };
         Expression receiver = shape == "static" ? new TypeReferenceExpression(HandBuiltModel.Node(), owner) : HandBuiltRefinements.Local(owner, "holder");
         Expression slot = shape == "bare" ? new PropertyReferenceExpression(HandBuiltModel.Node(), count)

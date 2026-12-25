@@ -19,7 +19,7 @@ internal static partial class OperatorBinder
         Expression scrutinee;
         using(ctx.PushTargetType(null))
         {
-            scrutinee = BindAdditive(node.Left, ctx, context);
+            scrutinee = BindBitwiseOr(node.Left, ctx, context);
         }
 
         scrutinee = ResultPatterns.Scrutinee(scrutinee, [node.Pattern], ctx, context);
@@ -45,7 +45,7 @@ internal static partial class OperatorBinder
         Expression operand;
         using(ctx.PushTargetType(null))
         {
-            operand = BindAdditive(node.Left, ctx, context);
+            operand = BindBitwiseOr(node.Left, ctx, context);
         }
 
         var values = new SlotValueBinder(ctx, context);
@@ -142,53 +142,6 @@ internal static partial class OperatorBinder
         return widened ? union.Constituents.FirstOrDefault(constituent => ConversionRelation.IsHeldAsItself(target, constituent)) : reached;
     }
 
-    private static Expression BindAdditive(AdditiveNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindMultiplicative(node.Left, ctx, context);
-
-        foreach(var group in node.Group0)
-        {
-            var op = MapOperator(group.Operator.Lexeme);
-            var right = BindMultiplicative(group.Right, ctx, context);
-            left = MakeBinary(node, left, op, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindMultiplicative(MultiplicativeNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindRange(node.Left, ctx, context);
-
-        foreach(var group in node.Group0)
-        {
-            var op = MapOperator(group.Operator.Lexeme);
-            var right = BindRange(group.Right, ctx, context);
-            left = MakeBinary(node, left, op, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindRange(RangeNode node, BindingContext ctx, BuilderContext context)
-    {
-        if(node is NonRangeRangeNode nonRange)
-        {
-            return BindUnary(nonRange.Operand, ctx, context);
-        }
-
-        if(node is not RangeExpressionRangeNode range)
-        {
-            return new UnresolvedExpression(node);
-        }
-
-        var start = range.Start is { } startNode ? BindUnary(startNode, ctx, context) : null;
-        var end = range.End is { } endNode ? BindUnary(endNode, ctx, context) : null;
-
-        return new RangeExpression(
-            node, start, end, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
-    }
-
     private static Expression BindUnary(UnaryNode node, BindingContext ctx, BuilderContext context)
     {
         switch(node)
@@ -226,6 +179,13 @@ internal static partial class OperatorBinder
                     }
 
                     return CompoundAssignmentBinder.BindIncrement(node, target, prefix.Operator.Lexeme, IncrementForm.Prefix, ctx, context);
+                }
+
+            case BitwiseNotUnaryNode bitwiseNot:
+                {
+                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx, context), ctx.TargetType);
+                    var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.BitwiseNot, operand.Type);
+                    return MakeUnary(node, UnaryOperatorKind.BitwiseNot, operand, choice.Type, choice, ctx, context);
                 }
 
             case LogicalNotUnaryNode logicalNot:
@@ -350,6 +310,11 @@ internal static partial class OperatorBinder
         out ArithmeticProof.Verdict? verdict)
     {
         verdict = null;
+        if(BitwiseOperators.IsBinary(op))
+        {
+            (left, right) = BitwiseOperands.Contextualize(op, FlagOperand(left, ctx, context), FlagOperand(right, ctx, context));
+        }
+
         var interner = context.ProgramModel.TypeInterner;
         var choice = OperatorAdmissibility.Binary(
             op, left.Type, right.Type, context.Resolver.LookupWellKnown,
@@ -488,6 +453,11 @@ internal static partial class OperatorBinder
     {
         return lexeme switch
         {
+            "&" => BinaryOperatorKind.BitwiseAnd,
+            "|" => BinaryOperatorKind.BitwiseOr,
+            "^" => BinaryOperatorKind.ExclusiveOr,
+            "<<" => BinaryOperatorKind.LeftShift,
+            ">>" => BinaryOperatorKind.RightShift,
             "+" => BinaryOperatorKind.Add,
             "-" => BinaryOperatorKind.Subtract,
             "*" => BinaryOperatorKind.Multiply,

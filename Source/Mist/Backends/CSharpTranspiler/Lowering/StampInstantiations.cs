@@ -45,6 +45,7 @@ internal static class StampInstantiations
         var allocated = parameters.Concat(open).ToList();
 
         // A spelling that only keys an instance reaches no enumerator; a registration that writes one spells it again.
+        using var written = TypeNameEmitter.Unsubstituted();
         return ArrayEnumeration.Unreached<IReadOnlyList<IMistType>>(() =>
         [
             .. Instances(model, allocated, open: null),
@@ -70,7 +71,9 @@ internal static class StampInstantiations
             _ = instances.TryAdd(keepsLengths ? $"{name}|{instance.FullyQualifiedName}" : name, (name, instance));
         }
 
-        return [.. instances.Values.OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
+        var reach = new JointClosings(model);
+
+        return [.. instances.Values.Where(instance => reach.Has(instance.Type)).OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
     }
 
     private static string Owners(IMistType type, Dictionary<TypeParameter, int>? open)
@@ -97,6 +100,7 @@ internal static class StampInstantiations
         edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
         var read = new Dictionary<(TypeParameter, IMistType), int>();
+        var copied = new CopiedArguments(ClosingFills.Of(model));
 
         for(var round = 0; round < Rounds; round++)
         {
@@ -124,7 +128,7 @@ internal static class StampInstantiations
                     }
 
                     grew |= bound.Count < Limit && bound.TryAdd(
-                        (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
+                        (parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths || copied.Reach(parameter) ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
                 }
             }
 
@@ -202,7 +206,7 @@ internal static class StampInstantiations
 
     private static IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)> Fills(ProgramModelClass model)
     {
-        return SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+        return SlotSensitivity.Closings(model, [.. StaticDefaults.Bodies(model).Select(root => root.Root)])
             .Select(closing => ((IReadOnlyList<TypeParameter>)closing.Definition.TypeParametersList, closing.Arguments))
             .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
                 .Select(answer => ((IReadOnlyList<TypeParameter>)answer.Answer.TypeParametersList, (IReadOnlyList<IMistType>)answer.Slot.TypeParametersList)));
@@ -210,7 +214,7 @@ internal static class StampInstantiations
 
     internal static bool IsStamped(TypeParameter parameter)
     {
-        return parameter is { IsPack: false, IsDependent: false }
+        return (parameter.IsPack || !parameter.IsDependent)
             && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
     }
 

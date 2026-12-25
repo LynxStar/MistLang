@@ -301,7 +301,7 @@ public class AsyncParsingTests
             return null;
         }
 
-        return relational.Left;
+        return relational.Left.Left.Left.Left.Left;
     }
 
     private static UnaryNode? GetUnaryFromAdditiveLeft(AdditiveNode additive)

@@ -188,7 +188,7 @@ internal static partial class BodyEmitter
         {
             var ownerType = TypeNameEmitter.Emit(owner.Type);
             var fieldType = TypeNameEmitter.Emit(source.Type);
-            var member = IdentifierSpelling.Of(field.Name);
+            var member = StoredField.Name(field);
             return $"{runtime}.ProjectReadonly<{ownerType}, {fieldType}>({enclosing}, {ConstructionLowering.FieldKey(field)}, static (in {ownerType} value) => ref value.{member})";
         }
 

@@ -26,7 +26,7 @@ internal static class StructStamp
 
     public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
     {
-        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static);
+        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static) ?? OfFields(TypeNameEmitter.Closed(type));
     }
 
     public static string? Of(IMistType element, DiagnosticBag diagnostics)
@@ -299,10 +299,25 @@ internal static class StructStamp
         };
     }
 
+    /// <summary>
+    /// The default of a type closed over a part that has none of its own, such as a range. <see cref="Supplied"/> answers
+    /// for a stampable part as it does inside an element's stamp, since the zero it starts from is one of its values.
+    /// </summary>
+    public static string? DefaultWithParts(IMistType type)
+    {
+        return Supplying(type, Use.Element);
+    }
+
     private static string? Default(IMistType type, Use use)
     {
+        return Supplying(type, use is Use.Element or Use.Witness && (DeclaredStart.Of(type) || ClosingWitnesses.LendsTo(type)) ? use : null)
+            ?? (use == Use.Registration ? DefaultWithParts(type) : null);
+    }
+
+    private static string? Supplying(IMistType type, Use? supplying)
+    {
         var enclosing = building;
-        building = use is Use.Element or Use.Witness && (DeclaredZero.Declares(type) || ClosingWitnesses.LendsTo(type)) ? use : null;
+        building = supplying;
 
         try
         {
@@ -331,7 +346,29 @@ internal static class StructStamp
 
         return Needed(closed) || (use == Use.Zero && HoldsParameter(closed)) || (use is not (Use.Static or Use.Zero) && closed is ITupleType) || (use == Use.Registration && StampRepresentation.Supplies(closed)) || (use == Use.Held && HoldsRefused(closed))
             ? Build(closed, diagnostics, use)
-            : (use == Use.Zero ? null : DefaultSynthesis.StorageZero(closed)) ?? (StorageStamping.IsHeld(closed) && Starts(use) ? StorageStamping.Held(closed) : null) ?? $"default({TypeNameEmitter.Emit(closed)})";
+            : (use == Use.Zero ? null : DefaultSynthesis.StorageZero(closed)) ?? (StorageStamping.IsHeld(closed) && Starts(use) ? StorageStamping.Held(closed) : null)
+                ?? (use is Use.Element or Use.Registration ? OfFields(closed) : null) ?? $"default({TypeNameEmitter.Emit(closed)})";
+    }
+
+    /// <summary>
+    /// The start of a struct that has no default, because it declares a constructor: each field at the default its type
+    /// declares. A field initializer belongs to the constructor, so it does not apply.
+    /// </summary>
+    public static string? OfFields(IMistType type)
+    {
+        return FieldsDeclare(type) ? Build(type, new DiagnosticBag(), Use.Element) : null;
+    }
+
+    private static bool FieldsDeclare(IMistType type)
+    {
+        if(!StampRepresentation.IsStructValue(type) || DefaultSynthesis.DeclarationWithDefault(type) is not null || !Stampability.IsStampable(type))
+        {
+            return false;
+        }
+
+        var layout = ValueStorage.Describe(type);
+        return layout.Fields.Select(field => field.Type).Concat(layout.BaseType is { } parent ? [parent] : [])
+            .Any(held => FieldsDeclare(held) || (DefaultSynthesis.StorageZero(held) is not null && !DeclaredZero.Holds(held)));
     }
 
     private static string Witnessed(TypeParameter parameter, Use use)

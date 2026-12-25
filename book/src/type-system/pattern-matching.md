@@ -208,3 +208,5 @@ Tuple positional patterns nest naturally. When a tuple element is itself a tuple
 {{#endtabs }}
 
 The outer pattern matches a `((int, int), string)` tuple. The first element is itself a tuple, so a nested positional pattern `(> 0, > 0)` checks both inner elements. Nesting works to any depth — the compiler validates arity and element types at each level.
+
+The exact pattern `== constant` is also available in `is`, switch arms and logical patterns. For ordinary types it matches the same values as the constant alone. See [Operators](../basics/operators.md) for a compiled example. This syntax does not extend type bounds.

@@ -262,6 +262,20 @@ internal sealed class ClosingDependencies
 
 internal static class ClosingSurvey
 {
+    public static IReadOnlyList<MemberClosing> Callables(AnalysisContext context)
+    {
+        var model = context.Model;
+        var uses = ClosingDependencies.Recorded(model.TypeClosings, model.MemberClosings, model.CompositeApplications, model.TypeInterner)
+            .Concat(ClosingDependencies.InBodies(context.Bodies)).ToList();
+        var calls = new List<MemberClosing>();
+        foreach(var _ in new DeclarationClosings(new ClosingDependencies(uses), model.TypeInterner)
+            .Reach(uses.Where(use => use.Node is { } node && context.IsInSource(node)), calls.Add))
+        {
+        }
+
+        return calls;
+    }
+
     public static IReadOnlyList<ClosedTypeUse> Of(ProgramModelClass model, IEnumerable<SourceRoot> bodies, IReadOnlySet<string> sourcePaths)
     {
         var registry = model.ConstructorConstraintClosures;

@@ -205,17 +205,17 @@ internal static class StaticHolders
 
         if(flattened is null)
         {
-            return members.OrderBy(member => member is Field field ? field.DeclarationNode?.Span.Start ?? int.MinValue : offset(member));
+            return StaticDefaultOrder.Of(members.OrderBy(member => member is Field field ? field.DeclarationNode?.Span.Start ?? int.MinValue : offset(member)));
         }
 
-        return members.OrderBy(member => level(member switch
+        return StaticDefaultOrder.Of(members.OrderBy(member => level(member switch
         {
             Field field => flattened.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.DeclaringStruct,
             Property property => property.DeclaringType,
             Constructor constructor => constructor.DeclaringType,
             _ => null,
         }))
-            .ThenBy(offset);
+            .ThenBy(offset));
 
         static int offset(object member)
         {

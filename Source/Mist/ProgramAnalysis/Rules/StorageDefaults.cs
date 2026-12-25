@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -15,12 +17,60 @@ internal static class StorageDefaults
     public static bool HasConstructorDefault(InstanceStorage slot)
     {
         return slot.TypeIsFailed || slot.Initializer is not null
-            || (Defaultability.HasDefault(Requirement.Unrefined(slot.Type)) && RefinedZero.IsAdmitted(slot.Type));
+            || Fills(slot.Type);
     }
 
     public static bool Fills(IMistType type)
     {
-        return Defaultability.HasDefault(Requirement.Unrefined(type)) && RefinedZero.IsAdmitted(type);
+        return Defaultability.HasDefault(Requirement.Unrefined(type)) && ZeroAdmitted(type);
+    }
+
+    public static bool HasDefault(IMistType type)
+    {
+        return Defaultability.HasDefault(type) && ZeroAdmitted(type);
+    }
+
+    public static bool Constructs(IMistType type, IReadOnlyCollection<object> assigned)
+    {
+        if(Defaultability.NewtypeShape(type) is { } shape)
+        {
+            var assignedNames = assigned.OfType<Field>().Select(field => field.Name).ToHashSet(StringComparer.Ordinal);
+            return TupleNewtypes.Elements(shape, spread => PackTupleElements.Positions([spread])!)
+                .Select((element, index) => (element.Type, Name: TupleNewtypes.StorageName(element.Label, index)))
+                .All(element => assignedNames.Contains(element.Name) || (Defaultability.HasZero(element.Type) && ZeroAdmitted(element.Type)));
+        }
+
+        return ZeroAdmitted(type) || (RefusedZeroes(type).ToList() is { Count: > 0 } refused && refused.TrueForAll(assigned.Contains));
+    }
+
+    public static IMistType? BaseWithRefusedZero(ConcreteType type)
+    {
+        return type.BaseType is { } parent && Defaultability.DeclarationOf(parent) is { Assembly.Kind: not MistAssemblyKind.Ambient } && !ZeroAdmitted(parent)
+            ? parent
+            : null;
+    }
+
+    private static IEnumerable<object> RefusedZeroes(IMistType type)
+    {
+        var reached = type;
+        while(Defaultability.DeclarationOf(reached) is { } declaration)
+        {
+            var closing = TypeSubstitution.ForReceiver(reached as ConstructedType);
+            foreach(var slot in InstanceStorage.Of(declaration))
+            {
+                if(!slot.TypeIsFailed && Defaultability.ZeroSource(declaration, slot) is { } source && !ZeroAdmitted(closing.Apply(source, interner: null)))
+                {
+                    yield return slot.Member;
+                }
+            }
+
+            if(declaration.BaseType is not { } parent)
+            {
+                yield break;
+            }
+
+            reached = closing.Apply(parent, interner: null);
+        }
     }
 
     /// <summary>
@@ -56,7 +106,31 @@ internal static class StorageDefaults
 
     public static bool ZeroRefused(ConcreteType owner, InstanceStorage slot)
     {
-        return !slot.TypeIsFailed && Defaultability.StartsFromZero(owner, slot) && !RefinedZero.IsAdmitted(slot.Type);
+        return !slot.TypeIsFailed && Defaultability.StartsFromZero(owner, slot) && !ZeroAdmitted(slot.Type);
+    }
+
+    /// <summary>
+    /// Asked only of a type <see cref="Defaultability"/> gives a default, whose expansion is finite.
+    /// </summary>
+    public static bool ZeroAdmitted(IMistType type)
+    {
+        if(type is RefinedType)
+        {
+            return RefinedZero.IsAdmitted(type);
+        }
+
+        if(type is ITupleType tuple)
+        {
+            return tuple.ElementTypes.All(ZeroAdmitted);
+        }
+
+        if(Defaultability.DeclarationOf(type) is not { } declaration)
+        {
+            return true;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        return Defaultability.StorageZeroSources(declaration).All(source => ZeroAdmitted(closing.Apply(source, interner: null)));
     }
 
     public static IEnumerable<(object Member, IMistType Type, SyntaxNode? Node)> StaticWithoutRefinementValue(ConcreteType owner)

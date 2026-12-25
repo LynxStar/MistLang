@@ -40,16 +40,16 @@ internal static partial class BodyEmitter
         return member switch
         {
             FieldResult { Field: var field } => HeldStorage(field, receiver, diagnostics)
-                ?? (field.Modifiers.IsStatic ? CopiedNativeStorage(field.DeclaringType ?? field.StorageSource?.DeclaringType, receiver, field.Name) : null),
+                ?? (field.Modifiers.IsStatic ? CopiedNativeStorage(field.DeclaringType ?? field.StorageSource?.DeclaringType, receiver, StoredField.Name(field)) : null),
             PropertyResult { Property: var property } => HeldStorage(property, receiver, diagnostics)
-                ?? (property.Modifiers.IsStatic ? CopiedNativeStorage(property.DeclaringType, receiver, property.Name) : null),
+                ?? (property.Modifiers.IsStatic ? CopiedNativeStorage(property.DeclaringType, receiver, IdentifierSpelling.Of(property.Name)) : null),
             _ => null,
         };
     }
 
     private static string? HeldStorage(Field field, Expression? receiver, DiagnosticBag diagnostics)
     {
-        return HeldTarget(field, receiver) is { } target ? $"{Holder(target, receiver, diagnostics)}.{IdentifierSpelling.Of(field.Name)}" : null;
+        return HeldTarget(field, receiver) is { } target ? $"{Holder(target, receiver, diagnostics)}.{StoredField.Name(field)}" : null;
     }
 
     private static string? HeldStorage(Property property, Expression? receiver, DiagnosticBag diagnostics)
@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
     private static string? CopiedNativeStorage(MemberType? declaring, Expression? receiver, string name)
     {
         return CopiedStaticOwner(declaring, receiver) is { } owner && !StaticHolders.Keeps(owner)
-            ? $"{TypeNameEmitter.Emit(new ConstructedType(owner, owner.TypeParametersList))}.{IdentifierSpelling.Of(name)}"
+            ? $"{TypeNameEmitter.Emit(new ConstructedType(owner, owner.TypeParametersList))}.{name}"
             : null;
     }
 

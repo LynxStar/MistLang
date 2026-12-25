@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -13,13 +14,14 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class AttributeEmitter
 {
     public static void EmitLines(
-        IReadOnlyList<DeclaredAttribute> attributes, CSharpWriter writer, DiagnosticBag diagnostics, bool onEnum = false)
+        IReadOnlyList<DeclaredAttribute> attributes, CSharpWriter writer, DiagnosticBag diagnostics, bool onEnum = false,
+        AttributeTargets targets = default)
     {
         foreach(var attribute in attributes)
         {
             RefuseFlags(attribute, onEnum, diagnostics);
             writer.Write("[");
-            Render(attribute, writer, diagnostics);
+            Render(attribute, writer, diagnostics, targets);
             writer.Append("]");
             writer.AppendLine();
         }
@@ -70,7 +72,7 @@ internal static class AttributeEmitter
         }
     }
 
-    private static void Render(DeclaredAttribute attribute, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void Render(DeclaredAttribute attribute, CSharpWriter writer, DiagnosticBag diagnostics, AttributeTargets targets = default)
     {
         using var reach = SlotReach.OfAttributeArgument();
         writer.Append(TypeNameEmitter.Emit(attribute.AttributeType));
@@ -82,6 +84,14 @@ internal static class AttributeEmitter
 
         writer.Append("(");
         var lead = "";
+
+        if(targets != default && attribute.AttributeType is ClassType { FullyQualifiedName: "System.AttributeUsageAttribute", Assembly.Kind: MistAssemblyKind.Ambient })
+        {
+            foreach(var target in new[] { AttributeTargets.Struct, AttributeTargets.Enum }.Where(target => targets.HasFlag(target)))
+            {
+                writer.Append($"{TypeNames.Of("System.AttributeTargets")}.{target} | ");
+            }
+        }
 
         foreach(var argument in attribute.PositionalArguments)
         {

@@ -91,14 +91,14 @@ public sealed class CompoundRefinementBindingTests
     private static GreaterThanRelationalPatternPrimaryPatternNode GreaterThan(string lexeme)
     {
         var relational = BindingFragments.At<GreaterThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = Bound(lexeme);
+        relational.Constant = BitwiseSyntax.Bound(Bound(lexeme));
         return relational;
     }
 
     private static LessThanRelationalPatternPrimaryPatternNode LessThan(string lexeme)
     {
         var relational = BindingFragments.At<LessThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = Bound(lexeme);
+        relational.Constant = BitwiseSyntax.Bound(Bound(lexeme));
         return relational;
     }
 

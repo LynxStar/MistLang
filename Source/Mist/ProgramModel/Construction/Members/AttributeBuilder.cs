@@ -136,11 +136,6 @@ internal sealed class AttributeBuilder(BuilderContext context)
             ? BindOrdinary(literal.Syntax, metadataScope, expected[i])
             : argument).ToList();
 
-        foreach(var argument in settled.Concat(named.Select(entry => entry.Item2)))
-        {
-            flags.RequireMembers(argument);
-        }
-
         return new DeclaredAttribute(node, attributeType, settled, named);
     }
 

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -66,7 +67,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Written(compound.Target, ImplicitReceiver) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }
@@ -317,7 +318,7 @@ internal static partial class BodyEmitter
 
     private static bool IsReceiverLocation(Expression receiver)
     {
-        return receiver is not LocalReferenceExpression && StorageLocations.NotALocation(receiver) is null;
+        return receiver is not LocalReferenceExpression && NotALocation(receiver) is null;
     }
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
@@ -348,6 +349,11 @@ internal static partial class BodyEmitter
 
     private static string CompoundValue(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(BitwiseOperators.IsShift(compound.OperatorKind))
+        {
+            return $"((int)({Render(compound.Value, diagnostics)}))";
+        }
+
         var divisor = compound.GuardsRemainder ? TemporaryName() : null;
 
         return divisor is not null
@@ -379,7 +385,8 @@ internal static partial class BodyEmitter
                 && !LifetimeLowering.Active.EndsAtStatement(expression))
             || (expression is CompoundAssignmentExpression compound
                 && (MayWriteConstructedContents(compound.Target)
-                    || (IsFlagChange(compound) && StorageLocations.NotALocation(compound.Target) is not null && !WritesNatively(compound))
+                    || (PackedPath(compound.Target) is { } packed && !UpdatesPackedNatively(compound, packed))
+                    || (IsFlagChange(compound) && NotALocation(compound.Target) is not null && !WritesNatively(compound))
                     || ((CarriedOperator.Applies(compound) || EnteringTarget(compound) is not null)
                         && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound.Target).Any()))))
             ? "_ = " : "";

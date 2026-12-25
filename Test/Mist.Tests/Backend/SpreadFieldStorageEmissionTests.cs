@@ -43,6 +43,24 @@ public sealed class SpreadFieldStorageEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("aggregate")]
+    [InlineData("value")]
+    public void ASetterCannotHideTheStoredTuple(string stem)
+    {
+        var owner = HandBuiltModel.Class("Bundle");
+        owner.PropertiesList.Add(new Property(stem, SpreadTuple(), Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+
+        var target = stem == "value" ? "this.value" : stem;
+        var copy = IdentifierSpelling.Generated("aggregate", "");
+        Assert.Contains($"var {copy} = {target}; {copy}.Item1 = value; {target} = {copy};", EmitProjections(owner)[0], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void GetterOnlySpreadPropertyHasGetterOnlyProjections()
     {

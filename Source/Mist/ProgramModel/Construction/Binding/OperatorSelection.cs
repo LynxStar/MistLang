@@ -31,10 +31,11 @@ internal sealed record OperatorChoice(IMistType? Type, ClosedOperator? Selected,
 internal static class OperatorSelection
 {
     public static (ClosedOperator? Selected, IReadOnlyList<ClosedOperator> Tied) Select(
-        OperatorKind kind, IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants, TypeInterner? interner)
+        OperatorKind kind, IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants, TypeInterner? interner, IMistType? declaredBy = null)
     {
         var applicable = operands
             .SelectMany(operand => DeclaredOn(operand, kind, operands.Count, interner))
+            .Where(candidate => declaredBy is null || ReferenceEquals((candidate.Owner as ConstructedType)?.Definition ?? candidate.Owner, declaredBy))
             .DistinctBy(candidate => (candidate.Declaration, candidate.Owner.FullyQualifiedName))
             .Select(candidate => Close(candidate, operands, interner))
             .OfType<ClosedOperator>()

@@ -3,7 +3,7 @@ using System;
 
 namespace Snippet;
 
-[AttributeUsageAttribute((AttributeTargets.Class | AttributeTargets.Method))]
+[AttributeUsageAttribute(unchecked((AttributeTargets)(((AttributeTargets)(AttributeTargets.Class)) | ((AttributeTargets)(AttributeTargets.Method)))))]
 public class MarkAttribute : Attribute
 {
 }

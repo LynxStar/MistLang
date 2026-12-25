@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -135,6 +136,11 @@ internal static partial class ReadonlyLocalReceivers
         if(receiver is null || describe is not null)
         {
             return receiver is not null && describe!(receiver) is { } described ? new HeldReceiver(described) : null;
+        }
+
+        if(PackedComponents.Root(receiver) is not null)
+        {
+            return new HeldReceiver("a packed field");
         }
 
         if(RootOf(receiver) is { } root)

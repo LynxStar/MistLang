@@ -160,8 +160,8 @@ internal static class FlagsBinder
         }
 
         return FlagSet.FlagMembers(flags) is [var member, ..]
-            ? $"'x == [{flags.Name}.{member.Name}]' or 'x[{flags.Name}.{member.Name}]'"
-            : "'x == []'";
+            ? $"'x is {flags.Name}.{member.Name}' or 'x is == {flags.Name}.{member.Name}'"
+            : "'x == default'";
     }
 
     internal static EnumType? Target(IMistType? type, BuilderContext context)

@@ -316,8 +316,8 @@ public sealed class ImplicitConversionEmissionTests
 
         EnumEmitter.Emit(tier, writer, diagnostics);
 
-        Assert.Contains("Low = new Tier(((int)day));", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("High = new Tier(7);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("int>(((int)day));", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("int>(7);", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

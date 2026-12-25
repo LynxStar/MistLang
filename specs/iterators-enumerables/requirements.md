@@ -53,7 +53,7 @@ This feature introduces first-class iterator/enumerable support to the Mist prog
 3. WHEN a foreach statement targets a valid `IEnumerable<TElement>` type, THE Type_Checker SHALL infer the iteration variable's type as `TElement` from the `IEnumerable<TElement>` implementation
 4. WHEN a foreach statement declares an explicit element type, THE Type_Checker SHALL verify that the declared type is assignable from the `TElement` resolved from the collection's `IEnumerable<TElement>` implementation
 5. IF a foreach statement declares an explicit element type that is not assignable from the resolved `TElement`, THEN THE Type_Checker SHALL emit a diagnostic error indicating the declared type and the expected element type `TElement`
-6. WHERE the collection expression is a value of a .NET flags enum, criteria 1 and 2 SHALL NOT apply, and the enum itself SHALL take the place of `TElement` in criteria 3 to 5. The loop visits the flags that are on, as Requirement 6 of the flags-enums spec states. The enum does not implement `IEnumerable<TElement>` thereby.
+6. WHERE the collection expression is a value of a Mist packed enum or a .NET flags enum, criteria 1 and 2 SHALL NOT apply, and the enum itself SHALL take the place of `TElement` in criteria 3 to 5. The loop visits each named single flag that was on when it started, lowest first, as [packed-types](../packed-types/requirements.md) Requirements 10.5 and 12.2 state. The enum does not implement `IEnumerable<TElement>` thereby.
 
 ### Requirement 4: C# Interface Mapping and Foreach Emission
 

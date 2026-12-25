@@ -81,7 +81,7 @@ public sealed class PredicateParametersTests
 
     private static LessThanRelationalPatternPrimaryPatternNode Below(ExpressionNode bound)
     {
-        return new LessThanRelationalPatternPrimaryPatternNode { Constant = ((AssignmentFormExpressionNode)bound).Assignment.Target };
+        return new LessThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(((AssignmentFormExpressionNode)bound).Assignment.Target) };
     }
 
     private static AndPatternNode Predicate(PrimaryPatternNode primary)

@@ -13,7 +13,11 @@ internal static class LiteralPredicates
 
     public static bool Applies(IMistType target)
     {
-        var name = Requirement.Unrefined(target).FullyQualifiedName;
+        return Applies(Requirement.Unrefined(target).FullyQualifiedName);
+    }
+
+    internal static bool Applies(string name)
+    {
         return name == WellKnownTypes.String.FullyQualifiedName || name == WellKnownTypes.Single.FullyQualifiedName
             || name == WellKnownTypes.Double.FullyQualifiedName || name == WellKnownTypes.Decimal.FullyQualifiedName;
     }
@@ -63,7 +67,7 @@ internal static class LiteralPredicates
         return Requirement.Refined(type) is null ? true : Decide(type, value, matchLimit);
     }
 
-    private static bool? Decide(Pattern? predicate, LiteralValue value, TimeSpan matchLimit)
+    internal static bool? Decide(Pattern? predicate, LiteralValue value, TimeSpan matchLimit)
     {
         return predicate switch
         {

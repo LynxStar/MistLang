@@ -16,6 +16,8 @@ internal sealed partial class AmbientTypeResolver
     private readonly Func<string, MistType?>? declaredTypes;
     private readonly HashSet<string> unavailable = [];
 
+    public RuntimeStorageMetadata RuntimeStorage { get; } = new();
+
     public ClrMetadataRows MetadataRows { get; }
 
     public TupleNameRows TupleNames { get; }

@@ -188,12 +188,12 @@ public sealed class InvariantCultureIndirectFormEmissionTests
     }
 
     [Fact]
-    public void ConsoleOutputOfAnEnumOverANumber_FormatsItsValueInvariantly()
+    public void ConsoleOutputOfAnEnumOverANumber_UsesTheBoundObjectOverload()
     {
         var temperature = HandBuiltModel.Enum("Temperature", real);
         temperature.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
 
-        Assert.Equal($"WriteLine(((double)t).ToString({Provider}))", Emit(WriteLine(Local("t", temperature))));
+        Assert.Equal("WriteLine(((object)(t)))", Emit(WriteLine(Local("t", temperature))));
     }
 
     [Fact]

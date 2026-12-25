@@ -9,6 +9,11 @@ internal static class StructFieldInitializers
 {
     public static bool Deferred(ConcreteType? type)
     {
+        if(type is StructType && type.PackedRegions.Count > 0 && DefaultSynthesis.FlattenedAssignments(type).Any(assignment => assignment.Storage.Initializer is not null))
+        {
+            return true;
+        }
+
         return type is StructType && ConstructionLowering.TracksStructFields(type)
             && type.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic)
             && type.ConstructorsList.All(constructor => constructor.Modifiers.IsStatic || ConstructionLowering.TracksConstructor(constructor))

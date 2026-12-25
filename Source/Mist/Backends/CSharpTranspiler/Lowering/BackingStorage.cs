@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -11,14 +12,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// the slot by assigning the property. A property with an accessor of its own declares a private
 /// field instead (properties Requirement 14.6): assigning such a property would run its setter, and
 /// a default runs no user code (defaultability Requirement 6), so the slot is written by name. A
-/// set-only auto-property declares one too, because C# synthesizes no storage without a getter.
+/// set-only auto-property declares one too, because C# synthesizes no storage without a getter, and so does a
+/// get-only one whose constructor writes end the value they displace, because C# lends no reference to a synthesized
+/// field outside an accessor.
 /// </summary>
 internal static class BackingStorage
 {
     public static string? DeclaredField(Property property)
     {
         return property is { Modifiers.IsIntrinsic: false, HasBackingStorage: true }
-            && (IsSetOnly(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
+            && (IsSetOnly(property) || ReplacementLifetimes.ReplacesInConstructors(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
             ? $"__{MemberName(property)}_field"
             : null;
     }

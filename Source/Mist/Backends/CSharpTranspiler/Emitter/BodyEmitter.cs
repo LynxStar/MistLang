@@ -958,6 +958,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitConstructorStorage(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {

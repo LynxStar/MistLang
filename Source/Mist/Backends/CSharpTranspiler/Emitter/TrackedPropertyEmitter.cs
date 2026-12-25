@@ -46,12 +46,14 @@ internal static class TrackedPropertyEmitter
             var runtime = ConstructionLowering.Runtime();
             var key = ConstructionLowering.SetterKey(property);
             var structure = ConstructionLowering.TracksStructProperty(property);
+            var carries = ConstructionLowering.Carries(TypeNameEmitter.Closed(property.Type));
+            var store = replaces && !carries ? BodyEmitter.ReplacementStore(storage, "value", property.Type) : $"{storage} = value";
             if(structure)
             {
                 writer.WriteLine($"if (!{runtime}.TryEnterSetter({key}, out var ǀsetter))");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{storage} = value;");
+                    writer.WriteLine($"{store};");
                     writer.WriteLine("return;");
                 }
 
@@ -64,14 +66,13 @@ internal static class TrackedPropertyEmitter
 
             var state = structure ? $"{runtime}.State.Field(ref ǀreceiver, {ConstructionLowering.PropertyKey(property)})"
                 : ConstructionLowering.PropertyState(property);
-            if(replaces && ConstructionLowering.Carries(TypeNameEmitter.Closed(property.Type)))
+            if(replaces && carries)
             {
                 var end = BodyEmitter.ConstructionRelease(property.Type);
                 writer.WriteLine($"{runtime}.Assign({runtime}.Locate(ref {storage}, ref {state}), (value, ǀsetter.HasArgument(0)), {end});");
                 return;
             }
 
-            var store = replaces ? BodyEmitter.ReplacementStore(storage, "value", property.Type) : $"{storage} = value";
             writer.WriteLine($"{store};");
             writer.WriteLine($"{runtime}.State.Install(ref {state}, ǀsetter.HasArgument(0));");
         }

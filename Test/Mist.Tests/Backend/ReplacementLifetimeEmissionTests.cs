@@ -38,6 +38,36 @@ public sealed class ReplacementLifetimeEmissionTests
         Assert.Matches(@"MistExchange\.Assign<Shared>\(ref field, value, static (__e\d+) => \{ if \(\1 is not null\) \{ \1\.Drop\(\);", writer.ToString());
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorReleasesTheReferenceItsGetOnlyPropertyDisplaces(bool qualified)
+    {
+        var holder = HandBuiltModel.Class("Owner");
+        var property = new Property("Slot", f.Shared, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+        holder.PropertiesList.Add(property);
+        var node = HandBuiltModel.Node();
+        Expression target = qualified
+            ? new MemberAccessExpression(node, new ThisExpression(node, holder), property.Name, f.Shared, member: new PropertyResult(property, holder, []))
+            : new PropertyReferenceExpression(node, property);
+        var constructor = new Constructor(holder.Name, holder, [], default)
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(Run(new AssignmentExpression(node, target, f.New(2, f.Shared), f.Shared))),
+        };
+        holder.ConstructorsList.Add(constructor);
+        var writer = new CSharpWriter();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
+
+        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref (this\.)?__Slot_field, new Shared\(2\), static (__e\d+) => \{ if \(\2 is not null\) \{ \2\.Drop\(\);",
+            EmittedMethod(constructor, holder));
+        Assert.Contains("private Shared __Slot_field;", writer.ToString());
+        Assert.Contains("get => __Slot_field;", writer.ToString());
+        Assert.DoesNotContain("set", writer.ToString());
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AUserSetterDoesNotAcquireAnImplicitReleaseFromAnAutoGetter()

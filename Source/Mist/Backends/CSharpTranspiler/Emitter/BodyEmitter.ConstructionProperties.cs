@@ -336,6 +336,13 @@ internal static partial class BodyEmitter
             return true;
         }
 
+        if(ReplacementLifetimes.ReplacesInConstructors(property))
+        {
+            EmitConstructorStore(assignment, target, property, writer, diagnostics);
+            return true;
+        }
+
+        var structure = ConstructionLowering.TracksStructProperty(property);
         var access = RenderLocation(target, diagnostics);
         var name = IdentifierSpelling.Of(property.Name);
         if(access != name && !access.EndsWith("." + name, StringComparison.Ordinal))
@@ -360,7 +367,6 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        var structure = ConstructionLowering.TracksStructProperty(property);
         var receiverState = structure ? AccessorReceiverState(target, diagnostics) : null;
         if(property.Setter is null)
         {
@@ -392,6 +398,33 @@ internal static partial class BodyEmitter
 
         writer.Append(")");
         return true;
+    }
+
+    private static void EmitConstructorStore(
+        AssignmentExpression assignment, Expression target, Property property, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        var slot = ConstructorSlot(target, property, diagnostics);
+        var structure = ConstructionLowering.TracksStructProperty(property);
+        var receiver = structure ? AccessorReceiverState(target, diagnostics) : null;
+        var state = receiver is not null ? $"{runtime}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)})"
+            : structure ? null : slot[..^BackingStorage.Slot(property).Length] + ConstructionLowering.PropertyState(property);
+
+        var value = RenderConstructionValue(assignment.Value, target.Type, diagnostics);
+        var replaces = LifetimeLowering.Active.Replaces(assignment, out _);
+        var carries = ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type));
+        if(carries && state is not null)
+        {
+            var location = $"{runtime}.Locate(ref {slot}, ref {state})";
+            var end = replaces ? ConstructionRelease(target.Type) : "null";
+            var suspends = !blockingAwaits && ContainsAwait(assignment.Value);
+            writer.Append(suspends ? $"{runtime}.TakeInto({value}, {location}, {end})" : $"{runtime}.Assign({location}, {value}, {end})");
+            return;
+        }
+
+        var installed = $"{runtime}.Store({value}, out {state ?? "_"})";
+        var store = replaces && !carries ? ReplacementStore(slot, installed, target.Type) : $"{slot} = {installed}";
+        writer.Append($"{runtime}.Read({store}, {state ?? "true"})");
     }
 
     private static string? AccessorReceiverState(Expression target, DiagnosticBag diagnostics)

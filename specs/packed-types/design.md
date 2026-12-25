@@ -169,5 +169,5 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 14. **Overloads follow the binder.** With `Pick(int)` and `Pick(Object)`, Mist binds the object overload
     for both `Mode` and `Mode?`. Spelling the parameter type also keeps a struct's implicit conversion
     from selecting a different method. A lone `Pick(int)` still takes a non-optional numeric enum.
-    The owner’s decision on `Console.WriteLine(Mode.Active)` remains open. For now it follows the
-    bound overload and prints `Active`, as the same C# enum does. Interpolation also prints `Active`.
+    `Console.WriteLine(Mode.Active)` prints `Active`, as the same C# enum does. Mist’s binder picks
+    the object overload. Interpolation also prints `Active`.

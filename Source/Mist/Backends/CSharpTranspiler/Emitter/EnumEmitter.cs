@@ -53,7 +53,7 @@ internal static class EnumEmitter
         using(writer.Block())
         {
             var inlined = EnumMemberInlining.Of(type);
-            var demand = EnumMemberDemand.Of(type, inlined);
+            var demand = EnumDemandEmitter.Groups.Of(type, inlined);
 
             writer.WriteLine($"private {storage} {Number} {{ get; init; }}");
             writer.WriteBlankLine();

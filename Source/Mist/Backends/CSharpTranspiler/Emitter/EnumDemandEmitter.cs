@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
@@ -15,6 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class EnumDemandEmitter
 {
+    public static EnumDemandGroups Groups { get; } = new(NativeEnum.Holds);
+
     public static string Call(EnumType type, EnumMember member)
     {
         return $"{TypeNameEmitter.EmitNamed(type)}.{Maker(member)}()";
@@ -34,12 +37,12 @@ internal static class EnumDemandEmitter
 
     public static string? AwaitedRead(EnumType type, EnumMember member)
     {
-        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Reading(member)}()" : null;
+        return Groups.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Reading(member)}()" : null;
     }
 
     public static string? AwaitedHeld(EnumType type, EnumMember member)
     {
-        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Awaiting(member)}()" : null;
+        return Groups.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Awaiting(member)}()" : null;
     }
 
     public static void EmitState(EnumType type, EnumMemberDemand demand, CSharpWriter writer)

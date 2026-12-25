@@ -6,9 +6,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        int statusValue = HttpStatus.Ok;
+        int statusValue = ((int)HttpStatus.Ok);
         string dirValue = Direction.North;
-        byte colorValue = Color.Red;
+        byte colorValue = ((byte)Color.Red);
         Vec2 upVec = CardinalDir.Up;
         System.Console.WriteLine(System.FormattableString.Invariant($"HttpStatus.Ok as int = {statusValue}"));
         System.Console.WriteLine($"Direction.North as string = {dirValue}");

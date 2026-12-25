@@ -73,6 +73,18 @@ public sealed class LentTemporaryTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFreshReceiverIsHeldForAFieldReadUnlessTheReadMovesIt(bool moves)
+    {
+        var made = f.New(1);
+        var field = new Field("Payload", f.Int32, default, default) { DeclaringType = f.Token };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), made, field.Name, field.Type, member: new FieldResult(field, f.Token, [])) { MovesReceiver = moves };
+
+        Assert.Equal(moves ? [] : [made], LentValues.HeldReceiver(read));
+    }
+
+    [Theory]
     [InlineData("statement")]
     [InlineData("return")]
     [InlineData("declaration")]

@@ -48,6 +48,11 @@ public class LinearBox__Snippets_FileHandle
             }
         }
     }
+
+    internal void ǀdropReturned()
+    {
+        (this.Drop()).Drop();
+    }
 }
 
 public class Gauge

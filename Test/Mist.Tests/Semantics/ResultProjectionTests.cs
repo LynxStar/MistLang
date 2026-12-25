@@ -73,6 +73,26 @@ public sealed class ResultProjectionTests
 
     [Theory]
     [InlineData("linear-class", "source")]
+    [InlineData("owned-struct", "owner")]
+    [InlineData("owned-parameter", "owner")]
+    [InlineData("relevant-class", "ordinary")]
+    [InlineData("readonly-struct", "ordinary")]
+    [InlineData("optional-readonly-struct", "ordinary")]
+    [InlineData("plain-parameter", "ordinary")]
+    [InlineData("void", "ordinary")]
+    public void AWrittenAndAnInferredSuccessProjectionOwnExactlyAnOwnedPayload(string argument, string expected)
+    {
+        var (written, ordinary, owner) = Projected(name: "ResultSuccess", arity: 1);
+        var payload = Argument(argument, written);
+        var selected = expected switch { "source" => written, "owner" => owner, _ => ordinary };
+
+        Assert.Same(selected, ClassType.Project(written, [payload]).Definition);
+        Assert.Same(selected, ClassType.Project(ordinary, [payload]).Definition);
+        Assert.Same(payload, ResultTypes.Projection(new ConstructedType(selected, [payload]))?.Payload);
+    }
+
+    [Theory]
+    [InlineData("linear-class", "source")]
     [InlineData("owned-parameter", "owner")]
     [InlineData("readonly-struct", "ordinary")]
     [InlineData("plain-parameter", "ordinary")]
@@ -345,14 +365,19 @@ public sealed class ResultProjectionTests
         };
     }
 
-    private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected(string space = "Standard", string name = "Result")
+    private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected(string space = "Standard", string name = "Result", int arity = 2)
     {
-        var result = new ClassType($"{name}<,>", space, new Scope(null), null, null);
+        var slots = arity == 1 ? "<>" : "<,>";
+        var result = new ClassType($"{name}{slots}", space, new Scope(null), null, null);
         result.TypeParametersList.Add(new TypeParameter("T", 0, result.Scope, result) { ProjectedOwnership = OwnershipKind.Owned });
-        result.TypeParametersList.Add(new TypeParameter("E", 1, result.Scope, result));
-        var ordinary = new ClassType($"{name}ʹUnrestricted<,>", space, result.Scope, null, null)
+        if(arity == 2)
+        {
+            result.TypeParametersList.Add(new TypeParameter("E", 1, result.Scope, result));
+        }
+
+        var ordinary = new ClassType($"{name}ʹUnrestricted{slots}", space, result.Scope, null, null)
         { ProjectionSource = result, ProjectionMode = OwnershipKind.Unrestricted, IsUndisciplinedProjection = true };
-        var owner = new ClassType($"{name}ʹOwned<,>", space, result.Scope, null, null)
+        var owner = new ClassType($"{name}ʹOwned{slots}", space, result.Scope, null, null)
         { ProjectionSource = result, ProjectionMode = OwnershipKind.Owned, IsUndisciplinedProjection = true };
         result.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
         result.UndisciplinedProjections.Add(OwnershipKind.Owned, owner);
@@ -373,6 +398,8 @@ public sealed class ResultProjectionTests
         text.Modifiers = text.Modifiers with { IsReadonly = true, IsOwned = name == "owned-readonly-class" };
         var token = Class("Token");
         token.Modifiers = token.Modifiers with { Discipline = SubstructuralDiscipline.Linear };
+        var relevant = Class("Signal");
+        relevant.Modifiers = relevant.Modifiers with { Discipline = SubstructuralDiscipline.Relevant };
         var owned = new TypeParameter("U", 0, result.Scope, Class("Holder<>"));
         owned.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
         return name switch
@@ -381,6 +408,7 @@ public sealed class ResultProjectionTests
             "readonly-class" or "owned-readonly-class" => text,
             "optional-readonly-struct" => new UnionType([value, shapes.Void]),
             "void" => shapes.Void,
+            "relevant-class" => relevant,
             "plain-parameter" => new TypeParameter("U", 0, result.Scope, Class("Holder<>")),
             "owned-parameter" => owned,
             "abstract" => new AbstractType("IShape", "Probe", new Scope(null), null, null),

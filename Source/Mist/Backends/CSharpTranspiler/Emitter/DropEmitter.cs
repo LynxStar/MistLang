@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
@@ -46,6 +47,28 @@ internal static class DropEmitter
             if(inherited)
             {
                 writer.WriteLine(task is null ? "base.Drop();" : "await base.Drop();");
+            }
+        }
+    }
+
+    public static void EmitReturnStep(MemberType type, CSharpWriter writer)
+    {
+        var modifier = type is AbstractType ? "internal sealed" : "internal";
+        var awaits = DropInsertion.AwaitsReturnStep(type);
+        writer.WriteLine($"{modifier} {(awaits ? $"async {TypeNames.Of("System.Threading.Tasks.Task")}" : "void")} {DropInsertion.ReturnStep}()");
+        using(writer.Block())
+        {
+            writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, awaits: awaits)};");
+        }
+
+        if(ConstructionLowering.TracksDeclaredDrop(type))
+        {
+            const string state = "ǀconstruction";
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal void {ConstructionLowering.DropName(DropInsertion.ReturnStep)}({ConstructionLowering.Runtime()}.State {state})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, construction: state)};");
             }
         }
     }

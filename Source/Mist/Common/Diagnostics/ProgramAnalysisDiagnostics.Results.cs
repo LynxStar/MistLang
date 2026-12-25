@@ -2,6 +2,15 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramAnalysisDiagnostics
 {
+    public static readonly MistDiagnostic DiscardedResult = new(
+        DiagnosticNumber.Mint("MIST0730"),
+        Title: "Unacknowledged Result",
+        Template: "This statement discards a possible Result error. Use the Result or explicitly discard it with '_ ='.",
+        Description: "Binding, storing, passing or returning the Result acknowledges the outcome. Explicit discard preserves evaluation and cleanup.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic ResultPropagationDestination = new(
         DiagnosticNumber.Mint("MIST0483"),
         Title: "Propagation needs an error return destination",

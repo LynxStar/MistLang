@@ -175,7 +175,7 @@ internal static partial class DropInsertion
             call = awaits && !optional
                 ? $"await {call}"
                 : $"{held}{(optional ? "?" : "")}{(TaskResult.IsValueTask(Optional(returned) ?? returned) ? ".AsTask()" : "")}.GetAwaiter().GetResult()";
-            returned = type is ConstructedType constructed && Definition(type) is MemberType definition ? Substituted(result, definition, constructed) : result;
+            returned = DeclaredReturn(type) is { } declared ? ReturnedFrom(declared.Owner, result) : result;
         }
 
         return returned;

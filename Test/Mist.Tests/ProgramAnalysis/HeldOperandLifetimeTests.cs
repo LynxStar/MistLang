@@ -47,6 +47,35 @@ public sealed class HeldOperandLifetimeTests
         Assert.False(plan.HoldsOperand(fresh));
     }
 
+    [Theory]
+    [InlineData("direct", true)]
+    [InlineData("direct", false)]
+    [InlineData("switch", true)]
+    [InlineData("coalesce", true)]
+    public void AnOwnedArrayLiteralIsHeldAsAWholeOnlyAcrossALaterExit(string selection, bool propagates)
+    {
+        var array = Literal(f.New(1), f.New(2));
+        var argument = selection switch
+        {
+            "direct" => array,
+            "switch" => f.Selected("switch", array, Ref(f.Local("other", array.Type))),
+            "coalesce" => new CoalesceExpression(HandBuiltModel.Node(), Ref(f.Local("optional", new UnionType([array.Type, f.Void]))), array, array.Type),
+            _ => throw new ArgumentOutOfRangeException(nameof(selection)),
+        };
+        var take = new Method("TakeArray", f.Void,
+            [new Parameter("items", array.Type, new ParameterModifier(false, false, OwnershipKind.Owned)), new Parameter("n", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var shapes = new ResultModel();
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        Expression later = propagates ? shapes.Propagate(Ref(f.Local("outcome", result)), result) : HandBuiltModel.Literal(f.Int32, 2);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(f.Call(take, argument, later))));
+
+        Assert.Equal(propagates, plan.HoldsOperand(array));
+        Assert.False(plan.HoldsOperand(array.Elements[1]));
+        Assert.Equal(propagates ? [new LifetimeMark(array, Owned: false, AtArgument: true)] : [], plan.MarksAfter(later, atArgument: true));
+    }
+
     [Fact]
     public void AFreshOperandLentToAFrozenParameterIsNotHeldAsAHandedOne()
     {

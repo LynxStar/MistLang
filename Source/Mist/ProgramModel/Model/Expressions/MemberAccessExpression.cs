@@ -25,6 +25,12 @@ internal sealed class MemberAccessExpression(
     /// </summary>
     public bool IsConditional { get; } = isConditional;
 
+    /// <summary>
+    /// Converting an owning projection moves the whole projection, which this read of its payload stands for. The same
+    /// member written in source moves nothing, so a field is still never left empty by naming it.
+    /// </summary>
+    public bool MovesReceiver { get; init; }
+
     public IMistType? BoundReceiverType { get; init; }
 
     public IMistType? PresentType { get; init; }

@@ -100,9 +100,10 @@ internal sealed class ClassType(
             && slot.Ordinal < arguments.Count)
         {
             var argument = arguments[slot.Ordinal];
-            // Only Result reads a bare owned declaration such as int as copyable (specs/exceptions Requirement 1.17).
-            if(argument is not IQualifiedType && IsOrdinary(argument) && (!HasUndisciplinedOwner(argument) || ResultTypes.IsResult(source))
-                && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
+            // Only Result and its projections read a bare owned declaration such as int as copyable (specs/exceptions Requirement 1.17).
+            var isOrdinary = ResultTypes.IsProjection(source) ? !Owns(argument)
+                : argument is not IQualifiedType && IsOrdinary(argument) && (!HasUndisciplinedOwner(argument) || ResultTypes.IsResult(source));
+            if(isOrdinary && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
             {
                 return (ordinary, arguments);
             }

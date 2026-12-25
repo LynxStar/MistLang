@@ -399,6 +399,12 @@ internal static partial class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
+            if(DropInsertion.EmitsReturnStep(type))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                DropEmitter.EmitReturnStep(type, writer);
+            }
+
             if(ConstructionLowering.NeedsTrackedRelease && concrete is StructType && ConstructionLowering.Tracks(concrete))
             {
                 SeparateMember(writer, ref anyEmitted);

@@ -111,6 +111,7 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
+            _ when node.MovesReceiver => Operand(node.Receiver, view),
             FieldResult { Field.Modifiers.IsStatic: true } => StoredCopy(node, view, Stands.Copy),
             FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
                 && (holder.As != StandsAs.Copy || (!holder.Places.IsEmpty && HeldInPlace(node.Receiver.Type)))
@@ -126,6 +127,7 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
+            _ when node.MovesReceiver => [],
             FieldResult or PropertyResult { Property.IsProjectedStorage: true } => Reading(node, view),
             TypeResult when SlotReads.Parameter(node) is not null && view.IsOwnedValue(node.Receiver.Type)
                 => [new Call { Uses = Takes.By(Operand(node.Receiver, view), UseAction.Read, node.Receiver, view) }],

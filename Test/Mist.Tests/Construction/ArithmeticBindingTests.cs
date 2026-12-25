@@ -291,7 +291,7 @@ public sealed class ArithmeticBindingTests
         var local = (LocalReferenceExpression)f.Fragments.Local("d", f.Numeric);
         OperandFacts.Declared(f.Fragments.Binding, f.Fragments.Scope, local.Local, HandBuiltModel.Literal(f.Numeric, ulong.MaxValue));
         var nested = new BindingContext(new BodyScope(f.Fragments.Scope), null, f.Fragments.Binding);
-        Assert.Equal((Int128?)ulong.MaxValue, IntegerOperandValue.Exact(nested, nested.Scope, local));
+        Assert.Equal(ulong.MaxValue, IntegerOperandValue.Exact(nested, nested.Scope, local));
 
         nested.AssignedLocals = new HashSet<string> { "d" };
         Assert.Null(IntegerOperandValue.Exact(nested, nested.Scope, local));

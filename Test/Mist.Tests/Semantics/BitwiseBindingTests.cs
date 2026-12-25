@@ -40,7 +40,7 @@ public sealed class BitwiseBindingTests
         });
         var result = ExpressionBinder.BindExpression(syntax, f.Binding, f.Builder);
         Assert.Same(f.Built.Type("Byte"), result.Type);
-        Assert.Equal((Int128?)251, IntegralConstant.Fold(result));
+        Assert.Equal(251, IntegralConstant.Fold(result));
     }
 
     [Theory]

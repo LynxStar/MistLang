@@ -28,6 +28,7 @@
 - [Concrete Types](object-model/concrete-types.md)
 - [Properties](object-model/properties.md)
 - [Classes vs Structs](object-model/structs.md)
+- [Packed Structs](object-model/packed-structs.md)
 - [Readonly](object-model/readonly.md)
 - [Inheritance](object-model/inheritance.md)
 - [Abstract Types](object-model/abstract-types.md)

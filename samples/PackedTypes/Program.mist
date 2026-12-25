@@ -1,0 +1,356 @@
+using Standard;
+using System.Runtime.CompilerServices;
+using System.Collections.Generic;
+
+namespace PackedTypes;
+
+public type Level = int >= 0 and < 8;
+public enum Mode { default Idle, Active, Paused }
+public enum Code { default Ok = 200, Missing = 404 }
+
+public packed struct DeviceState
+{
+    public bool Enabled;
+    public Mode State;
+    public Level Priority;
+}
+
+public packed(2) struct Header
+{
+    public Level Version;
+    _ : 2;
+    public Mode Kind;
+    _ : 1;
+    public byte Length;
+}
+
+public type SignedLevel = int >= -4 and <= 3;
+public type Version = int >= 0 and < 16;
+public enum Kind { default Data, Ack, Nack, Ping, Pong }
+public enum TextMode : string { Low = "low", default Normal = "normal", High = "high" }
+public type Count = new byte;
+
+public struct Point
+{
+    public SignedLevel X;
+    public byte Y;
+    public readonly int Sum() { return X + Y; }
+    public void Shift() { Y = 1; }
+}
+
+public packed(2) struct Protocol
+{
+    public Version Version;
+    _ : 1;
+    public Kind Kind;
+    public byte Length;
+}
+
+public packed struct Marker
+{
+    public bool Visible;
+    public Point Where;
+    public Code Status;
+    public TextMode Mode;
+    public (bool, byte) Pair;
+    public Count Count;
+    public int Number { get; set; }
+}
+
+public struct Grouped
+{
+    packed(12)
+    {
+        public bool Enabled;
+        _ : 70;
+        public byte Value;
+    }
+    packed
+    {
+        public SignedLevel Low;
+        public bool Done;
+    }
+    public string Name = "ordinary";
+}
+
+public packed struct Tagged<T> where T : stampable
+{
+    public bool Ready;
+    public T Value;
+}
+
+public packed struct Wide
+{
+    public bool Guard;
+    public byte Byte;
+    public sbyte SByte;
+    public short Short;
+    public ushort UShort;
+    public int Int;
+    public uint UInt;
+    public long Long;
+    public ulong ULong;
+    public char Char;
+    public float Float;
+    public double Double;
+    public decimal Decimal;
+    public bool End;
+}
+
+public packed struct Base
+{
+    public bool First;
+    _ : 2;
+}
+
+public packed struct Derived : Base
+{
+    public byte Last;
+}
+
+public struct OrdinaryDerived : Base
+{
+    public int Last;
+}
+
+public packed(8096) struct Reserved
+{
+    public bool Flag;
+}
+
+public class packed
+{
+    public static int Read(int packed) { return packed; }
+}
+
+public class Named
+{
+    public int packed;
+}
+
+public packed struct AccessorState
+{
+    private byte secret = 9;
+    public byte Value { get { return field; } set { field = value; } } = 3;
+    public byte Auto { get; private set; } = 4;
+    public byte Computed { get { return secret; } set { secret = value; } }
+    public readonly byte Read() { return secret; }
+}
+
+public packed struct DotnetFields
+{
+    public bool Guard;
+    public System.DateTime Date;
+    public bool End;
+}
+
+public packed(1) struct SignedByte
+{
+    public byte Value;
+}
+
+public packed struct Empty { }
+
+public type Off = bool false;
+public type Fraction = float >= 0f and <= 1f;
+
+public packed(1) struct OffPacket
+{
+    public Off Value;
+    _ : 7;
+}
+
+public packed(4) struct RealPacket
+{
+    public Fraction Value;
+}
+
+public struct Counter
+{
+    public int Value;
+}
+
+public packed struct CounterPacket
+{
+    public bool Guard;
+    public Counter Count;
+}
+
+public class Program
+{
+    public static void Main() { RunDemo(); }
+
+    public static int Two() { return 2; }
+
+    public static async int AwaitedUpdate()
+    {
+        CounterPacket counter = new() { Guard = true };
+        counter.Count.Value = 1;
+        var add = async Two();
+        counter.Count.Value += await add;
+        return counter.Count.Value;
+    }
+
+    public static void ShowWide(string label, Wide wide)
+    {
+        Console.WriteLine($"{label}: {wide.Guard} {wide.Byte} {wide.SByte} {wide.Short} {wide.UShort} {wide.Int} {wide.UInt} {wide.Long} {wide.ULong} {(int)wide.Char} {wide.Float} {wide.Double} {wide.Decimal} {wide.End}");
+    }
+
+    public static void Refresh(ref DeviceState state)
+    {
+        state.Priority = 0;
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Packed Types ===");
+        DeviceState state = new();
+        state.Enabled = true;
+        state.State = Mode.Paused;
+        state.Priority = 7;
+        Console.WriteLine($"State: {state.Enabled} {state.State} {state.Priority}");
+        Console.WriteLine($"Size: {Unsafe.SizeOf<DeviceState>()}");
+        Header header = new() { Version = 3, Kind = Mode.Active, Length = 42 };
+        ushort number = (ushort)header;
+        Console.WriteLine($"Number: {number}");
+        Header? read = (Header)number;
+        Console.WriteLine($"Read: {read is Header}");
+        var protocol = (Protocol)10851;
+        if(protocol is Protocol h)
+        {
+            Console.WriteLine($"Protocol: {h.Version} {h.Kind} {h.Length}");
+            h.Length = 200;
+            Console.WriteLine($"Protocol number: {(ushort)h}");
+        }
+        Marker marker = new();
+        Console.WriteLine($"Zero enum: {marker.Status} {marker.Mode}");
+        marker.Visible = true;
+        marker.Where.X = -4;
+        marker.Where.Y = 255;
+        marker.Status = Code.Missing;
+        marker.Mode = TextMode.High;
+        marker.Pair.Item1 = true;
+        marker.Pair.Item2 = 255;
+        marker.Count = new Count(255);
+        marker.Number = 17;
+        marker.Number += 2;
+        Point copy = marker.Where;
+        copy.X = 3;
+        Console.WriteLine($"Nested: {marker.Where.X} {marker.Where.Y} {marker.Where.Sum()} {copy.X}");
+        Console.WriteLine($"Marker: {marker.Visible} {marker.Status} {marker.Mode} {marker.Pair.Item1} {marker.Pair.Item2} {marker.Count.Value} {marker.Number}");
+        Console.WriteLine($"Pattern: {marker is { Where: { X: < 0, Y: 255 } }}");
+        Grouped grouped = new();
+        grouped.Enabled = true;
+        grouped.Value = 255;
+        grouped.Low = -4;
+        grouped.Done = true;
+        Console.WriteLine($"Groups: {grouped.Enabled} {grouped.Value} {grouped.Low} {grouped.Done} {grouped.Name}");
+        Tagged<bool> bit = new() { Ready = true, Value = true };
+        Tagged<long> word = new() { Ready = true, Value = -1 };
+        Console.WriteLine($"Generic sizes: {Unsafe.SizeOf<Tagged<bool>>()} {Unsafe.SizeOf<Tagged<long>>()} {bit.Value} {word.Value}");
+        Marker[] markers = new Marker[2];
+        Console.WriteLine($"Array default: {markers[1].Status} {markers[1].Mode}");
+        Console.WriteLine($"Array stride: {Unsafe.SizeOf<DeviceState>()} {Unsafe.SizeOf<Marker>()}");
+        Refresh(ref state);
+        Console.WriteLine($"Whole ref: {state.Enabled} {state.State} {state.Priority}");
+        Derived derived = new() { First = true, Last = 255 };
+        OrdinaryDerived ordinary = new() { First = true, Last = 123 };
+        Console.WriteLine($"Inheritance: {derived.First} {derived.Last} {ordinary.First} {ordinary.Last}");
+        Reserved reserved = new() { Flag = true };
+        Console.WriteLine($"Reserve: {Unsafe.SizeOf<Reserved>()} {reserved.Flag}");
+        Wide wide = new();
+        ShowWide("Zero", wide);
+        wide.Guard = true;
+        ShowWide("Write Guard", wide);
+        wide.End = true;
+        ShowWide("Write End", wide);
+        wide.Byte = 255;
+        ShowWide("Write Byte", wide);
+        wide.SByte = -128;
+        ShowWide("Write SByte", wide);
+        wide.Short = -32768;
+        ShowWide("Write Short", wide);
+        wide.UShort = 65535;
+        ShowWide("Write UShort", wide);
+        wide.Int = -2147483648;
+        ShowWide("Write Int", wide);
+        wide.UInt = 4294967295u;
+        ShowWide("Write UInt", wide);
+        wide.Long = System.BitConverter.ToInt64(System.BitConverter.GetBytes(0x8000000000000000UL), 0);
+        ShowWide("Write Long", wide);
+        wide.ULong = 18446744073709551615UL;
+        ShowWide("Write ULong", wide);
+        wide.Char = System.Convert.ToChar(0);
+        ShowWide("Write Char", wide);
+        wide.Float = System.BitConverter.Int32BitsToSingle(-8388609);
+        ShowWide("Write Float", wide);
+        wide.Double = System.BitConverter.Int64BitsToDouble(-4503599627370497L);
+        ShowWide("Write Double", wide);
+        wide.Decimal = -79228162514264337593543950335m;
+        ShowWide("Write Decimal", wide);
+        Console.WriteLine($"Low: {wide.Guard} {wide.Byte} {wide.SByte} {wide.Short} {wide.UShort} {wide.Int} {wide.UInt} {wide.Long} {wide.ULong} {(int)wide.Char} {wide.Float == System.BitConverter.Int32BitsToSingle(-8388609)} {wide.Double == System.BitConverter.Int64BitsToDouble(-4503599627370497L)} {wide.Decimal == -79228162514264337593543950335m} {wide.End}");
+        wide.Byte = 0;
+        ShowWide("Write Byte", wide);
+        wide.SByte = 127;
+        ShowWide("Write SByte", wide);
+        wide.Short = 32767;
+        ShowWide("Write Short", wide);
+        wide.UShort = 0;
+        ShowWide("Write UShort", wide);
+        wide.Int = 2147483647;
+        ShowWide("Write Int", wide);
+        wide.UInt = 0u;
+        ShowWide("Write UInt", wide);
+        wide.Long = 9223372036854775807L;
+        ShowWide("Write Long", wide);
+        wide.ULong = 0UL;
+        ShowWide("Write ULong", wide);
+        wide.Char = System.Convert.ToChar(65535);
+        ShowWide("Write Char", wide);
+        wide.Float = System.BitConverter.Int32BitsToSingle(2139095039);
+        ShowWide("Write Float", wide);
+        wide.Double = System.BitConverter.Int64BitsToDouble(9218868437227405311L);
+        ShowWide("Write Double", wide);
+        wide.Decimal = 79228162514264337593543950335m;
+        ShowWide("Write Decimal", wide);
+        Console.WriteLine($"High: {wide.Guard} {wide.Byte} {wide.SByte} {wide.Short} {wide.UShort} {wide.Int} {wide.UInt} {wide.Long} {wide.ULong} {(int)wide.Char} {wide.Float == System.BitConverter.Int32BitsToSingle(2139095039)} {wide.Double == System.BitConverter.Int64BitsToDouble(9218868437227405311L)} {wide.Decimal == 79228162514264337593543950335m} {wide.End}");
+        Wide zero = new();
+        Wide negativeZero = new();
+        negativeZero.Double = -0.0;
+        var keys = new HashSet<Wide>();
+        keys.Add(zero);
+        keys.Add(negativeZero);
+        Console.WriteLine($"Equality: {zero == negativeZero} {zero != negativeZero} {keys.Count}");
+        zero.Double = System.BitConverter.Int64BitsToDouble(0x7FF8000000000000L);
+        Wide nan = zero;
+        Console.WriteLine($"NaN equality: {zero == nan}");
+        Named packed = new() { packed = 7 };
+        Console.WriteLine($"Name: {packed.packed} {PackedTypes.packed.Read(3)}");
+        AccessorState accessor = new();
+        Console.WriteLine($"Initializers: {accessor.Read()} {accessor.Value} {accessor.Auto}");
+        accessor.Value = 6;
+        accessor.Computed = 8;
+        Console.WriteLine($"Accessors: {accessor.Read()} {accessor.Value} {accessor.Auto}");
+        DotnetFields dotnet = new() { Guard = true, Date = new System.DateTime(123456789L), End = true };
+        Console.WriteLine($".NET fields: {dotnet.Guard} {dotnet.Date.Ticks} {dotnet.End}");
+        SignedByte sign = new() { Value = 255 };
+        sbyte signed = (sbyte)sign;
+        SignedByte? signedBack = (SignedByte)signed;
+        Console.WriteLine($"Signed conversion: {signed} {signedBack is SignedByte}");
+        Console.WriteLine($"Empty: {Unsafe.SizeOf<Empty>()}");
+        marker.Where.X = 3;
+        marker.Where.Y = 0;
+        marker.Status = Code.Ok;
+        marker.Mode = TextMode.Low;
+        marker.Pair.Item1 = false;
+        marker.Pair.Item2 = 0;
+        marker.Count = new Count(0);
+        marker.Visible = false;
+        OffPacket? off = (OffPacket)1;
+        RealPacket? fraction = (RealPacket)0x40000000u;
+        RealPacket? one = (RealPacket)0x3F800000u;
+        Console.WriteLine($"Refinement casts: {off is void} {fraction is void} {one is RealPacket}");
+        Console.WriteLine($"Awaited update: {AwaitedUpdate()}");
+        Console.WriteLine($"Other extremes: {marker.Visible} {marker.Where.X} {marker.Where.Y} {marker.Status} {marker.Mode} {marker.Pair.Item1} {marker.Pair.Item2} {marker.Count.Value} {marker.Number}");
+    }
+}

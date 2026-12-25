@@ -186,6 +186,11 @@ public sealed class ClrStorageProjectionTests
 
     private sealed class ReferenceAssembly : Assembly
     {
+        public override AssemblyName GetName(bool copiedName)
+        {
+            return typeof(PrimitiveStorage).Assembly.GetName(copiedName);
+        }
+
         public override IList<CustomAttributeData> GetCustomAttributesData()
         {
             return [new ReferenceAssemblyMarker()];

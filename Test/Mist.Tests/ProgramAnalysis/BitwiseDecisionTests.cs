@@ -69,10 +69,10 @@ public sealed class BitwiseDecisionTests
     public void FoldingDropsBitsAndKeepsTheSignedness(string name, long value, int count, long expectedRight)
     {
         var type = new HandBuiltModel().Type(name);
-        Assert.Equal((Int128?)expectedRight, BitwiseOperators.Fold(type, BinaryOperatorKind.RightShift, value, count));
+        Assert.Equal(expectedRight, BitwiseOperators.Fold(type, BinaryOperatorKind.RightShift, value, count));
         if(name == "Byte")
         {
-            Assert.Equal((Int128?)254, BitwiseOperators.Fold(type, BinaryOperatorKind.LeftShift, value, count));
+            Assert.Equal(254, BitwiseOperators.Fold(type, BinaryOperatorKind.LeftShift, value, count));
         }
     }
 
@@ -80,8 +80,8 @@ public sealed class BitwiseDecisionTests
     public void FullUnsignedConstantsKeepTheirHighBit()
     {
         var type = new HandBuiltModel().Type("UInt64");
-        Assert.Equal((Int128?)ulong.MaxValue, BitwiseOperators.Fold(type, BinaryOperatorKind.BitwiseOr, (Int128)1 << 63, long.MaxValue));
-        Assert.Equal((Int128?)1, BitwiseOperators.Fold(type, BinaryOperatorKind.RightShift, ulong.MaxValue, 63));
+        Assert.Equal(ulong.MaxValue, BitwiseOperators.Fold(type, BinaryOperatorKind.BitwiseOr, (Int128)1 << 63, long.MaxValue));
+        Assert.Equal(1, BitwiseOperators.Fold(type, BinaryOperatorKind.RightShift, ulong.MaxValue, 63));
     }
 
     [Fact]

@@ -1,8 +1,7 @@
 # Packed Types Design
 
-[The requirements](requirements.md) are built in four pieces, listed in [tasks.md](tasks.md). This document covers
-the piece that is built: how an enum is stored, and which types are stampable. The pieces for packed structs and packed
-enums add their own sections here.
+[The requirements](requirements.md) are built in four pieces, listed in [tasks.md](tasks.md). This document covers enum representation, stampability, packed structs and packed groups.
+Packed enums add their own sections in piece 4.
 
 ## How an Enum Is Stored
 
@@ -171,3 +170,45 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     from selecting a different method. A lone `Pick(int)` still takes a non-optional numeric enum.
     `Console.WriteLine(Mode.Active)` prints `Active`, as the same C# enum does. Mist’s binder picks
     the object overload. Interpolation also prints `Active`.
+
+15. **The internal enum encoding is separate from protocol numbers.** XOR with the default keeps
+    zero-initialized buffers valid without changing the numbers exposed by explicit conversions.
+16. **Reflection is confined to the generated packing helper.** It reconstructs ordinary copies,
+    including private fields of imported structs, without changing their declarations or layouts.
+17. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
+    such a component preserves the equal-key invariant even when its operator ignores fields.
+
+## Packed Struct and Group Layout
+
+The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`
+values; a region is not limited to a machine word. Stage 5 derives `PackedShape` and `PackedLayout`
+from the resolved types. An entry's offset starts at the preceding entry's end. Inherited entries
+come first. A declared byte length determines the region's reserved storage, while an omitted
+length rounds the entries up to whole bytes, with a minimum of one byte.
+
+The backend emits a byte-aligned inline buffer per region. Instance fields and stored properties
+become accessors into that buffer. Generic declarations with packed storage use the backend's
+existing specialization mechanism, so each closed type has its own buffer sizes and accessors.
+Ordinary structs retain their normal representation outside packed storage. Inside a component,
+their fields are described recursively, including tuples, newtypes and imported struct fields.
+
+`MistPacked` is embedded as source in the compiler and emitted into programs that use packed
+storage. Its bit reader and writer visit only the component's assigned bits, including components
+that cross byte boundaries or exceed eight bytes. Floating-point values retain their IEEE bits;
+`decimal` retains the four words returned by `decimal.GetBits`. Integral ranges use the smallest
+unsigned or two's-complement domain that contains their bounds. Enums use their constant numbers
+when available and positions otherwise. Their internal representation XORs the default's bits,
+so zero-filled storage reads the declared default. Numeric protocol conversions undo this encoding.
+
+A composite read builds an ordinary value from its components. Nested field paths have generated accessors into the same buffer, so native C# assignment and
+compound assignment retain their evaluation order, including an awaited right operand. Accessor
+calls that require an ordinary copy use a captured storage location and write copies back along
+the component path. Reflection
+provides access to private imported fields as well as emitted component accessors; this is a
+correctness implementation and does not yet cache reflection lookups.
+
+Numeric casts require an explicit length of at most eight bytes and an exact fill. Conversion
+from a number checks each field's domain and the bits above the region. Skipped bits are ignored
+on input and cleared on output. Equality visits fields, uses a nested struct's declared equality
+operator where present, and ignores skipped bits and padding. Floating-point equality uses `==`,
+so a NaN remains unequal to itself.

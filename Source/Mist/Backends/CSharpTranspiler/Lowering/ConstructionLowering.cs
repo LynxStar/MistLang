@@ -353,7 +353,6 @@ internal static partial class ConstructionLowering
     public static bool TracksDeclaredDrop(IMistType type)
     {
         return DropInsertion.StructDrop(type) is { TypeParametersList.Count: 0 } drop
-            && ReferenceEquals((type as ConstructedType)?.Definition ?? type, drop.DeclaringType)
             && TracksCall(drop) && TracksReceiver(drop);
     }
 

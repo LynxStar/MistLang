@@ -273,6 +273,8 @@ A value that is neither a literal nor of a refined type can still meet a refinem
 - assignments: `var a = b;`, `var a = 7;` and `var doubled = capacity * 2;` each record what the new value equals;
 - the length of a sequence when it is created: `var a = new int[n];` records that `a.Length` equals `n`, whether `n` is a constant or a value known only when the program runs.
 
+A condition on a count that a collection keeps, such as `xs.Count`, is also recorded while the collection was created in the same body and nothing outside the body can reach it. With an indexer declared `this[int index] where index >= 0 and < Count`, `if (i >= 0 && i < xs.Count)` proves `xs[i]`, and also `alias[i]` after `var alias = xs;`. Any call or assignment that may write to the object ends the fact for both names, so `alias.Clear();` or `xs.Add(7);` must be followed by a new condition. Passing the object to another method, storing it in a field, or capturing its variable also ends the fact.
+
 A fact may relate several values, such as `used <= capacity` or `count <= items.Length - start`. To prove a contract, the compiler assumes it is broken, then combines that assumption with the facts it holds through the values they share, until it reaches a statement no value can satisfy.
 
 {{#tabs }}

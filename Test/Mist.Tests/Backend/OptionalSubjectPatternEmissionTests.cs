@@ -67,6 +67,20 @@ public sealed class OptionalSubjectPatternEmissionTests
         Assert.Equal(expected, Test(open, negated ? new NegatedPattern(HandBuiltModel.Node(), open, test) : test));
     }
 
+    [Theory]
+    [InlineData("v", "x is var v")]
+    [InlineData(null, "x is var _")]
+    public void AnOptionalParameterClosedWithAnOptional_HoldsAPresentElementThatIsItselfAbsent(string? binding, string expected)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var stored = new UnionType([open, model.Type("Void")]);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), open, binding is null ? null : new LocalVariable(binding, open));
+
+        using var copy = Copy(open);
+
+        Assert.Equal(expected, Test(stored, test));
+    }
+
     private IDisposable Copy(TypeParameter open)
     {
         var integer = new StructType("Int32", "Standard", new Scope(null), null, null);

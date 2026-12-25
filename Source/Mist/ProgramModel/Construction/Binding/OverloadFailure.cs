@@ -164,7 +164,7 @@ internal static class OverloadFailure
         }
 
         var clauses = method.TypeParametersList.Concat(method.EnclosingConditions).Where(parameter => parameter.ConstraintsList.Count > 0)
-            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint switch
+            .Select(parameter => parameter.IsCopied ? $" where a stored {parameter.Name} can be copied" : $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint switch
             {
                 TypeConstraint bound => spell(bound.ConstraintType),
                 ConstructorConstraint constructor => $"new({string.Join(", ", constructor.ParameterTypes.Select(spell))})",

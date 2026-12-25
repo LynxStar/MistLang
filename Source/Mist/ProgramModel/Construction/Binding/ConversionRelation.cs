@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -642,7 +643,7 @@ internal static class ConversionRelation
             yield return substitution.Apply(baseType, interner: null);
         }
 
-        foreach(var abstractBase in declaring.BaseAbstractTypes)
+        foreach(var abstractBase in declaring.BaseAbstractTypes.Where(abstractBase => CopyingMembers.Conforms(declaring, abstractBase, substitution)))
         {
             yield return substitution.Apply(abstractBase, interner: null);
         }

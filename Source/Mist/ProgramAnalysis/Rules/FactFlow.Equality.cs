@@ -159,6 +159,11 @@ internal sealed partial class FactFlow
 
         for(var i = 0; i < paired.Count; i++)
         {
+            if(left.Controlled.Contains(paired[i].Mine) != right.Controlled.Contains(paired[i].Theirs))
+            {
+                return false;
+            }
+
             var a = left.Details.GetValueOrDefault(paired[i].Mine);
             var b = right.Details.GetValueOrDefault(paired[i].Theirs);
             if(!((a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)

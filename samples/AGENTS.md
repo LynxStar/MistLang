@@ -14,6 +14,7 @@ the record of which samples run.
 |---|---|
 | `NestedBlockNamespaces` | Classic could not resolve the nested namespace paths. |
 | `QualifiedArrayStorage` | The standard pipeline supplies projected storage, retained loans, dependent growth and ownership-aware exchange. |
+| `SourceList` | V2-ONLY: written 2026-12-24 for MIST-4406, after classic was retired; banks a List written in Mist over `(T \| void)[]`: reads and writes proven by a `Count` guard, an alias keeping the guard, the collection operations over ordinary, optional, sized and copyable owned elements, and growth and removal over linear pages and borrowed leases; captured from v2 and checked against the program by hand. |
 | `NamedAllocationElements` | Classic refused the relative qualified element types and aliases. |
 | `StampableTypes` | The stampable modifier and constraint were implemented only in v2. |
 | `Purity` | Classic lacked Standard's `List<T>` and local-function binding. |

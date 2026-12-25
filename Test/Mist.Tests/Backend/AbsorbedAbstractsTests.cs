@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -51,6 +52,26 @@ public sealed class AbsorbedAbstractsTests
 
         Assert.Same(hold, reached.Definition);
         Assert.Same(model.Type("Int32"), Assert.Single(reached.TypeArguments));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void ASpecializedProjection_ListsOnlyTheAbstractsItsElementLetsItAnswer(bool ownedElement, int expected)
+    {
+        var walk = Abstract("IWalk<>");
+        walk.TypeParametersList.Add(new TypeParameter("U", 0, walk.Scope, walk));
+        var holder = HandBuiltModel.Class("Rack<>");
+        var slot = new TypeParameter("T", 0, holder.Scope, holder) { ProjectedOwnership = OwnershipKind.Owned };
+        holder.TypeParametersList.Add(slot);
+        holder.BaseAbstractTypes.Add(new ConstructedType(walk, [CopyingMembers.CopiedSlot(holder)]));
+        IMistType element = ownedElement ? HandBuiltModel.OwnedClass("Engine") : model.Type("String");
+
+        using var specialization = UnionSpecialization.Enter(model.Model, new DiagnosticBag());
+        using var copy = UnionSpecialization.For(new ConstructedType(holder, [element]));
+
+        Assert.Equal(expected, AbsorbedAbstracts.Declared(holder).Count);
+        Assert.Equal(expected, AbsorbedAbstracts.WithWithheld(holder).Count);
     }
 
     [Fact]

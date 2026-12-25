@@ -167,10 +167,16 @@ internal sealed class FactReading(LiftedReturns lifted)
             : Evaluated(ref state, access);
     }
 
+    private static object? ControlledMember(FactState state, MemberAccessExpression access, Value owner)
+    {
+        return state.Controlled.Contains(owner) && access is { IsConditional: false, IsFailed: false } ? ObjectMembers.OwnState(access.Member) : null;
+    }
+
     private Term Held(ref FactState state, Expression expression, object holder)
     {
         var stable = !state.Unseen.Contains(holder) && expression switch
         {
+            MemberAccessExpression held when holder is MemberHolder { Receiver: var owner } && ControlledMember(state, held, owner) is not null => true,
             MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
                 || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
                 || ResultTypes.IsTag(access.Member) || (access.Member is { } member && StableMembers.IsStable(member)),
@@ -350,7 +356,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         {
             var receiver = Read(ref state, access.Receiver);
             if(receiver is { Constant.IsZero: true, Variables: [var owner] }
-                && (SlotReads.Member(access) ?? StableTupleSlot(state, access)) is { } member)
+                && (SlotReads.Member(access) ?? StableTupleSlot(state, access) ?? ControlledMember(state, access, owner)) is { } member)
             {
                 return new MemberHolder(owner, member);
             }

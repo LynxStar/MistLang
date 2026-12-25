@@ -56,6 +56,11 @@ internal sealed class MethodBuilder
     public void Resolve(MethodDeclarationNode methodDecl, IMethodHost host)
     {
         var name = methodDecl.Name.Lexeme;
+        var access = CopyingMembers.Access(host, methodDecl, scopeResolver);
+        if(access == CopyAccess.Never)
+        {
+            return;
+        }
 
         MemberNameValidation.Validate(name, host, methodDecl, context.Diagnostics);
 
@@ -75,6 +80,14 @@ internal sealed class MethodBuilder
         methodScope.IsStatic = methodDecl.Closing is null && !methodDecl.Modifiers.IsDefaultOrEmpty && methodDecl.Modifiers.Any(modifier => modifier is StaticModifierModifierNode);
         var constraints = methodDecl.Constraints;
         var conditions = new List<TypeParameter>();
+        if(access == CopyAccess.WhereCopied && host is ClassType copying)
+        {
+            var copied = CopyingMembers.CopiedSlot(copying);
+            methodScope.DeclareType(copied.Name, copied);
+            methodScope.Conditions.Add(copied);
+            conditions.Add(copied);
+        }
+
         if(!constraints.IsDefaultOrEmpty && host is ClassType { DisciplineSlot: { } projected }
             && !method.TypeParametersList.Exists(parameter => parameter.Name == projected.Name))
         {

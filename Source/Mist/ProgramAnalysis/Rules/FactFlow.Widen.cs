@@ -28,8 +28,9 @@ internal sealed partial class FactFlow
         }
 
         var source = joined.WideningEntry ?? previous;
+        (joined, source) = WidenObjects(joined, source);
         var changes = joined.WideningHeader is { } header ? loopChanges.GetValueOrDefault(header) : null;
-        var stable = joined.Bindings.Order.Where(holder => IsSlotHolder(holder) || (changes is not null
+        var stable = joined.Bindings.Order.Where(holder => IsSlotHolder(holder) || IsObjectState(holder) || (changes is not null
             ? !changes.Writes(holder, source, this)
             : ReferenceEquals(previous.Bindings.Get(holder), joined.Bindings.Get(holder)))).ToHashSet();
         var protectedValues = stable.Select(source.Bindings.Get).OfType<Value>().ToHashSet();

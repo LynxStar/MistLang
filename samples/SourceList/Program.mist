@@ -1,0 +1,204 @@
+using Standard;
+
+namespace SourceList;
+
+public class Engine
+{
+    public int Id;
+
+    public Engine(int id) { this.Id = id; }
+}
+
+public linear class Page
+{
+    public int Id;
+
+    public Page(int id) { this.Id = id; }
+
+    public void Drop() { Console.WriteLine($"drop page {this.Id}"); }
+}
+
+public class Program
+{
+    private static int picks = 0;
+
+    private static int Pick()
+    {
+        picks += 1;
+        return 2;
+    }
+
+    private static string Text(List<int> xs)
+    {
+        var text = "";
+        foreach (var x in xs)
+        {
+            text += $"[{x}]";
+        }
+
+        return text;
+    }
+
+    public static void Main() { RunDemo(); }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Source List ===");
+        Guards();
+        Values();
+        Optionals();
+        Shared();
+        Sized(3);
+        OwnedValues();
+        OwnedPages();
+        Leases();
+    }
+
+    private static void Guards()
+    {
+        var xs = new List<int>();
+        xs.Add(7);
+        var alias = xs;
+        if (xs.Count > 0)
+        {
+            Console.WriteLine($"guarded {xs[0]} {alias[0]}");
+        }
+
+        alias.Clear();
+        Console.WriteLine($"cleared {xs.Count}");
+        for (var i = 0; i < 5; i += 1)
+        {
+            xs.Add(i * i);
+        }
+
+        for (var i = 0; i < xs.Count; i += 1)
+        {
+            xs[i] += 1;
+        }
+
+        if (xs.Count > 2)
+        {
+            xs[Pick()] += 10;
+        }
+
+        Console.WriteLine($"grown {xs.Count} {Text(xs)} picks {picks}");
+    }
+
+    private static void Values()
+    {
+        var xs = new List<int>();
+        xs.AddRange([5, 1, 4]);
+        xs.Insert(1, 9);
+        Console.WriteLine($"inserted {Text(xs)}");
+        xs.Sort();
+        xs.Reverse();
+        Console.WriteLine($"sorted {Text(xs)} {xs.IndexOf(4)} {xs.Contains(8)}");
+        Console.WriteLine($"removed {xs.Remove(5)} {xs.Remove(5)}");
+        Console.WriteLine($"outside {RemoveFrom(3)} {RemoveFrom(-1)} {RemoveFrom(0)}");
+        xs.RemoveAt(0);
+        xs.AddRange(xs);
+        xs.ForEach(x => Console.WriteLine($"each {x}"));
+        var sum = 0;
+        foreach (var x in xs)
+        {
+            sum += x;
+        }
+
+        Console.WriteLine($"sum {sum} of {xs.Count}, {xs.FindAll(x => x > 1).Count} above one");
+    }
+
+    private static int RemoveOnly(int at)
+    {
+        var xs = new List<int>();
+        xs.Add(1);
+        xs.RemoveAt(at);
+        return xs.Count;
+    }
+
+    private static string RemoveFrom(int at)
+    {
+        return System.Exception.Catch(RemoveOnly, at) switch
+        {
+            int left => $"left={left}",
+            System.Exception error => error.GetType().Name
+        };
+    }
+
+    private static void Optionals()
+    {
+        var xs = new List<int?>();
+        xs.Add(void);
+        xs.Add(4);
+        if (xs.Count > 1)
+        {
+            Console.WriteLine($"optional {xs.Count} {xs[0] is void} {xs[1] is void} {xs.IndexOf(void)} {xs.IndexOf(4)}");
+        }
+    }
+
+    private static void Shared()
+    {
+        var engine = new Engine(1);
+        var engines = new List<Engine>();
+        engines.Add(engine);
+        foreach (var held in engines)
+        {
+            held.Id += 1;
+        }
+
+        Console.WriteLine($"shared {engine.Id} {engines.Contains(engine)}");
+    }
+
+    private static void Sized(int size)
+        where size >= 1
+    {
+        var rows = new List<int[size]>();
+        rows.Add(new int[size]);
+        if (rows.Count > 0)
+        {
+            var row = rows[0];
+            row[0] = 6;
+            Console.WriteLine($"sized {row.Length} {rows[0][0]}");
+        }
+    }
+
+    private static void OwnedValues()
+    {
+        owned var xs = new List<owned int>();
+        xs.Add(3);
+        xs.Add(2);
+        xs.Sort();
+        foreach (var x in xs)
+        {
+            Console.WriteLine($"owned {x}");
+        }
+
+        if (xs.Count > 0)
+        {
+            Console.WriteLine($"owned read {xs[0]} of {xs.Count}, copied {xs.FindAll(x => x > 0).Count}");
+        }
+    }
+
+    private static void OwnedPages()
+    {
+        owned var pages = new List<owned Page>();
+        pages.Add(new Page(1));
+        pages.Add(new Page(2));
+        pages.Insert(0, new Page(3));
+        pages.RemoveAt(1);
+        pages.Reverse();
+        Console.WriteLine($"pages {pages.Count}");
+    }
+
+    private static void Leases()
+    {
+        owned var page = new Page(4);
+        {
+            owned var loans = new List<borrowed Page>();
+            loans.Add(page);
+            Console.WriteLine($"loans {loans.Count}");
+        }
+
+        page.Id += 1;
+        Console.WriteLine($"returned {page.Id}");
+    }
+}

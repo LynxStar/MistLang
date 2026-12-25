@@ -528,6 +528,26 @@ of a payload cannot cancel a separate lease of the enclosing storage.
 5. Slot matching SHALL use the existing conformance and overload rules. An ambiguous match
    is not repaired by invented constraint specificity. Existing explicit mappings can
    identify a valid implementation. They do not waive its contract proof.
+6. A member of a projected class that needs a stored element by value SHALL exist only
+   where that read leaves the stored value intact. This is the rule a by-value indexer
+   follows, applied to the actual projection. Ordinary storage always has the member.
+   Storage that lends its elements or must track their obligations never has it. Owned
+   storage has it at each closing whose element can be copied or aliased, such as
+   `owned int`, and not at one whose element is an owned class.
+7. A member needs the element by value when it closes an ordinary generic or a function
+   type over `T`, as `Action<T>` and `IEnumerable<T>` do, when it returns an array of `T`
+   without `owned`, when it binds a stored element with `is T name`, or when it uses
+   another such member. A member that states `where T : owned` is not one of these. It is
+   checked as written. No other syntax marks such a member.
+8. Requirement 15.6 SHALL also decide whether the class conforms to an abstract closed
+   over `T`, and whether a type nested in the class and built on such an abstract is
+   available. A `List<owned int>` can be enumerated. A `List<owned Engine>` over an owned
+   `Engine` has no `GetEnumerator`, does not conform to `IEnumerable<Engine>`, and a
+   generic caller that knows only `where T : owned` cannot enumerate it either.
+9. A nested type of 15.8 MAY keep the array that stores the elements in order to read it.
+   The class keeps every Drop obligation. Where `T` is relevant this requires that the
+   nested type declares its constructors and that none of them is public, so other
+   assemblies cannot give it an array whose elements nobody drops.
 
 ## Acceptance examples
 

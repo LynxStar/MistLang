@@ -53,9 +53,9 @@ internal static class IdentifierBinder
         return result switch
         {
             VariableResult variable => new LocalReferenceExpression(node, variable.Variable, BodyScope.NarrowedIn(ctx.Scope, variable.Variable)),
-            FieldResult field => new FieldReferenceExpression(node, field.Field, Reached(field.Field.Type, field.BaseConstructions, context)),
+            FieldResult field => new FieldReferenceExpression(node, field.Field, Reached(field.Field.Type, field.BaseConstructions, ctx.Scope, context)),
             PropertyResult property => new PropertyReferenceExpression(
-                node, property.Property, Reached(property.Property.Type, property.BaseConstructions, context))
+                node, property.Property, Reached(property.Property.Type, property.BaseConstructions, ctx.Scope, context))
             {
                 BaseConstructions = property.BaseConstructions,
             },
@@ -127,11 +127,12 @@ internal static class IdentifierBinder
         };
     }
 
-    private static IMistType? Reached(IMistType declared, IReadOnlyList<ConstructedType> path, BuilderContext context)
+    private static IMistType? Reached(IMistType declared, IReadOnlyList<ConstructedType> path, Scope scope, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
-
-        return path.Count == 0 ? null : TypeSubstitution.ForPath(receiver: null, path, interner).Apply(declared, interner);
+        var reached = path.Count == 0 ? null : TypeSubstitution.ForPath(receiver: null, path, interner).Apply(declared, interner);
+        return AccessSite.Conditions(scope).FirstOrDefault(condition => condition.IsCopied) is { EnclosingParameter: { } slot } copied
+            && TypeSubstitution.ForParameters([slot], [copied]).Apply(reached ?? declared, interner) is var seen && !ReferenceEquals(seen, declared) ? seen : reached;
     }
 
     private static Expression ReportUnresolved(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)

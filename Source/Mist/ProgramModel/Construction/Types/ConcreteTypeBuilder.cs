@@ -36,6 +36,11 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
 
     internal void BuildWithModifiers(ConcreteType typeDef)
     {
+        if(IsWithheld(typeDef))
+        {
+            return;
+        }
+
         BuildDeclaration(typeDef);
         BuildMembers(typeDef);
         foreach(var method in typeDef.MethodsList)
@@ -63,6 +68,18 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
         }
 
         typeDef.Modifiers = modifiers;
+    }
+
+    private bool IsWithheld(ConcreteType typeDef)
+    {
+        if(typeDef is not { DeclaringType: ClassType { DisciplineSlot: not null, IsOrdinaryProjection: false } holder, DeclarationNode: BodyTypeTypeDeclarationNode body, Scope: TypeScope scope }
+            || !CopyingMembers.NeedsCopy(holder, body.TypeBody, ScopeResolver))
+        {
+            return false;
+        }
+
+        scope.Copied = CopyingMembers.CopiedSlot(holder);
+        return CopyingMembers.AccessOf(holder) == CopyAccess.Never;
     }
 
     private void BuildDeclaration(ConcreteType typeDef)
@@ -122,6 +139,11 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
             }
 
             var declared = OwnedTypes.DeclaredDiscipline(slot);
+            if(CopyingMembers.AccessOf(projected) != CopyAccess.Never && !projected.IsOrdinaryProjection)
+            {
+                CopyingMembers.CopiedSlot(projected).ConstraintsList.AddRange(slot.ConstraintsList.Where(constraint => constraint.Kind is not (TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Relevant)));
+            }
+
             typeDef.Modifiers = modifiers with { Discipline = declared ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || declared == SubstructuralDiscipline.None };
         }
     }

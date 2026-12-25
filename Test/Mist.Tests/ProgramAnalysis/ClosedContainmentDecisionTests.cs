@@ -36,6 +36,27 @@ public sealed class ClosedContainmentDecisionTests
     }
 
     [Theory]
+    [InlineData(Accessibility.Internal, true, true)]
+    [InlineData(Accessibility.Public, true, false)]
+    [InlineData(Accessibility.Internal, false, false)]
+    public void ANestedTypeMayReadTheStorageArrayOnlyWhenNoOtherAssemblyCanBuildIt(Accessibility constructed, bool nested, bool expected)
+    {
+        var model = new HandBuiltModel();
+        var list = HandBuiltModel.Class("List<>");
+        var copied = new TypeParameter("T", 0, list.Scope, list);
+        list.CopiedSlot = copied;
+        var walk = new StructType("Enumerator", "Probe", new Scope(null), nested ? list : null, null);
+        var array = model.Type("Array<,>");
+        var stored = new ConstructedType(array, [copied, new LiftedType(model.Type("Int32"), 2L)]);
+
+        Assert.False(ClosedContainment.ViewsStorage(walk, stored));
+
+        walk.ConstructorsList.Add(new Constructor("Enumerator", walk, [], new MemberModifiers { Accessibility = constructed }));
+
+        Assert.Equal(expected, ClosedContainment.ViewsStorage(walk, stored));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AClosingDoesNotRepeatTheLinearCounterexampleForOptionalStorage(bool property)

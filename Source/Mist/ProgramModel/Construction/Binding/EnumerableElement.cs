@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -152,7 +153,7 @@ internal static class EnumerableElement
             return null;
         }
 
-        foreach(var reached in Reached(member))
+        foreach(var reached in Reached(member, substitution))
         {
             if(Search(reached, substitution, depth + 1) is { } found)
             {
@@ -163,9 +164,9 @@ internal static class EnumerableElement
         return null;
     }
 
-    private static IEnumerable<IMistType> Reached(MemberType member)
+    private static IEnumerable<IMistType> Reached(MemberType member, TypeSubstitution closing)
     {
-        foreach(var abstractBase in member.BaseAbstractTypes)
+        foreach(var abstractBase in member.BaseAbstractTypes.Where(abstractBase => CopyingMembers.Conforms(member, abstractBase, closing)))
         {
             yield return abstractBase;
         }

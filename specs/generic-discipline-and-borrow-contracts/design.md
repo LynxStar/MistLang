@@ -89,6 +89,14 @@ class is owned in every storage mode it admits. `Box<int>` and `Box<owned int>` 
 name the same owned type. The bound proves ownership and not copying, so its getters
 follow the same rule.
 
+The same condition applies to a method, a listed abstract and a nested type that need the
+element by value (Requirement 15.6 to 15.9). The members concerned are found once from
+the declaration of the class. A borrowed, frozen, readonly ref, affine or linear
+projection omits them. The projection that owns its element without a discipline checks
+them with `T` standing for a copyable value, and each use proves the copy at its own
+closing. No caller loses a member it could use before, because each of these forms was
+already refused when the borrowed projection was checked.
+
 Apply existing overload ranking to applicable candidates. If two candidates tie,
 the call remains ambiguous. A result type never breaks the tie. Inside open generic
 code the proof uses the facts visible there, and a later instantiation preserves

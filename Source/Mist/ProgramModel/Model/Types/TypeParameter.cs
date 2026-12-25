@@ -28,6 +28,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public TypeParameter? EnclosingParameter { get; init; }
 
+    public bool IsCopied => ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Copied);
+
     /// <summary>
     /// A member's <c>where</c> clause on its declaring type's parameter gives the member a parameter object of its own
     /// that carries the condition. It stands for the same type argument as the one it conditions.

@@ -129,6 +129,7 @@ internal static class ConstraintEntailment
         {
             TypeParameterConstraintKind.Class => offered.ConstraintsList.Exists(IsBaseClassBound),
             TypeParameterConstraintKind.Struct => Declares(offered, TypeParameterConstraintKind.Stampable),
+            TypeParameterConstraintKind.Copied => !OwnedTypes.ConstrainedOwned(offered) && offered.ProjectedOwnership is null or OwnershipKind.Unrestricted,
             TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant => Declares(offered, TypeParameterConstraintKind.Linear),
             _ => false,
         };

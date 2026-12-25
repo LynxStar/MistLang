@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -38,6 +39,15 @@ internal static class ClosedArmTests
         return test is { Constituent: not null, UnionInput: { } union, Binding: null } && OptionalUnion.IsVoid(test.NarrowedType)
             ? OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(union)))
             : null;
+    }
+
+    public static bool HoldsWholeOptional(TypeTestPattern test, IMistType subject)
+    {
+        return test is { Refinement: null, TestsAbsence: false, MovesScrutinee: false, Captures.Count: 0 }
+            && BodyEmitter.Unaliased(test.NarrowedType) is TypeParameter && BodyEmitter.Unaliased(subject) is UnionType
+            && BodyEmitter.Unaliased(TypeNameEmitter.Closed(test.NarrowedType)) is var tested
+            && BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject)) is var whole && OptionalUnion.IsOptional(tested) && UnknownUnions.Carrier(whole) is null
+            && ConversionRelation.IsIdentity(tested, whole);
     }
 
     public static bool ExhaustClosedOptional(IEnumerable<Pattern> earlier)

@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -44,7 +46,18 @@ internal sealed class BaseTypeResolver
         for(var i = 0; i < allEntries.Count; i++)
         {
             var entry = allEntries[i];
+            var access = CopyingMembers.Access(typeDef, entry, scopeResolver);
+            if(access == CopyAccess.Never)
+            {
+                continue;
+            }
+
             var resolved = ResolveBaseTypeRef(entry, typeDef);
+            if(access == CopyAccess.WhereCopied && typeDef is ClassType { DisciplineSlot: { } slot } holder)
+            {
+                resolved = TypeSubstitution.ForParameters([slot], [CopyingMembers.CopiedSlot(holder)]).Apply(resolved, context.ProgramModel.TypeInterner);
+            }
+
             if(i == 0 && typeDef is ConcreteType concrete && TryResolveConcreteBase(entry, concrete, resolved))
             {
                 continue;

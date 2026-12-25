@@ -173,7 +173,7 @@ internal sealed partial class FactFlow
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
         var bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live);
         var mayMergeAlternatives = left.Bag.Alternatives.Length + right.Bag.Alternatives.Length > alternativeCap;
-        return joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs, mayMergeAlternatives) };
+        return JoinControlled(joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs, mayMergeAlternatives) }, left, right);
     }
 
     private static bool IsSlotHolder(object holder)

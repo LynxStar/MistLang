@@ -59,6 +59,11 @@ internal sealed partial class FactFlow
 
         public bool Writes(object holder, FactState incoming, FactFlow flow)
         {
+            if(IsObjectState(holder))
+            {
+                return true;
+            }
+
             if(holder is Presence presence)
             {
                 holder = presence.Local;

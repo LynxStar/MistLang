@@ -58,6 +58,11 @@ internal static class ClosedContainment
         foreach(var slot in InstanceStorage.Of(container))
         {
             var openType = OwnedTypes.Unwrapped(slot.Type);
+            if(ViewsStorage(container, openType))
+            {
+                continue;
+            }
+
             var substitutedType = closing.Apply(openType, interner);
             if(ReferenceEquals(openType, substitutedType))
             {
@@ -72,6 +77,17 @@ internal static class ClosedContainment
                 yield return new Violation(closed, slot.Name, discipline, refusal.Held, refusal.Reason + route);
             }
         }
+    }
+
+    /// <summary>
+    /// A type nested in a projected class may read the array that class stores its elements in. The class keeps the
+    /// obligation to drop them, provided no other assembly can build the nested type over an array of its own.
+    /// </summary>
+    internal static bool ViewsStorage(ConcreteType container, IMistType field)
+    {
+        return container.DeclaringType is ClassType { CopiedSlot: { } copied } && Indexability.ArrayElement(field) is { } element
+            && TypeParameterOccurrences.Mentions(element, copied)
+            && container.ConstructorsList.Count > 0 && container.ConstructorsList.TrueForAll(constructor => constructor.Modifiers.Accessibility != Accessibility.Public);
     }
 
     private static bool MatchesConstruction(ConstructedType earlier, ConstructedType later, Func<IMistType, IMistType, bool> sameType)

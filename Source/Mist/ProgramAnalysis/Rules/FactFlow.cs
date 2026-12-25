@@ -29,6 +29,12 @@ internal sealed partial class FactFlow(
 
     public FactState Transfer(FactState state, FlowStep step)
     {
+        var after = Step(state, step);
+        return after.Bag.Unreachable ? after : FollowObjects(after, step);
+    }
+
+    private FactState Step(FactState state, FlowStep step)
+    {
         state = state with { Unseen = holders.Unseen, Bag = state.Bag.WithCap(alternativeCap), WideningEntry = null, WideningHeader = null };
         if(state.Bag.Unreachable)
         {
@@ -224,7 +230,7 @@ internal sealed partial class FactFlow(
         var known = expression is not null ? KnowledgeOf(state, expression, local.Type, term) : Knowledge.Unknown;
         var trusted = matched || term is null || AssignmentHolds(ref state, local.Type, term);
         var supplied = expression is null && local.Parameter is { } parameter ? state.Bindings.Get(parameter) : null;
-        var shared = Shared(local.Type, expression, term) ?? Held(local, expression, term);
+        var shared = Controlled(state, local, term) ?? Shared(local.Type, expression, term) ?? Held(local, expression, term);
         var value = supplied ?? shared ?? FactReading.Fresh(ref state, local.Type, local.Name, local.Parameter?.DeclarationNode!, trusted);
         state = state with { Bindings = state.Bindings.Set(local, value) };
         if(term is not null && expression is not null)
@@ -263,7 +269,8 @@ internal sealed partial class FactFlow(
         }
 
         var trusted = AssignmentHolds(ref state, assignment.Target.Type, term);
-        var value = Shared(assignment.Target.Type, assignment.Value, term)
+        var value = (assignment is { IsCoalescing: false, Target: LocalReferenceExpression { Local: var stored } } ? Controlled(state, stored, term) : null)
+            ?? Shared(assignment.Target.Type, assignment.Value, term)
             ?? FactReading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Node, trusted);
         state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = state.Results.SetItem(assignment, new Term(value)) };
         state = EndAliases(state, holder);
@@ -458,7 +465,7 @@ internal sealed partial class FactFlow(
     {
         var old = state.Bindings.Values[holder];
         var value = FactReading.Fresh(ref state, HolderType(holder) ?? old.Type, old.DisplayName, old.Node);
-        state = state with { Bindings = state.Bindings.Set(holder, value) };
+        state = Release(state, old) with { Bindings = state.Bindings.Set(holder, value) };
         return EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
     }
 
@@ -543,7 +550,7 @@ internal sealed partial class FactFlow(
         return node is Expression expression ? EndCovered(state, holders.Called(expression), null) : state;
     }
 
-    private static IEnumerable<Expression> WrittenArguments(object node)
+    internal static IEnumerable<Expression> WrittenArguments(object node)
     {
         var argumentsAndParameters = node switch
         {

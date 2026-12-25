@@ -2668,7 +2668,7 @@ internal static partial class BodyEmitter
 
         // An optional naming the subject's own type holds every value the subject can, absence included, and C#
         // has no nullable type pattern to spell it with.
-        if(patternSubject is { } whole && OptionalUnion.IsOptional(whole) && DeferredSwitchTail.IsSubjectType(typeTest, whole, allowBinding: true))
+        if(patternSubject is { } whole && ((OptionalUnion.IsOptional(whole) && DeferredSwitchTail.IsSubjectType(typeTest, whole, allowBinding: true)) || ClosedArmTests.HoldsWholeOptional(typeTest, whole)))
         {
             var held = DeferPatternCopy(typeTest.Binding, hoisted, "var");
             writer.Append($"var {held ?? (typeTest.Binding is { } named ? LocalNames.Designation(named) : "_")}");

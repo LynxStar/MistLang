@@ -257,7 +257,7 @@ internal static class ExpressionBinder
         switch(ctx.Scope.Lookup(LookupRequest.Receiver(node)))
         {
             case ReceiverResult { Type: MemberType definition }:
-                return new ThisExpression(node, SelfConstruction.Of(definition, context.ProgramModel.TypeInterner)) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
+                return new ThisExpression(node, SelfConstruction.In(ctx.Scope, definition, context.ProgramModel.TypeInterner)) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };
 
             case ReceiverResult receiver:
                 return new ThisExpression(node, receiver.Type) { DeclaredTier = ctx.EnclosingMethod?.DeclaredThisTier };

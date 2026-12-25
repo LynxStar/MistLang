@@ -10,6 +10,8 @@ internal sealed class TypeScope(Scope? parent, MistType type) : Scope(parent)
 {
     public MistType Type { get; } = type;
 
+    public TypeParameter? Copied { get; set; }
+
     internal override LookupResult Lookup(LookupRequest request)
     {
         var self = LookupSelf(request);
@@ -36,6 +38,6 @@ internal sealed class TypeScope(Scope? parent, MistType type) : Scope(parent)
                 : new NotFoundResult();
         }
 
-        return TypeMemberLookup.Find(Type, request);
+        return Copied is { } copied && copied.Name == request.Name ? new TypeResult(copied) : TypeMemberLookup.Find(Type, request);
     }
 }

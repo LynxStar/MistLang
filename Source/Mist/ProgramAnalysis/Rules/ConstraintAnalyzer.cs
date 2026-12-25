@@ -478,6 +478,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(argument)),
+            TypeParameterConstraintKind.Copied => OwnedTypes.ReadOf(argument, clones) == StoredRead.CopyOrAlias,
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
             _ => true,
         };

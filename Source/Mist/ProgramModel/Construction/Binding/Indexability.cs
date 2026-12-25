@@ -238,7 +238,7 @@ internal static class Indexability
 
         var argument = closing.Apply(slot, interner: null);
         var clones = (holder.ProjectionSource ?? holder).ProjectionClones;
-        return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.ReadOf(argument, clones) == StoredRead.CopyOrAlias;
+        return (OwnedTypes.IsOwnedType(argument, clones) || ReferenceEquals(argument, holder.CopiedSlot)) && OwnedTypes.ReadOf(argument, clones) == StoredRead.CopyOrAlias;
     }
 
     private static bool IsFurtherClosing(

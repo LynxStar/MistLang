@@ -20,6 +20,8 @@ public enum TypeParameterConstraintKind
 
     Relevant,
 
+    Copied,
+
     Constructor,
 
     Default,

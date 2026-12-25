@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
@@ -28,6 +29,10 @@ internal sealed class ClassType(
     public bool IsOrdinaryProjection => IsUndisciplinedProjection && ProjectionMode == OwnershipKind.Unrestricted;
 
     internal TypeParameter? ClonedDisciplineSlot { get; set; }
+
+    internal TypeParameter? CopiedSlot { get; set; }
+
+    internal CopyingMembers? CopyingMembers { get; set; }
 
     public TypeParameter? DisciplineSlot => ClonedDisciplineSlot ?? TypeParametersList.Find(parameter => parameter.ProjectedOwnership is not null);
 

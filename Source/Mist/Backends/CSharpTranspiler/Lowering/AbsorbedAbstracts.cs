@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -20,7 +21,7 @@ internal static class AbsorbedAbstracts
 {
     public static IReadOnlyList<IMistType> Declared(MemberType type)
     {
-        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.HeldBy(derived)) : type.BaseAbstractTypes;
+        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.HeldBy(derived)) : Offered(type);
     }
 
     public static IReadOnlyList<ConformanceDeclaration> Conformances(ConcreteType type)
@@ -90,7 +91,13 @@ internal static class AbsorbedAbstracts
 
     public static IReadOnlyList<IMistType> WithWithheld(MemberType type)
     {
-        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.Of(derived)) : type.BaseAbstractTypes;
+        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.Of(derived)) : Offered(type);
+    }
+
+    private static IReadOnlyList<IMistType> Offered(MemberType type)
+    {
+        return UnionSpecialization.Current() is { } copy && ReferenceEquals(copy.Definition, type)
+            ? [.. type.BaseAbstractTypes.Where(listed => CopyingMembers.Conforms(type, listed, TypeSubstitution.ForReceiver(copy)))] : type.BaseAbstractTypes;
     }
 
     private static IReadOnlyList<IMistType> With(StructType derived, IReadOnlyList<InheritedAbstracts.Inherited> inherited)

@@ -29,6 +29,7 @@ internal sealed class BodyHolders
     private readonly IReadOnlySet<object> owned;
     private readonly Dictionary<object, List<LocalVariable>> shared;
     private readonly Dictionary<Method, WriteReach> calls;
+    private Lazy<ObjectReach> objects = new(() => ObjectReach.None);
 
     private BodyHolders(IReadOnlySet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached,
         Dictionary<object, WriteReach> storage, IReadOnlySet<object> created, IReadOnlySet<object> owned, Dictionary<object, List<LocalVariable>> shared,
@@ -46,6 +47,8 @@ internal sealed class BodyHolders
     }
 
     public IReadOnlySet<object> Unseen { get; }
+
+    public ObjectReach Objects => objects.Value;
 
     public IReadOnlySet<object> UnseenOptional { get; private init; }
 
@@ -69,7 +72,7 @@ internal sealed class BodyHolders
     {
         ExpandUnseen(unseen, aliases, reached);
         return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
-        { UnseenOptional = unseen, UnseenOptionalFills = fills };
+        { UnseenOptional = unseen, UnseenOptionalFills = fills, objects = objects };
     }
 
     public IEnumerable<object> SameStorage(object holder)
@@ -209,7 +212,8 @@ internal sealed class BodyHolders
             .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
         var shared = Shared(nodes, functions, captured, aliases, reached);
         var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
-            Calls(functions, shared));
+            Calls(functions, shared))
+        { objects = new Lazy<ObjectReach>(() => ObjectReach.Of(root)) };
         holders.Store(nodes);
         return holders;
     }

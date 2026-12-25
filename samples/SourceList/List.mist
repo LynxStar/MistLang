@@ -1,0 +1,300 @@
+using Standard;
+
+namespace SourceList;
+
+public @discipline class List<@discipline T> : IEnumerable<T>
+{
+    private (T | void)[] backing;
+    private int count;
+
+    public pure List()
+    {
+        this.backing = [void, void];
+    }
+
+    public local readonly int Count { get { return this.count; } }
+
+    public T this[int index] where index >= 0 and < Count
+    {
+        get
+        {
+            while (true)
+            {
+                if (index < this.backing.Length && this.backing[index] is T element)
+                {
+                    return element;
+                }
+            }
+        }
+
+        set
+        {
+            if (index < this.backing.Length)
+            {
+                this.backing[index] =: value;
+            }
+        }
+    }
+
+    public void Add(T item) with @discipline(item)
+    {
+        if (this.count == this.backing.Length)
+        {
+            this.Grow();
+        }
+
+        var index = this.count;
+        if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
+        {
+            this.StoreAt(index, item);
+            this.count = index + 1;
+        }
+    }
+
+    private void Grow()
+    {
+        var capacity = this.backing.Length;
+        var next = 2147483647;
+        if (capacity <= 1073741823)
+        {
+            next = capacity * 2;
+        }
+
+        if (next >= 0 && this.backing.Length < next)
+        {
+            this.backing = Array<T | void, next>.FromSource(this.backing);
+        }
+    }
+
+    private void StoreAt(int index, T item) with @discipline(item)
+        where index >= 0
+        where backing[index] is void
+    {
+        if (index < this.backing.Length)
+        {
+            this.backing[index] = item;
+        }
+    }
+
+    public void Insert(int index, T item) with @discipline(item)
+    {
+        RequireRange(index, this.count - index);
+        this.Add(item);
+        var i = this.count - 1;
+        while (i > index && i > 0 && i < this.backing.Length)
+        {
+            this.backing[i] :=: this.backing[i - 1];
+            i -= 1;
+        }
+    }
+
+    public void AddRange(IEnumerable<T> items)
+    {
+        foreach (var item in items)
+        {
+            this.Add(item);
+        }
+    }
+
+    public int IndexOf(T item)
+    {
+        var i = 0;
+        while (i < this.count)
+        {
+            if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(this.At(i), item))
+            {
+                return i;
+            }
+
+            i += 1;
+        }
+
+        return -1;
+    }
+
+    public bool Contains(T item)
+    {
+        return this.IndexOf(item) >= 0;
+    }
+
+    public bool Remove(T item)
+    {
+        var index = this.IndexOf(item);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        this.RemoveAt(index);
+        return true;
+    }
+
+    public void RemoveAt(int index)
+    {
+        RequireRange(index, this.count - 1 - index);
+        if (index >= 0 && index < this.backing.Length)
+        {
+            this.backing[index] =: void;
+        }
+
+        var next = index + 1;
+        while (next > 0 && next < this.count && next < this.backing.Length)
+        {
+            this.backing[next - 1] :=: this.backing[next];
+            next += 1;
+        }
+
+        this.count -= 1;
+    }
+
+    // System.Index refuses a negative distance with the exception the intrinsic List raises for these positions.
+    private static void RequireRange(int before, int after)
+    {
+        _ = new System.Index(before, false);
+        _ = new System.Index(after, false);
+    }
+
+    public void Clear()
+    {
+        var i = 0;
+        while (i >= 0 && i < this.count && i < this.backing.Length)
+        {
+            this.backing[i] =: void;
+            i += 1;
+        }
+
+        this.count = 0;
+    }
+
+    public void Reverse()
+    {
+        var left = 0;
+        var right = this.count - 1;
+        while (left >= 0 && left < right && right < this.backing.Length)
+        {
+            this.backing[left] :=: this.backing[right];
+            left += 1;
+            right -= 1;
+        }
+    }
+
+    public void Sort()
+    {
+        var i = 1;
+        while (i < this.count)
+        {
+            var j = i;
+            while (j > 0 && this.Descends(j))
+            {
+                if (j < this.backing.Length)
+                {
+                    this.backing[j - 1] :=: this.backing[j];
+                }
+
+                j -= 1;
+            }
+
+            i += 1;
+        }
+    }
+
+    private bool Descends(int at)
+    {
+        return System.Collections.Generic.Comparer<T>.Default.Compare(this.At(at - 1), this.At(at)) > 0;
+    }
+
+    public void ForEach(Action<T> action)
+    {
+        var i = 0;
+        while (i < this.count)
+        {
+            action(this.At(i));
+            i += 1;
+        }
+    }
+
+    public List<T> FindAll(System.Predicate<T> match)
+    {
+        var found = new List<T>();
+        var i = 0;
+        while (i < this.count)
+        {
+            var held = this.At(i);
+            if (match(held))
+            {
+                found.Add(held);
+            }
+
+            i += 1;
+        }
+
+        return found;
+    }
+
+    public Array<T, unknown> ToArray()
+    {
+        var stored = this.backing;
+        var size = this.count;
+        if (size >= 0)
+        {
+            return new Array<T, size>(i => Element(stored, i));
+        }
+
+        return [];
+    }
+
+    private T At(int index)
+    {
+        return Element(this.backing, index);
+    }
+
+    private static T Element((T | void)[] stored, int index)
+    {
+        while (true)
+        {
+            if (index >= 0 && index < stored.Length && stored[index] is T element)
+            {
+                return element;
+            }
+        }
+    }
+
+    public Enumerator GetEnumerator()
+    {
+        return new Enumerator(this.backing, this.count);
+    }
+
+    public struct Enumerator : IEnumerator<T>
+    {
+        private (T | void)[] stored;
+        private int count;
+        private int index;
+
+        internal Enumerator((T | void)[] stored, int count)
+        {
+            this.stored = stored;
+            this.count = count;
+            this.index = -1;
+        }
+
+        public bool MoveNext()
+        {
+            this.index += 1;
+            return this.index < this.count;
+        }
+
+        public T Current
+        {
+            get
+            {
+                while (true)
+                {
+                    if (this.index >= 0 && this.index < this.stored.Length && this.stored[this.index] is T element)
+                    {
+                        return element;
+                    }
+                }
+            }
+        }
+    }
+}

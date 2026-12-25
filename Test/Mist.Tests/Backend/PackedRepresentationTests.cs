@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -21,6 +22,23 @@ public sealed class PackedRepresentationTests
         inner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
 
         Assert.Equal(new MemberType[] { inner, outer }, UnionSpecialization.PackedDeclarations([outer, inner]));
+    }
+
+    [Fact]
+    public void AnOrdinaryGenericComponentRequiresClosedCodecs()
+    {
+        var holder = HandBuiltModel.Struct("Holder<>");
+        holder.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        holder.FieldsList.Add(new Field("Item", parameter, default, default) { DeclarationNode = HandBuiltModel.Node() });
+        var number = new StructType("Byte", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var owner = HandBuiltModel.Struct("Packet");
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        region.Entries.Add(new PackedEntry(new Field("Held", new ConstructedType(holder, [number]), default, default), 0, HandBuiltModel.Node()));
+        owner.PackedRegions.Add(region);
+
+        Assert.Contains(holder, UnionSpecialization.PackedDeclarations([owner, holder]));
     }
 
     [Fact]
@@ -84,6 +102,41 @@ public sealed class PackedRepresentationTests
 
         Assert.DoesNotContain("Equals(object?", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("GetHashCode()", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AutomaticEqualitySuppliesATypedInterfaceWithoutReplacingAWrittenOverload()
+    {
+        var owner = HandBuiltModel.Struct("Packet");
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        owner.MethodsList.Add(new Method("Equals", new HandBuiltModel().Type("Boolean"), [new Parameter("other", owner)], default));
+        using var packing = PackedEmitter.Enter(owner, null);
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet", writer);
+
+        var text = writer.ToString();
+        Assert.Contains("IEquatable<Packet>.Equals(Packet other)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("public readonly bool Equals(Packet other)", text, StringComparison.Ordinal);
+        Assert.Contains("Equals(object? other)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWrittenEquatableConformanceKeepsItsOwnImplementation()
+    {
+        var owner = HandBuiltModel.Struct("Packet");
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        var equatable = new AbstractType("IEquatable<>", "System", owner.Scope, null, null);
+        _ = DeclarationFragments.Parameter(equatable, equatable.Scope, "T");
+        owner.BaseAbstractTypes.Add(new ConstructedType(equatable, [owner]));
+        using var packing = PackedEmitter.Enter(owner, null);
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet", writer);
+
+        Assert.False(PackedEmitter.OffersEquatable);
+        Assert.DoesNotContain("IEquatable", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Equals(object? other)", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

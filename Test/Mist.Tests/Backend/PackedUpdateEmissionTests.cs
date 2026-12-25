@@ -14,7 +14,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class PackedUpdateEmissionTests
 {
-    private const string Runtime = @"[\w.]*MistPacked";
+    private const string Runtime = @"[\w.]*PackedAccess";
 
     private readonly LifetimeFragments f = new();
     private readonly StructType packet = HandBuiltModel.Struct("Packet");

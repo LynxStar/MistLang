@@ -36,7 +36,7 @@ public sealed class PackedExchangeEmissionTests
         Assert.True(text.IndexOf("Left()", StringComparison.Ordinal) < text.IndexOf("Right()", StringComparison.Ordinal));
         Assert.Contains(".Swap<Packet, Packet, int>(ref Left(),", text, StringComparison.Ordinal);
         Assert.Contains("ref Right(),", text, StringComparison.Ordinal);
-        Assert.Contains(nested ? "\"Part\", \"Number\"" : "\"Part\"", text, StringComparison.Ordinal);
+        Assert.Contains(PackedEmitter.AccessSlotName(nested ? ["Part", "Number"] : ["Part"]), text, StringComparison.Ordinal);
         Assert.DoesNotContain("MistExchange.Swap", text, StringComparison.Ordinal);
     }
 
@@ -121,8 +121,8 @@ public sealed class PackedExchangeEmissionTests
 
         var text = Emit(new ReplaceExpression(HandBuiltModel.Node(), component, Call("Value", number), number));
 
-        Assert.Contains($".Replace<byte, int>(Value(), ref (Slot()).{PackedEmitter.RegionName("Part")}, Packet.{PackedEmitter.SlotName("Part")}.Within(", text, StringComparison.Ordinal);
-        Assert.Contains("{ \"Number\" }", text, StringComparison.Ordinal);
+        Assert.Contains($".Replace<byte, int>(Value(), ref (Slot()).{PackedEmitter.RegionName("Part")}, Packet.{PackedEmitter.AccessSlotName(["Part", "Number"])}", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("new string", text, StringComparison.Ordinal);
     }
 
     private Expression Own(string name, ProgramModel.Contracts.Types.IMistType type, bool throughThis)

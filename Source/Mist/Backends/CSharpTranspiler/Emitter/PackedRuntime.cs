@@ -13,5 +13,11 @@ internal static class PackedRuntime
         using var access = typeof(PackedRuntime).Assembly.GetManifestResourceStream("Mist.Runtime.PackedAccess.cs")!;
         using var accessReader = new StreamReader(access);
         writer.WriteLine(accessReader.ReadToEnd().Replace("namespace Mist.Backends.CSharpTranspiler.Runtime;", "", StringComparison.Ordinal));
+        if(PackedReflectionEmitter.Used)
+        {
+            using var reflection = typeof(PackedRuntime).Assembly.GetManifestResourceStream("Mist.Runtime.PackedReflection.cs")!;
+            using var reflectionReader = new StreamReader(reflection);
+            writer.WriteLine(reflectionReader.ReadToEnd().Replace("namespace Mist.Backends.CSharpTranspiler.Runtime;", "", StringComparison.Ordinal));
+        }
     }
 }

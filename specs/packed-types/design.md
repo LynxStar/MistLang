@@ -187,8 +187,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 
 16. **The internal enum encoding is separate from protocol numbers.** XOR with the default keeps
     zero-initialized buffers valid without changing the numbers exposed by explicit conversions.
-17. **Reflection is confined to the generated packing helper.** It reconstructs ordinary copies,
-    including private fields of imported structs, without changing their declarations or layouts.
+17. **Packed codecs are typed.** Ordinary Mist structs carry codecs inside their own declaration, where private
+    nested types are nameable. Imported structs use `UnsafeAccessor` field stubs, including private readonly fields.
+    A .NET struct with an inaccessible nested storage type retains the reflection fallback described below.
 18. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
     such a component preserves the equal-key invariant even when its operator ignores fields.
 19. **Equal-number enum members keep their identities.** Such an enum belongs to the ordinal row
@@ -246,7 +247,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 28. **Exchange operators read and write components as fields.** `:=:`, `:=` and `=:` accept a component
     wherever they accept an ordinary field, including nested paths and inherited bodies. The emitter captures
     each containing location once, reads values, and writes only the component bits into the current region.
-    The runtime helpers take references to containing locations and paths to their components, so C# can
+    The runtime helpers take references to containing locations and cached typed component slots, so C# can
     preserve selection across an await without retaining a component reference. Swap selects left then right
     before reading; replace evaluates its value before selecting the slot.
     Take fills the source with its declared default, including an enum's nonzero default member. Ordinary
@@ -260,6 +261,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 30. **One routine finds the installed .NET runtime.** `InstalledRuntime` answers for the C# references and for the
     storage of .NET structs. A compiler published as a single file has no core library file beside it, so it reads
     the shared framework installed on the machine.
+
+31. **Closed codecs include ordinary generic components.** A packed field can hold `Holder<T>` without making
+    `Holder<T>` packed outside that region. Its codecs still depend on the closing's widths, so the backend
+    specializes that declaration and its generic enclosing types through the existing specialization mechanism.
+32. **Imported generic field accessors use generic holders.** `UnsafeAccessor` matches the declaring type's
+    generic parameter positions. A generic accessor method uses method parameters instead and throws
+    `MissingFieldException`, as a direct C# probe does on .NET 10 and 11. A generic holder preserves the field signature.
 
 ## Packed Struct and Group Layout
 
@@ -276,22 +284,51 @@ existing specialization mechanism, so each closed type has its own buffer sizes 
 Ordinary structs retain their normal representation outside packed storage. Inside a component,
 their fields are described recursively, including tuples, newtypes and imported struct fields.
 
-`MistPacked` is embedded as source in the compiler and emitted into programs that use packed
-storage. Its bit reader and writer visit only the component's assigned bits, including components
-that cross byte boundaries or exceed eight bytes. Floating-point values retain their IEEE bits;
-`decimal` retains the four words returned by `decimal.GetBits`. Integral ranges use the smallest
-unsigned or two's-complement domain that contains their bounds. Enums use their constant numbers
-when available and distinct, and positions otherwise. Their internal representation XORs the default's bits,
-so zero-filled storage reads the declared default. Numeric protocol conversions undo this encoding.
+Scalar accessors emit constant byte offsets, shifts and masks directly. A store masks only the bits
+assigned to that component. A 64-bit value crossing a byte boundary touches nine bytes; the width of a
+region does not affect the operation. The embedded `PackedBits` helper provides the same operation for a
+runtime bit offset, in byte-sized chunks with a scalar accumulator of at most 64 bits. Offsets remain
+64-bit values and independent chunks can cover a value of any length. Neither helper allocates.
 
-A composite read builds an ordinary value from its components. Nested field paths that can name their types at internal accessibility have internal generated accessors into the same buffer, so native C# assignment and
-compound assignment retain their evaluation order, including an awaited right operand. Accessor
-calls that require an ordinary copy use a captured storage location and write copies back along
-the component path. A compound assignment there selects its receiver once, reads the component, computes the new value in the
-enclosing body and then writes it into the region as it is at that moment. So the right operand may await, and
-a neighbour that changes meanwhile keeps its new value. Reflection
-provides access to private imported fields as well as emitted component accessors; this is a
-correctness implementation and does not yet cache reflection lookups. A path stops at a property: its result is an ordinary
+`PackedCodecEmitter` emits typed read, write, equality and hash methods for composite values. A read
+starts with CLR-zero storage and fills its fields, bypassing constructors, initializers and accessor
+bodies. A write visits the corresponding fields. Ordinary Mist structs carry those methods inside their
+own declaration, so private nested types need no exposed C# signature. Generic structs reached inside a
+packed region specialize too, including ordinary generic structs. Imported private fields use
+`UnsafeAccessorKind.Field`; a constructed imported struct's accessor lives in a generic static class,
+so its field signature uses type parameters rather than method parameters. `DateTime`, `Guid` and
+`KeyValuePair<byte, int>` use this route without runtime reflection.
+
+The fallback is selected only when an imported component contains a field type C# cannot name. It is
+emitted only for programs using such a component. The recorded exception is `Interop.Hidden` in the
+interoperability probe: its private nested `Interop.Hidden.Part` contains `int X`. Naming that type
+in a field accessor produces C# CS0122, even though its enclosing public struct is stampable. That whole
+component retains the V2 reflection codec, including its allocations and bit representation. The rule
+also covers other imported structs with the same accessibility constraint; ordinary Mist private types
+use their own typed codecs. `DateTime`, `Guid` and constructed `KeyValuePair` do not take the fallback.
+
+Floating-point values retain their IEEE bits. `decimal` reads its three coefficient words and sign/scale,
+and writes the four words from the span overload of `decimal.GetBits`, using stack storage. Integral
+ranges use the smallest unsigned or two's-complement domain that contains their bounds. Enums use their
+constant numbers when available and distinct, and positions otherwise. Typed switches encode and decode
+members; an ordinal enum's stored identity is read with `Unsafe.As`, without invoking its equality operator.
+The internal encoding XORs the default's bits, so zero-filled storage reads the declared default.
+Numeric protocol conversions undo this encoding, check each field's domain and predicate directly, and
+use an eight-byte stack buffer when reading a protocol number.
+
+Nested field paths have generated accessors into the same region, including scalar paths below a private
+type. Native C# assignments and compound assignments preserve evaluation order, including awaited right
+operands. Operations that need to retain the containing location use `PackedAccess` with static cached
+reader/writer delegates. A slot is allocated once per closed type, never per operation. Exchanges read
+both values before writing and preserve any neighbouring changes at each store. Ref structs pass the
+region's first byte rather than becoming generic type arguments. No individual component reference escapes.
+Automatic equality also supplies typed `Equals` and `IEquatable<T>` entry points, avoiding boxing in
+.NET equality comparers. Written object equality and existing `IEquatable<T>` conformances keep their
+implementations; an explicitly boxed argument still follows ordinary .NET boxing rules.
+A compound update selects its receiver once, reads the component and computes the new value in the enclosing
+body; no lambda captures `this`, a reference or an `await`.
+
+A path stops at a property: its result is an ordinary
 value, and a class returned there retains its own writable locations. Storage metadata also supplies the
 fields of intrinsic Standard structs such as `Index` and `Range`, rather than their projected properties.
 

@@ -1,5 +1,11 @@
-using System.Numerics;
-using Mist.Backends.CSharpTranspiler.Runtime;
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
@@ -7,132 +13,131 @@ namespace Mist.Tests.Backend;
 public sealed class PackedCodecTests
 {
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(63)]
-    [InlineData(73)]
-    public void WritingAWholeNumberChangesOnlyItsAssignedBits(int offset)
+    [InlineData("Boolean", 1, "bool")]
+    [InlineData("Int32", 3, "integer")]
+    [InlineData("Single", 32, "float")]
+    [InlineData("Double", 64, "double")]
+    [InlineData("Decimal", 128, "decimal")]
+    public void ValueCodecsUseTypedOperationsWithoutObjectStorage(string name, int bits, string kind)
     {
-        foreach(var width in new[] { 8, 16, 32, 64 })
+        var writer = new CSharpWriter();
+        _ = new PackedCodecEmitter(writer).Emit(new PackedShape(new HandBuiltModel().Type(name), bits, kind, Signed: name == "Int32"));
+
+        var text = writer.ToString();
+        Assert.DoesNotContain("BigInteger", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reflection", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("object", text, StringComparison.Ordinal);
+        Assert.Contains(kind == "decimal" ? "stackalloc int[4]" : ".Read(in first, offset,", text, StringComparison.Ordinal);
+        Assert.Contains("left == right", text, StringComparison.Ordinal);
+        Assert.Contains("value.GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SignedNarrowReadsExtendTheComponentsSignBit()
+    {
+        var shape = new PackedShape(new HandBuiltModel().Type("Int32"), 3, "integer", Signed: true);
+
+        var text = PackedScalarEmitter.Read(shape, "first", "7", 7);
+
+        Assert.Contains("<< 61", text, StringComparison.Ordinal);
+        Assert.Contains(">> 61", text, StringComparison.Ordinal);
+        Assert.Contains("<< 1", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Read(", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnImportedPrivateFieldUsesAnUnsafeAccessorWithItsMetadataName()
+    {
+        var number = new HandBuiltModel().Type("UInt64");
+        var date = new StructType("DateTime", "System", null, null, null) { ClrMetadataName = "System.DateTime" };
+        var shape = new PackedShape(date, 64, "struct", Parts: [new PackedPart("_dateData", null, 0, new PackedShape(number, 64, "integer"))]);
+        var writer = new CSharpWriter();
+
+        _ = new PackedCodecEmitter(writer).Emit(shape);
+
+        var text = writer.ToString();
+        Assert.Contains("UnsafeAccessorKind.Field", text, StringComparison.Ordinal);
+        Assert.Contains("Name = \"_dateData\"", text, StringComparison.Ordinal);
+        Assert.Contains("extern ref ulong", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetField", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnImportedGenericFieldRetainsTypeParameterPositionsInItsAccessor()
+    {
+        var holder = HandBuiltModel.Struct("Holder<>");
+        holder.ClrMetadataName = "Probe.Holder`1";
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        holder.ImportedStorage = new StorageLayout(true, [new StorageField("item", parameter)]);
+        var number = new HandBuiltModel().Type("Byte");
+        var closing = new ConstructedType(holder, [number]);
+        var shape = new PackedShape(closing, 8, "struct", Parts: [new PackedPart("item", null, 0, new PackedShape(number, 8, "integer"))]);
+        var writer = new CSharpWriter();
+
+        _ = new PackedCodecEmitter(writer).Emit(shape);
+
+        var text = writer.ToString();
+        Assert.Contains("Accessor<T>", text, StringComparison.Ordinal);
+        Assert.Contains("extern ref T Get(ref", text, StringComparison.Ordinal);
+        Assert.Contains("Holder<T> value", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Get<T>", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyAnUnnameableImportedStorageTypeRequiresTheFallback()
+    {
+        var outer = HandBuiltModel.Struct("Outer");
+        outer.ClrMetadataName = "Probe.Outer";
+        var hidden = new StructType("Hidden", "Probe", outer.Scope, outer, null)
         {
-            foreach(var number in new[] { BigInteger.Zero, (BigInteger.One << width) - 1 })
-            {
-                var bytes = Enumerable.Repeat((byte)0xA5, 32).ToArray();
-                var before = (byte[])bytes.Clone();
-                var shape = Scalar(width, "integer");
-                MistPacked.Write(ref bytes[0], bytes.Length, offset, shape, (ulong)number);
-                Assert.Equal((ulong)number, MistPacked.Read<ulong>(in bytes[0], bytes.Length, offset, shape));
-                for(var bit = 0; bit < bytes.Length * 8; bit++)
-                {
-                    if(bit < offset || bit >= offset + width)
-                    {
-                        Assert.Equal(before[bit / 8] & (1 << (bit % 8)), bytes[bit / 8] & (1 << (bit % 8)));
-                    }
-                }
-            }
-        }
-    }
-
-    [Fact]
-    public void RealValuesKeepTheirBitsAcrossByteBoundaries()
-    {
-        var bytes = new byte[40];
-        var single = Scalar(32, "float");
-        MistPacked.Write(ref bytes[0], bytes.Length, 3, single, float.MinValue);
-        Assert.Equal(float.MinValue, MistPacked.Read<float>(in bytes[0], bytes.Length, 3, single));
-        var real = Scalar(64, "double");
-        MistPacked.Write(ref bytes[0], bytes.Length, 37, real, double.MaxValue);
-        Assert.Equal(double.MaxValue, MistPacked.Read<double>(in bytes[0], bytes.Length, 37, real));
-        var fraction = Scalar(128, "decimal");
-        MistPacked.Write(ref bytes[0], bytes.Length, 103, fraction, decimal.MinValue);
-        Assert.Equal(decimal.MinValue, MistPacked.Read<decimal>(in bytes[0], bytes.Length, 103, fraction));
-        Assert.Equal(double.MaxValue, MistPacked.Read<double>(in bytes[0], bytes.Length, 37, real));
-        Assert.Equal(float.MinValue, MistPacked.Read<float>(in bytes[0], bytes.Length, 3, single));
-    }
-
-    [Fact]
-    public void SignedNarrowValuesAreSignExtended()
-    {
-        var bytes = new byte[4];
-        var shape = Scalar(3, "integer") with { Signed = true };
-        MistPacked.Write(ref bytes[0], bytes.Length, 7, shape, -4);
-        Assert.Equal(-4, MistPacked.Read<int>(in bytes[0], bytes.Length, 7, shape));
-        MistPacked.Write(ref bytes[0], bytes.Length, 7, shape, 3);
-        Assert.Equal(3, MistPacked.Read<int>(in bytes[0], bytes.Length, 7, shape));
-    }
-
-    [Fact]
-    public void AllZeroStorageReadsAnEnumsDeclaredDefault()
-    {
-        var bytes = new byte[4];
-        var shape = Scalar(9, "enum") with
-        {
-            Zero = "200",
-            Variants = [new MistPacked.Variant("Ok", "200"), new MistPacked.Variant("Missing", "404")],
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+            ClrMetadataName = "Probe.Outer+Hidden",
         };
-        Assert.Equal(Code.Ok, MistPacked.Read<Code>(in bytes[0], bytes.Length, 3, shape));
-        MistPacked.Write(ref bytes[0], bytes.Length, 3, shape, Code.Missing);
-        Assert.Equal(Code.Missing, MistPacked.Read<Code>(in bytes[0], bytes.Length, 3, shape));
-        Assert.Equal(404UL, MistPacked.Number(Code.Missing, shape));
-        Assert.Equal(Code.Missing, MistPacked.From<Code>(404, shape));
-        Assert.Null(MistPacked.From<Code>(405, shape));
+        var number = new PackedShape(new HandBuiltModel().Type("Int32"), 32, "integer", Signed: true);
+        var nested = new PackedShape(hidden, 32, "struct", Parts: [new PackedPart("X", null, 0, number)]);
+        var shape = new PackedShape(outer, 32, "struct", Parts: [new PackedPart("part", null, 0, nested)]);
+        var writer = new CSharpWriter();
+
+        _ = new PackedCodecEmitter(writer).Emit(shape);
+
+        Assert.True(PackedCodecEmitter.NeedsReflection(shape));
+        Assert.Contains("PackedReflection", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Outer.Hidden", writer.ToString(), StringComparison.Ordinal);
+        hidden.ClrMetadataName = null;
+        hidden.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        Assert.False(PackedCodecEmitter.NeedsReflection(shape));
     }
 
     [Fact]
-    public void EqualHeldValuesKeepTheirNamedVariantsAndOrdinalNumbers()
+    public void RepeatedComponentsShareOneCodecDeclaration()
     {
-        var bytes = new byte[1];
-        var shape = Scalar(2, "enum") with
-        {
-            Zero = "1",
-            Variants = [new MistPacked.Variant("A", "0"), new MistPacked.Variant("B", "1"), new MistPacked.Variant("C", "2")],
-        };
-        Assert.Equal(0, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
-        MistPacked.Write(ref bytes[0], bytes.Length, 3, shape, EqualNumbers.A);
-        Assert.Equal(2, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
-        MistPacked.Write(ref bytes[0], bytes.Length, 3, shape, EqualNumbers.C);
-        Assert.Equal(1, MistPacked.Read<EqualNumbers>(in bytes[0], bytes.Length, 3, shape).Position);
-        Assert.Equal(2UL, MistPacked.Number(EqualNumbers.C, shape));
-        Assert.Equal(1, MistPacked.From<EqualNumbers>(2, shape)?.Position);
+        var shape = new PackedShape(new HandBuiltModel().Type("Int32"), 32, "integer", Signed: true);
+        var writer = new CSharpWriter();
+        var codecs = new PackedCodecEmitter(writer);
+
+        var first = codecs.Emit(shape);
+        var second = codecs.Emit(shape);
+
+        Assert.Equal(first, second);
+        Assert.Equal(1, writer.ToString().Split("static int " + first + "Read").Length - 1);
     }
 
     [Fact]
-    public void EqualityAndHashingIgnoreTheSignOfZeroButNaNDoesNotEqualItself()
+    public void AnOrdinalEnumMapsStorageIdentityWithoutCallingItsEqualityOperator()
     {
-        var shape = Scalar(64, "double");
-        Assert.True(MistPacked.Equal(0.0, -0.0, shape));
-        Assert.Equal(MistPacked.Hash(0.0, shape), MistPacked.Hash(-0.0, shape));
-        Assert.False(MistPacked.Equal(double.NaN, double.NaN, shape));
+        var number = new HandBuiltModel().Type("Int32");
+        var enumeration = HandBuiltModel.Enum("EqualNumbers", number);
+        enumeration.MembersList.Add(new EnumMember("A", false, HandBuiltModel.Literal(number, 1L)));
+        enumeration.MembersList.Add(new EnumMember("B", true, HandBuiltModel.Literal(number, 1L)));
+        var shape = new PackedShape(enumeration, 1, "enum", Variants: [new("A", 0), new("B", 1)], Default: 1);
+
+        var encoded = PackedScalarEmitter.Encode(shape, "value");
+        var decoded = PackedScalarEmitter.Read(shape, "first", "0", 0);
+
+        Assert.Contains(".As<", encoded, StringComparison.Ordinal);
+        Assert.Contains("ref value", encoded, StringComparison.Ordinal);
+        Assert.Contains("^ 0x1UL", encoded, StringComparison.Ordinal);
+        Assert.Contains("^ 0x1UL", decoded, StringComparison.Ordinal);
+        Assert.DoesNotContain("value ==", encoded, StringComparison.Ordinal);
     }
-
-    private static MistPacked.Shape Scalar(int bits, string kind)
-    {
-        return new MistPacked.Shape(kind, bits, false, "0", [], [], []);
-    }
-
-    private readonly struct EqualNumbers(byte position) : IEquatable<EqualNumbers>
-    {
-        private byte numberλ { get; } = position;
-        public int Position => numberλ;
-        public static readonly EqualNumbers A = new(2);
-        public static readonly EqualNumbers B = new(0);
-        public static readonly EqualNumbers C = new(1);
-        public bool Equals(EqualNumbers other)
-        {
-            return true;
-        }
-
-        public override bool Equals(object? other)
-        {
-            return other is EqualNumbers value && Equals(value);
-        }
-
-        public override int GetHashCode()
-        {
-            return 0;
-        }
-    }
-
-    public enum Code { Ok = 200, Missing = 404 }
 }

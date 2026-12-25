@@ -21,6 +21,7 @@ internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀP
     public static void Prepare(ProgramModelClass model)
     {
         required = [];
+        PackedReflectionEmitter.Reset();
         var types = SourceTypes.Of(model).OfType<StructType>().Cast<IMistType>()
             .Concat(model.TypeInterner.ConstructedTypes.ToArray());
         foreach(var type in types)
@@ -90,6 +91,13 @@ internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀP
         var prefix = own ? "ǀPackedCodec" : $"{stem}{sequence++}";
         emitted[shape.Type] = prefix;
         var access = own ? "internal" : "private";
+        if(NeedsReflection(shape))
+        {
+            using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(PackedStorage.Unwrap(shape.Type) as ConstructedType));
+            var customEquality = Declaration(shape.Type) is StructType declared && PackedEmitter.HasSameTypeOperator(declared, ProgramModel.Model.Enums.OperatorKind.EqualEqual);
+            return PackedReflectionEmitter.Emit(shape, prefix, writer, customEquality);
+        }
+
         var children = (shape.Parts ?? []).Select(part => (Part: part, Codec: Emit(part.Shape))).ToArray();
         var fields = children.Select((child, index) => Member(shape, child.Part, $"{prefix}Field{index}")).ToArray();
         writer.WriteLine($"{access} static {type} {prefix}Read(in byte first, long offset, bool natural = false)");
@@ -302,6 +310,18 @@ internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀP
     {
         var bare = PackedStorage.Unwrap(type);
         return (bare as ConstructedType)?.Definition ?? bare;
+    }
+
+    internal static bool NeedsReflection(PackedShape shape)
+    {
+        if(Declaration(shape.Type) is StructType structure && IsSource(structure))
+        {
+            return false;
+        }
+
+        return (shape.Parts ?? []).Any(part =>
+            (!(Declaration(part.Shape.Type) is StructType declared && IsSource(declared)) && !PackedEmitter.Flattens(part.Shape.Type))
+            || NeedsReflection(part.Shape));
     }
 
     private static bool IsSource(StructType type)

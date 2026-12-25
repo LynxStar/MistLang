@@ -13,7 +13,7 @@ internal sealed partial class UnionSpecialization
         var seen = new HashSet<MemberType>();
         foreach(var type in declared.Where(type => type.PackedRegions.Count > 0))
         {
-            Visit(type);
+            visit(type);
         }
 
         foreach(var type in declared.Cast<IMistType>().Concat(closings ?? []))
@@ -27,27 +27,27 @@ internal sealed partial class UnionSpecialization
             {
                 foreach(var part in PackedLayout.Region(type, region).Parts)
                 {
-                    Walk(part.Shape);
+                    walk(part.Shape);
                 }
             }
         }
 
         return reached;
 
-        void Walk(PackedShape shape)
+        void walk(PackedShape shape)
         {
             if(Declaration(shape.Type) is StructType { Assembly.HasMistSource: true } structure)
             {
-                Visit(structure);
+                visit(structure);
             }
 
             foreach(var part in shape.Parts ?? [])
             {
-                Walk(part.Shape);
+                walk(part.Shape);
             }
         }
 
-        void Visit(MemberType type)
+        void visit(MemberType type)
         {
             if(type.TypeParametersList.Count == 0 && TypeParameterReach.Around(type.DeclaringType).Count == 0)
             {

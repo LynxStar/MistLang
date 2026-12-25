@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedAccess.cs" LogicalName="Mist.Runtime.PackedAccess.cs" />
+    <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedReflection.cs" LogicalName="Mist.Runtime.PackedReflection.cs" />
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedBits.cs" LogicalName="Mist.Runtime.PackedBits.cs" />
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PosixLocale.cs" LogicalName="Mist.Runtime.PosixLocale.cs" />
   </ItemGroup>

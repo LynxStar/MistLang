@@ -10,7 +10,7 @@ public sealed class PackedExchangeRuntimeTests
     {
         var value = new Bits { A = 7, B = 2, Guard = true };
 
-        MistPacked.Swap<Bits, Bits, int>(ref value, new MistPacked.Slot([nameof(Bits.A)]), ref value, new MistPacked.Slot([nameof(Bits.B)]));
+        PackedAccess.Swap(ref value, ASlot, ref value, BSlot);
 
         Assert.Equal(2, value.A);
         Assert.Equal(7, value.B);
@@ -23,10 +23,10 @@ public sealed class PackedExchangeRuntimeTests
         var value = new Bits { A = 7, B = 2, Guard = true };
         var other = 4;
 
-        MistPacked.Swap<Bits, int, int>(ref value, new MistPacked.Slot([nameof(Bits.A)]), ref other, null);
+        PackedAccess.Swap(ref value, ASlot, ref other, null);
         Assert.Equal(4, value.A);
         Assert.Equal(7, other);
-        MistPacked.Swap<int, Bits, int>(ref other, null, ref value, new MistPacked.Slot([nameof(Bits.B)]));
+        PackedAccess.Swap(ref other, null, ref value, BSlot);
 
         Assert.Equal(4, value.A);
         Assert.Equal(7, value.B);
@@ -39,7 +39,7 @@ public sealed class PackedExchangeRuntimeTests
     {
         var value = new Bits { A = 7, B = 2, Guard = true };
 
-        var old = MistPacked.Replace(0, ref value, new MistPacked.Slot([nameof(Bits.A)]));
+        var old = PackedAccess.Replace(0, ref value, ASlot);
 
         Assert.Equal(7, old);
         Assert.Equal(0, value.A);
@@ -51,15 +51,23 @@ public sealed class PackedExchangeRuntimeTests
     public void ARegionSlotReachesAComponentBelowItAndPreservesNeighbours()
     {
         byte[] region = [0b1_010_111_1, 0xFF];
-        var small = new MistPacked.Shape("integer", 3, false, "0", [], [], []);
-        var pair = new MistPacked.Shape("struct", 6, false, "0", [new("A", 0, small), new("B", 3, small)], [], []);
-        var slot = new MistPacked.Slot([], pair, 1, region.Length);
+        var left = ByteSlot(1);
+        var right = ByteSlot(4);
 
-        MistPacked.Swap<byte, byte, int>(ref region[0], slot.Within(["A"]), ref region[0], slot.Within(["B"]));
-        var old = MistPacked.Replace(5, ref region[0], slot.Within(["B"]));
+        PackedAccess.Swap(ref region[0], left, ref region[0], right);
+        var old = PackedAccess.Replace(5, ref region[0], right);
 
         Assert.Equal(7, old);
         Assert.Equal([0b1_101_010_1, 0xFF], region);
+    }
+
+    private static readonly PackedAccess.Slot<Bits, int> ASlot = new(static (ref Bits value) => value.A, static (ref Bits value, int part) => value.A = part);
+    private static readonly PackedAccess.Slot<Bits, int> BSlot = new(static (ref Bits value) => value.B, static (ref Bits value, int part) => value.B = part);
+
+    private static PackedAccess.Slot<byte, int> ByteSlot(int offset)
+    {
+        return new PackedAccess.Slot<byte, int>((ref byte first) => (int)PackedBits.Read(in first, offset, 3),
+            (ref byte first, int value) => PackedBits.Write(ref first, offset, 3, (ulong)value));
     }
 
     private struct Bits

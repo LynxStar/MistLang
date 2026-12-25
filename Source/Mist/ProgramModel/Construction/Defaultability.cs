@@ -275,6 +275,7 @@ internal static class Defaultability
             ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
                 .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
                 .ToList(),
+            ConcreteType { IsIntrinsic: false } nested => Needed(nested, visiting).ToList(),
             _ => [],
         };
     }

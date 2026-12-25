@@ -19,8 +19,12 @@ internal static partial class BodyEmitter
 
     private static (Property Property, string? Flag)? ReplacedPropertyStore(Expression target)
     {
-        return DropPropertyStore(target) is var (stored, flag) ? (stored, flag)
-            : AsyncAccessors.Member(target) is Property property && TrackedPropertyEmitter.Replaces(property) && AbsorbedStorage.Written(target) is not null
+        if(DropPropertyStore(target) is var (stored, flag))
+        {
+            return (stored, flag);
+        }
+
+        return AsyncAccessors.Member(target) is Property property && TrackedPropertyEmitter.Replaces(property) && AbsorbedStorage.Written(target) is not null
             ? (property, null) : null;
     }
 

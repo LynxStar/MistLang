@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -63,10 +65,22 @@ internal sealed class AbsorbedStorage : IDisposable
         return member switch
         {
             _ when current is null || ReceiverSpelling.Carries => null,
-            Field { Modifiers.IsStatic: false } field when current.Holds(field) => $"{AsRef}(in this.{IdentifierSpelling.Of(field.Name)})",
-            Property property when current.Holds(property) => current.Backing(property),
+            Field { Modifiers.IsStatic: false } field when current.Holds(StoredField.Of(field)) => $"{AsRef}(in this.{StoredField.Name(field)})",
+            Property property when current.Holds(property) && !ReadsState(property) => current.Backing(property),
             _ => null,
         };
+    }
+
+    // Place leaves a property that carries construction state to its getter, because only the getter reports that state to a read.
+    public static string? Written(Expression target)
+    {
+        var property = target switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Receiver: ThisExpression, IsConditional: false, Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+        return property is not null && current is { } storage && !ReceiverSpelling.Carries && storage.Holds(property) ? storage.Backing(property) : null;
     }
 
     public void EmitAccessors(CSharpWriter writer)
@@ -91,8 +105,12 @@ internal sealed class AbsorbedStorage : IDisposable
             && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsAuto: true } }
             && BackingStorage.DeclaredField(property) is null
             && (property.Setter is null || ReadonlySetters.EmitsInit(property, absorbing))
-            && !ConstructionLowering.TracksPropertyStorage(property)
             && flattened.Properties.Contains(property);
+    }
+
+    private static bool ReadsState(Property property)
+    {
+        return ConstructionLowering.TracksPropertyStorage(property) && ConstructionLowering.Carries(TypeNameEmitter.Closed(property.Type));
     }
 
     private string Backing(Property property)

@@ -14,6 +14,7 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class EnumMemberDemandTests
 {
+    private static EnumDemandGroups Groups { get; } = new(_ => false);
     private readonly ClassType integer = new HandBuiltModel().Type("Int32");
     private readonly EnumType x;
     private readonly EnumType y;
@@ -22,6 +23,18 @@ public sealed class EnumMemberDemandTests
     {
         x = Enum("X");
         y = Enum("Y");
+    }
+
+    [Fact]
+    public void AConstantEnumCannotCloseAnInitializationCycle()
+    {
+        var r = Member(x, "R", Five());
+        var q = Member(y, "Q", Read(x, r));
+        _ = Member(x, "P", Call(Read(y, q)));
+        var groups = new EnumDemandGroups(type => ReferenceEquals(type, y));
+
+        Assert.Null(groups.Of(x, new HashSet<MemberAccessExpression>()));
+        Assert.Null(groups.Of(y, new HashSet<MemberAccessExpression>()));
     }
 
     [Fact]
@@ -266,9 +279,9 @@ public sealed class EnumMemberDemandTests
         p.Value = Call(Read(y, q));
         var picks = Member(x, "T", Call(Choice(Five(), Read(y, q))));
 
-        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, p));
-        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, picks));
-        Assert.False(EnumMemberWaits.MayBeLeftUnset(x, r));
+        Assert.True(Groups.MayBeLeftUnset(x, p));
+        Assert.True(Groups.MayBeLeftUnset(x, picks));
+        Assert.False(Groups.MayBeLeftUnset(x, r));
     }
 
     [Fact]
@@ -324,7 +337,7 @@ public sealed class EnumMemberDemandTests
 
     private static EnumMemberDemand? Demand(EnumType type)
     {
-        return EnumMemberDemand.Of(type, EnumMemberInlining.Of(type));
+        return Groups.Of(type, EnumMemberInlining.Of(type));
     }
 
     private CastExpression Lookup(EnumType type)

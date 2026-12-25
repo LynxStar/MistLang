@@ -24,6 +24,11 @@ internal static partial class MatchedSpaces
     // Covered must allow everything C# can run. Optional held values omit it because absence is that null.
     private static ValueAlgebra<object>? Of(IMistType input, bool nullable)
     {
+        if(FlagSpaces.Of(input) is { } flags)
+        {
+            return flags;
+        }
+
         if(MatchedValues.Scalar(input) is { } scalar)
         {
             return scalar;

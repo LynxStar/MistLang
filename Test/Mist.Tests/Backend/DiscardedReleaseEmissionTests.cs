@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -58,6 +59,86 @@ public sealed class DiscardedReleaseEmissionTests
         Assert.Contains($"ref {storage}", emitted);
         Assert.EndsWith(".Drop(); });", emitted);
         Assert.Equal(2, emitted.Split(".Drop()", StringSplitOptions.None).Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReplaceAfterAHandoffRaisesTheFieldsFlagBeforeEndingTheOldValue(bool isStruct)
+    {
+        IMistType type = isStruct ? f.RelevantStruct("Packed") : f.Shared;
+        var kept = new Field("Kept", type, default, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(kept);
+        var take = new Method("Take", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression fresh = isStruct ? Made((StructType)type) : f.New(7, f.Shared);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), Ref(kept), fresh, type);
+        var drop = f.HolderDrop(HandBuiltModel.Block(Run(f.Call(take, Ref(kept))), Run(replace)));
+
+        var emitted = EmittedMethod(drop, f.Holder);
+
+        var store = emitted.Split('\n').Single(line => line.Contains(".Replace", StringComparison.Ordinal));
+        Assert.Contains("(MistOwnership.Taken(", store, StringComparison.Ordinal);
+        Assert.Matches(@"ref __e\d+\), static ", store);
+    }
+
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("property", false)]
+    [InlineData("property", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    public void ACoalescingStoreRaisesTheSlotsFlagOnlyWhereItStores(string shape, bool conditional)
+    {
+        var present = shape == "struct" ? f.RelevantStruct("Packed") : (MemberType)f.Shared;
+        var type = f.Optional(present);
+        var kept = new Field("Kept", type, default, default) { DeclaringType = f.Holder };
+        var note = new Property("Kept", type, default)
+        {
+            DeclaringType = f.Holder,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        if(shape == "property")
+        {
+            f.Holder.PropertiesList.Add(note);
+        }
+        else
+        {
+            f.Holder.FieldsList.Add(kept);
+        }
+
+        var take = new Method("Take", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Statement handoff = Run(f.Call(take, read()));
+        Expression fresh = shape == "struct" ? Made(present) : f.New(7, f.Shared);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), read(), fresh, type, isCoalescing: true);
+        var drop = f.HolderDrop(HandBuiltModel.Block(conditional ? f.If(HandBuiltModel.Block(handoff)) : handoff, Run(store)));
+
+        var emitted = EmittedMethod(drop, f.Holder);
+
+        Assert.Matches(@"ref (?<flag>__e\d+)\)[^@]*if \([^\n]* is null\)\n\s*\{[^{}]*(\{[^{}]*\}[^{}]*)*\n\s*\k<flag> = true;\n\s*\}[^@]*finally\n\s*\{\n\s*if \(\k<flag>\)", emitted);
+        Assert.DoesNotContain("MistOwnership.Taken(", emitted, StringComparison.Ordinal);
+
+        Expression read()
+        {
+            return shape == "property" ? new PropertyReferenceExpression(HandBuiltModel.Node(), note) : Ref(kept);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, @"\((__e\d+), (__e\d+)\) = \(true, false\);")]
+    [InlineData(true, @"\((__e\d+), (__e\d+)\) = \(true, \1\);")]
+    public void ASwapWritesTheFlagsItsFieldsExchanged(bool conditional, string flags)
+    {
+        var kept = new Field("Kept", f.Shared, default, default) { DeclaringType = f.Holder };
+        var other = new Field("Other", f.Shared, default, default) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.AddRange([kept, other]);
+        var take = new Method("Take", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Statement handoff = Run(f.Call(take, Ref(kept)));
+        var swap = new SwapExpression(HandBuiltModel.Node(), Ref(kept), Ref(other), f.Void);
+        var drop = f.HolderDrop(HandBuiltModel.Block(conditional ? f.If(HandBuiltModel.Block(handoff)) : handoff, Run(swap)));
+
+        Assert.Matches(@"Swap\(ref this\.Kept, ref this\.Other\);\s+" + flags, EmittedMethod(drop, f.Holder));
     }
 
     [Theory]

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Generators;
 
@@ -161,7 +162,7 @@ public static class MistCastOperatorGenerator
     {
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = castExpr } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };

@@ -10,6 +10,7 @@ internal static class RuntimeFiles
 {
     public static void Emit(string outputDir, GeneratedFiles files)
     {
+        Write(PackedEmitter.Used, "__Packed.g.cs", PackedRuntime.Emit, outputDir, files);
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, files);
         Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, files);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, files);
@@ -37,6 +38,8 @@ internal static class RuntimeFiles
         Write(UnknownPlaceRelays.Used, "__UnknownPlaces.g.cs", UnknownPlaceRelays.Emit, outputDir, files);
         Write(UnknownEntries.Used, "__UnknownEntries.g.cs", UnknownEntries.Emit, outputDir, files);
         Write(FlagChanges.Used(), "__Flags.g.cs", FlagChanges.Emit, outputDir, files);
+        Write(ClrOutEnums.Used(), "__EnumOut.g.cs", ClrOutEnums.Emit, outputDir, files);
+        Write(EnumObjects.Used(), "__Enums.g.cs", EnumObjects.Emit, outputDir, files);
         Write(HeldUnions.Used, "__UnionPayloads.g.cs", HeldUnions.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);
 

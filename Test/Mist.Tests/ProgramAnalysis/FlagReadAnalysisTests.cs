@@ -16,24 +16,13 @@ public sealed class FlagReadAnalysisTests
     private readonly FlagsFragments f = new();
 
     [Theory]
-    [InlineData("member", "'Access.None' has no flag to test. Write 'found == []' to ask whether nothing is on.")]
-    [InlineData("literal", "'[]' has no flag to test. Write 'found == []' to ask whether nothing is on.")]
-    public void AnIndexThatNamesNoFlagIsRefusedAtTheIndex(string index, string message)
+    [InlineData("None", 0L)]
+    [InlineData("Read", 1L)]
+    public void EveryBracketReadNamesItsReplacement(string name, long bits)
     {
-        Expression flags = index == "member" ? Member("None", 0L, 37) : new FlagsLiteralExpression(HandBuiltModel.Node(37), [], f.Access);
-
-        var finding = Assert.Single(f.Built.Analyze(new FlagReadAnalyzer(), Read(flags)));
-
-        Assert.Equal("MIST0701", finding.Number.Value);
-        Assert.Equal(message, finding.Message);
-        Assert.Equal(38, finding.Position().Start.Column);
-    }
-
-    [Fact]
-    public void AnIndexWithAFlagOrOneOnlyTheProgramKnowsIsAdmitted()
-    {
-        Assert.Empty(f.Built.Analyze(new FlagReadAnalyzer(), Read(Member("Read", 1L))));
-        Assert.Empty(f.Built.Analyze(new FlagReadAnalyzer(), Read(Value("wanted"))));
+        var finding = Assert.Single(f.Built.Analyze(new FlagReadAnalyzer(), Read(Member(name, bits))));
+        Assert.Equal("MIST0731", finding.Number.Value);
+        Assert.Contains("x is E.Member", finding.Message, StringComparison.Ordinal);
     }
 
     [Fact]

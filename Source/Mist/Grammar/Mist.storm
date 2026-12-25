@@ -157,7 +157,7 @@ rule AttributeExpression
 
 rule TypeKeyword = CLASS as ClassKeyword | STRUCT as StructKeyword | ABSTRACT as AbstractKeyword;
 
-rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? keyword:TypeKeyword name:IDENTIFIER
+rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? packed:PackedSpecifier? keyword:TypeKeyword name:IDENTIFIER
     typeParams:TypeParameterList?
     baseClause:(COLON baseList:BaseList)?
     constraints:WhereClause*
@@ -181,13 +181,13 @@ rule AssociatedTypeSlotDeclaration : HasModifiers = modifiers:Modifier* TYPE nam
 
 // ─── Parser Rules — Enum Declarations ────────────────────────────────────────
 
-rule EnumDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* ENUM name:IDENTIFIER
+rule EnumDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* packed:PackedSpecifier? ENUM name:IDENTIFIER
     typeAnnotation:(COLON type:TypeReference)?
     LEFT_BRACE members:EnumMemberList? RIGHT_BRACE;
 
 rule EnumMemberList = EnumMember (COMMA EnumMember)* COMMA?;
 
-rule EnumMember = isDefault:DEFAULT? name:IDENTIFIER value:(EQUAL Expression)?;
+rule EnumMember = isDefault:DEFAULT? name:(IDENTIFIER | DISCARD) skip:(COLON count:Expression)? value:(EQUAL Expression)?;
 
 // ─── Parser Rules — Extension Block Declaration ──────────────────────────────
 
@@ -250,6 +250,8 @@ rule MemberDeclaration
     | property:PropertyDeclaration       as PropertyMember
     | indexer:IndexerDeclaration         as IndexerMember
     | defaultBlock:DefaultBlockDeclaration as DefaultBlockMember
+    | packedGroup:PackedGroupDeclaration as PackedGroupMember
+    | packedSkip:PackedSkipDeclaration as PackedSkipMember
     | field:FieldDeclaration             as FieldMember
     | nestedBody:TypeBodyDeclaration     as NestedBodyTypeMember
     | nestedEnum:EnumDeclaration         as NestedEnumMember
@@ -276,13 +278,21 @@ rule DefaultBlockDeclaration = DEFAULT LEFT_BRACE entries:DefaultFieldInitialize
 
 // ─── Parser Rules — Members ─────────────────────────────────────────────────
 
-rule FieldDeclaration : HasModifiers = attributes:AttributeList* 
-    modifiers:Modifier* 
-    ownershipSpecifier:OwnershipSpecifier? 
-    type:TypeReference 
-    name:IDENTIFIER 
+rule FieldDeclaration : HasModifiers = attributes:AttributeList*
+    modifiers:Modifier*
+    ownershipSpecifier:OwnershipSpecifier?
+    type:TypeReference
+    name:IDENTIFIER width:PackedWidth?
     initializer:(EQUAL Expression)? SEMICOLON
     ;
+
+rule PackedSpecifier = word:IDENTIFIER (LEFT_PARENTHESIS length:Expression RIGHT_PARENTHESIS)?;
+
+rule PackedGroupDeclaration = packed:PackedSpecifier LEFT_BRACE members:MemberDeclaration* RIGHT_BRACE;
+
+rule PackedSkipDeclaration = DISCARD COLON count:Expression SEMICOLON;
+
+rule PackedWidth = COLON bits:Expression;
 
 rule PropertyDeclaration
     = attributes:AttributeList* modifiers:Modifier* type:TypeReference closing:ClosingQualifier? name:IDENTIFIER
@@ -397,13 +407,13 @@ rule OperatorSymbol
     ;
 
 rule ParameterList = Parameter (COMMA Parameter)*;
-rule Parameter 
-    = attributes:AttributeList* 
-    paramsModifier:PARAMS? 
-    modifier:READONLY? 
-    refModifier:REF? 
+rule Parameter
+    = attributes:AttributeList*
+    paramsModifier:PARAMS?
+    modifier:READONLY?
+    refModifier:REF?
     ownershipSpecifier:ParameterOwnershipSpecifier?
-    type:TypeReference 
+    type:TypeReference
     name:(IDENTIFIER | DISCARD)
     ;
 
@@ -627,7 +637,7 @@ rule WithClause
 // ─── Parser Rules — Expressions (Precedence Climbing) ───────────────────────
 // Precedence is structural, from loosest to tightest binding:
 //   Lambda < Assignment < VoidCoalescing < LogicalOr < LogicalAnd < Equality
-//   < Relational < Additive < Multiplicative < Range < Unary < Postfix < Primary
+//   < Relational < BitwiseOr < BitwiseXor < BitwiseAnd < Shift < Additive < Multiplicative < Range < Unary < Postfix < Primary
 // Expression tries LambdaExpression first; it matches only a parameter list followed by `=>`, so a
 // lambda binds looser than every operator including `=`, and anything else backtracks to Assignment.
 
@@ -639,7 +649,7 @@ rule Expression
 
 // The value is a full Expression so a lambda is reachable on the right, and assignment is right-associative.
 rule Assignment = target:VoidCoalescing (operator:(EQUAL | EQUAL_COLON | QUESTION_QUESTION_EQUAL | PLUS_EQUAL | MINUS_EQUAL
-                                                   | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL) value:Expression)?;
+                                                   | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL | AMPERSAND_EQUAL | PIPE_EQUAL | CARET_EQUAL | LEFT_SHIFT_EQUAL | RIGHT_SHIFT_EQUAL) value:Expression)?;
 
 rule VoidCoalescing = left:LogicalOr (QUESTION_QUESTION right:LogicalOr)*;
 
@@ -647,10 +657,18 @@ rule LogicalOr  = left:LogicalAnd (LOGICAL_OR right:LogicalAnd)*;
 rule LogicalAnd = left:Equality   (LOGICAL_AND right:Equality)*;
 rule Equality   = left:Relational (operator:(EQUAL_EQUAL | NOT_EQUAL) right:Relational)*;
 rule Relational
-    = left:Additive IS pattern:Pattern                                          as IsExpression
-    | left:Additive AS targetType:TypeReference                                 as AsExpression
-    | left:Additive (operator:(LESS_THAN | GREATER_THAN | LESS_THAN_OR_EQUAL
-                              | GREATER_THAN_OR_EQUAL) right:Additive)*         as RelationalComparison
+    = left:BitwiseOr IS pattern:Pattern                                          as IsExpression
+    | left:BitwiseOr AS targetType:TypeReference                                 as AsExpression
+    | left:BitwiseOr (operator:(LESS_THAN | GREATER_THAN | LESS_THAN_OR_EQUAL
+                              | GREATER_THAN_OR_EQUAL) right:BitwiseOr)*         as RelationalComparison
+    ;
+rule BitwiseOr = left:BitwiseXor (PIPE right:BitwiseXor)*;
+rule BitwiseXor = left:BitwiseAnd (CARET right:BitwiseAnd)*;
+rule BitwiseAnd = left:Shift (AMPERSAND right:Shift)*;
+rule Shift = left:Additive (operator:ShiftOperator right:Additive)*;
+rule ShiftOperator
+    = first:LESS_THAN second:LESS_THAN as LeftShift
+    | first:GREATER_THAN second:GREATER_THAN as RightShift
     ;
 rule Additive   = left:Multiplicative (operator:(PLUS | MINUS) right:Multiplicative)*;
 rule Multiplicative = left:Range (operator:(STAR | SLASH | MODULO) right:Range)*;
@@ -670,6 +688,7 @@ rule Unary
     | ASYNC body:Block                                                            as AsyncBlockExpression
     | ASYNC operand:Unary                                                         as AsyncExpression
     | AWAIT operand:Unary                                                         as AwaitExpression
+    | TILDE operand:Unary          as BitwiseNot
     | EXCLAMATION operand:Unary    as LogicalNot
     | operator:(PLUS_PLUS | MINUS_MINUS) operand:Unary  as PrefixIncrement
     | MINUS operand:Unary          as Negate

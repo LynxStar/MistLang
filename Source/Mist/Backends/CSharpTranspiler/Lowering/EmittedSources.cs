@@ -22,6 +22,6 @@ internal static class EmittedSources
 
     public static IEnumerable<SourceRoot> Bodies(ProgramModelClass model)
     {
-        return SourceBodies.Of(model).Where(root => !IsStored(root.Owner));
+        return StaticDefaults.Bodies(model).Where(root => !IsStored(root.Owner));
     }
 }

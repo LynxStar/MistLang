@@ -12,20 +12,20 @@ namespace Mist.ProgramAnalysis.Flow;
 /// The holders whose scope awaits the task they hold at its end (structured-concurrency 7.4), rather than the task one
 /// initializer gave them. A path that hands the task on, or returns it, leaves nothing owed until another is stored. A task
 /// something may have read is owed only while it runs, because its reader saw its fault. A task passed in stays its caller's
-/// (7.7), so a parameter owes only one the body stores in it.
+/// (7.7), so a parameter owes only one the body stores in it, and a linear one is the body's from its entry (drop-semantics 9.6).
 /// </summary>
 internal static class TaskHolders
 {
     public static HeldTask? Following(LocalDeclarationStatement declaration, object scope)
     {
         var local = declaration.Local;
-        if(!Holds(local) || !IsAssigned(local, scope))
+        if(!Holds(local) || (declaration.Initializer is null && !IsAssigned(local, scope)))
         {
             return null;
         }
 
         return declaration.Initializer is not { } initializer ? Reading(local, local.Type, scope)
-            : IsHandedOn(local, scope) ? Reading(local, local.Type, scope, IsStarted(initializer))
+            : IsPassedOn(local, scope) || (IsAssigned(local, scope) && IsHandedOn(local, scope)) ? Reading(local, local.Type, scope, IsStarted(initializer))
             : null;
     }
 
@@ -37,8 +37,13 @@ internal static class TaskHolders
     public static HeldTask? Following(Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && IsAssigned(parameter, body)
+            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && (HoldsValueTask(parameter.Type) || IsAssigned(parameter, body))
                 ? Reading(parameter, parameter.Type, body) : null;
+    }
+
+    public static Holding EntryOf(Parameter parameter)
+    {
+        return HoldsValueTask(parameter.Type) ? Holding.Owned : Holding.Unowned;
     }
 
     public static bool HoldsFromDeclaration(LocalVariable local)
@@ -86,7 +91,18 @@ internal static class TaskHolders
 
     private static HeldTask? Reading(object holder, IMistType type, object scope, bool started = true)
     {
-        return started && !MayBeRead(holder, scope) ? HeldTask.Unread : HoldsValueTask(type) ? null : HeldTask.Read;
+        if(started && !MayBeRead(holder, scope))
+        {
+            return HeldTask.Unread;
+        }
+
+        if(HoldsValueTask(type))
+        {
+            return null;
+        }
+
+        var last = ReplacedTasks.AtEnd(holder, scope);
+        return last is HeldTask.Watched || (last is HeldTask.Unread && started && !MayBeRead(holder, scope, exceptPassed: true)) ? last : HeldTask.Read;
     }
 
     private static bool Holds(LocalVariable local)
@@ -104,7 +120,14 @@ internal static class TaskHolders
         return PurityJudge.ScopeNodes(scope).SelectMany(RelevantHandoffs.Of).Any(handoff => Names(handoff.Operands[handoff.Index], local));
     }
 
-    private static bool MayBeRead(object holder, object scope)
+    private static bool IsPassedOn(LocalVariable local, object scope)
+    {
+        return PurityJudge.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(node).Any(passed => passed.Held is not HeldTask.Unread && Names(passed.Argument, local))
+            || (node is ReturnStatement or InvocationExpression or NewExpression && TaskResult.Dropped((node as Expression)!) is null
+                && RelevantHandoffs.Of(node).Any(handoff => Names(handoff.Operands[handoff.Index], local))));
+    }
+
+    private static bool MayBeRead(object holder, object scope, bool exceptPassed = false)
     {
         var settled = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var node in PurityJudge.ScopeNodes(scope))
@@ -123,6 +146,8 @@ internal static class TaskHolders
             {
                 _ = settled.Add(Operands.Unwrapped(operands[index]));
             }
+
+            settled.UnionWith(PassedTasks.PassedBy(node).Where(passed => exceptPassed || passed.Held is HeldTask.Unread).Select(passed => passed.Argument));
         }
 
         return BodyWalker.DescendantsAndSelf(scope).Any(node => Names(node, holder) && !settled.Contains(node));

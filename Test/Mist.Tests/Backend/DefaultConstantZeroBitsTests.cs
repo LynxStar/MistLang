@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel;
 
 namespace Mist.Tests.Backend;
 

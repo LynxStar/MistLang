@@ -30,7 +30,7 @@ internal static class ConjunctionConstants
     {
         return pattern switch
         {
-            ComparisonPattern constant when retypes(constant) => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound),
+            ComparisonPattern constant when retypes(constant) => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound) { IsExactEquality = constant.IsExactEquality },
             NegatedPattern negated when Against(negated.Operand, named, retypes) is var operand && !ReferenceEquals(operand, negated.Operand)
                 => new NegatedPattern(negated.Node, negated.NarrowedType, operand),
             ConjunctionPattern every when Against(every.Operands, named, retypes) is { } operands => new ConjunctionPattern(every.Node, every.NarrowedType, operands) { UnionInput = every.UnionInput },

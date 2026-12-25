@@ -4,13 +4,12 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The cast a .NET enum needs where Mist takes it for its number. A Mist enum is emitted as a class that declares
-/// the conversion; C# converts an enum of its own to a number only when told to. Arithmetic gets no cast: C# answers
+/// The cast a .NET enum needs where Mist takes it for its number. C# converts an enum to a number only when told to.
+/// Arithmetic on ambient enums gets no cast: C# answers
 /// <c>DayOfWeek.Monday + 1</c> with a <c>DayOfWeek</c>, and a cast operand would change what the program prints. Mist
 /// types that sum as a number, so a comparison casts the number's side too, whose C# type may still be the enum.
 /// </summary>
@@ -72,7 +71,8 @@ internal static class ClrEnumNumber
 
     private static IMistType? Underlying(IMistType? type)
     {
-        return type is not null && Plain(type) is EnumType { Assembly.Kind: MistAssemblyKind.Ambient } declared ? declared.UnderlyingType : null;
+        return type is not null && EnumClosings.Declared(Plain(type)) is { } declared
+            && (declared.Assembly.Kind == MistAssemblyKind.Ambient || NativeEnum.Holds(declared)) ? declared.UnderlyingType : null;
     }
 
     private static IMistType Plain(IMistType type)

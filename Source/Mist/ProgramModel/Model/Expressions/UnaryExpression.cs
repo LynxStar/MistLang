@@ -31,4 +31,5 @@ internal enum UnaryOperatorKind
     Negate,
     LogicalNot,
     FromEnd,
+    BitwiseNot,
 }

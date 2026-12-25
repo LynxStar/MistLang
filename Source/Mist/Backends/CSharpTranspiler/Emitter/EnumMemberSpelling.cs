@@ -7,8 +7,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A member is a static field of the record <see cref="EnumEmitter"/> writes, so it cannot take a name
-/// the record already declares or inherits, the record's own name, or a name its generated bodies start a
+/// A member is a static field of the struct <see cref="EnumEmitter"/> writes, so it cannot take a name
+/// the struct already declares or inherits, the struct's own name, or a name its generated bodies start a
 /// qualified name with. Such a member is written under a name no Mist program can spell; its printed
 /// name is unchanged. A CLR enum's members are named by the CLR.
 /// </summary>
@@ -16,14 +16,13 @@ internal static class EnumMemberSpelling
 {
     private static readonly FrozenSet<string> Taken = new[]
     {
-        "Value", "get_Value", "set_Value", "Deconstruct", "EqualityContract", "get_EqualityContract", "PrintMembers", "Clone",
-        "Equals", "GetHashCode", "GetType", "ToString", "ReferenceEquals", "MemberwiseClone", "Finalize",
+        "Value", "get_Value", "Equals", "GetHashCode", "GetType", "ToString", "ReferenceEquals", "MemberwiseClone", "Finalize",
         "op_Implicit", "op_Explicit", "op_Equality", "op_Inequality", DefaultSynthesis.FactoryName, "System",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public static string Of(EnumType type, string member)
     {
-        return type.Assembly.HasMistSource && (Taken.Contains(member) || member == type.Name || member == Root(type))
+        return type.Assembly.HasMistSource && !NativeEnum.Holds(type) && (Taken.Contains(member) || member == type.Name || member == Root(type))
             ? IdentifierSpelling.Generated(member, "")
             : IdentifierSpelling.Of(member);
     }

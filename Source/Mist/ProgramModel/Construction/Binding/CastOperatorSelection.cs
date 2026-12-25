@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -47,6 +48,12 @@ internal static class CastOperatorSelection
         to = ConversionClassifier.Normalized(to, interner);
 
         var reaching = Reaching(from, to, interner, implicitOnly: false);
+
+        if((PackedStorage.IsPacked(from) && IntegralConstant.IsIntegral(PackedStorage.Unwrap(to)))
+            || (PackedStorage.IsPacked(to) && IntegralConstant.IsIntegral(PackedStorage.Unwrap(from))))
+        {
+            reaching = reaching.FindAll(function => ReachesAsArgument(from, function.Parameter, interner, integerConstant));
+        }
 
         if(reaching.Count < 2)
         {

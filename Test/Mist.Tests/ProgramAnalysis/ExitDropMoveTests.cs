@@ -135,6 +135,50 @@ public sealed class ExitDropMoveTests
         Assert.Empty(PurityJudge.ExitDrops(lent.Body!, lent));
     }
 
+    [Theory]
+    [InlineData("never", true)]
+    [InlineData("on one branch", true)]
+    [InlineData("always", false)]
+    [InlineData("another value always", true)]
+    public void ADeclaredDropEndsAnAutomaticPropertyItDoesNotHandOnAlongEveryPath(string shape, bool ends)
+    {
+        var made = new PropertyAccessor { Body = HandBuiltModel.Block(Return(f.New(1, f.Shared))) };
+        var keeper = Keeper("Keeper", f.Shared, shape == "another value always" ? made : null);
+        var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), keeper.PropertiesList[0]));
+        var body = shape switch
+        {
+            "always" or "another value always" => HandBuiltModel.Block(handOn),
+            "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = keeper, Body = body, DeclarationNode = HandBuiltModel.Node() };
+        keeper.MethodsList.Add(drop);
+
+        var exits = PurityJudge.ExitDrops(body, drop).Select(exit => (exit.Name, exit.Drop, exit.At));
+
+        Assert.Equal(ends ? [("Note", f.Shared.MethodsList.Single(), drop.DeclarationNode)] : [], exits);
+    }
+
+    [Fact]
+    public void ASynthesizedDropNamesTheDropOfAnAutomaticProperty()
+    {
+        Assert.Equal([(f.Shared.MethodsList.Single(), false)], PurityJudge.Drops(Keeper("Inner", f.Shared), awaitable: false));
+        Assert.Empty(PurityJudge.Drops(Keeper("Counter", f.Int32), awaitable: false));
+    }
+
+    private static ClassType Keeper(string name, ClassType stored, PropertyAccessor? getter = null)
+    {
+        var keeper = HandBuiltModel.Class(name);
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        keeper.PropertiesList.Add(new Property("Note", stored, default)
+        {
+            DeclaringType = keeper,
+            Getter = getter ?? new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        return keeper;
+    }
+
     private Method Callee(ParameterModifier modifier)
     {
         return new Method("Await", f.Void, [new Parameter("t", pending, modifier)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };

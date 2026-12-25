@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// The body of a conversion between a newtype's clone and its copyable source. The two are unrelated C#
-/// types that each keep their state private, so each field is reached through an UnsafeAccessor rather than
-/// by name -- no reflection, and nothing the program's own code may touch is widened. A class is allocated
-/// uninitialized, every field being written afterwards; a constructor would run the source's code a second
+/// types that each keep their state private, so storage is reached through UnsafeAccessor fields or packed
+/// accessors rather than by name -- no reflection, and nothing the program's own code may touch is widened.
+/// A class is allocated uninitialized, every field being written afterwards; a constructor would run the source's code a second
 /// time. A source emitted per instantiation (<see cref="UnionSpecialization"/>) is reached as the closed type
 /// it is in C#, not through a holder over parameters it does not declare, and so is one nested in such a type.
 /// </summary>
@@ -44,7 +44,10 @@ internal static class CloneCopyEmitter
 
         foreach(var (write, read) in Slots(to, diagnostics).Zip(Slots(from, diagnostics)))
         {
-            writer.WriteLine($"{Call(clone, write, "copy")} = {Call(clone, read, IdentifierSpelling.Of(conversion.SourceParameter.Name))};");
+            var value = Call(clone, read, IdentifierSpelling.Of(conversion.SourceParameter.Name));
+            writer.WriteLine(write.Packed
+                ? $"{Call(clone, write, "copy", value)};"
+                : $"{Call(clone, write, "copy")} = {value};");
         }
 
         writer.WriteLine("return copy;");
@@ -86,23 +89,39 @@ internal static class CloneCopyEmitter
             var owner = TypeNameEmitter.Emit(Target(clone, slot) ?? Itself(slot.Definition));
             var receiver = slot.Definition is StructType ? $"ref {owner}" : owner;
 
-            lines.Add(
-                $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{slot.Storage}\")]");
-            lines.Add($"{accessibility} static extern ref {TypeNameEmitter.Emit(slot.Type)} {name(slot)}({receiver} target);");
+            var attribute = TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor");
+            var kind = TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind");
+            var type = TypeNameEmitter.Emit(slot.Type);
+            if(slot.Packed)
+            {
+                lines.Add($"[{attribute}({kind}.Method, Name = {PackedEmitter.Quote("get_" + slot.Storage)})]");
+                lines.Add($"{accessibility} static extern {type} {name(slot)}_Get({receiver} target);");
+                lines.Add($"[{attribute}({kind}.Method, Name = {PackedEmitter.Quote("set_" + slot.Storage)})]");
+                lines.Add($"{accessibility} static extern void {name(slot)}_Set({receiver} target, {type} value);");
+            }
+            else
+            {
+                lines.Add($"[{attribute}({kind}.Field, Name = {PackedEmitter.Quote(slot.Storage)})]");
+                lines.Add($"{accessibility} static extern ref {type} {name(slot)}({receiver} target);");
+            }
         }
 
         return lines;
     }
 
-    private static string Call(ConcreteType clone, Slot slot, string variable)
+    private static string Call(ConcreteType clone, Slot slot, string variable, string? value = null)
     {
         var accessor = IsFlat(clone, slot)
             ? AccessorName(clone, slot)
             : $"{Holder(clone, slot)}<{string.Join(", ", AccessorTarget.Arguments(slot.Definition, slot.Owner as ConstructedType, Target(clone, slot)))}>.__{Sanitized(slot.Storage)}";
 
-        return slot.Definition is StructType
-            ? $"{accessor}(ref {variable})"
-            : $"{accessor}({variable})";
+        if(slot.Packed)
+        {
+            accessor += value is null ? "_Get" : "_Set";
+        }
+
+        var argument = slot.Definition is StructType ? $"ref {variable}" : variable;
+        return $"{accessor}({argument}{(value is null ? "" : $", {value}")})";
     }
 
     private static string AccessorName(ConcreteType clone, Slot slot)
@@ -158,7 +177,7 @@ internal static class CloneCopyEmitter
             var flattened = new StructFlattener(diagnostics).Flatten(structType);
 
             return flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic)
-                .Select(field => new Slot(structType, type, field.Name, field.Type))
+                .Select(field => new Slot(structType, type, field.Name, field.Type, PackedStorage.IsPacked(type) || PackedStorage.Region(field.Field) is not null))
                 .Concat(AutoProperties(structType, type, flattened.Properties));
         }
 
@@ -170,7 +189,7 @@ internal static class CloneCopyEmitter
         }
 
         return chain.SelectMany(link => link.Definition.FieldsList.Where(field => !field.Modifiers.IsStatic)
-            .Select(field => new Slot(link.Definition, link.Owner, field.Name, field.Type))
+            .Select(field => new Slot(link.Definition, link.Owner, field.Name, field.Type, false))
             .Concat(AutoProperties(link.Definition, link.Owner, link.Definition.PropertiesList)));
     }
 
@@ -197,8 +216,14 @@ internal static class CloneCopyEmitter
             .Where(property => !property.Modifiers.IsStatic
                 && AccessorEmitter.IsBodiless(property.Getter)
                 && AccessorEmitter.IsBodiless(property.Setter))
-            .Select(property => new Slot(definition, owner, BackingStorage.MetadataName(property), property.Type));
+            .Select(property => new Slot(definition, owner, IsPacked(property, owner) ? BackingStorage.Slot(property) : BackingStorage.MetadataName(property), property.Type, IsPacked(property, owner)));
     }
 
-    private sealed record Slot(ConcreteType Definition, IMistType Owner, string Storage, IMistType Type);
+    private static bool IsPacked(Property property, IMistType owner)
+    {
+        return PackedStorage.IsPacked(owner) || (property.DeclaringType is { } declared && PackedStorage.IsPacked(declared))
+            || PackedStorage.Region(property) is not null;
+    }
+
+    private sealed record Slot(ConcreteType Definition, IMistType Owner, string Storage, IMistType Type, bool Packed);
 }

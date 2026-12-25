@@ -132,6 +132,10 @@ public class Program
         LendableComposites.Program.RunDemo();
         RuntimeDependentValues.Program.RunDemo();
         ClrFlags.Program.RunDemo();
+        BitwiseOperators.Program.RunDemo();
+        EnumObjects.Program.RunDemo();
+        EnumTypeArguments.Program.RunDemo();
+        PackedTypes.Program.RunDemo();
         SourceList.Program.RunDemo();
         StandardList.Program.RunDemo();
     }

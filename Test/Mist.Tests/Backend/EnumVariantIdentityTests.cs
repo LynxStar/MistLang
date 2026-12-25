@@ -71,7 +71,7 @@ public sealed class EnumVariantIdentityTests
 
     private static string ToStringBody(string emitted)
     {
-        return Section(emitted, "public override string ToString()", "return Value.ToString(");
+        return Section(emitted, "public override string ToString()", "};");
     }
 
     private static string ConversionBody(string emitted)
@@ -80,15 +80,13 @@ public sealed class EnumVariantIdentityTests
     }
 
     [Theory]
-    [InlineData("Corner", "First")]
-    [InlineData("Corner", "Second")]
-    [InlineData("Rank", "Low")]
-    [InlineData("Rank", "High")]
-    public void AVariantIsNamedByWhichSingletonItIs(string enumName, string variant)
+    [InlineData("Corner", "_ => \"First\"")]
+    [InlineData("Corner", "1 => \"Second\"")]
+    [InlineData("Rank", "_ => \"Low\"")]
+    [InlineData("Rank", "1 => \"High\"")]
+    public void AVariantIsNamedByItsNumber(string enumName, string named)
     {
-        Assert.Contains(
-            $"ReferenceEquals(this, Probe.{enumName}.{variant})) return \"{variant}\";",
-            ToStringBody(Emit(enumName)));
+        Assert.Contains($"{named},", ToStringBody(Emit(enumName)));
     }
 
     /// <summary>
@@ -99,17 +97,17 @@ public sealed class EnumVariantIdentityTests
     [Fact]
     public void NamingNeverConsultsTheValue()
     {
-        Assert.DoesNotContain("Equals(Value,", ToStringBody(Emit("Corner")));
-        Assert.DoesNotContain("Equals(Value,", ToStringBody(Emit("Rank")));
+        Assert.DoesNotContain("Value", ToStringBody(Emit("Corner")));
+        Assert.DoesNotContain("Value", ToStringBody(Emit("Rank")));
     }
 
     [Theory]
-    [InlineData("Corner", "First")]
-    [InlineData("Rank", "Low")]
-    public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant)
+    [InlineData("Corner", "First", "!.Value")]
+    [InlineData("Rank", "Low", "")]
+    public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant, string held)
     {
         Assert.Contains(
-            $"if(Equals(value, Probe.{enumName}.{variant}.Value)) return Probe.{enumName}.{variant};",
+            $"if(Equals(value, Probe.{enumName}.{variant}\u03bbHeld{held})) return Probe.{enumName}.{variant};",
             ConversionBody(Emit(enumName)));
     }
 }

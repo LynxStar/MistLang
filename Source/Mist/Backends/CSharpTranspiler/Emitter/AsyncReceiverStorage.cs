@@ -31,7 +31,7 @@ internal static class AsyncReceiverStorage
             InvocationExpression invocation => invocation.Signature?.Modifiers.IsRef == true,
             _ when AsyncOperators.Called(receiver) is { } operation => receiver is not CompoundAssignmentExpression && operation.Modifiers.IsRef,
             ImplicitConversionExpression => false,
-            _ => StorageLocations.NotALocation(receiver) is null,
+            _ => BodyEmitter.NotALocation(receiver) is null,
         };
         return location ? receiver : null;
     }

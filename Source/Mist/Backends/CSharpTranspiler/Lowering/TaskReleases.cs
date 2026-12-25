@@ -48,7 +48,12 @@ internal static class TaskReleases
         var task = BodyEmitter.TemporaryName();
         return held is HeldTask.Unread
             ? $"if ({name} is {{ }} {task}) {{ {Completion(task, type, blocking, dropsResult)} }}"
-            : $"if ({Pending(name, type)} is {{ IsCompleted: false }} {task}) {{ {(blocking ? Complete(task) : $"await {task}")}; }}";
+            : $"if ({Pending(name, type)} is {{ IsCompleted: false }} {task}) {{ {(blocking ? Complete(ended(task)) : $"await {ended(task)}")}; }}";
+
+        string ended(string running)
+        {
+            return held is HeldTask.Watched ? Unfaulted(running) : running;
+        }
     }
 
     public static string Pending(string name, IMistType type)
@@ -59,6 +64,22 @@ internal static class TaskReleases
         return TaskResult.IsValueTask(inner ?? type) ? $"{name}{absent}.AsTask()"
             : TaskResult.IsTask(inner ?? type) ? name
             : $"{name}{absent}.{UnionDropEmitter.AwaitAtScopeExit}().AsTask()";
+    }
+
+    public static string Owing(string name, IMistType type, HeldTask held)
+    {
+        if(held is not HeldTask.Watched)
+        {
+            return Pending(name, type);
+        }
+
+        var task = BodyEmitter.TemporaryName();
+        return $"{Pending(name, type)} is {{ }} {task} ? {Unfaulted(task)} : null";
+    }
+
+    private static string Unfaulted(string task)
+    {
+        return $"{TypeNames.Of("System.Threading.Tasks.Task")}.WhenAny({task})";
     }
 
     public static string Complete(string task)

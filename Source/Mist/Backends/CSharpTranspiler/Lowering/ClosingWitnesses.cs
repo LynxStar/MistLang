@@ -435,8 +435,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     private static List<IMistType> StartedFromZero(ProgramModelClass model)
     {
         var types = EmittedSources.Types(model).OfType<MemberType>().ToList();
-        return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field is { Modifiers.IsStatic: true, Initializer: null }).Select(field => field.Type)
-            .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, Initializer: null, HasBackingStorage: true }).Select(property => property.Type))
+        return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field.Modifiers.IsStatic && StaticDefaults.Initializer(field) is null).Select(field => field.Type)
+            .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, HasBackingStorage: true } && StaticDefaults.Initializer(property) is null).Select(property => property.Type))
             .Where(type => BodyEmitter.Unaliased(type) is not UnionType)];
     }
 

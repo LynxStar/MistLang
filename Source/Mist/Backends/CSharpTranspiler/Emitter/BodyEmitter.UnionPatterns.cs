@@ -352,6 +352,9 @@ internal static partial class BodyEmitter
                 ? typeTest.NarrowedType : typeTest.Constituent,
             PropertyPattern property => property.TypeTest is { } heading ? PatternConstituent(heading) : null,
             TuplePattern tuple => tuple.Constituent,
+            ComparisonPattern comparison when FlagPatterns.Type(comparison.Bound.Type) is { } flags
+                && UnknownUnions.Carrier(TypeNameEmitter.Closed(comparison.NarrowedType)) is { } union
+                => union.Constituents.FirstOrDefault(part => ReferenceEquals(FlagPatterns.Type(part), flags)),
             _ => null,
         };
     }

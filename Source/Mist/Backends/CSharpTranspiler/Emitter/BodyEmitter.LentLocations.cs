@@ -407,7 +407,7 @@ internal static partial class BodyEmitter
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || HeldSelection(source) is not null || IsDirectLocation(receiver),
             ResultPropagationExpression propagation => ResultPayloads.HasLocation(propagation),
-            _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
+            _ => NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
         };
     }
 
@@ -714,16 +714,16 @@ internal static partial class BodyEmitter
 
         LifetimeLowering.RequireRuntime();
         writer.Append($"{TypeNames.Of("MistOwnership")}.Lent(ref {temp}, ");
-        EmitLentValue(value, writer, diagnostics, rendered);
+        EmitLentValue(value, temp, writer, diagnostics, rendered);
         writer.Append($", ref {flag})");
         return true;
     }
 
-    private static void EmitLentValue(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
+    private static void EmitLentValue(Expression value, string temp, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered)
     {
         if(rendered is null)
         {
-            EmitMarked(value, writer, diagnostics);
+            EmitHeldValue(value, temp, writer, diagnostics);
         }
         else
         {

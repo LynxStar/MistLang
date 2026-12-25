@@ -109,6 +109,7 @@ internal sealed partial class CSharpEmitterV2
     internal Startup? Transpile()
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var staticDefaults = StaticDefaults.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var graphs = FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(Startup.Of(programModel, options) is not { } startup)
         {
@@ -126,6 +127,7 @@ internal sealed partial class CSharpEmitterV2
         IndexerLocations.Reset();
         using var initializerConstructors = InitializerConstructors.Enter(diagnostics);
         InitializerWrites.Reset();
+        PackedEmitter.Reset();
         ConstructorConstraintInterfaces.Reset();
         BorrowMarker.Used = false;
         UnknownEntries.Used = false;
@@ -145,6 +147,7 @@ internal sealed partial class CSharpEmitterV2
         ExchangeLowering.Reset();
         StoredLists.Reset();
         FlagChanges.Reset();
+        ClrOutEnums.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
         UnknownClosings.Reset();
@@ -158,6 +161,9 @@ internal sealed partial class CSharpEmitterV2
         using var properties = ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var predicates = SlotPredicates.Enter(refinements);
         var model = (ProgramModel.Model.ProgramModel)programModel;
+        using var enumAttributes = EnumAttributes.Enter(model);
+        using var classBounds = ClassBounds.Enter(model);
+        using var enumObjects = EnumObjects.Enter(model);
         var constructionCount = model.TypeInterner.ConstructedTypes.Count;
 
         // A growing width can keep union specialization from finishing its own instance discovery.
@@ -218,6 +224,7 @@ internal sealed partial class CSharpEmitterV2
         using var zeroed = ZeroedFactories.Enter(model);
         ReportForeignConformances();
 
+        PackedCodecEmitter.Prepare(model);
         var files = new GeneratedFiles();
         using var deferral = TypeNames.Defer();
 

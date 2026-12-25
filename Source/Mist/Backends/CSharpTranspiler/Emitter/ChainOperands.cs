@@ -39,7 +39,7 @@ internal static class ChainOperands
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var operand = Operands.Unwrapped(call.Arguments[i]);
-            var leaves = Operands.Selected(operand).ToList();
+            var leaves = Operands.SelectedPayloads(operand).ToList();
             var lends = leaves.TrueForAll(lent.Contains);
             if((lends || taken.Contains(operand) || (held?.Forwarded(i) is null && HandsSelection(call, i))) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
                 && !ConstructionLowering.Carries(parameter.Type))
@@ -54,6 +54,56 @@ internal static class ChainOperands
         }
 
         return captured;
+    }
+
+    /// <summary>
+    /// The fresh relevant receivers an argument uses, which end with the constructor's own scope and not as its body begins.
+    /// </summary>
+    public static List<Captured> Receivers(Expression argument, Constructor constructor)
+    {
+        var index = constructor.ChainArgumentsList.FindIndex(passed => BodyWalker.DescendantsAndSelf(passed).Contains(argument, ReferenceEqualityComparer.Instance));
+        var started = ChainCalls.Of(constructor) is { } call ? BodyWalker.DescendantsAndSelf(call).SelectMany(PassedTasks.StartedFor).ToList() : [];
+        var passed = started.Select(task => task.Started).Where(task => Operands.Selected(argument).Contains(task, ReferenceEqualityComparer.Instance));
+        return [.. FreshReceivers.Within(argument).Concat(passed)
+            .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())
+            {
+                IsScoped = true,
+                Task = started.Find(task => ReferenceEquals(task.Started, receiver)).Held,
+            })];
+    }
+
+    public static List<Captured> DeclareReceivers(Constructor constructor, CSharpWriter writer)
+    {
+        var receivers = ChainCalls.Of(constructor) is null ? [] : constructor.ChainArgumentsList.SelectMany(argument => Receivers(argument, constructor)).ToList();
+        for(var i = 0; i < receivers.Count; i++)
+        {
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(receivers[i].Value.Type)} {receivers[i].Name} = default!;");
+            writer.WriteLine($"var {receivers[i].Flag} = false;");
+            receivers[i] = receivers[i] with { Construction = LifetimeLowering.DeclareConstruction(receivers[i].Value, writer) };
+        }
+
+        return receivers;
+    }
+
+    public static void EmitScoped(IReadOnlyList<Captured> receivers, CSharpWriter writer, Action emit)
+    {
+        if(receivers.Count == 0)
+        {
+            emit();
+            return;
+        }
+
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            EmitScoped([.. receivers.Skip(1)], writer, emit);
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            EmitEnds([receivers[0]], [], writer);
+        }
     }
 
     public static List<Captured> EndedBy(Expression argument, Constructor constructor, List<Captured> captured)
@@ -248,7 +298,8 @@ internal static class ChainOperands
 
     private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
-        return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, null)))
+        return captured.Reverse().Select(operand => (operand.Flag, operand.Task is HeldTask.Nothing ? end(operand.Name, operand.Value.Type, operand.Construction)
+                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(operand.Value))))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)
@@ -277,5 +328,12 @@ internal static class ChainOperands
 
     internal sealed record Located(Parameter Parameter, int Index);
 
-    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null);
+    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null)
+    {
+        public bool IsScoped { get; init; }
+
+        public HeldTask Task { get; init; }
+
+        public string? Construction { get; init; }
+    }
 }

@@ -319,7 +319,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.RefinementOverMutableMember"] = "The refinement predicate on 'arg0' reads 'arg1', which can answer differently after a value was proven. A predicate reads only a readonly field, or a property with no 'set' accessor whose getter is pure.",
         ["ProgramAnalysisDiagnostics.DuplicateSignature"] = "Type 'arg0' already declares arg1 with parameter types (arg2); neither the return type nor a parameter's name tells two declarations apart.",
         ["ProgramAnalysisDiagnostics.MemberRedeclaration"] = "'arg0' cannot redeclare member 'arg1' already defined in 'arg2'.",
-        ["ProgramAnalysisDiagnostics.ConstraintNotSatisfied"] = "Type argument 'arg0' does not satisfy the 'arg1' constraint on type parameter 'arg2'.",
+        ["ProgramAnalysisDiagnostics.ConstraintNotSatisfied"] = "Type argument 'arg0' does not satisfy the 'arg1' constraint on type parameter 'arg2'arg3.",
         ["ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied"] = "Type 'arg0' must have a public constructor with parameters '(arg1)' to satisfy the 'new(arg1)' constraint on type parameter 'arg2'.",
         ["ProgramAnalysisDiagnostics.NotDefaultable"] = "Type 'arg0' has no default. Construct it explicitly, or use a type that has a default.",
         ["ProgramAnalysisDiagnostics.FieldHasNoDefault"] = "Field 'arg0' of 'arg1' has no default, which 'arg1' needs because it declares arg2: its type 'arg3' has none. Give the field an initializer or a default block entry, or give 'arg1' a constructor that assigns it and no default block.",
@@ -470,6 +470,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.StaticOwnedField"] = "Static field 'arg0' of 'arg1' cannot be marked 'owned' or hold an owned value: a static field is reachable from everywhere, so its value would be shared.",
         ["ProgramAnalysisDiagnostics.OwnedValueInOrdinaryType"] = "Field 'arg0' of 'arg1' has owned value type 'arg2', but 'arg1' is not an owned type, and an ordinary type holds no owned value. arg3",
         ["ProgramAnalysisDiagnostics.OwnedCompositeMember"] = "This arg0 has owned value member 'arg1', so it is owned, and its member 'arg2' arg3. Every other member of an owned union or tuple must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine'.",
+        ["ProgramAnalysisDiagnostics.LegacyFlagsSyntax"] = "arg0.",
         ["ProgramAnalysisDiagnostics.PatternNeverMatches"] = "A value of type 'arg0' can never be 'arg1', so this pattern never matches.",
         ["ProgramAnalysisDiagnostics.PatternNarrowsToUnknown"] = "Narrowing to 'unknown' is not meaningful: the pattern is tautologically true and introduces no new type information. Remove the pattern or narrow to a concrete type.",
         ["ProgramAnalysisDiagnostics.PatternNarrowsToUnknownClosure"] = "Narrowing 'arg0' to 'arg1' is not meaningful: every 'arg0' already widens to 'arg1', so the pattern is tautologically true, and the binding it introduces only hides the members that write storage of the parameters closed with 'unknown'. Narrow to a concrete construction instead.",
@@ -508,7 +509,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.FieldNotDefinitelyAssigned"] = "Field 'arg0' must be definitely assigned before constructor 'arg1' completes. The field's type 'arg2' is not defaultable and has no initializer.",
         ["ProgramAnalysisDiagnostics.StampableDeclarationNotSatisfied"] = "Struct 'arg0' is declared 'stampable', but arg1. Every instance storage type must be stampable; constrain stored type parameters with 'where T : stampable'.",
         ["ProgramAnalysisDiagnostics.ArrayRequiresInitializer"] = "Cannot create a bare array 'new arg0[size]' because arg1. Use 'new Array<arg0, Size>(i => ...)' to supply a value for each element, or use an array literal with explicit elements.",
-        ["ProgramAnalysisDiagnostics.StackallocElementNotStampable"] = "Cannot use 'arg0' as a stackalloc element type because arg1. Only primitives and structs whose fields are all stampable can be stack-allocated.",
+        ["ProgramAnalysisDiagnostics.StackallocElementNotStampable"] = "Cannot use 'arg0' as a stackalloc element type because arg1. Only a type whose default can be copied into every element can be stack-allocated.",
         ["ProgramAnalysisDiagnostics.OptionalNarrowingInvalidated"] = "A write can make 'arg0' void before this read.",
         ["ProgramAnalysisDiagnostics.RegexInvalid"] = "Invalid regex pattern: arg0",
         ["ProgramAnalysisDiagnostics.RefinementViolated"] = "Value 'arg0' does not satisfy refinement 'arg1' on type 'arg2'arg3.",
@@ -652,5 +653,6 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.SpreadValueParameter"] = "'arg0' uses a spread suffix in a value-parameter declaration. Declare a value pack with 'params' instead: 'params TArgs arg0'.",
         ["ProgramModelDiagnostics.SpreadNonPackArgument"] = "'arg0...' cannot fill a fixed type-argument slot of 'arg1'. A symbolic spread requires a pack slot that accepts every permitted width.",
         ["ProgramModelDiagnostics.SpreadOperandNotPack"] = "'arg0' is not a type pack and cannot be spread.",
+        ["ProgramAnalysisDiagnostics.InvalidPackedStorage"] = "arg0.",
     };
 }

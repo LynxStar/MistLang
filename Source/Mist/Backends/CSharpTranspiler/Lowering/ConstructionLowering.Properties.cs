@@ -59,8 +59,9 @@ internal static partial class ConstructionLowering
         }
             && (property.Modifiers.IsStatic || property.DeclaringType is ClassType
                 || (property.DeclaringType is StructType { IsRef: false } structure && Tracks(structure)))
-            && (property.Getter is { IsAuto: true } || property.Setter is { IsAuto: true })
-            && (Carries(TypeNameEmitter.Closed(property.Type)) || (property is { Modifiers.IsStatic: false, DeclaringType: StructType owner } && Tracks(owner)));
+            && ((property.HasBackingStorage && Carries(TypeNameEmitter.Closed(property.Type)))
+                || ((property.Getter is { IsAuto: true } || property.Setter is { IsAuto: true })
+                    && property is { Modifiers.IsStatic: false, DeclaringType: StructType owner } && Tracks(owner)));
     }
 
     public static bool TracksStructProperty(Property property)
@@ -229,7 +230,7 @@ internal static partial class ConstructionLowering
         writer.WriteLine("public static (T Value, State Constructed) StoreProperty<T>((T Value, State Constructed) value, ref State receiver, string key)");
         using(writer.Block())
         {
-            writer.WriteLine("State.Install(ref State.Field(ref receiver, key), value.Constructed);");
+            writer.WriteLine("_ = StageSetter(value, key, State.Share(ref receiver), out _);");
             writer.WriteLine("return value;");
         }
 

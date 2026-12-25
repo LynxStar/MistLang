@@ -16,10 +16,16 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        Packed.PackedGenericCasts.Analyze(context);
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
+                case CastExpression { Operator: null } cast when Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null
+                    && Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is { } reason:
+                    context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(reason));
+                    break;
+
                 case CastExpression cast when !Converts(context, cast):
                     Refuse(context, cast);
                     break;
@@ -145,6 +151,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.AmbiguousCast;
         }
 
+        if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return ProgramAnalysisDiagnostics.InvalidPackedStorage;
+        }
+
         if(cast.ParameterType is { } parameter)
         {
             if(JudgeOperand(cast, parameter, interner) is not null)
@@ -155,6 +166,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             return cast.Operator is { ClonesThrough: not null } through && refusals.ContainsKey(through)
                 ? ProgramAnalysisDiagnostics.CloneConversionDoesNotHold
                 : null;
+        }
+
+        if(cast.Operator is null && Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is null ? null : ProgramAnalysisDiagnostics.InvalidPackedStorage;
         }
 
         if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
@@ -183,6 +199,10 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 DiagnosticSnapshot.Type(cast.Operand.Type),
                 DiagnosticSnapshot.Type(cast.TargetType),
                 Signatures(cast.AmbiguousOperators));
+        }
+        else if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is { } numberReason)
+        {
+            context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(numberReason));
         }
         else if(cast.ParameterType is { } parameter)
         {

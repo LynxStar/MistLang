@@ -207,7 +207,7 @@ public sealed partial class MistPrettyPrinter
         }
 
         var constraints = EmitConstraintClauses(typeBody.Constraints);
-        AppendLine($"{prefix}{(typeBody.Projection is null ? "" : "@discipline ")}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
+        AppendLine($"{prefix}{(typeBody.Projection is null ? "" : "@discipline ")}{(typeBody.Packed is { } packed ? EmitPackedSpecifier(packed) + " " : "")}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
         indentLevel++;
 
         EmitMembers(typeBody.Members);
@@ -233,6 +233,16 @@ public sealed partial class MistPrettyPrinter
     {
         switch(memberDecl)
         {
+            case PackedGroupMemberMemberDeclarationNode group:
+                AppendLine(EmitPackedSpecifier(group.PackedGroup.Packed) + " {");
+                indentLevel++;
+                EmitMembers(group.PackedGroup.Members);
+                indentLevel--;
+                AppendLine("}");
+                break;
+            case PackedSkipMemberMemberDeclarationNode skip:
+                AppendLine($"_ : {EmitExpression(skip.PackedSkip.Count)};");
+                break;
             case FieldMemberMemberDeclarationNode fieldMember:
                 EmitFieldDeclaration(fieldMember.Field);
                 break;
@@ -348,7 +358,7 @@ public sealed partial class MistPrettyPrinter
 
     private void EmitEnumDeclaration(EnumDeclarationNode enumDecl)
     {
-        var prefix = EmitAttributeLists(enumDecl.Attributes) + EmitModifiers(enumDecl.Modifiers);
+        var prefix = EmitAttributeLists(enumDecl.Attributes) + EmitModifiers(enumDecl.Modifiers) + (enumDecl.Packed is { } packed ? EmitPackedSpecifier(packed) + " " : "");
         var name = enumDecl.Name.Lexeme;
 
         var typeAnnotation = "";
@@ -408,6 +418,11 @@ public sealed partial class MistPrettyPrinter
     {
         var prefix = member.IsDefault is not null ? "default " : "";
         var name = member.Name.Lexeme;
+
+        if(member.Count is not null)
+        {
+            return $"{prefix}{name} : {EmitExpression(member.Count)}";
+        }
 
         if(member.Value is not null)
         {

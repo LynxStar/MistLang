@@ -41,7 +41,7 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !method.Modifiers.IsStatic
             && method is not Constructor
-            && (owner is null || (DropInsertion.FieldsOwedBy(method, owner).Count == 0 && DropInsertion.PropertiesOwedBy(method, owner).Count == 0))
+            && !OwesStorage(method)
             && inference.IsReadonly(method)
             && (method.Modifiers.IsReadonly || StructReceivers.Level(method) < ThisTier.Borrowed);
     }
@@ -78,6 +78,11 @@ internal sealed class ReadonlyEmission
             && indexer.Setter is not null
             && Inferrable(indexer.Getter)
             && InferredReadonly(indexer);
+    }
+
+    private bool OwesStorage(Method method)
+    {
+        return owner is not null && DropInsertion.StorageOwedBy(method, owner).Count > 0;
     }
 
     private bool InferredReadonly(object member)

@@ -519,6 +519,31 @@ public sealed class StackSuspensionTests
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
+    [Theory]
+    [InlineData("scope", true, "its scope releases it after the await")]
+    [InlineData("scope", false, null)]
+    [InlineData("while", true, null)]
+    [InlineData("for", true, null)]
+    public void AFreshRelevantReceiverIsRefusedOnlyWhereItsOwnScopeAwaits(string scope, bool awaits, string? reason)
+    {
+        var view = HandBuiltModel.Struct("View");
+        view.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant, IsRef = true };
+        view.MethodsList.Add(new Method("Drop", f.Model.Type("Void"), [], default) { DeclaringType = view });
+        var boolean = f.Model.Type("Boolean");
+        var read = Call(new Method("Read", scope == "scope" ? f.Integer : boolean, [], default) { DeclaringType = view }, Call(Static("Make", view), null, 37), 0);
+        var body = HandBuiltModel.Block(Run(Slow()));
+
+        var found = Judge(scope switch
+        {
+            "while" => [new WhileStatement(read, body)],
+            "for" => [new ForStatement(null, read, null, body)],
+            _ => awaits ? [Run(read), Run(Slow())] : [Run(Slow()), Run(read)],
+        });
+
+        Assert.Equal(reason is null ? 0 : 1, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains($"keep this 'View' across an await: {reason}", diagnostic.Message, StringComparison.Ordinal));
+    }
+
     private Statement Kept(Expression result)
     {
         var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]);

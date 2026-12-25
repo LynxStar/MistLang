@@ -1557,6 +1557,12 @@ unusedArgument.Item=61
 nonStampable.Item=filled
 computedLengths=2,3
 sizeCalls=2
+enum.Items=Idle,Paused
+range.Items=0,7
+newtype.Items=0,80
+struct.Items=Idle,0,0
+generic.Items=Idle,0,0
+genericStack.Enum=Active
 === Stampable Types Done ===
 === Drop Semantics Sample ===
 --- 1. Linear: auto-drop at scope exit ---
@@ -3416,7 +3422,7 @@ FileAccess[]: 2 elements, second Write
 unknown: True, False
 params: 1 element
 joined with a loop: ReadWrite
-overloads: [] gives many, [Read] gives one
+overloads: [] gives many, Read gives one
 --- reading a flag ---
 Read: True, Write: False
 ReadWrite needs both: False, True
@@ -3461,9 +3467,9 @@ same hash: True
 with a literal: True, False
 text: ReadOnly, Hidden; ReadWrite
 --- patterns ---
-is Read: False, Read is on: True
+is Read: True, Read is on: True
 is ReadWrite: True
-switch: read only, can write, something else
+switch: read only, read only, something else
 --- numbers ---
 stored: 35
 loaded: ReadOnly, Hidden, Archive, equal: True
@@ -3485,6 +3491,134 @@ an array parameter: 3 elements
 grouped: 1234567
 hex: 255
 === CLR Flags Done ===
+Bitwise: low=1, both=7, moved=8, xor=6, not=-6
+Byte: mask=15, changed=5, complement=251
+Widths: -1, -4, 1, -4, 1
+Shift: unsigned=1, signed=-2, picked=16
+Precedence: True, 3
+Bounds: 3, 3, 1
+Enum constant: 8
+Patterns: True, True, True
+Exact types: True, True, True, True, True, execute
+Switch: five, yes, integer, 5, yes, yes
+Compatibility: 30, 0, True
+=== EnumObjects Sample ===
+json {"Mode":2,"Heading":{"Value":"N"},"Door":1}
+json True True True
+json True
+json [Void]
+json [Active]
+again {"Value":1} Low
+again {"Value":1} Low
+again {"Value":2} High
+again {"Value":{"X":1}} Left
+again {"Value":{"X":1}} Left
+exchange Idle Paused
+exchange Paused Paused
+exchange [Void] Active Active
+exchange South North
+exchange Idle Paused
+object True False False
+object True False False
+object paused
+overload object object object
+=== EnumTypeArguments Sample ===
+defined True Active
+inferred True Shut
+names Mode
+  Idle
+  Active
+  Paused
+names Side
+  Left
+  Right
+value First False
+value Second True
+value Third False
+value Middle 10
+value High 5000000000
+value Low -5
+json "Third" Third
+json {"Mode":"Paused"}
+bound enum Active enum Right struct
+bound <Shut> <Friday>
+=== Packed Types ===
+State: True Paused 7
+Size: 1
+Number: 10787
+Read: True
+Protocol: 3 Ping 42
+Protocol number: 51299
+Zero enum: Ok Normal
+Nested: -4 255 251 3
+Marker: True Missing High True 255 255 19
+Pattern: True
+Groups: True 255 -4 True ordinary
+Generic sizes: 1 9 True -1
+Array default: Ok Normal
+Array stride: 1 9
+Whole ref: True Paused 0
+Inheritance: True 255 True 123
+Reserve: 8096 True
+Zero: False 0 0 0 0 0 0 0 0 0 0 0 0 False
+Write Guard: True 0 0 0 0 0 0 0 0 0 0 0 0 False
+Write End: True 0 0 0 0 0 0 0 0 0 0 0 0 True
+Write Byte: True 255 0 0 0 0 0 0 0 0 0 0 0 True
+Write SByte: True 255 -128 0 0 0 0 0 0 0 0 0 0 True
+Write Short: True 255 -128 -32768 0 0 0 0 0 0 0 0 0 True
+Write UShort: True 255 -128 -32768 65535 0 0 0 0 0 0 0 0 True
+Write Int: True 255 -128 -32768 65535 -2147483648 0 0 0 0 0 0 0 True
+Write UInt: True 255 -128 -32768 65535 -2147483648 4294967295 0 0 0 0 0 0 True
+Write Long: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 0 0 0 0 0 True
+Write ULong: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 0 0 0 True
+Write Char: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 0 0 0 True
+Write Float: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 0 0 True
+Write Double: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 0 True
+Write Decimal: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Low: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 True True True True
+Write Byte: True 0 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write SByte: True 0 127 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Short: True 0 127 32767 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write UShort: True 0 127 32767 0 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Int: True 0 127 32767 0 2147483647 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write UInt: True 0 127 32767 0 2147483647 0 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Long: True 0 127 32767 0 2147483647 0 9223372036854775807 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write ULong: True 0 127 32767 0 2147483647 0 9223372036854775807 0 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Char: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Float: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Double: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Decimal: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 1.7976931348623157E+308 79228162514264337593543950335 True
+High: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 True True True True
+Equality: True False 1
+NaN equality: False
+Name: 7 3
+Initializers: 9 3 4
+Accessors: 8 6 4
+.NET fields: True 123456789 True
+Signed conversion: -1 True
+Empty: 1
+Refinement casts: True True True
+Awaited update: 3
+Other extremes: False 3 0 Ok Low False 0 0 19
+Duplicate defaults: B B
+Duplicate numbers: A C 8 A C
+--- packed enums ---
+Containment: True False True
+Named sets: True AllExceptDelete
+Switch flags: write
+Operators: Read, Execute Write, Delete
+Snapshot flag: Read
+Snapshot flag: Execute
+Flag newtype: Read, Write True
+After flags: None
+Flag numbers: 3 Read, Write True
+Skipped flag: Run 8 None
+Length flags: 3 Left, Right 3
+Signed flag: -128 Top
+Packed flags: True AllExceptDelete High True
+Group flags: True Execute Low
+Wide flags: True Both True None
+Reserved flags: 8096 Low, High True True High True
 === Source List ===
 local 4 7
 captured 6

@@ -200,8 +200,8 @@ public sealed class DropInsertionTests
         var handing = box.MethodsList.Single(method => method.Name == "Drop");
 
         Assert.False(DropInsertion.SynthesizesDrop(box));
-        Assert.Equal(["Inner"], DropInsertion.FieldsOwedBy(silent, logged).Select(field => field.Name));
-        Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
+        Assert.Equal(["Inner"], DropInsertion.StorageOwedBy(silent, logged).Select(slot => slot.Name));
+        Assert.Empty(DropInsertion.StorageOwedBy(handing, box));
     }
 
     [Theory]
@@ -242,7 +242,96 @@ public sealed class DropInsertionTests
         };
         var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
 
-        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
+    }
+
+    [Fact]
+    public void AStructCopyingAnInheritedDropOwnsTheFlattenedStorage()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        var other = new Method("Close", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        root.MethodsList.AddRange([drop, other]);
+
+        Assert.Same(root, DropInsertion.StorageOwner(drop, root));
+        Assert.Same(middle, DropInsertion.StorageOwner(drop, middle));
+        Assert.Same(leaf, DropInsertion.StorageOwner(drop, leaf));
+        Assert.Null(DropInsertion.StorageOwner(other, leaf));
+        Assert.Null(DropInsertion.StorageOwner(drop, HandBuiltModel.Struct("Unrelated")));
+    }
+
+    [Fact]
+    public void ADeclaredDropReleasesStillHeldStorageAcrossTheFlattenedLayout()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var moved = new Field("Moved", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = root };
+        root.FieldsList.AddRange([moved, new Field("Kept", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = root }]);
+        root.PropertiesList.Add(new Property("Note", f.Shared, default)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+        middle.FieldsList.Add(new Field("Local", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = middle });
+        leaf.FieldsList.Add(new Field("Extra", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = leaf });
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = middle, Body = HandBuiltModel.Block() };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(moved);
+
+        Assert.Equal(["Kept", "Note", "Local"], DropInsertion.ReleasedStorage(drop, middle, plan).Select(item => item.Slot.Name));
+        Assert.Equal(["Kept", "Note", "Local", "Extra"], DropInsertion.ReleasedStorage(drop, leaf, plan).Select(item => item.Slot.Name));
+    }
+
+    [Theory]
+    [InlineData("relevant", "automatic", false)]
+    [InlineData("relevant", "field", false)]
+    [InlineData("relevant", "arrow to field", false)]
+    [InlineData("relevant", "another value", true)]
+    [InlineData("relevant", "arrow to another value", true)]
+    [InlineData("relevant", "another value or field", true)]
+    [InlineData("affine", "field", false)]
+    [InlineData("affine", "another value", true)]
+    [InlineData("affine", "another value or field", false)]
+    public void HandingOnWhatAGetterReturnsEndsOnlyTheStorageItReads(string stored, string getter, bool owed)
+    {
+        var type = stored == "relevant" ? f.Shared : f.Once;
+        var keeper = HandBuiltModel.Class("Keeper");
+        var hasBody = getter != "automatic" && !getter.StartsWith("arrow", StringComparison.Ordinal);
+        var body = HandBuiltModel.Block();
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = getter == "automatic", Body = hasBody ? body : null },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), note);
+        note.Getter.ExpressionBody = getter switch
+        {
+            "arrow to field" => field,
+            "arrow to another value" => f.New(1, type),
+            _ => null,
+        };
+        body.Statements = getter switch
+        {
+            "field" => [Return(field)],
+            "another value or field" => [f.If(HandBuiltModel.Block(Return(f.New(1, type)))), Return(field)],
+            _ => [Return(f.New(1, type))],
+        };
+        keeper.PropertiesList.Add(note);
+        var drop = new Method("Drop", f.Void, [], default)
+        {
+            DeclaringType = keeper,
+            Body = HandBuiltModel.Block(Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note))),
+        };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
     /// <summary>

@@ -7,15 +7,15 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        FileAttributes now = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes now = unchecked((FileAttributes)(((FileAttributes)(FileAttributes.ReadOnly)) | ((FileAttributes)(FileAttributes.Hidden))));
         FileAttributes before = now;
-        now &= ~FileAttributes.Hidden;
+        now &= unchecked((FileAttributes)(~(FileAttributes.Hidden)));
         now |= FileAttributes.System;
         System.Console.WriteLine($"now: {now}");
         System.Console.WriteLine($"before: {before}");
         EnumerationOptions options = new EnumerationOptions();
         System.Console.WriteLine($"skipped: {options.AttributesToSkip}");
-        options.AttributesToSkip &= ~FileAttributes.Hidden;
+        options.AttributesToSkip &= unchecked((FileAttributes)(~(FileAttributes.Hidden)));
         System.Console.WriteLine($"skipped: {options.AttributesToSkip}");
     }
 

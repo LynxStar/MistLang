@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Generators;
 
@@ -215,7 +216,7 @@ public static class MistPropertyGenerator
         var fieldUnary = new PostfixExpressionUnaryNode { Primary = fieldPostfix };
         var fieldMult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = fieldUnary } };
         var fieldAdd = new AdditiveNode { Left = fieldMult };
-        var fieldRel = new RelationalComparisonRelationalNode { Left = fieldAdd };
+        var fieldRel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(fieldAdd) };
         var fieldEq = new EqualityNode { Left = fieldRel };
         var fieldLogAnd = new LogicalAndNode { Left = fieldEq };
         var fieldLogOr = new LogicalOrNode { Left = fieldLogAnd };

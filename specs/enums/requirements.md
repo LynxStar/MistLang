@@ -109,17 +109,21 @@ This document specifies the requirements for adding enum declarations to the Mis
 2. WHEN the value of `x` equals the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to true.
 3. WHEN the value of `x` does not equal the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to false.
 
-### Requirement 9: C# Emission as Record Class
+### Requirement 9: C# representation
 
-**User Story:** As a language developer, I want enums to emit as C# record classes, so that the generated code has value equality semantics and static member access.
+**User Story:** As a Mist developer, I want .NET to recognize an enum wherever C# can represent it while preserving Mist's member names, conversions and defaults.
 
 #### Acceptance Criteria
 
-1. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `record class` with a primary constructor accepting the underlying type as `Value`.
-2. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `public static readonly` field for each enum member initialized with the member's value.
-3. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate an implicit conversion operator from the enum type to the underlying type that returns the `Value` property.
-4. WHEN the enum has access modifiers, THE CSharp_Emitter SHALL apply the corresponding C# access modifier to the generated record class.
-5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the `Value` type in the record class.
+1. THE CSharp_Emitter SHALL emit a C# `enum` with the same member names, numbers and backing type whenever C# can represent them. This includes inferred and explicit integral types, constant expressions, and enums with any declared default or none. Where two members would lose their distinct names because their numbers coincide, or C# refuses the declaration, THE emitter SHALL use a `readonly struct`. Neither form SHALL use reference storage.
+2. THE struct SHALL hold a member position in the smallest of `byte`, `ushort` and `uint` that can count the members. Position zero SHALL select the declared default or otherwise the first member. Each member SHALL have a static readonly field. Its underlying value SHALL be kept once and exposed through `Value`.
+3. THE emitter SHALL write conversions to the underlying type where Mist selects them and preserve the bound overload. A struct SHALL supply an implicit conversion returning `Value`. A cast back SHALL follow Requirement 15 for both forms.
+4. THE emitter SHALL preserve visibility and initialize Mist storage to the declared default, including when that member has a nonzero number. .NET operations on a native enum SHALL follow the same C# enum, including unnamed values and serialization.
+5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the type of `Value`.
+6. TWO values of an enum SHALL be equal when they are the same member, or when their members' values are equal.
+7. For the struct form THE CSharp_Emitter SHALL generate a public constructor that takes a value of the underlying type and gives the member that holds it, marked so that `System.Text.Json` uses it. For composite values without an equal member, it SHALL try matching the serialized value. IF no member matches, THEN the constructor SHALL throw a `JsonException`. Where several members hold equal values it SHALL return the first.
+8. THE operators `==` and `!=` between two `Object` values, and the pattern `is EnumName.MemberName` on an `Object`, SHALL tell members apart as they do between values of the enum. `Interlocked.Exchange` and `Interlocked.CompareExchange` SHALL accept a location that holds an enum, an optional enum, or an `Object` with an enum in it, inside and outside generic code.
+9. AN enum emitted as a C# `enum` SHALL satisfy the constraint `System.Enum` wherever a type argument is judged, on a .NET type parameter and on a Mist one declared `where T : Enum`, as a .NET enum does. An enum emitted as a struct SHALL NOT satisfy it, and the error (`MIST0178`) SHALL say why C# cannot hold that enum, also where the type argument is stated on or inferred for an overloaded method group. WHERE overloads are apart in their constraints, a Mist enum SHALL select one through its `Enum` bound only if no other overload takes the call.
 
 ### Requirement 10: Enum Visibility
 
@@ -127,9 +131,9 @@ This document specifies the requirements for adding enum declarations to the Mis
 
 #### Acceptance Criteria
 
-1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the record class with `public` access.
-2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the record class with `private` access.
-3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the record class with `internal` access (matching the default for other Mist types).
+1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the type with `public` access.
+2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the type with `private` access.
+3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the type with `internal` access (matching the default for other Mist types).
 4. THE Semantic_Model SHALL treat all enum members as publicly accessible regardless of the enum's own visibility modifier.
 
 ### Requirement 11: Enum Keyword Registration
@@ -187,4 +191,4 @@ A cast in Mist is sugar for calling a conversion function, and a cast to an enum
 6. WHEN no member's value equals it, THE result SHALL be void.
 7. WHEN the result of `(E)value` is used where E is expected without first being narrowed -- by an `is E` pattern or a `??` fallback -- THE Semantic_Model SHALL report a type error, as for any other value of type `E?`.
 8. THE Compiler SHALL produce no runtime failure path for a cast to an enum: a value no member holds yields void, never an exception and never an absent value typed as E.
-9. WHERE E is a .NET enum marked `[Flags]`, criteria 5 and 6 SHALL NOT apply, nor the void of criterion 8: the result SHALL be the operand's value as a present E, whether or not a single member holds it, so `(FileAttributes)3` is `ReadOnly` and `Hidden` together. Such a value stands for several members at once; the flags-enums spec (`specs/flags-enums/requirements.md`) says how a program builds, reads, changes and loops over one.
+9. WHERE E is a .NET enum marked `[Flags]`, criteria 5 and 6 SHALL NOT apply, nor the void of criterion 8: the result SHALL be the operand's value as a present E, whether or not a single member holds it, so `(FileAttributes)3` is `ReadOnly` and `Hidden` together. Such a value stands for several members at once; [packed-types](../packed-types/requirements.md), Requirements 9 to 12, specifies `|`, `is`, compound bitwise updates and `foreach` for these values.

@@ -61,6 +61,19 @@ public sealed class DropSynthesisTests
         Assert.Equal((synthesizes, synthesizes), (DropSynthesis.Synthesizes(parent), DropSynthesis.Synthesizes(holder)));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStructWithItsOwnStorageSynthesizesOnlyWithoutAnInheritedDeclaration(bool declares, bool synthesizes)
+    {
+        var payload = Disciplined(HandBuiltModel.Class("Payload"), SubstructuralDiscipline.Relevant, declaresDrop: true);
+        var root = Disciplined(HandBuiltModel.Struct("Root"), SubstructuralDiscipline.Relevant, declares);
+        var leaf = Holding(Disciplined(HandBuiltModel.Struct("Leaf"), SubstructuralDiscipline.Relevant, declaresDrop: false), payload);
+        leaf.BaseType = root;
+
+        Assert.Equal(synthesizes, DropSynthesis.Synthesizes(leaf));
+    }
+
     private ConcreteType Holder(string shape)
     {
         var ticket = Disciplined(HandBuiltModel.Class("Ticket"), SubstructuralDiscipline.Linear, declaresDrop: true);

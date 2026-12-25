@@ -18,12 +18,6 @@ using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The models are the ones <c>d is Direction.North or Direction.South</c>, <c>d is not Direction.North</c>,
-/// <c>d is Direction.South and var x</c>, <c>u is { X: 1 } or string</c> and <c>u is not { X: 1 }</c> bind to, each of
-/// which the CLI refuses from source. The combinator, the refused operand and anything inside it sit at different
-/// offsets, so a refusal reported at the wrong node lands at the wrong offset.
-/// </summary>
 public sealed class CombinatorPatternRefusalTests : IDisposable
 {
     private const int CombinatorOffset = 10;
@@ -60,14 +54,8 @@ public sealed class CombinatorPatternRefusalTests : IDisposable
     [InlineData("and")]
     [InlineData("or")]
     [InlineData("not")]
-    public void AnEnumVariantUnderACombinator_IsAnErrorAtTheVariantNamingIt(string combinator)
+    public void AnEnumVariantUnderACombinator_UsesBooleanEquality(string combinator)
     {
-        var expected = combinator switch
-        {
-            "and" => new[] { ("South", FirstOperandOffset) },
-            "or" => [("North", FirstOperandOffset), ("South", SecondOperandOffset)],
-            _ => [("North", FirstOperandOffset)],
-        };
         Pattern pattern = combinator switch
         {
             "and" => new ConjunctionPattern(HandBuiltModel.Node(CombinatorOffset, "Program.mist"), direction,
@@ -81,22 +69,8 @@ public sealed class CombinatorPatternRefusalTests : IDisposable
         BodyEmitter.ResetTemporaries();
         BodyEmitter.EmitExpression(Is(Reference("d", direction), pattern), writer, diagnostics);
 
-        var refusals = diagnostics.ToImmutableArray();
-        Assert.Equal(expected.Length, refusals.Length);
-        foreach(var (refusal, (variant, offset)) in refusals.Zip(expected))
-        {
-            Assert.Equal("MIST0011", refusal.Number.Value);
-            Assert.Equal(DiagnosticSeverity.Error, refusal.Severity);
-            var at = Assert.IsType<SourceRange>(refusal.Location);
-            Assert.Equal(("Program.mist", offset), (at.Path, at.Offset));
-            Assert.Equal($"Direction.{variant}", Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling);
-            Assert.Equal(
-                $"The enum variant 'Direction.{variant}' cannot be combined with 'and', 'or' or 'not' yet, "
-                + "because matching one is an equality comparison rather than a C# pattern.",
-                refusal.Message);
-        }
-
-        Assert.DoesNotContain("== Probe.Direction", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("== Probe.Direction", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -144,7 +118,7 @@ public sealed class CombinatorPatternRefusalTests : IDisposable
 
     [Fact]
     [Trait("Tier", "3")]
-    public void BothRefusalsInAMethodBody_LeaveTranspilationNothingToHandToRoslyn()
+    public void AnUnknownPropertyRefusalBesideAnEnumPattern_StopsTranspilation()
     {
         var self = built.Model.AddSelfAssembly("Probe", isLibrary: true);
         var unit = new CompilationUnit { SourcePath = "Program.mist", RelativePath = "" };
@@ -172,7 +146,7 @@ public sealed class CombinatorPatternRefusalTests : IDisposable
 
         var refusals = diagnostics.ToImmutableArray();
         Assert.Equal(
-            [("MIST0011", FirstOperandOffset), ("MIST0012", SecondOperandOffset)],
+            [("MIST0012", SecondOperandOffset)],
             refusals.Select(refusal => (refusal.Number.Value, Assert.IsType<SourceRange>(refusal.Location).Offset)));
         Assert.All(refusals, refusal => Assert.Equal(DiagnosticSeverity.Error, refusal.Severity));
     }

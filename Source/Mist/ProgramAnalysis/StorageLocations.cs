@@ -16,8 +16,13 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class StorageLocations
 {
-    public static string? NotALocation(Expression expression)
+    public static string? NotALocation(Expression expression, IMistType? self = null)
     {
+        if(PackedComponents.Root(expression, self) is not null)
+        {
+            return "a packed field";
+        }
+
         return expression switch
         {
             _ when UnknownViewReferences.CopyOf(expression) is { } copy => copy,
@@ -25,7 +30,7 @@ internal static class StorageLocations
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
             MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
                 ? null
-                : NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
+                : NotALocation(access.Receiver, self) is { } holder ? $"a field of {holder}" : null,
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,
             InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
             InvocationExpression => "the result of a call",
@@ -36,9 +41,9 @@ internal static class StorageLocations
             IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
             IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             FlagReadExpression read => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
-            ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand),
-            SpreadSourceExpression source => NotALocation(source.Operand) ?? "a computed value",
-            SpreadSourceReadExpression read => NotALocation(read.Source),
+            ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand, self),
+            SpreadSourceExpression source => NotALocation(source.Operand, self) ?? "a computed value",
+            SpreadSourceReadExpression read => NotALocation(read.Source, self),
             LiteralExpression => "a literal",
             _ => "a computed value",
         };
@@ -61,6 +66,13 @@ internal static class StorageLocations
     /// </summary>
     public static string? NotAssignable(Expression target)
     {
+        if(PackedComponents.Written(target) is { } packed)
+        {
+            return packed is MemberAccessExpression access && CopiedHolder(false, access.Receiver) is { } copied
+                ? $"a {(access.Member is PropertyResult ? "property" : "field")} of {copied}"
+                : null;
+        }
+
         return target switch
         {
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
@@ -74,7 +86,7 @@ internal static class StorageLocations
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
             TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            ThisExpression self when !OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
+            ThisExpression receiver when !OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => "'this'",
             TupleLiteralExpression => "a tuple literal",
             _ => NotALocation(target),
         };

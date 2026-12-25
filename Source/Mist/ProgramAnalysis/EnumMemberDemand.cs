@@ -58,9 +58,9 @@ internal sealed class EnumMemberDemand
 
     public EnumMemberWaits? Waits => waits.Value;
 
-    public static EnumMemberDemand? Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined)
+    public static EnumMemberDemand? Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined, Func<EnumType, bool> isConstant)
     {
-        if(!Closure(type, current => Others(current, EnumMemberOrder.Reads)).Contains(type))
+        if(!Closure(type, current => others(current, EnumMemberOrder.Reads)).Contains(type))
         {
             return null;
         }
@@ -73,6 +73,12 @@ internal sealed class EnumMemberDemand
             ? new EnumMemberDemand(type, Closure(type, current => needs.Where(entry => entry.Value.Contains(current)).Select(entry => entry.Key)), inlinedBy)
             : null;
 
+        IEnumerable<EnumType> others(EnumType current, Func<EnumMember, IEnumerable<MemberAccessExpression>> reads)
+        {
+            return current.MembersList.SelectMany(member => reads(member).Select(Declaring).Concat(Unordered(member)))
+                .OfType<EnumType>().Where(other => !ReferenceEquals(other, current) && !isConstant(other)).Distinct();
+        }
+
         List<EnumType> remaining(EnumType current)
         {
             if(!inlinedBy.TryGetValue(current, out var written))
@@ -80,7 +86,7 @@ internal sealed class EnumMemberDemand
                 inlinedBy[current] = written = EnumMemberInlining.Of(current);
             }
 
-            return [.. Others(current, member => EnumMemberOrder.Remaining(member, written))];
+            return [.. others(current, member => EnumMemberOrder.Remaining(member, written))];
         }
     }
 
@@ -239,12 +245,6 @@ internal sealed class EnumMemberDemand
             Pattern => [],
             _ => EnumMemberOrder.Evaluated(node, deferred: false).SelectMany(Certain),
         };
-    }
-
-    private static IEnumerable<EnumType> Others(EnumType type, Func<EnumMember, IEnumerable<MemberAccessExpression>> reads)
-    {
-        return type.MembersList.SelectMany(member => reads(member).Select(Declaring).Concat(Unordered(member)))
-            .OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
     }
 
     private static IEnumerable<object?> Unordered(EnumMember member)

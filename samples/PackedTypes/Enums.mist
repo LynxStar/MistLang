@@ -1,0 +1,108 @@
+using Standard;
+using System.Runtime.CompilerServices;
+
+namespace PackedTypes;
+
+public packed enum Permission : ushort
+{
+    default None,
+    Read,
+    Write,
+    Execute,
+    Delete,
+    All = Read | Write | Execute | Delete,
+    AllExceptDelete = All & ~Delete,
+}
+
+public type UserPermission = new Permission;
+
+public packed enum Access : byte
+{
+    default None,
+    Read,
+    _,
+    Execute = 1 << 3,
+    Run = Read | Execute,
+}
+
+public packed enum SignedAccess : sbyte { default None, Low, _ : 6, Top }
+public packed(3) enum Channels { default None, Left, Right }
+public packed enum WideFlags { default None, Low, _ : 63, High, Both = Low | High }
+public packed(8096) enum ReservedFlags { Low, _ : 1049, High }
+
+public packed struct FlagPacket
+{
+    public bool Before;
+    public Permission Access;
+    public WideFlags Wide;
+    public bool After;
+}
+
+public struct FlagGroup
+{
+    packed
+    {
+        public bool Guard;
+        public Access Access;
+        public WideFlags Wide;
+    }
+}
+
+public packed struct BigFlagPacket { public bool Guard; public ReservedFlags Value; public bool End; }
+
+public class EnumDemo
+{
+    public static void Run()
+    {
+        Console.WriteLine("--- packed enums ---");
+        Permission mine = Permission.Read | Permission.Write;
+        Console.WriteLine($"Containment: {mine is Permission.Read} {mine is == Permission.Read} {mine is Permission.Read and not Permission.Delete}");
+        Console.WriteLine($"Named sets: {Permission.All is Permission.AllExceptDelete} {Permission.AllExceptDelete}");
+        string match = mine switch
+        {
+            Permission.All => "all",
+            Permission.Write => "write",
+            Permission.Read => "read",
+            _ => "none"
+        };
+        Console.WriteLine($"Switch flags: {match}");
+        mine ^= Permission.Write;
+        mine |= Permission.Execute;
+        Console.WriteLine($"Operators: {mine} {~mine}");
+        foreach(var flag in mine)
+        {
+            mine &= ~flag;
+            Console.WriteLine($"Snapshot flag: {flag}");
+        }
+
+        UserPermission distinct = UserPermission.Read | UserPermission.Write;
+        Permission copied = distinct;
+        UserPermission returned = (UserPermission)copied;
+        Console.WriteLine($"Flag newtype: {distinct} {returned == distinct}");
+        Console.WriteLine($"After flags: {mine}");
+        ushort stored = Permission.Read | Permission.Write;
+        Permission? loaded = (Permission)stored;
+        Console.WriteLine($"Flag numbers: {stored} {loaded ?? Permission.None} {(Permission)(ushort)1024 is void}");
+        byte execute = Access.Execute;
+        Console.WriteLine($"Skipped flag: {Access.Read | Access.Execute} {execute} {(Access)(byte)2 ?? Access.Read}");
+        uint channels = (uint)(Channels.Left | Channels.Right);
+        Console.WriteLine($"Length flags: {channels} {(Channels)channels ?? Channels.None} {Unsafe.SizeOf<Channels>()}");
+        sbyte sign = SignedAccess.Top;
+        Console.WriteLine($"Signed flag: {sign} {(SignedAccess)sign ?? SignedAccess.None}");
+        FlagPacket packet = new() { Before = true, Access = Permission.All, Wide = WideFlags.Both, After = true };
+        packet.Access &= ~Permission.Delete;
+        packet.Wide ^= WideFlags.Low;
+        Console.WriteLine($"Packed flags: {packet.Before} {packet.Access} {packet.Wide} {packet.After}");
+        FlagGroup group = new() { Guard = true, Access = Access.Run, Wide = WideFlags.Both };
+        group.Access ^= Access.Read;
+        group.Wide &= ~WideFlags.High;
+        Console.WriteLine($"Group flags: {group.Guard} {group.Access} {group.Wide}");
+        Tagged<WideFlags> generic = new() { Ready = true, Value = WideFlags.Both };
+        WideFlags[] empty = new WideFlags[1];
+        Console.WriteLine($"Wide flags: {generic.Ready} {generic.Value} {generic.Value is WideFlags.Low} {empty[0]}");
+        ReservedFlags large = ReservedFlags.Low | ReservedFlags.High;
+        BigFlagPacket big = new() { Guard = true, Value = large, End = true };
+        big.Value &= ~ReservedFlags.Low;
+        Console.WriteLine($"Reserved flags: {Unsafe.SizeOf<ReservedFlags>()} {large} {large == ~default(ReservedFlags)} {big.Guard} {big.Value} {big.End}");
+    }
+}

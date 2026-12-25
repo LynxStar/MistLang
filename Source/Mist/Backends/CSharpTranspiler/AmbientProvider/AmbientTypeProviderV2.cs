@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
@@ -71,6 +72,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         var wellKnownTypes = ResolveWellKnownTypes(programModel);
         NameIntrinsicRuntimeTypes(programModel);
         NameIntrinsicsByClrName(programModel, wellKnownTypes);
+        OfferNativeEnums(programModel);
 
         var metadata = new ClrMetadataRows();
         var upFront = UpFrontAssemblies.Of(LoadedAssemblies, metadataContext, metadata);
@@ -80,6 +82,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
         ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
         BuiltInBases.Attach(wellKnownTypes.Concat(NamedIntrinsics(programModel)), FindClrType, resolver);
+        BuiltInStorage.Attach(wellKnownTypes.Concat(NamedIntrinsics(programModel)), FindClrType, resolver);
 
         // Well-known types are absent from 'shells': they are declared in Mist source and keep the standard
         // library assembly they were registered with.
@@ -102,7 +105,24 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     /// <inheritdoc />
     public void Dispose()
     {
+        resolver?.RuntimeStorage.Dispose();
         metadataContext?.Dispose();
+    }
+
+    private static void OfferNativeEnums(ProgramModelType programModel)
+    {
+        foreach(var declared in programModel.TypesByFQN.Values.OfType<EnumType>().Where(type => type.Assembly.HasMistSource))
+        {
+            offer(declared);
+        }
+
+        void offer(EnumType declared)
+        {
+            declared.OfferAmbient = offer;
+            declared.FlagLimit = PackedEnumEmitter.Limit;
+            declared.WhyNotAmbient = () => NativeEnum.WhyNot(declared);
+            declared.AmbientBase = () => NativeEnum.WhyNot(declared) is null ? programModel.FindType("System", "Enum") : null;
+        }
     }
 
     private static MistType? DeclaredByClrName(ProgramModelType programModel, string clrName)

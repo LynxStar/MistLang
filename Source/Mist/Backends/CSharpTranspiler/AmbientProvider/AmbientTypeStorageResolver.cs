@@ -15,6 +15,7 @@ internal sealed partial class AmbientTypeResolver
     private AmbientTypeResolver(AmbientTypeResolver source)
         : this(new Dictionary<string, DeclaredType>(source.shells), source.wellKnownTypes, source.typeInterner, new DiagnosticBag(), source.declaredTypes, source.MetadataRows)
     {
+        RuntimeStorage = source.RuntimeStorage;
         storageResolver = this;
         unavailable.UnionWith(source.unavailable);
     }

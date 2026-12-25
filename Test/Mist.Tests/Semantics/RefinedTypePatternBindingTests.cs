@@ -175,7 +175,7 @@ public sealed class RefinedTypePatternBindingTests
         var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
         literal.IntegerLiteral = BindingFragments.Token(lexeme);
         var relational = BindingFragments.At<LessThanRelationalPatternPrimaryPatternNode>();
-        relational.Constant = ((AssignmentFormExpressionNode)BindingFragments.Expression(literal)).Assignment.Target;
+        relational.Constant = BitwiseSyntax.Bound(((AssignmentFormExpressionNode)BindingFragments.Expression(literal)).Assignment.Target);
         return new DirectPatternUnaryPatternNode { Primary = relational };
     }
 

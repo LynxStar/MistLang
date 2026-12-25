@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class DeclarationClosings(ClosingDependencies dependencies, TypeInterner interner)
 {
-    public IEnumerable<ClosedTypeUse> Reach(IEnumerable<ClosingUse> seeds)
+    public IEnumerable<ClosedTypeUse> Reach(IEnumerable<ClosingUse> seeds, Action<MemberClosing>? closedCall = null)
     {
         var pending = new Queue<Visit>();
         var identities = new ClosingIdentity();
@@ -253,6 +253,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                             holdsStorage, declarationScope: callable.BoundIn, arrayElementOnly: arrayElementOnly);
                     }
 
+                    closedCall?.Invoke(callable.Closing with { Substitution = closing });
                     var receiver = ReceiverOf(callable.Closing.Target, closing);
                     if(receiver is not null)
                     {

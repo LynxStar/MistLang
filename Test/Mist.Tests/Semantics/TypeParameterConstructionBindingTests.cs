@@ -189,7 +189,6 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("cat function", "optional cat function", "cat function")]
     [InlineData("optional cat taker", "cat taker", "optional cat taker")]
     [InlineData("optional cat lambda", "cat taker", "optional cat taker")]
-    [InlineData("color function", "object function", "color function")]
     [InlineData("box", "optional box", "box")]
     [InlineData("crate", "optional box", "crate")]
     [InlineData("box array", "optional box array", "box array")]
@@ -238,6 +237,7 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("optional int box", "int box", "optional int box")]
     [InlineData("class parameter", "value type", "object")]
     [InlineData("own enum cast", "byte", "long")]
+    [InlineData("color function", "object function", "color function")]
     [InlineData("array variable", "box", "cat array")]
     [InlineData("buffer of three", "buffer of four", "buffer of three")]
     [InlineData("tag parameter", "box", "object")]
@@ -771,7 +771,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         static AdditiveNode additiveOf(ExpressionNode expression)
         {
-            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left;
+            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
         }
     }
 

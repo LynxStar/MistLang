@@ -195,7 +195,8 @@ internal static partial class UnitHoisting
 
     private static bool StoresPresentLate(Expression expression)
     {
-        return expression is AssignmentExpression { IsCoalescing: true } && BodyEmitter.ReplaysLentReceiver(expression);
+        return expression is AssignmentExpression { IsCoalescing: true }
+            && (BodyEmitter.ReplaysLentReceiver(expression) || LifetimeLowering.MarksStore(expression));
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
@@ -301,7 +302,7 @@ internal static partial class UnitHoisting
     private static bool ReadsElementValue(Operand operand)
     {
         return operand is { Reading: Reading.Receiver, Expression: IndexExpression index }
-            && !Indexability.IsRange(index.Index.Type) && StorageLocations.NotALocation(index) is not null;
+            && !Indexability.IsRange(index.Index.Type) && BodyEmitter.NotALocation(index) is not null;
     }
 
     private static bool IsLocationReading(Reading reading)
@@ -780,7 +781,8 @@ internal static partial class UnitHoisting
                 ThisExpression => operand.Reading == Reading.Value && Receiver(expression).Reading == Reading.Receiver,
                 _ => false,
             };
-            var stable = expression is ResultPropagationExpression || (IsStable(expression) && !captureLocalRead);
+            var stable = expression is ResultPropagationExpression
+                || (IsStable(expression) && !captureLocalRead && !LifetimeLowering.Active.HoldsOperand(expression));
 
             if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression)
                 || (acrossAwait && (ReplaysPatternLocation(operand)

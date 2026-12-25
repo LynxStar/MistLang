@@ -3,8 +3,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction;
 
-// Repeated definitions must descend into a previous construction's arguments, a finite tree.
-// Identical or expanding constructions cannot establish complete recursive value storage.
+// Repeated definitions descend through an earlier argument, including its finite value storage,
+// without expanding the repeated definition itself.
 internal sealed class StorageRecursion
 {
     private readonly List<Visit> visiting = [];
@@ -19,7 +19,8 @@ internal sealed class StorageRecursion
             }
 
             if(visiting[i].Instance is not ConstructedType previous
-                || !Children(previous).Any(child => Contains(child, instance, [])))
+                || Same(previous, instance)
+                || !Children(previous).Any(child => Contains(child, instance, definition, [])))
             {
                 return false;
             }
@@ -36,10 +37,36 @@ internal sealed class StorageRecursion
         visiting.RemoveAt(visiting.Count - 1);
     }
 
-    private static bool Contains(IMistType container, IMistType instance, HashSet<IMistType> visited)
+    private static bool Contains(IMistType container, IMistType instance, IMistType repeated, HashSet<IMistType> visited)
+    {
+        if(ContainsSyntax(container, instance, []))
+        {
+            return true;
+        }
+
+        var definition = (container as ConstructedType)?.Definition ?? container;
+        if(!visited.Add(definition))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Children(container).Any(child => Contains(child, instance, repeated, visited))
+                || (!ReferenceEquals(definition, repeated) && ValueStorage.Describe(container) is { IsComplete: true } storage
+                    && storage.Fields.Select(field => field.Type).Concat(storage.BaseType is { } parent ? [parent] : [])
+                        .Any(child => Contains(child, instance, repeated, visited)));
+        }
+        finally
+        {
+            _ = visited.Remove(definition);
+        }
+    }
+
+    private static bool ContainsSyntax(IMistType container, IMistType instance, HashSet<IMistType> visited)
     {
         return Same(container, instance)
-            || (visited.Add(container) && Children(container).Any(child => Contains(child, instance, visited)));
+            || (visited.Add(container) && Children(container).Any(child => ContainsSyntax(child, instance, visited)));
     }
 
     private static IEnumerable<IMistType> Children(IMistType type)

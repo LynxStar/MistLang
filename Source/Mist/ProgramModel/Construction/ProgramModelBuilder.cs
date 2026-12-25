@@ -88,6 +88,8 @@ public sealed class ProgramModelBuilder
 
         // Phase 3.
         PredicateBinder.BindAll(programModel, context);
+        MemberBinder.BindEnums(sourceTypes, context);
+        context.Domains.Settle();
         MemberBinder.BindAll(sourceTypes.Where(type => type is not ConcreteType { CloneSource: not null }), context);
         CloneDiagnostics.Run(clones, clone => MemberBinder.BindAll([clone], context), diagnostics);
 

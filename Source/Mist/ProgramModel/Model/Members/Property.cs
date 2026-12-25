@@ -21,6 +21,10 @@ internal sealed class Property(
 
     public bool IsSupplied => (Modifiers.IsIntrinsic && Getter is not { Body: not null }) || DeclaringType is ConcreteType { IsTargetStored: true };
 
+    public Property? StorageSource { get; init; }
+
+    public int? StorageElementIndex { get; init; }
+
     public Scope? Scope { get; init; }
 
     public MemberType? DeclaringType { get; init; }

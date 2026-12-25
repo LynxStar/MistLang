@@ -31,6 +31,12 @@ internal static class StorageProjector
         {
             complete = !ClrAttributes.Contain(
                 clrType.Assembly.GetCustomAttributesData(), "System.Runtime.CompilerServices.ReferenceAssemblyAttribute");
+            if(!complete && resolver.RuntimeStorage.Implementation(clrType) is { } implementation)
+            {
+                clrType = implementation;
+                complete = true;
+            }
+
             complete &= !ClrAttributes.Contain(
                 clrType.GetCustomAttributesData(), "System.Runtime.CompilerServices.InlineArrayAttribute");
             if(clrType.BaseType is { FullName: not "System.Object" and not "System.ValueType" } baseClrType)

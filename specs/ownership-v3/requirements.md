@@ -592,9 +592,9 @@ so that no owned slot is ever empty and no intrinsic is needed.
 1. THE grammar SHALL add the tokens `:=:`, `:=` and `=:`. None of them appears in a valid program
    today.
 2. Each operand that an operator reads or writes SHALL be a Storage_Location named from the current
-   scope: a local, a parameter, a field path or an array element. A property or an indexer is not an
-   operand. A Storage_Location outside the current scope SHALL be reached only through a `borrowed ref`
-   parameter.
+   scope: a local, a parameter, a field path or an array element. Replace may also name the backing
+   storage of an auto-property under criterion 5. A Storage_Location outside the current scope SHALL
+   be reached only through a `borrowed ref` parameter.
 3. **Swap.** `a :=: b;` SHALL be a statement that exchanges the contents of two writable
    Storage_Locations of the same type. For an Owned_Value type they SHALL be two distinct Owning_Slots,
    and neither SHALL be reached through the other: `cur :=: cur.Next;` is refused, because the second
@@ -614,7 +614,11 @@ so that no owned slot is ever empty and no intrinsic is needed.
      yield the old value;
    - it SHALL have the precedence of `=` and associate to the right, so `old = s =: v` is
      `old = (s =: v)`;
-   - a result that is not used SHALL end at the end of its statement (criterion 6).
+   - a result that is not used SHALL end at the end of its statement (criterion 6);
+   - an auto-property SHALL be accepted as the slot when its getter and write accessor are both
+     automatic and accessible, and a write through that accessor is legal at the expression.
+     Judge the read and replacement as operations on the same backing slot, with the field rules
+     for ownership, evaluation order and construction state.
 
    A replace with a default value is a take written as an expression:
    `new Node(value, this.head =: void)`.

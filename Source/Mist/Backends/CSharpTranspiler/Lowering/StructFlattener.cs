@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -163,13 +164,14 @@ internal sealed class StructFlattener
     /// ordinary initializer METHOD on that struct (see <see cref="Emitter.StructInitEmitter"/>), and
     /// C# allows writing a get-only auto-property only from a constructor -- so an inherited one needs
     /// a plain setter for that initializer to reach, private because nothing outside the struct gained
-    /// the right to write it. A readonly struct may declare no such setter, so there the property stays
-    /// as written and <see cref="Emitter.AbsorbedStorage"/> reaches its storage. An <c>init</c> accessor keeps its body
+    /// the right to write it. One over a declared field needs none. A readonly struct may declare no such setter, so there
+    /// the property stays as written and <see cref="Emitter.AbsorbedStorage"/> reaches its storage. An <c>init</c> accessor keeps its body
     /// and <see cref="ReadonlySetters.SettableByAncestors"/> decides how it is spelled.
     /// </summary>
     internal static Property Inheritable(Property property, StructType? absorbing)
     {
-        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null)
+        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null
+            || ReplacementLifetimes.ReplacesInConstructors(property))
         {
             return property;
         }

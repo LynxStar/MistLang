@@ -98,14 +98,16 @@ public sealed partial class MistPrettyPrinter
                 return "_";
             case ConstantPatternPrimaryPatternNode constantPattern:
                 return EmitConstantLiteral(constantPattern.Literal);
+            case EqualRelationalPatternPrimaryPatternNode exact:
+                return $"== {EmitBitwiseXor(exact.Constant)}";
             case LessThanRelationalPatternPrimaryPatternNode ltPattern:
-                return $"< {EmitVoidCoalescing(ltPattern.Constant)}";
+                return $"< {EmitBitwiseXor(ltPattern.Constant)}";
             case GreaterThanRelationalPatternPrimaryPatternNode gtPattern:
-                return $"> {EmitVoidCoalescing(gtPattern.Constant)}";
+                return $"> {EmitBitwiseXor(gtPattern.Constant)}";
             case LessThanOrEqualRelationalPatternPrimaryPatternNode ltePattern:
-                return $"<= {EmitVoidCoalescing(ltePattern.Constant)}";
+                return $"<= {EmitBitwiseXor(ltePattern.Constant)}";
             case GreaterThanOrEqualRelationalPatternPrimaryPatternNode gtePattern:
-                return $">= {EmitVoidCoalescing(gtePattern.Constant)}";
+                return $">= {EmitBitwiseXor(gtePattern.Constant)}";
             case PropertyPatternPrimaryPatternNode propertyPattern:
                 {
                     var sb = new StringBuilder();

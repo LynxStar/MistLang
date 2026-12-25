@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -102,6 +103,29 @@ public sealed class QualifiedDependentDomainTests
             Assert.Equal("hand-built.mist", diagnostic.Location.Path);
             Assert.Equal(31, diagnostic.Position().Start.Column);
         }
+    }
+
+    [Theory]
+    [InlineData(0L, 0)]
+    [InlineData(1L, 1)]
+    public void ADomainIsJudgedOnceMoreWhenThePredicateOfARangeItHoldsIsBound(long least, int refusals)
+    {
+        var f = new Domains();
+        var refine = new HandBuiltRefinements();
+        var number = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true } };
+        var level = HandBuiltModel.Refined(number, "Level");
+        var setting = HandBuiltModel.Struct("Setting");
+        setting.Modifiers = new MemberModifiers { IsReadonly = true };
+        setting.FieldsList.Add(new Field("Level", level, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = setting });
+        _ = f.Alias("Measures", "Chosen", setting);
+        _ = f.Populate(f.File, List(Named("V", "Measures.Chosen")));
+        f.Context.Domains.Settle();
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+
+        level.Predicate = refine.Compare(number, ComparisonKind.GreaterThanOrEqual, least);
+        f.Context.Domains.Settle();
+
+        Assert.Equal(Enumerable.Repeat("MIST0407", refusals), f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value));
     }
 
     [Theory]

@@ -140,7 +140,8 @@ internal sealed class StackSuspensionFlow(
         if(!temporaries.TryGetValue(root, out var ending))
         {
             var held = step.Node is LocalDeclarationStatement ? LentValues.Initializing(root) : LentValues.Within(root);
-            temporaries[root] = ending = held.FindAll(value => RefStructs.Is(value.Type));
+            var scoped = ReferenceEquals(root, step.Node) || ReferenceEquals(root, result) ? FreshReceivers.Within(root) : [];
+            temporaries[root] = ending = [.. held.Concat(scoped).Where(value => RefStructs.Is(value.Type))];
         }
 
         return ending;

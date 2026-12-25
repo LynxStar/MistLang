@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -103,7 +104,7 @@ internal sealed class LifetimeOwners
                 owners.Enter(parameter, root);
             }
 
-            foreach(var parameter in method.ParametersList.Where(parameter => owners.Follow(parameter, TaskHolders.Following(parameter, root), root)))
+            foreach(var parameter in method.ParametersList.Where(parameter => !ChainCalls.Names(method, parameter) && owners.Follow(parameter, TaskHolders.Following(parameter, root), root)))
             {
                 owners.Entered.Add(parameter);
             }
@@ -119,9 +120,18 @@ internal sealed class LifetimeOwners
 
             if(method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false } && holder is not null)
             {
-                foreach(var field in holder.FieldsList.Where(field => !field.Modifiers.IsStatic && LocalLifetimes.IsTracked(field.Type)))
+                foreach(var slot in InstanceStorage.Layout(holder).SelectMany(InstanceStorage.Of))
                 {
-                    owners.Enter(field, root);
+                    if(slot.Field is { } field && LocalLifetimes.IsTracked(field.Type))
+                    {
+                        owners.Enter(field, root);
+                    }
+                    else if(LocalLifetimes.IsRelevantSlot(slot.Type) && (slot.Field is not null
+                        || slot.Property is { Getter.IsAuto: true, Setter: null or { IsAuto: true } }))
+                    {
+                        _ = owners.aliasable.Add(slot.Member);
+                        owners.Enter(slot.Member, root);
+                    }
                 }
             }
         }
@@ -237,7 +247,7 @@ internal sealed class LifetimeOwners
     {
         return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter
             : Operands.Unwrapped(operand) is LocalReferenceExpression { Local: var local } && tasks.ContainsKey(local) ? local
-            : null;
+            : StorageOf(operand) is { } slot && aliasable.Contains(slot) ? slot : null;
     }
 
     public bool IsAliasable(object owner)
@@ -296,7 +306,7 @@ internal sealed class LifetimeOwners
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             ThisExpression => Receiver,
-            _ => FieldOf(expression),
+            _ => StorageOf(expression),
         };
     }
 
@@ -314,7 +324,7 @@ internal sealed class LifetimeOwners
             LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
-            _ => FieldOf(target),
+            _ => StorageOf(target),
         };
     }
 
@@ -330,8 +340,9 @@ internal sealed class LifetimeOwners
         {
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
-            Field field => LocalLifetimes.IsTracked(field.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            Field field => LocalLifetimes.IsTracked(field.Type) || LocalLifetimes.IsRelevantSlot(field.Type),
+            Property property => LocalLifetimes.IsRelevantSlot(property.Type),
+            Expression expression => LocalLifetimes.IsTracked(expression.Type) || LocalLifetimes.IsRelevant(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }
@@ -341,7 +352,8 @@ internal sealed class LifetimeOwners
         return owner switch
         {
             LocalVariable local => LocalLifetimes.IsRelevant(local.Type),
-            Field field => LocalLifetimes.IsRelevant(field.Type),
+            Field field => LocalLifetimes.IsRelevantSlot(field.Type),
+            Property property => LocalLifetimes.IsRelevantSlot(property.Type),
             _ => false,
         };
     }
@@ -365,17 +377,19 @@ internal sealed class LifetimeOwners
         };
     }
 
-    private object? FieldOf(Expression expression)
+    private object? StorageOf(Expression expression)
     {
-        var field = expression switch
+        object? storage = expression switch
         {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => found.Property,
             FieldReferenceExpression reference => reference.Field,
             MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } found } => found.Field,
             _ => null,
         };
 
-        return field is not null && homes.ContainsKey(field) ? field : null;
+        return storage is not null && homes.ContainsKey(storage) ? storage : null;
     }
 
     private void Enter(object owner, object root)
@@ -403,11 +417,13 @@ internal sealed class LifetimeOwners
             {
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
-                    _ = Follow(deconstruction.Targets[i], TaskHolders.Following(deconstruction.Targets[i], tuple.Elements[i], block), block);
-                    if(Owns(deconstruction.Targets[i]))
+                    var target = deconstruction.Targets[i];
+                    var element = tuple.Elements[i];
+                    _ = Follow(target, TaskHolders.Following(target, element, block), block);
+                    if(!locals.IsLoan(target) && Flow.HeldOperands.TakesElement(target, element))
                     {
-                        homes[deconstruction.Targets[i]] = block;
-                        elements[deconstruction.Targets[i]] = tuple.Elements[i];
+                        homes[target] = block;
+                        elements[target] = element;
                     }
                 }
             }

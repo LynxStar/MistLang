@@ -14,7 +14,7 @@ internal static class FlagSet
     public static IReadOnlyList<EnumMember> FlagMembers(EnumType type)
     {
         return [.. type.MembersList
-            .Where(member => Bits(member) is { } bits && BitOperations.IsPow2(bits))
+            .Where(member => Bits(member) is { } bits && bits > 0 && (bits & (bits - 1)) == 0)
             .DistinctBy(Bits)
             .OrderBy(Bits)];
     }
@@ -24,9 +24,9 @@ internal static class FlagSet
         return Bits(member) == 0;
     }
 
-    private static ulong? Bits(EnumMember member)
+    public static BigInteger? Bits(EnumMember member)
     {
-        return (member.Value as LiteralExpression)?.Value switch
+        return member.FlagBits ?? ((member.Value as LiteralExpression)?.Value switch
         {
             sbyte value => unchecked((byte)value),
             byte value => value,
@@ -37,6 +37,6 @@ internal static class FlagSet
             long value => unchecked((ulong)value),
             ulong value => value,
             _ => null,
-        };
+        });
     }
 }

@@ -188,12 +188,12 @@ public sealed partial class MistPrettyPrinter
         {
             case RelationalComparisonRelationalNode cmp:
                 {
-                    var result = EmitAdditive(cmp.Left);
+                    var result = EmitBitwiseOr(cmp.Left);
 
                     foreach(var group in cmp.Group0)
                     {
                         var op = group.Operator.Lexeme;
-                        var right = EmitAdditive(group.Right);
+                        var right = EmitBitwiseOr(group.Right);
                         result = $"{result} {op} {right}";
                     }
 
@@ -202,13 +202,13 @@ public sealed partial class MistPrettyPrinter
 
             case IsExpressionRelationalNode isExpr:
                 {
-                    var scrutinee = EmitAdditive(isExpr.Left);
+                    var scrutinee = EmitBitwiseOr(isExpr.Left);
                     var pattern = EmitPattern(isExpr.Pattern);
                     return $"{scrutinee} is {pattern}";
                 }
 
             case AsExpressionRelationalNode asExpr:
-                return $"{EmitAdditive(asExpr.Left)} as {EmitTypeReference(asExpr.TargetType)}";
+                return $"{EmitBitwiseOr(asExpr.Left)} as {EmitTypeReference(asExpr.TargetType)}";
 
             default:
                 return "";
@@ -270,6 +270,7 @@ public sealed partial class MistPrettyPrinter
             AsyncExpressionUnaryNode asyncExpr => $"async {EmitUnary(asyncExpr.Operand)}",
             AwaitExpressionUnaryNode awaitExpr => $"await {EmitUnary(awaitExpr.Operand)}",
             CastExpressionUnaryNode castExpr => $"({EmitTypeReference(castExpr.TargetType)}){EmitUnary(castExpr.Operand)}",
+            BitwiseNotUnaryNode complemented => $"~{EmitUnary(complemented.Operand)}",
             LogicalNotUnaryNode logicalNot => $"!{EmitUnary(logicalNot.Operand)}",
             PrefixIncrementUnaryNode prefix => $"{prefix.Operator.Lexeme}{EmitUnary(prefix.Operand)}",
             NegateUnaryNode negate => EmitNegation(negate),

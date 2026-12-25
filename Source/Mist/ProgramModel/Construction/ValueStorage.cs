@@ -19,6 +19,12 @@ internal static class ValueStorage
             return TupleLayout(tuple);
         }
 
+        if(Defaultability.SpreadShape(type) is { } spread)
+        {
+            return new StorageLayout(true, spread.ElementTypes.Select((element, index) =>
+                new StorageField(TupleType.PositionalName(index + 1), element is SpreadType { Operand: TypeParameter pack } ? pack.ElementAt(0) : element)).ToArray());
+        }
+
         var receiver = type as ConstructedType;
         if((receiver?.Definition ?? type) is not StructType definition)
         {

@@ -316,8 +316,9 @@ immutable.
 Kept as they are until ruled otherwise. `float`, `double` and `decimal` stay
 out under dependent-types Requirement 4.3: `NaN` is not equal to itself, `0.0`
 equals `-0.0`, and `1.0m` equals `1.00m`, so value and identity are not the
-same. Enums and newtypes stay out because stampability Requirement 2.6
-excludes them.
+same. Enums and newtypes stay out as domains themselves, though stampability
+Requirement 2.6 now admits those with a default. A readonly struct that holds
+one is stampable, and is a domain under item 1.
 
 Requirement 2 proves two values identical with the facts the flow spec records
 for their type. This spec adds none. Where the flow spec records nothing for a

@@ -160,9 +160,32 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
     {
         var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
 
+        var region = body.TypeBody.Packed is { } packed ? PackedRegionBuilder.Create(packed, true) : null;
+        if(region is not null)
+        {
+            typeDef.PackedRegions.Add(region);
+        }
+
         foreach(var member in body.TypeBody.Members)
         {
-            ResolveMember(member, typeDef);
+            if(member is PackedGroupMemberMemberDeclarationNode group)
+            {
+                var nested = PackedRegionBuilder.Create(group.PackedGroup.Packed, false);
+                typeDef.PackedRegions.Add(nested);
+                foreach(var entry in group.PackedGroup.Members)
+                {
+                    ResolveMember(entry, typeDef);
+                    PackedRegionBuilder.Add(nested, entry, typeDef);
+                }
+            }
+            else
+            {
+                ResolveMember(member, typeDef);
+                if(region is not null)
+                {
+                    PackedRegionBuilder.Add(region, member, typeDef);
+                }
+            }
         }
     }
 
@@ -170,6 +193,10 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
     {
         switch(member)
         {
+            case PackedSkipMemberMemberDeclarationNode:
+            case PackedGroupMemberMemberDeclarationNode:
+                break;
+
             case FieldMemberMemberDeclarationNode fieldMember:
                 ResolveField(fieldMember.Field, typeDef);
                 break;

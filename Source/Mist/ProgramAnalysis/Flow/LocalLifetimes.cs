@@ -58,7 +58,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 var leaves = Operands.Selected(selection).ToList();
                 var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
                 var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(taken).ToHashSet(ReferenceEqualityComparer.Instance);
-                foreach(var leaf in leaves)
+                foreach(var leaf in leaves.Where(leaf => settlesAt is null || !IsHeldThrough(leaf)))
                 {
                     var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
                         && !owners.HasHomeIn(owner, inside);
@@ -99,6 +99,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     internal static bool IsRelevant(IMistType type)
     {
         return IsRelevant(type, EndsRelevant);
+    }
+
+    internal static bool IsRelevantSlot(IMistType type)
+    {
+        return !IsTracked(type) && (IsRelevant(type) || TaskResult.Awaits(type)
+            || (Members(type) is { Count: > 0 } payloads ? payloads.Any(IsRelevantSlot)
+                : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element && IsRelevantSlot(element)));
     }
 
     internal static bool RunsKnownRelevantDrop(IMistType type)
@@ -198,6 +205,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
 
         LendYieldedLeaves(root, plan);
+        foreach(var (started, owed) in PassedTasks.StartedIn(BodyWalker.DescendantsAndSelf(root)))
+        {
+            plan.HoldTask(started, owed);
+        }
 
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
         {
@@ -220,7 +231,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             foreach(var owner in owners.Entered)
             {
-                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? Holding.Unowned : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
+                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? TaskHolders.EntryOf((Parameter)owner) : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
                 entry = entry.SetItem(owner, plan.EntryOf(owner));
             }
 
@@ -259,6 +270,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
+        foreach(var side in Swapped(state, step))
+        {
+            state = state.SetItem(side.Owner, side.Holding);
+        }
+
         foreach(var change in Changes(state, step))
         {
             state = state.SetItem(change.Owner, change.Owned ? Holding.Owned : Holding.Unowned);
@@ -290,7 +306,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
-                state = state.SetItem(introduced, introduced is Parameter && owners.Tasks.ContainsKey(introduced) ? Holding.Unowned : Holding.Owned);
+                state = state.SetItem(introduced, introduced is Parameter entered && owners.Tasks.ContainsKey(introduced) ? TaskHolders.EntryOf(entered) : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Leave or FlowStepKind.End, Node: var scope }:
@@ -324,6 +340,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         foreach(var owner in owners.All)
         {
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
+            if(owner is LocalVariable target && owners.ElementOf(target) is { } element && IsRelevant(target.Type))
+            {
+                plan.MarkTupleSelection(target, element);
+            }
         }
 
         foreach(var followed in owners.Aliasable)
@@ -365,10 +385,12 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             var target = ReplacementLifetimes.UsesConstructionState(assignment.Target) ? null : owners.TargetOf(assignment.Target);
             var holding = plan.ConstructionBefore(assignment) is ConstructionFact.Empty ? Holding.Unowned
+                : target is Field && owners.IsAliasable(target) && state.TryGetValue(target, out var slot) ? slot
                 : ReplacementLifetimes.UsesLocationConstruction(assignment.Target) ? Holding.Owned
                 : target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
             var source = Operands.Unwrapped(assignment.Value);
-            var returnedField = assignment.Target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+            var returnedField = (assignment.Target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+                    || ReplacementLifetimes.ConstructorStorage(assignment.Target) is not null)
                 && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
                     || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
                         && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones)));
@@ -376,6 +398,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             {
                 plan.Replace(assignment, target, holding);
             }
+        }
+
+        if(step.Node is SwapExpression swap && Swapped(state, step) is { Count: > 0 } swapped)
+        {
+            RecordSwap(swap, swapped, state, plan);
         }
 
         var ending = EndsAt(step);
@@ -436,7 +463,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             foreach(var (owner, holding) in after)
             {
-                if(holding.HasFlag(Holding.Owned) && !owners.IsAliasable(owner))
+                if(holding.HasFlag(Holding.Owned) && (!owners.IsAliasable(owner) || owner is Field or Property))
                 {
                     plan.Owe(owner, leaves);
                 }
@@ -525,7 +552,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
                 when owners.ElementOf(introduced) is { } element:
                 var siblings = step.Node is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } ? tuple.Elements : [element];
-                foreach(var handed in HandedOn(siblings, siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count(), state))
+                foreach(var handed in HandedOn(siblings, siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count(), state, tuple: true))
                 {
                     yield return handed;
                 }
@@ -637,6 +664,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
             CompoundAssignmentExpression compound => compound.Target,
             ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
+            ReplaceExpression { IsTake: false } replace when owners.AliasableAt(replace.Slot) is Field => replace.Slot,
             _ => null,
         };
         if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)
@@ -666,7 +694,12 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     internal static bool Stores(ObjectInitializerAssignment entry)
     {
-        return entry.Member is FieldResult { Field: var field } && Keeps(field);
+        return entry.Member switch
+        {
+            FieldResult { Field: var field } => Keeps(field) || (!field.Modifiers.IsStatic && IsRelevant(field.Type)),
+            PropertyResult { Property.Modifiers.IsStatic: false } => entry.TargetType is { } target && IsRelevant(target),
+            _ => false,
+        };
     }
 
     private static bool Keeps(Field field)
@@ -686,10 +719,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
     }
 
-    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state, bool exitFollows = false)
+    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state, bool exitFollows = false, bool tuple = false)
     {
         var settled = Settled(operands, index);
-        var held = HeldOperands.At(operands, index, exitFollows).Where(state.ContainsKey);
+        var held = HeldOperands.At(operands, index, exitFollows, tuple).Where(state.ContainsKey);
         return (Source(operands[index], state) is { } source ? held.Append(source) : held).Distinct(ReferenceEqualityComparer.Instance)
             .Select(owner => new Change(owner!, false, operands[settled], AtArgument: exitFollows || settled != index));
     }
@@ -711,7 +744,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             ReplaceExpression { IsTake: false } replace when BorrowedElements.SelectLease(replace.Slot.Type, replace.Value) is null => [new(replace.Value)],
             AssignmentExpression assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target, assignment.Value) => [new(assignment.Value)],
             ArrayLiteralExpression literal => literal.Elements.Where(value => BorrowedElements.SelectLease(literal.ElementType, value) is null).Select(value => new TakenValue(value)),
-            TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets.Where(target => !IsRelevant(target.Type))
+                .Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],
             InvocationExpression invocation => TakenReceiver(invocation).Concat(TakenArguments(invocation.Arguments, invocation.Parameters, invocation)),
             NewExpression creation => TakenArguments(creation.Arguments, creation.Constructor?.ParametersList, null, InitializerExits.FollowArguments(creation))
@@ -793,6 +827,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             && !owners.HasHomeIn(owner, BodyWalker.DescendantsAndSelf(selection).ToHashSet(ReferenceEqualityComparer.Instance));
     }
 
+    private bool IsHeldThrough(Expression leaf)
+    {
+        return leaf is not LocalReferenceExpression && owners.OwnerOf(leaf) is Expression held && owners.HeldOperands.Contains(held);
+    }
+
     private object? Chosen(Expression leaf, Holdings state)
     {
         return leaf is LocalReferenceExpression { Local: var local } && state.ContainsKey(local) ? local : Source(leaf, state);
@@ -814,6 +853,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return step.Kind == FlowStepKind.Evaluate && !callees.Contains(step.Node) && step.Node switch
         {
             AssignmentExpression { Target: LocalReferenceExpression } => false,
+            Expression expression when owners.AliasableAt(expression) is Property => false,
             Expression expression => MayThrow(expression),
             ReturnStatement or BreakStatement or LocalFunctionStatement or ObjectInitializerAssignment => false,
             _ => true,

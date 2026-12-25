@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -29,37 +29,28 @@ internal static class DeclaredZero
             TypeAlias { AliasedType: { } aliased } => Holds(aliased, visiting),
             ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), visiting),
+            RefinedType refined => Holds(refined.BaseType, visiting),
+            Newtype { SourceType: { } source } => Holds(source, visiting),
+            ConstructedType { Definition: Newtype { SourceType: { } source } } constructed
+                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
+            _ when EnumClosings.Declared(type) is { IsFlags: true } flags => flags.Packing is null
+                || flags.MembersList.Find(member => member.IsDefault)?.FlagBits is null or { IsZero: true },
+            _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
+                && (!NativeEnum.Holds(declared) || NativeEnum.Number(declared, chosen) == 0),
+            _ when PackedStorage.IsPacked(type) => !DeclaresWithin(type),
+            UnionType union => OptionalUnion.IsOptional(union),
             StructType { IsSupplied: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),
-            StructType declaration => !Declares(declaration) && StorageHolds(type, visiting),
-            ConstructedType { Definition: StructType declaration } => !Declares(declaration) && StorageHolds(type, visiting),
+            StructType declaration => !DeclaredStart.On(declaration) && StorageHolds(type, visiting),
+            ConstructedType { Definition: StructType declaration } => !DeclaredStart.On(declaration) && StorageHolds(type, visiting),
             _ => false,
         };
     }
 
-    public static bool Declares(IMistType type)
+    public static bool DeclaresWithin(IMistType type)
     {
-        return ((type as ConstructedType)?.Definition ?? type) is StructType declaration
-            && (Declares(declaration) || (declaration.BaseType is { } baseType && Declares(baseType)));
-    }
-
-    private static bool Declares(StructType declaration)
-    {
-        return DefaultSynthesis.Assignments(declaration).Exists(assignment => assignment.Binding is not null
-            || (assignment.Value is { } value && !WritesZero(assignment.Storage.Type, value)));
-    }
-
-    private static bool WritesZero(IMistType storage, Expression value)
-    {
-        return value switch
-        {
-            DefaultExpression { Type: var type } when ReferenceEquals(type, storage) => true,
-            TupleLiteralExpression tuple when storage is ITupleType { ElementTypes: var elements } && elements.Count == tuple.Elements.Count
-                => elements.Zip(tuple.Elements).All(element => WritesZero(element.First, element.Second)),
-            _ when storage is not StructType { IsSupplied: true } => false,
-            _ => DefaultConstant.Evaluate(value) is { } constant && DefaultConstant.IsZero(constant),
-        };
+        return DeclaredStart.Within(TypeNameEmitter.Closed(type), TypeNameEmitter.Expand);
     }
 
     private static bool StorageHolds(IMistType type, HashSet<IMistType> visiting)

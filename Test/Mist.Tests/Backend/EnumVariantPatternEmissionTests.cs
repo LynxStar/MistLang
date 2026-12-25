@@ -127,7 +127,7 @@ public sealed class EnumVariantPatternEmissionTests
     [InlineData("Money", "Monies", "(x == Probe.Monies.North)")]
     [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
     [InlineData("Points", "Points", "(x == Probe.Points.North)")]
-    [InlineData("unknown", "Points", "(x == Probe.Points.North)")]
+    [InlineData("unknown", "Points", "((object)x is Probe.Points __e1 && __e1 == Probe.Points.North)")]
     [InlineData("Money", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
     [InlineData("Money?", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
     [InlineData("Money", "MoreWallets", "(x == ((Probe.Money)((Probe.Wallet)(Probe.Wallets)Probe.MoreWallets.North)))")]
@@ -321,7 +321,7 @@ public sealed class EnumVariantPatternEmissionTests
         var held = NestedInABoxOf("Int64");
 
         Assert.Equal("(d == Probe.Box<long>.Direction.North)", Emit(Is(Reference("d", held), NestedNorth(held, held))));
-        Assert.Equal("(d is var __e1 && (__e1?.Value > 5))",
+        Assert.Equal("(d is var __e1 && (__e1.Value > 5))",
             Emit(Is(Reference("d", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.GreaterThan, Number(5)))));
     }
 
@@ -399,14 +399,14 @@ public sealed class EnumVariantPatternEmissionTests
         ], built.Type("Int32"));
 
         Assert.Equal(
-            "d switch { var __e1 when (__e1?.Value > 5) => 2, var __e2 when (__e2?.Value == 5) => 1, var _ => 0 }",
+            "d switch { var __e1 when (__e1.Value > 5) => 2, var __e2 when (__e2.Value == 5) => 1, var _ => 0 }",
             Emit(switched));
     }
 
     [Theory]
-    [InlineData("and", "(d is var __e1 and var __e2 && (__e1?.Value > 1) && (__e2?.Value < 9))")]
-    [InlineData("or", "(d is var __e1 && ((__e1?.Value > 1) || (__e1?.Value < 9)))")]
-    [InlineData("not", "(d is var __e1 && !((__e1?.Value > 1)))")]
+    [InlineData("and", "(d is var __e1 and var __e2 && (__e1.Value > 1) && (__e2.Value < 9))")]
+    [InlineData("or", "(d is var __e1 && ((__e1.Value > 1) || (__e1.Value < 9)))")]
+    [InlineData("not", "(d is var __e1 && !((__e1.Value > 1)))")]
     public void AConstantUnderACombinator_KeepsItsComparisonInItsOwnBranch(string combinator, string expected)
     {
         Pattern[] operands = [Constant(ComparisonKind.GreaterThan, 1), Constant(ComparisonKind.LessThan, 9)];
@@ -425,7 +425,7 @@ public sealed class EnumVariantPatternEmissionTests
     {
         var above = new ComparisonPattern(HandBuiltModel.Node(), direction, ComparisonKind.GreaterThan, Variant("North").Bound);
 
-        Assert.Equal("(d is var __e1 && (__e1?.Value > Probe.Direction.North.Value))", Emit(Is(Reference("d", direction), above)));
+        Assert.Equal("(d is var __e1 && (__e1.Value > Probe.Direction.North.Value))", Emit(Is(Reference("d", direction), above)));
     }
 
     [Fact]
@@ -434,13 +434,13 @@ public sealed class EnumVariantPatternEmissionTests
         var outer = new EnumType("Outer", "Probe", null, null, null) { UnderlyingType = direction, Assembly = direction.Assembly };
         var above = new ComparisonPattern(HandBuiltModel.Node(), outer, ComparisonKind.GreaterThan, Number(5));
 
-        Assert.Equal("(o is var __e1 && (__e1?.Value?.Value > 5))", Emit(Is(Reference("o", outer), above)));
+        Assert.Equal("(o is var __e1 && (__e1.Value.Value > 5))", Emit(Is(Reference("o", outer), above)));
     }
 
     [Theory]
-    [InlineData(false, false, "(d is var __e1 && ((int?)__e1?.Value == 5))")]
-    [InlineData(true, false, "(d is var __e1 && ((int?)__e1?.Value < 5))")]
-    [InlineData(true, true, "(d is var __e1 && (__e1?.Value < Probe.Day.North))")]
+    [InlineData(false, false, "(d is var __e1 && ((int?)__e1.Value == 5))")]
+    [InlineData(true, false, "(d is var __e1 && ((int?)__e1.Value < 5))")]
+    [InlineData(true, true, "(d is var __e1 && (__e1.Value < Probe.Day.North))")]
     public void AnEnumOverAClrEnum_IsComparedWithANumberAsItsNumber(bool orders, bool named, string expected)
     {
         var day = new EnumType("Day", "Probe", null, null, null) { UnderlyingType = built.Type("Int32"), Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient) };
@@ -451,6 +451,17 @@ public sealed class EnumVariantPatternEmissionTests
             : Number(5);
 
         Assert.Equal(expected, Emit(Is(Reference("d", days), new ComparisonPattern(HandBuiltModel.Node(), days, orders ? ComparisonKind.LessThan : ComparisonKind.Equal, bound))));
+    }
+
+    [Fact]
+    public void AFlagsMemberSelectsItsUnionEntryBeforeTestingBits()
+    {
+        direction.IsFlags = true;
+        var union = built.Interner.GetOrCreateUnionType([direction, built.Type("String")]);
+        var pattern = Variant("South", union);
+
+        Assert.Same(direction, BodyEmitter.PatternConstituent(pattern));
+        Assert.Contains(" & ", Emit(Is(Reference("mixed", union), pattern)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -471,7 +482,7 @@ public sealed class EnumVariantPatternEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AVariantUnderACombinator_IsRefusedNamingTheVariant(bool disjunction)
+    public void AVariantUnderACombinatorUsesBooleanComparisons(bool disjunction)
     {
         Pattern pattern = disjunction
             ? new DisjunctionPattern(HandBuiltModel.Node(), direction, [Variant("North"), Variant("South")])
@@ -482,13 +493,9 @@ public sealed class EnumVariantPatternEmissionTests
         BodyEmitter.ResetTemporaries();
         BodyEmitter.EmitExpression(Is(Reference("d", direction), pattern), writer, diagnostics);
 
-        var refusals = diagnostics.ToImmutableArray();
-        Assert.Equal(disjunction ? 2 : 1, refusals.Length);
-        Assert.All(refusals, refusal => Assert.Equal(BackendDiagnostics.UnsupportedEnumPattern.Number, refusal.Number));
-        Assert.Equal(
-            disjunction ? ["Direction.North", "Direction.South"] : ["Direction.North"],
-            refusals.Select(refusal => Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling));
-        Assert.DoesNotContain("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(disjunction ? "||" : "!", writer.ToString(), StringComparison.Ordinal);
     }
 
     private ConstructedType NestedInABoxOf(string argument)

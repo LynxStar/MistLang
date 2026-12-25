@@ -339,11 +339,11 @@ Arguments to CLR members are checked like arguments to Mist methods. A wrong sup
 
 ## Flags Enums
 
-Some .NET enums hold several yes-or-no answers in one value: a file can be read-only and hidden at the same time. .NET marks such an enum `[Flags]` and stores each answer as one bit of a number, a *flag*. `FileAttributes`, `FileAccess`, `NumberStyles` and `AttributeTargets` are flags enums. In Mist you list the flags you want in an array literal, and read or change one flag with brackets.
+Some .NET enums hold several yes-or-no answers in one value: a file can be read-only and hidden at the same time. .NET marks such an enum `[Flags]` and stores each answer as one bit of a number, a *flag*. `FileAttributes`, `FileAccess`, `NumberStyles` and `AttributeTargets` are flags enums. Mist treats them as packed enums: combine values with `|`, test named flags with `is`, and update values with bitwise compound assignments.
 
 ### Building a Value
 
-Where a flags enum is expected, an array literal builds one value with every listed flag on:
+The `|` operator builds a value with every flag from either operand on:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -360,16 +360,13 @@ Where a flags enum is expected, an array literal builds one value with every lis
 
 This prints `ReadOnly, Hidden`, then `ReadOnly, Hidden, System`, `True`, `access ReadWrite` and `Read, 2 elements`.
 
-- An element is any value of the enum: a member, a variable, a call or another literal. Order and repetition make no difference to the result.
-- `[]` is the value with nothing on.
-- The enum has to be expected, as it is by a declared type, a parameter, a return type, a cast or the other side of `==`. With `var` nothing is expected, so `array` above is an ordinary `FileAccess[]`.
-- An array held in a variable does not turn into a flags value. Assigning one is refused with `MIST0157`.
+Use members, variables or calls as operands. Their order and repetition do not change the resulting flags, and each operand runs once. `default` has nothing on. An array literal always remains an array: `array` above is a `FileAccess[]`. The old bracket syntax is refused with `MIST0731`, which shows the replacement.
 
 Two values with the same flags on are equal, however they were built. The text of a value is .NET's: the name of the member that has exactly those flags, such as `ReadWrite`, or the names of several members joined by commas.
 
 ### Reading a Flag
 
-`value[flag]` is a `bool`. It is true when every flag you name is on:
+`value is E.Member` is true when every flag in the member is on. Other flags may be on too:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -384,15 +381,15 @@ Two values with the same flags on are equal, however they were built. The text o
 {{#endtab }}
 {{#endtabs }}
 
-This prints `Read: True`, `ReadWrite: False`, `on: True`, `is: False`, `read only` and `can write`.
+This prints `Read: True`, `ReadWrite: False`, `on: True`, `is: True`, `read only` and `read only`.
 
-`is` and the arms of a `switch` compare the whole value, as they do for any enum. `both is FileAccess.Read` is false because `Write` is on as well; `both[FileAccess.Read]` asks about `Read` alone.
+An arm of a `switch` uses the same containment rule, and the first matching arm runs. Write `is == FileAccess.Read` to ask for exactly `Read`, or use `==` between values. Patterns combine with `and`, `or` and `not`. A member with no flags, such as `FileAttributes.None`, matches only nothing on. For a mask held in a variable, use `(value & wanted) == wanted`.
 
-An index written as `[]`, or as a member with nothing on such as `FileAttributes.None`, is refused with `MIST0701`, because the answer would always be true. Compare with `value == []` to ask whether nothing is on.
+A .NET flags switch needs a fallback arm because unnamed bits can occur. A named set after an arm that already contains all its matches is unreachable and is reported.
 
 ### Changing a Flag
 
-Assign a `bool` to `value[flag]` to turn a flag on or off and leave the others as they were:
+Use `|=` to turn flags on, `&= ~` to turn them off, and `^=` to toggle them:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -409,7 +406,7 @@ Assign a `bool` to `value[flag]` to turn a flag on or off and leave the others a
 
 This prints `now: ReadOnly, System`, `before: ReadOnly, Hidden`, `skipped: Hidden, System` and `skipped: System`.
 
-The assignment stores a new value in the variable, so `before` keeps the flags it was given. It works wherever the variable itself could be assigned, including a .NET property with a setter, as `AttributesToSkip` shows. A flag is not a variable of its own: passing one by `ref`, or assigning it with `+=`, is refused with `MIST0703`.
+The assignment stores a new value in the variable, so `before` keeps the flags it was given. It works wherever the variable itself could be assigned, including a .NET property with a setter, as `AttributesToSkip` shows. Pass the whole enum value by `ref` when a method must change it. An individual flag has no reference of its own.
 
 ### Looping Over the Flags That Are On
 
@@ -453,7 +450,7 @@ This prints `3: ReadOnly, Hidden`, `1073741826` and `visited Hidden`.
 
 ### Attribute Arguments
 
-An array literal also builds a flags value in an attribute argument:
+Members joined with `|` are also accepted in attribute arguments:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -468,7 +465,7 @@ An array literal also builds a flags value in an attribute argument:
 {{#endtab }}
 {{#endtabs }}
 
-An attribute argument is a constant, so each element is a member of the enum or another literal. Anything else is refused with `MIST0704`. Where the attribute takes an array, the literal stays an array.
+Attribute arguments must be constant expressions. The same syntax accepts a Mist packed enum that C# can represent. Where an attribute takes an array, an array literal still creates an array.
 
 ## Cross-Assembly Inheritance
 
@@ -939,7 +936,7 @@ The Assembly Type Provider gives you access to the full .NET ecosystem from Mist
 - **Inherited members** are callable on derived types
 - **CLR slots** are filled by declaring the matching member, and the emitter writes `override`
 - **CLR calls** take optional parameters, `params` lists and `System.Object` targets the way C# does, and are checked in your Mist source
-- **Flags enums** are built from array literals, read and changed with brackets, and looped over with `foreach`
+- **Flags enums** use `|`, member patterns and compound bitwise updates, and can be looped over with `foreach`
 - **Per-overload hiding** — only overloads using genuinely unsupported types are hidden
 - **Ref structs** are projected as stack-only structs and remain usable
 - **Unsupported features** are hidden per-overload, not errored — use what works without friction

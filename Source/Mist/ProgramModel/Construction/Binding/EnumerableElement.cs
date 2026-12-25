@@ -33,12 +33,12 @@ internal static class EnumerableElement
     /// </summary>
     public static IMistType? OfLoop(IMistType collection)
     {
-        return FlagsOf(collection) ?? Of(collection);
+        return FlagsOf(collection) is not null ? Ancestry.Unwrap(collection) : Of(collection);
     }
 
     public static EnumType? FlagsOf(IMistType collection)
     {
-        return Ancestry.Unwrap(collection) is EnumType { IsFlags: true } flags ? flags : null;
+        return EnumClosings.Declared(Ancestry.Unwrap(collection)) is { IsFlags: true } flags ? flags : null;
     }
 
     public static IMistType? FromClr(IMistType collection, BuilderContext context)

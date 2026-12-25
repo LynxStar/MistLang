@@ -14,7 +14,15 @@ Type resolution and alias expansion continue through the ordinary v2 resolver. C
 
 ## Structural Proof
 
-For a receiver, establish its category first. Reject reference types, ref structs, refinements, newtypes, enums, and other existing excluded categories before examining fields. Intrinsic primitives retain their existing acceptance. A tuple qualifies only when every component does.
+For a receiver, establish its category first. Reject reference types, ref structs, and other existing excluded categories before examining fields. Intrinsic primitives retain their existing acceptance. A tuple qualifies only when every component does.
+
+Three categories are judged by their default rather than by fields:
+
+- An enum is stored in place as a small number, and all bits 0 is its `default` member ([packed-types design](../packed-types/design.md)). `Stampability` therefore asks only whether a member is marked. A .NET enum marks none.
+- A refinement asks its base first. `RefinedZero.Decide` then puts the base's default through the predicate and answers yes, no or not known. It knows the zero of an intrinsic, the marked member of an enum, and the fields of a struct that start from their own defaults. The last two answers are refusals with different reasons.
+- A newtype asks its source, after substituting the receiver's arguments into it.
+
+A refinement's predicate is bound after the declarations are built, and the domain of a dependent parameter is judged before that. An unbound predicate refuses nothing, and `TypeParameterDomainResolver` judges such a domain again once predicates and enum values are bound.
 
 For a struct receiver:
 
@@ -53,7 +61,7 @@ Constraint declaration validation rejects `class, stampable`. Combining `struct,
 
 The declaration modifier has no emitted C# counterpart. A stampable generic bound maps to the CLR representation guarantee required for generic stack allocation, normally `where T : unmanaged`. When another source constraint contributes `struct`, emit a valid combined representation rather than duplicate mutually exclusive C# primary constraints.
 
-C# `unmanaged` is a backend representation tool rather than the language definition. Mist continues to reject its existing excluded categories even when C# would consider them unmanaged. Arrays and stack allocation retain their existing lowering and size evaluation.
+C# `unmanaged` is a backend representation tool rather than the language definition. Mist continues to reject its excluded categories even when C# would consider them unmanaged: an enum with no `default` member is one byte in C# and is still refused. Arrays and stack allocation retain their existing lowering and size evaluation.
 
 ## Verification
 

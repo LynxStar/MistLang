@@ -119,8 +119,10 @@ None of the three tokens occurs in a valid program today:
 
 An exchange of an owned value both writes and moves each location it takes from, so the ownership
 truth table must allow both: the location is Live, and it is writable. Operands are Storage_Locations
-in ref-parameters' sense, so `a[i] :=: a[j]` works on an `int[]`, while a property, being a call, is
-not an operand.
+in ref-parameters' sense, so `a[i] :=: a[j]` works on an `int[]`. For `=:`, Requirement 8.5 also
+admits an auto-property whose accessors name the same backing slot. The declaration supplies
+the slot and the access checks, so the emitter exchanges the stored value and its state as it
+would for a field.
 
 The emitter lowers each operator with temporaries. The order is fixed so that a value is never read
 after it has ended, and so that `cur := cur.Next` reads `Next` before the old `cur` ends:
@@ -1415,8 +1417,8 @@ reading the rows now hold:
 
 - **the check's drops lookup names every drop the emitted program runs when a value ends.** It
   walks the slots the emitter releases: fields, the backing storage of auto-properties, and for a
-  struct the slots its base structs declare. Under a base that declares `Drop()`, a subclass with
-  droppable slots of its own drops them and then runs the base's, so the lookup names both. A
+  struct the slots its base structs declare. For a derived class with droppable slots of its own
+  and a base that declares `Drop()`, the lookup includes those slots and the base's `Drop()`. A
   slot typed by a type parameter the emitter releases (`linear`, `affine` or `relevant`) names
   the drops of every type that can be supplied for it (item 20). The answer does not depend on
   the order of a type's fields: a definition is cut only where it re-enters its own expansion;
@@ -1451,10 +1453,11 @@ reading the rows now hold:
   the finished check infers a Lease for a `var` name, and cannot leave out one that does: a
   written Lease is a Lease in the finished check too. Every ask from outside the making gets the
   finished check, whoever asks first;
-- **a declared `Drop()` does not end the drops lookup.** The emitted `Drop()` also releases the
-  droppable slots its body did not hand on and then runs its base's (drop-semantics 10.7), so
-  the lookup names the declared `Drop()`, every slot of the type, and the base's. A value a
-  `Drop()` hands back is dropped in turn, and the lookup names that too;
+- **a declared `Drop()` does not end the drops lookup.** The cleanup still reaches the slots
+  the type owes. A class chains to its base's `Drop()`. A struct's effective `Drop()` covers the
+  complete struct after its declared or inherited body runs (drop-semantics Requirement 10).
+  A value a `Drop()` hands back is dropped in turn where its cleanup is owed, and the lookup
+  names that too;
 - **a base's slots are closed by the arguments the deriving type gives its base**, through a
   generic deriving type as well, so `Full : Crate<Reader>` names `Reader`'s `Drop()`;
 - **a value typed as a class names the drops of every subclass**, since the `Drop()` that runs

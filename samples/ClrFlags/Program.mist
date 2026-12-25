@@ -1,7 +1,4 @@
-// ClrFlags -- a .NET enum marked [Flags] holds several answers in one number (flags-enums Requirements 2 to 11).
-// An array literal builds a value, brackets read or change one flag, and foreach visits the flags that are on.
-// V2-ONLY: written after classic was retired; its lines were captured from v2 and read against the
-// program by hand. It opens no file, and every number it prints is formatted alike in every culture.
+// Flag updates select the containing value; no individual bit is a reference.
 
 using Standard;
 using System;
@@ -11,10 +8,10 @@ using System.Numerics;
 
 namespace ClrFlags;
 
-[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method], Inherited = false)]
+[AttributeUsage((AttributeTargets.Class | AttributeTargets.Method), Inherited = false)]
 public class MarkAttribute : Attribute
 {
-    public FileAccess Access = [];
+    public FileAccess Access = default;
     public int Steps;
 
     public MarkAttribute(FileAccess[] steps)
@@ -23,14 +20,14 @@ public class MarkAttribute : Attribute
     }
 }
 
-[Mark([FileAccess.Read, FileAccess.Write, FileAccess.Read], Access = [FileAccess.Write, [FileAccess.Read]])]
+[Mark([FileAccess.Read, FileAccess.Write, FileAccess.Read], Access = FileAccess.Write | FileAccess.Read)]
 public class Marked
 {
 }
 
 public class Vault
 {
-    private FileAccess rights = [FileAccess.Read];
+    private FileAccess rights = (FileAccess.Read);
 
     public FileAccess Rights
     {
@@ -46,7 +43,7 @@ public class Vault
         }
     }
 
-    public FileAccess Plain { get; set; } = [];
+    public FileAccess Plain { get; set; } = default;
 }
 
 public class Program
@@ -100,19 +97,19 @@ public class Program
 
     private static FileAccess Both()
     {
-        return [FileAccess.Read, FileAccess.Write];
+        return (FileAccess.Read | FileAccess.Write);
     }
 
     private static void BuildDemo()
     {
         Console.WriteLine("--- building ---");
 
-        FileAttributes both = [FileAttributes.ReadOnly, FileAttributes.Hidden];
-        FileAttributes more = [both, FileAttributes.System];
-        FileAttributes nested = [[FileAttributes.System, FileAttributes.Hidden], FileAttributes.Hidden];
-        FileAttributes none = [];
-        FileAccess unnamedNone = [];
-        FileAccess combined = [FileAccess.ReadWrite];
+        FileAttributes both = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes more = (both | FileAttributes.System);
+        FileAttributes nested = FileAttributes.System | FileAttributes.Hidden;
+        FileAttributes none = default;
+        FileAccess unnamedNone = default;
+        FileAccess combined = (FileAccess.ReadWrite);
 
         Console.WriteLine($"two members: {both}");
         Console.WriteLine($"a variable and a member: {more}");
@@ -121,7 +118,7 @@ public class Program
         Console.WriteLine($"a combined member: {combined}");
 
         Console.WriteLine("elements run once, left to right:");
-        FileAccess spoken = [Say("write", FileAccess.Write), Say("read", FileAccess.Read)];
+        FileAccess spoken = Say("write", FileAccess.Write) | Say("read", FileAccess.Read);
         Console.WriteLine($"spoken: {spoken}");
     }
 
@@ -129,17 +126,17 @@ public class Program
     {
         Console.WriteLine("--- where a value is expected ---");
 
-        var typed = (FileAccess)[FileAccess.Read, FileAccess.Write];
-        FileAccess? present = [FileAccess.Write];
+        var typed = FileAccess.Read | FileAccess.Write;
+        FileAccess? present = (FileAccess.Write);
         FileAccess? missing = void;
-        FileAccess fallback = missing ?? [FileAccess.Read, FileAccess.Write];
-        FileAccess kept = present ?? [FileAccess.Read];
-        FileAccess[] rows = [[FileAccess.Read, FileAccess.Write], []];
-        string | FileAccess either = [FileAccess.Read, FileAccess.Write];
-        func<FileAccess> make = () => [FileAccess.Write, FileAccess.Read];
+        FileAccess fallback = missing ?? (FileAccess.Read | FileAccess.Write);
+        FileAccess kept = present ?? (FileAccess.Read);
+        FileAccess[] rows = [FileAccess.Read | FileAccess.Write, default];
+        string | FileAccess either = (FileAccess.Read | FileAccess.Write);
+        func<FileAccess> make = () => (FileAccess.Write | FileAccess.Read);
 
         Console.WriteLine($"cast: {typed}");
-        Console.WriteLine($"argument: {Text([FileAccess.Write, FileAccess.Read])}");
+        Console.WriteLine($"argument: {Text((FileAccess.Write | FileAccess.Read))}");
         Console.WriteLine($"return: {Both()}");
         Console.WriteLine($"right of ??: {fallback}, {kept}");
         Console.WriteLine($"array elements: {rows.Length}, {rows[0]}, {rows[1]}");
@@ -156,9 +153,9 @@ public class Program
     {
         return level switch
         {
-            0 => [],
-            1 => [FileAccess.Read],
-            _ => [FileAccess.Read, FileAccess.Write]
+            0 => default,
+            1 => (FileAccess.Read),
+            _ => (FileAccess.Read | FileAccess.Write)
         };
     }
 
@@ -184,10 +181,10 @@ public class Program
         var list = [FileAccess.Read, FileAccess.Write];
         FileAccess[] same = [FileAccess.Read, FileAccess.Write];
         unknown boxed = [FileAccess.Read, FileAccess.Write];
-        FileAccess joined = [];
+        FileAccess joined = default;
         foreach(var one in list)
         {
-            joined[one] = true;
+            joined |= one;
         }
 
         Console.WriteLine($"var: {list.Length} elements, first {list[0]}");
@@ -195,61 +192,63 @@ public class Program
         Console.WriteLine($"unknown: {boxed is FileAccess[]}, {boxed is FileAccess}");
         Console.WriteLine($"params: {Many(FileAccess.ReadWrite)} element");
         Console.WriteLine($"joined with a loop: {joined}");
-        Console.WriteLine($"overloads: [] gives {Show([])}, [Read] gives {Show([FileAccess.Read])}");
+        Console.WriteLine($"overloads: [] gives {Show([])}, Read gives {Show(FileAccess.Read)}");
     }
 
     private static void ReadDemo()
     {
         Console.WriteLine("--- reading a flag ---");
 
-        FileAccess access = [FileAccess.Read];
-        FileAccess nothing = [];
+        FileAccess access = (FileAccess.Read);
+        FileAccess nothing = default;
         var vault = new Vault();
-        vault.Plain = [FileAccess.Write];
+        vault.Plain = (FileAccess.Write);
 
-        Console.WriteLine($"Read: {access[FileAccess.Read]}, Write: {access[FileAccess.Write]}");
-        Console.WriteLine($"ReadWrite needs both: {access[FileAccess.ReadWrite]}, {Both()[FileAccess.ReadWrite]}");
-        Console.WriteLine($"a literal index: {access[[FileAccess.Read, FileAccess.Write]]}");
-        Console.WriteLine($"a property: {vault.Plain[FileAccess.Write]}");
-        Console.WriteLine($"an index with nothing on: {access[nothing]}");
+        Console.WriteLine($"Read: {access is FileAccess.Read}, Write: {access is FileAccess.Write}");
+        Console.WriteLine($"ReadWrite needs both: {access is FileAccess.ReadWrite}, {Both() is FileAccess.ReadWrite}");
+        Console.WriteLine($"a literal index: {access is FileAccess.ReadWrite}");
+        Console.WriteLine($"a property: {vault.Plain is FileAccess.Write}");
+        Console.WriteLine($"an index with nothing on: {(access & nothing) == nothing}");
 
         Console.WriteLine("the value runs before the index:");
-        bool on = Say("value", FileAccess.ReadWrite)[Say("index", FileAccess.Write)];
+        FileAccess value = Say("value", FileAccess.ReadWrite);
+        FileAccess wanted = Say("index", FileAccess.Write);
+        bool on = (value & wanted) == wanted;
         Console.WriteLine($"on: {on}");
     }
 
     private static void TurnOff(ref FileAttributes target, FileAttributes flags)
     {
-        target[flags] = false;
+        target &= ~flags;
     }
 
     private static void ChangeDemo()
     {
         Console.WriteLine("--- changing a flag ---");
 
-        FileAttributes now = [FileAttributes.ReadOnly, FileAttributes.Hidden];
+        FileAttributes now = (FileAttributes.ReadOnly | FileAttributes.Hidden);
         FileAttributes before = now;
-        now[FileAttributes.Hidden] = false;
-        now[FileAttributes.System] = true;
+        now &= ~ FileAttributes.Hidden;
+        now |= FileAttributes.System;
         Console.WriteLine($"now: {now}");
         Console.WriteLine($"before: {before}");
 
-        now[[FileAttributes.Hidden, FileAttributes.Archive]] = true;
+        now |= (FileAttributes.Hidden | FileAttributes.Archive);
         Console.WriteLine($"two at once: {now}");
 
-        TurnOff(ref now, [FileAttributes.ReadOnly, FileAttributes.System]);
+        TurnOff(ref now, (FileAttributes.ReadOnly | FileAttributes.System));
         Console.WriteLine($"through ref: {now}");
 
-        FileAttributes[] rows = [[], [FileAttributes.Hidden]];
-        rows[0][FileAttributes.Archive] = true;
-        rows[1][FileAttributes.Hidden] = false;
+        FileAttributes[] rows = [default, FileAttributes.Hidden];
+        rows[0] |= FileAttributes.Archive;
+        rows[1] &= ~ FileAttributes.Hidden;
         Console.WriteLine($"array elements: {rows[0]}, {rows[1]}");
 
         var listed = new List<FileAttributes>();
-        listed.Add([FileAttributes.Hidden]);
+        listed.Add((FileAttributes.Hidden));
         if (listed.Count > 0)
         {
-            listed[0][FileAttributes.System] = true;
+            listed[0] |= FileAttributes.System;
         }
 
         if (listed.Count > 0)
@@ -257,32 +256,35 @@ public class Program
             Console.WriteLine($"a list element: {listed[0]}");
         }
 
-        bool given = now[FileAttributes.Directory] = true;
+        now |= FileAttributes.Directory;
+        bool given = true;
         Console.WriteLine($"the assignment is {given}, now {now}");
 
         var options = new EnumerationOptions();
         Console.WriteLine($"a .NET property starts as: {options.AttributesToSkip}");
-        options.AttributesToSkip[FileAttributes.Hidden] = false;
-        options.AttributesToSkip[FileAttributes.Temporary] = true;
+        options.AttributesToSkip &= ~ FileAttributes.Hidden;
+        options.AttributesToSkip |= FileAttributes.Temporary;
         Console.WriteLine($"and becomes: {options.AttributesToSkip}");
     }
 
     private static bool AddWrite(ref FileAccess access)
     {
-        access[FileAccess.Write] = true;
+        access |= FileAccess.Write;
         return false;
     }
 
     private static async bool OpenLater(Vault vault)
     {
         await Task.Yield();
-        vault.Plain = [FileAccess.Write];
+        vault.Plain = (FileAccess.Write);
         return true;
     }
 
     private static async void ChangeAfterWaiting(Vault vault)
     {
-        vault.Plain[FileAccess.Read] = await OpenLater(vault);
+        bool on = await OpenLater(vault);
+        if(on) { vault.Plain |= FileAccess.Read; }
+        else { vault.Plain &= ~FileAccess.Read; }
     }
 
     private static void ChangeOrderDemo()
@@ -290,11 +292,15 @@ public class Program
         Console.WriteLine("--- the order of a change ---");
 
         var vault = new Vault();
-        SayVault("receiver", vault).Rights[Say("index", FileAccess.Write)] = SayBool("value", true);
-        vault.Rights[FileAccess.Read] = false;
+        Vault selected = SayVault("receiver", vault);
+        FileAccess wanted = Say("index", FileAccess.Write);
+        bool on = SayBool("value", true);
+        if(on) { selected.Rights |= wanted; }
+        vault.Rights &= ~ FileAccess.Read;
 
-        FileAccess access = [FileAccess.Read];
-        access[FileAccess.Read] = AddWrite(ref access);
+        FileAccess access = (FileAccess.Read);
+        bool onNow = AddWrite(ref access);
+        if(!onNow) { access &= ~FileAccess.Read; }
         Console.WriteLine($"what the value changed is kept: {access}");
 
         ChangeAfterWaiting(vault);
@@ -305,24 +311,24 @@ public class Program
     {
         Console.WriteLine("--- looping ---");
 
-        FileAccess access = [FileAccess.ReadWrite];
+        FileAccess access = (FileAccess.ReadWrite);
         foreach(FileAccess one in access)
         {
             Console.WriteLine($"on: {one}");
         }
 
-        FileAttributes found = [FileAttributes.Archive, FileAttributes.ReadOnly, FileAttributes.System];
+        FileAttributes found = (FileAttributes.Archive | FileAttributes.ReadOnly | FileAttributes.System);
         foreach(var one in found)
         {
-            found[FileAttributes.Hidden] = true;
-            found[FileAttributes.Archive] = false;
+            found |= FileAttributes.Hidden;
+            found &= ~ FileAttributes.Archive;
             Console.WriteLine($"lowest first: {one}");
         }
 
         Console.WriteLine($"changed by the body: {found}");
 
         int visits = 0;
-        FileAccess nothing = [];
+        FileAccess nothing = default;
         foreach(var one in nothing)
         {
             visits = visits + 1;
@@ -335,13 +341,13 @@ public class Program
     {
         Console.WriteLine("--- equality and text ---");
 
-        FileAttributes first = [FileAttributes.ReadOnly, FileAttributes.Hidden];
-        FileAttributes second = [FileAttributes.Hidden, FileAttributes.ReadOnly];
-        FileAccess access = [FileAccess.Write, FileAccess.Read];
+        FileAttributes first = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes second = (FileAttributes.Hidden | FileAttributes.ReadOnly);
+        FileAccess access = (FileAccess.Write | FileAccess.Read);
 
         Console.WriteLine($"same flags: {first == second}, {first != second}");
         Console.WriteLine($"same hash: {first.GetHashCode() == second.GetHashCode()}");
-        Console.WriteLine($"with a literal: {first == [FileAttributes.Hidden, FileAttributes.ReadOnly]}, {[] == first}");
+        Console.WriteLine($"with a literal: {first == (FileAttributes.Hidden | FileAttributes.ReadOnly)}, {default(FileAttributes) == first}");
         Console.WriteLine($"text: {first}; {access}");
     }
 
@@ -350,7 +356,7 @@ public class Program
         return access switch
         {
             FileAccess.Read => "read only",
-            _ when access[FileAccess.Write] => "can write",
+            _ when access is FileAccess.Write => "can write",
             _ => "something else"
         };
     }
@@ -359,11 +365,11 @@ public class Program
     {
         Console.WriteLine("--- patterns ---");
 
-        FileAccess access = [FileAccess.Read, FileAccess.Write];
+        FileAccess access = (FileAccess.Read | FileAccess.Write);
 
-        Console.WriteLine($"is Read: {access is FileAccess.Read}, Read is on: {access[FileAccess.Read]}");
+        Console.WriteLine($"is Read: {access is FileAccess.Read}, Read is on: {access is FileAccess.Read}");
         Console.WriteLine($"is ReadWrite: {access is FileAccess.ReadWrite}");
-        Console.WriteLine($"switch: {Describe([FileAccess.Read])}, {Describe(access)}, {Describe([])}");
+        Console.WriteLine($"switch: {Describe((FileAccess.Read))}, {Describe(access)}, {Describe(default)}");
     }
 
     private static int Double(int number)
@@ -375,10 +381,10 @@ public class Program
     {
         Console.WriteLine("--- numbers ---");
 
-        FileAttributes found = [FileAttributes.ReadOnly, FileAttributes.Hidden, FileAttributes.Archive];
+        FileAttributes found = (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.Archive);
         int stored = found;
         FileAttributes? loaded = (FileAttributes)stored;
-        FileAttributes known = loaded ?? [];
+        FileAttributes known = loaded ?? default;
         DayOfWeek day = DayOfWeek.Friday;
         int dayNumber = day;
 
@@ -393,18 +399,18 @@ public class Program
     {
         Console.WriteLine("--- a flag no member names ---");
 
-        FileAttributes strange = (FileAttributes)1073741824 ?? [];
+        FileAttributes strange = (FileAttributes)1073741824 ?? default;
         Console.WriteLine($"alone: {strange}");
 
-        FileAttributes mixed = [strange, FileAttributes.Hidden, FileAttributes.ReadOnly];
+        FileAttributes mixed = (strange | FileAttributes.Hidden | FileAttributes.ReadOnly);
         Console.WriteLine($"with two others: {mixed}");
         foreach(var one in mixed)
         {
             Console.WriteLine($"visited: {one}");
         }
 
-        mixed[FileAttributes.Hidden] = false;
-        mixed[FileAttributes.ReadOnly] = false;
+        mixed &= ~ FileAttributes.Hidden;
+        mixed &= ~ FileAttributes.ReadOnly;
         Console.WriteLine($"others off again: {mixed}, kept: {mixed == strange}");
 
         var options = new EnumerationOptions();
@@ -435,11 +441,11 @@ public class Program
     {
         Console.WriteLine("--- a .NET call ---");
 
-        NumberStyles styles = [NumberStyles.AllowLeadingWhite, NumberStyles.AllowThousands];
+        NumberStyles styles = (NumberStyles.AllowLeadingWhite | NumberStyles.AllowThousands);
         BigInteger grouped = BigInteger.Parse("  1,234,567", styles, CultureInfo.InvariantCulture);
         BigInteger hex = BigInteger.Parse(
             " 0ff",
-            [NumberStyles.AllowHexSpecifier, NumberStyles.AllowLeadingWhite],
+            (NumberStyles.AllowHexSpecifier | NumberStyles.AllowLeadingWhite),
             CultureInfo.InvariantCulture);
 
         Console.WriteLine($"grouped: {grouped.ToString(CultureInfo.InvariantCulture)}");

@@ -22,7 +22,7 @@ public sealed class CSharpCompilationDriver
 
     private static ImmutableArray<RoslynApi.MetadataReference> BuildCoreReferences()
     {
-        var runtimeDir = GetRuntimeDirectory();
+        var runtimeDir = InstalledRuntime.Directory();
         var refPackDir = TryResolveRefPackDir();
 
         var refs = new List<RoslynApi.MetadataReference>();
@@ -85,7 +85,7 @@ public sealed class CSharpCompilationDriver
     /// </summary>
     private static string? TryResolveRefPackDir()
     {
-        var dotnetRoot = GetDotnetRoot();
+        var dotnetRoot = InstalledRuntime.Root();
         if(dotnetRoot is null)
         {
             return null;
@@ -121,78 +121,6 @@ public sealed class CSharpCompilationDriver
             .ToArray();
 
         return tfmDirs.FirstOrDefault();
-    }
-
-    private static string GetRuntimeDirectory()
-    {
-        var assemblyLocation = typeof(object).Assembly.Location;
-        if(!string.IsNullOrEmpty(assemblyLocation))
-        {
-            var dir = Path.GetDirectoryName(assemblyLocation);
-            if(!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-            {
-                return dir;
-            }
-        }
-
-        // Assembly.Location is empty under single-file publish.
-        var dotnetRoot = GetDotnetRoot();
-        if(dotnetRoot is not null)
-        {
-            var sharedDir = Path.Combine(dotnetRoot, "shared", "Microsoft.NETCore.App");
-            if(Directory.Exists(sharedDir))
-            {
-                var versionDirs = Directory.GetDirectories(sharedDir)
-                    .OrderByDescending(d => Path.GetFileName(d), StringComparer.Ordinal)
-                    .ToArray();
-
-                var runtimeVersion = Environment.Version.ToString();
-                var exactMatch = versionDirs.FirstOrDefault(d =>
-                    Path.GetFileName(d).StartsWith($"{Environment.Version.Major}.{Environment.Version.Minor}.", StringComparison.Ordinal));
-
-                var selectedDir = exactMatch ?? versionDirs.FirstOrDefault();
-                if(selectedDir is not null && Directory.Exists(selectedDir))
-                {
-                    return selectedDir;
-                }
-            }
-        }
-
-        // Last because it may be unavailable in trimmed apps.
-        return System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
-    }
-
-    private static string? GetDotnetRoot()
-    {
-        var envRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
-        if(!string.IsNullOrEmpty(envRoot) && Directory.Exists(envRoot))
-        {
-            return envRoot;
-        }
-
-        var candidates = OperatingSystem.IsWindows()
-            ? new[]
-            {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet"),
-            }
-            : new[]
-            {
-                "/usr/local/share/dotnet",
-                "/usr/share/dotnet",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet"),
-            };
-
-        foreach(var candidate in candidates)
-        {
-            if(Directory.Exists(candidate) &&
-                Directory.Exists(Path.Combine(candidate, "shared", "Microsoft.NETCore.App")))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
     }
 
     public static BackendResult Compile(

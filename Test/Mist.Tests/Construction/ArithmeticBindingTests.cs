@@ -384,7 +384,7 @@ public sealed class ArithmeticBindingTests
         {
             var expression = BindingFragments.Expression(left);
             var assignment = ((AssignmentFormExpressionNode)expression).Assignment;
-            var additive = ((RelationalComparisonRelationalNode)assignment.Target.Left.Left.Left.Left).Left;
+            var additive = ((RelationalComparisonRelationalNode)assignment.Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
             if(op == "-")
             {
                 additive.Group0 = [new AdditiveNodeGroup0

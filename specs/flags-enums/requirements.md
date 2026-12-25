@@ -1,5 +1,10 @@
 # Requirements Document
 
+> **Replaced by [packed-types](../packed-types/requirements.md), Requirements 9 to 12.**
+> The bracket syntax described below is historical and is refused. Build values with `|`,
+> test members with `is`, change flags with `|=`, `&=` and `^=`, and write `default` for zero.
+
+
 ## Introduction
 
 Some values answer several yes-or-no questions at once: a file is read-only, and hidden, and not a

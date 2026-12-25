@@ -8,7 +8,7 @@ Mist already supports unconstrained generics (type parameter declarations, const
 
 - **Interface/trait constraints** (`where T : IComparable<T>`) — the type argument must implement the specified interface or satisfy the specified trait.
 - **Base class constraints** (`where T : Animal`) — the type argument must be or derive from the specified class.
-- **`class` constraint** (`where T : class`) — the type argument must be a reference type (class or interface).
+- **`class` constraint** (`where T : class`) — the type argument must be a reference type (class or interface) or a Mist enum. An enum is stored in place and satisfies `struct` as well; a type parameter that .NET declares `class` refuses it.
 - **`struct` constraint** (`where T : struct`) — the type argument must be a value type (struct).
 - **`stampable` constraint** (`where T : stampable`) — the type argument must have recursively stampable instance storage, as defined by [stampability](../stampability/requirements.md). This stronger property supports allocation through an open parameter and is not implied by `struct` or `default`.
 - **Constructor constraints** (`where T : new()`, `where T : new(int)`, `where T : new(int, int, string)`) — the type argument must have a public constructor matching the specified parameter signature. Unlike C#, Mist supports constraining to any constructor signature, not just parameterless. Multiple constructor constraints can be specified on the same type parameter (e.g., `where T : new(), new(int), new(bool)`) and are combined conjunctively — the type argument must have a public constructor matching every specified signature, since the generic body may call any of them (Requirement 6.5).

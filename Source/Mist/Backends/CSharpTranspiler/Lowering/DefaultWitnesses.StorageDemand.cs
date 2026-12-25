@@ -118,6 +118,11 @@ internal static partial class DefaultWitnesses
                 return [parameter];
             }
 
+            if((type as ITupleType ?? Defaultability.NewtypeShape(type)) is { } tuple)
+            {
+                return tuple.ElementTypes.SelectMany(DefaultInputs);
+            }
+
             if(DefaultSynthesis.DeclarationWithDefault(type) is not { Assembly.Kind: not MistAssemblyKind.Ambient } declaration)
             {
                 return [];

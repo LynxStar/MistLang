@@ -297,6 +297,8 @@ internal static class ConditionalLowering
             {
                 BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: assignment.Target.Type);
             }
+
+            LifetimeLowering.EmitStoredFlags(assignment, writer);
         }
 
         return valued ? target : null;

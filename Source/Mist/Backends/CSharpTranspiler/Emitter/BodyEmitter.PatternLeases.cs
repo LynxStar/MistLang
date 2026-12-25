@@ -369,6 +369,7 @@ internal static partial class BodyEmitter
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
         bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false, bool alone = false)
     {
+        (emitGuard, forceGuard) = FallbackGuard(arm, choice, emitGuard, forceGuard, writer);
         using var sharing = storage is SharedStorage shared ? shared.Reads.Enter() : null;
         var observed = storage as ObservedStorage;
         storage = observed?.Located ?? (storage is SharedStorage { Located: var located } ? located : storage);

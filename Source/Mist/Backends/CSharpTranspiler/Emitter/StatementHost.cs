@@ -25,7 +25,7 @@ internal static class StatementHost
 
     private static bool Lends(Expression value)
     {
-        return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any();
+        return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any() || FreshReceivers.Within(value).Any();
     }
 
     private static bool HostsMatches(Expression value, Constructor? constructor)
@@ -44,11 +44,21 @@ internal static class StatementHost
     /// A value that already stands where statements may run -- a constructor body's own initializer or chain
     /// call -- ends what it lends and holds there, with no method to host it.
     /// </summary>
-    public static void EmitInPlace(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, Action emit)
+    public static void EmitInPlace(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, Action emit,
+        IReadOnlyList<ChainOperands.Captured>? receivers = null)
     {
         using var lifetimes = !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null
             : Lends(value) || EndsMatches(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value, handsOn: true)) : LifetimeLowering.EnterSwitchFields([value]);
+        Adopt(receivers ?? []);
         BodyEmitter.EmitOwning(value, writer, diagnostics, emit);
+    }
+
+    public static void Adopt(IEnumerable<ChainOperands.Captured> held)
+    {
+        foreach(var value in held)
+        {
+            LifetimeLowering.AdoptLent(value.Value, value.Name, value.Flag!, value.Construction);
+        }
     }
 
     public static void EmitTelling(Expression value, ChainOperands.Owing owing, Constructor constructor, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -165,7 +175,7 @@ internal static class StatementHost
                     writer.WriteLine($"{leaf.Flag} = false;");
                 }
 
-                ChainOperands.EmitAbandoned(method.Ending, method.Owed, writer, () => EmitBody(method, writer, diagnostics), method.Guarded);
+                ChainOperands.EmitAbandoned([.. method.Ending, .. method.Leaves.Where(leaf => leaf.IsScoped)], method.Owed, writer, () => EmitBody(method, writer, diagnostics), method.Guarded);
             }
         }
     }
@@ -178,14 +188,36 @@ internal static class StatementHost
             LifetimeLowering.Adopt(held.Parameter, held.Flag!, writer);
         }
 
-        foreach(var leaf in method.Leaves)
+        var leaves = method.Leaves.Select(leaf => leaf.IsScoped ? leaf with { Construction = LifetimeLowering.DeclareConstruction(leaf.Value, writer) } : leaf).ToList();
+        Adopt(leaves);
+        using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
+        var constructed = leaves.FindAll(leaf => leaf.Construction is not null);
+        if(constructed.Count == 0)
         {
-            LifetimeLowering.AdoptLent(leaf.Value, leaf.Name, leaf.Flag!);
+            emitValue();
+            return;
         }
 
-        using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
-        BodyEmitter.EmitOwning(method.Value, writer, diagnostics, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
-            construction: method.Construction, constructionValue: method.ConstructionValue));
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            emitValue();
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            foreach(var leaf in constructed)
+            {
+                writer.WriteLine($"{leaf.Flag} = {leaf.Flag} && {leaf.Construction};");
+            }
+        }
+
+        void emitValue()
+        {
+            BodyEmitter.EmitOwning(method.Value, writer, diagnostics, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+                construction: method.Construction, constructionValue: method.ConstructionValue));
+        }
     }
 
     public static bool RefuseSuspendingInitializer(Expression value, DiagnosticBag diagnostics)

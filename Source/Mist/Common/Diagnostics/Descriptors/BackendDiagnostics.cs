@@ -105,7 +105,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0011"),
         Title: "Unsupported enum pattern combinator",
         Template: "The enum variant '{variant}' cannot be combined with 'and', 'or' or 'not' yet, because matching one is an equality comparison rather than a C# pattern.",
-        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a record class whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
+        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a struct whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

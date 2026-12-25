@@ -13,6 +13,7 @@ public record LocationTestInput(string Prefix, string Suffix);
 /// by the generated lexer matches the line/column computed by
 /// <see cref="SourceText.ToLinePositionSpan"/> for the same character offset.
 /// </summary>
+[Trait("Tier", "2")]
 public class StoredLocationPropertyTests
 {
     /// <summary>
@@ -20,11 +21,8 @@ public class StoredLocationPropertyTests
     /// </summary>
     private static readonly char[] SafeChars = "abcdefghijklmnopqrstuvwxyz 0123456789\n".ToCharArray();
 
-    /// <summary>
-    /// An invalid character that the Mist lexer cannot recognize, guaranteed to produce
-    /// an error diagnostic. The tilde (~) is not part of any Mist token definition.
-    /// </summary>
-    private const char InvalidChar = '~';
+    /// <summary>Backslash has no token outside quoted text, so the sentinel always exposes a diagnostic.</summary>
+    private const char InvalidChar = '\\';
 
     public static Arbitrary<LocationTestInput> ArbitraryLocationTestInput()
     {

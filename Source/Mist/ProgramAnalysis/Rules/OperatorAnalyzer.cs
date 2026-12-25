@@ -66,8 +66,9 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     && !context.HasFailure(unary.Operand)
                     && OperatorDecision.Unary(unary.OperatorKind, unary.Operand.Type) is { } refused:
                     context.Refuse(
-                        unary, refused, [],
-                        Operands(refused, Spelling(unary.OperatorKind), unary.Operand.Type, unary.Operand.Type));
+                        unary.OperatorKind == UnaryOperatorKind.BitwiseNot ? unary.Operand : unary, refused, [],
+                        Operands(refused, Spelling(unary.OperatorKind), unary.Operand.Type, unary.Operand.Type,
+                            unary.OperatorKind == UnaryOperatorKind.BitwiseNot ? OperatorDecision.Remedy(BinaryOperatorKind.BitwiseAnd, unary.Operand.Type, unary.Operand.Type, context.Model.TypeInterner) : null));
                     break;
 
                 case MemberAccessExpression { IsConditional: true } access
@@ -154,7 +155,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         }
 
         context.Refuse(
-            binary, descriptor, [binary.Left, binary.Right],
+            InvalidBitwiseOperand(binary.OperatorKind, binary.Left, binary.Right) ?? binary, descriptor, [binary.Left, binary.Right],
             Operands(descriptor, Spelling(binary.OperatorKind), binary.Left.Type, binary.Right.Type,
                 OperatorDecision.Remedy(binary.OperatorKind, binary.Left.Type, binary.Right.Type, context.Model.TypeInterner)));
     }
@@ -186,8 +187,19 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         }
 
         context.Refuse(
-            compound, descriptor, [],
-            Operands(descriptor, spelling, compound.Target.Type, compound.Value.Type));
+            InvalidBitwiseOperand(compound.OperatorKind, compound.Target, compound.Value) ?? compound, descriptor, [],
+            Operands(descriptor, spelling, compound.Target.Type, compound.Value.Type,
+                OperatorDecision.Remedy(compound.OperatorKind, compound.Target.Type, compound.Value.Type, context.Model.TypeInterner)));
+    }
+
+    private static Expression? InvalidBitwiseOperand(BinaryOperatorKind kind, Expression left, Expression right)
+    {
+        if(!BitwiseOperators.IsBinary(kind))
+        {
+            return null;
+        }
+
+        return BitwiseOperators.Width(left.Type) == 0 ? left : BitwiseOperators.Width(right.Type) == 0 ? right : null;
     }
 
     private static SlotValue[] Operands(MistDiagnostic descriptor, string spelling, IMistType left, IMistType right, OptionalValue? remedy = null)
@@ -215,6 +227,11 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             BinaryOperatorKind.Multiply => "*",
             BinaryOperatorKind.Divide => "/",
             BinaryOperatorKind.Modulo => "%",
+            BinaryOperatorKind.BitwiseAnd => "&",
+            BinaryOperatorKind.BitwiseOr => "|",
+            BinaryOperatorKind.ExclusiveOr => "^",
+            BinaryOperatorKind.LeftShift => "<<",
+            BinaryOperatorKind.RightShift => ">>",
             BinaryOperatorKind.Equal => "==",
             BinaryOperatorKind.NotEqual => "!=",
             BinaryOperatorKind.LessThan => "<",
@@ -236,6 +253,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
     {
         return kind switch
         {
+            UnaryOperatorKind.BitwiseNot => "~",
             UnaryOperatorKind.Negate => "-",
             UnaryOperatorKind.LogicalNot => "!",
             _ => kind.ToString(),

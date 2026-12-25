@@ -4,11 +4,11 @@
 
 This design adds enum declarations to the Mist programming language. Unlike C# enums (restricted to integral primitives), Mist enums can wrap any valid type — primitives, classes, structs, or union types. An enum is a named, nominal collection of static values that wraps an underlying type.
 
-Enums are top-level constructs alongside classes, structs, interfaces, and traits. They are emitted as C# `record class` types with value equality semantics, static member fields, and an implicit conversion operator to the underlying type.
+Enums are nominal types. Both C# representations store the value in place.
 
 ### Key Design Decisions
 
-1. **Record class emission** — Enums emit as `record class` rather than C# `enum` because Mist enums support arbitrary underlying types (not just integral primitives). Record classes provide value equality semantics and static member access naturally.
+1. **Representation** — Integral constants use a native C# enum when it preserves member names and numbers. [The packed-types design](../packed-types/design.md) gives the exceptions, layout and sizes.
 
 2. **Nominal typing** — Two enums with the same underlying type are distinct types. This prevents accidental mixing of semantically different enumerations.
 
@@ -30,7 +30,7 @@ graph LR
 1. **Grammar** — A new `EnumDeclaration` rule in `Mist.storm` and `enum` keyword in `keywords.storm`.
 2. **Semantic Model** — A new `EnumType` class implementing `IType`, plus enum member registration in `SemanticModelBuilder`.
 3. **Type Checker** — Validation of member value assignability, implicit conversion rules, and pattern matching support.
-4. **C# Emitter** — Emission of `record class` with static readonly fields and implicit conversion operator.
+4. **C# Emitter** — Select the representation from the bound member values and underlying type.
 
 ### Integration Points
 
@@ -94,7 +94,7 @@ public sealed class EnumMemberInfo
 }
 ```
 
-A new `TypeKind.Enum` value is added to the `TypeKind` enum. This gives the semantic model, type checker, and emitter a first-class way to identify enum types without downcasting. The C# emitter maps `TypeKind.Enum` to a `record class` emission, but the semantic model correctly represents enums as their own kind.
+A new `TypeKind.Enum` value is added to the `TypeKind` enum. This gives the semantic model, type checker, and emitter a first-class way to identify enum types without downcasting.
 
 - `UnderlyingType` is set during Pass 2 type resolution (either from the explicit annotation or inferred from member values).
 - `MemberScope` contains symbols for each enum member, enabling dot-access resolution.
@@ -119,7 +119,7 @@ Resolve each member's value expression and verify assignability to the underlyin
 
 ### C# Emitter Changes
 
-For an enum declaration like:
+For a native enum the emitter writes each folded number and lowers a lookup to a cast checked by `Enum.IsDefined`. The following describes the struct form.
 ```mist
 public enum Direction : string {
     North: "N",
@@ -155,7 +155,7 @@ The explicit operator is the lookup function of Requirement 15. A cast lowers to
 
 C# runs a type's initializer whole, so two enums whose values read each other's members would each find the other half initialized although no value depends on itself. A value reads an enum's members when it names one, even inside a lambda it may run, and when it looks a value up in that enum with a cast, which may read any of them. Where writing a read out as its value cannot separate them, every member of those enums is made by a method of its own, which puts the one variant it makes in the member's `public static readonly` field: the field is initialized from it, and a value that finds another member's field unset calls it. A read that finds the field set is unchanged, so effects keep the order the initializers give them. A value whose certain reads would stop its initializer waits instead: it converts a member left unset because that is being made, or it reads one, converted or kept, that would itself have to wait, however many members lie between. A lookup cast converts the first variant of its enum in this sense. A read inside an async block or a lifted async call is not certain in this sense: it runs on another thread, where it waits for the initializer by itself. The value's field stays unset until the member it waits for is made, and that member's method then makes it. Another thread may read the field before then, so a read outside these values that finds such a member unset asks for it: where a thread has left the member waiting, it waits for the first of these enums that thread was initializing, whose initializer ends only once that thread has made every member it left. So the value is computed once, on the thread that left it, whether it waits for a certain read or a possible one. Where that initializer fails before the member's turn, the reader makes the member. On the thread that left it waiting, such a read finds it unset as before. Whether it must wait is decided before anything of the value runs, and an enum that has not started is started for it only where it must. Once one value has waited, no order of effects is left to keep, so a value then also waits for any member it may read, in an arm, a lambda or a lookup too, and reading a member that is still being made throws rather than hand on an unset variant. Where a value has already been handed an unset variant, no value waits, and the initializer stops as it would without waiting. A lookup cast may read every variant of its enum, so a member that a cast in its own value leads back to is not made early: it is read as its field, and is set when its own initializer reaches it. Enums that do not read each other are emitted as above.
 
-For union underlying types, the `Value` parameter type uses the union helper struct name (from `UnionHelperGenerator.GetHelperTypeName`).
+For union underlying types, the `Value` property type uses the union helper struct name (from `UnionHelperGenerator.GetHelperTypeName`).
 
 ### Pretty Printer Changes
 
@@ -289,7 +289,7 @@ Three updates to the TextMate grammar:
 
 ### Property 11: C# emission structure
 
-*For any* valid enum declaration, the emitted C# SHALL contain a `record class` with the correct access modifier, a primary constructor parameter of the underlying type named `Value`, a `public static readonly` field for each member, and an `implicit operator` converting to the underlying type.
+*For any* valid enum declaration the emitter preserves accessibility and selects the representation in Requirement 9. A native enum keeps its underlying type and numbers. A struct holds a member position and supplies the conversion to its underlying value.
 
 **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.3**
 
@@ -344,7 +344,7 @@ The project uses **FsCheck 3.1.0** with xUnit for property-based testing. Each p
 | 8 (Implicit conversion) | Generate enums with assignments to underlying type, compile, verify no diagnostics |
 | 9 (Reverse conversion) | Generate enums with reverse assignments, compile, verify type error diagnostic |
 | 10 (Pattern matching) | Batched test: generate enum + is-expression programs, compile once, run once, verify output |
-| 11 (C# emission) | Generate enums, emit C#, verify output contains expected record class structure |
+| 11 (C# emission) | Build enum models directly and check the declaration and member values |
 | 12 (Nominal distinction) | Generate pairs of enums with same underlying type, compile cross-assignments, verify errors |
 
 ### Unit Tests (Example-Based)

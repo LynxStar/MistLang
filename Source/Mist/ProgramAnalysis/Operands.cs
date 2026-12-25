@@ -25,6 +25,16 @@ internal static class Operands
         };
     }
 
+    public static IEnumerable<Expression> SelectedPayloads(Expression expression)
+    {
+        return Selected(expression).SelectMany(leaf => leaf switch
+        {
+            ResultConstructionExpression construction => SelectedPayloads(construction.Payload),
+            ResultIdentityExpression identity => SelectedPayloads(identity.Operand),
+            _ => [leaf],
+        });
+    }
+
     public static Expression? ReceiverOf(InvocationExpression invocation)
     {
         return invocation.Receiver switch

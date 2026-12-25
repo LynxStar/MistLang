@@ -2,41 +2,68 @@ using Standard;
 
 namespace Snippet;
 
-public sealed record class Direction(string Value)
+public readonly struct Direction : System.IEquatable<Direction>
 {
-    public static readonly Direction North = new Direction("N");
-    public static readonly Direction South = new Direction("S");
-    public static readonly Direction East = new Direction("E");
-    public static readonly Direction West = new Direction("W");
+    private byte numberλ { get; init; }
+
+    public static readonly Direction North = new Direction { numberλ = 0 };
+    public static readonly Direction South = new Direction { numberλ = 1 };
+    public static readonly Direction East = new Direction { numberλ = 2 };
+    public static readonly Direction West = new Direction { numberλ = 3 };
+
+    private static readonly string NorthλHeld = "N";
+    private static readonly string SouthλHeld = "S";
+    private static readonly string EastλHeld = "E";
+    private static readonly string WestλHeld = "W";
+
+    public string Value => numberλ switch
+    {
+        1 => Snippet.Direction.SouthλHeld,
+        2 => Snippet.Direction.EastλHeld,
+        3 => Snippet.Direction.WestλHeld,
+        _ => Snippet.Direction.NorthλHeld,
+    };
 
     public static implicit operator string(Direction e) => e.Value;
 
     public static explicit operator Direction?(string value)
     {
-        if(Equals(value, Direction.North.Value)) return Direction.North;
-        if(Equals(value, Direction.South.Value)) return Direction.South;
-        if(Equals(value, Direction.East.Value)) return Direction.East;
-        if(Equals(value, Direction.West.Value)) return Direction.West;
+        if(Equals(value, Snippet.Direction.NorthλHeld)) return Snippet.Direction.North;
+        if(Equals(value, Snippet.Direction.SouthλHeld)) return Snippet.Direction.South;
+        if(Equals(value, Snippet.Direction.EastλHeld)) return Snippet.Direction.East;
+        if(Equals(value, Snippet.Direction.WestλHeld)) return Snippet.Direction.West;
         return null;
     }
 
-    public override string ToString()
-    {
-        if(ReferenceEquals(this, Direction.North)) return "North";
-        if(ReferenceEquals(this, Direction.South)) return "South";
-        if(ReferenceEquals(this, Direction.East)) return "East";
-        if(ReferenceEquals(this, Direction.West)) return "West";
-        return Value.ToString()!;
-    }
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Direction(string value) => this = (Direction?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Direction'.");
 
-    public static Direction __CreateDefault() => Direction.North;
+    public bool Equals(Direction other) => numberλ == other.numberλ;
+
+    public override bool Equals(object? other) => other is Direction variant && Equals(variant);
+
+    public override int GetHashCode() => numberλ.GetHashCode();
+
+    public static bool operator ==(Direction left, Direction right) => left.Equals(right);
+
+    public static bool operator !=(Direction left, Direction right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
+    {
+        1 => "South",
+        2 => "East",
+        3 => "West",
+        _ => "North",
+    };
+
+    public static Direction __CreateDefault() => Snippet.Direction.North;
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        Direction dir = Direction.__CreateDefault();
+        Snippet.Direction dir = Snippet.Direction.__CreateDefault();
         System.Console.WriteLine($"direction={dir}");
     }
 

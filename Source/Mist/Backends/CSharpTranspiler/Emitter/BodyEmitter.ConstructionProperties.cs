@@ -180,7 +180,7 @@ internal static partial class BodyEmitter
                     return;
                 }
             }
-            else if(StorageLocations.NotALocation(receiver) is not null)
+            else if(NotALocation(receiver) is not null)
             {
                 var argument = indexArgument();
                 EmitWithAccessorValue(receiver, writer, diagnostics,
@@ -259,7 +259,7 @@ internal static partial class BodyEmitter
 
     private static string? AccessorLocation(Expression receiver, DiagnosticBag diagnostics)
     {
-        return StorageLocations.NotALocation(receiver) is null
+        return NotALocation(receiver) is null
             && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null
             ? ConstructedLocation(receiver, RenderLocation(receiver, diagnostics), diagnostics) : null;
     }
@@ -331,11 +331,24 @@ internal static partial class BodyEmitter
             && TryEmitWithAccessorLocation(receiver,
                 (assignment.Value, RenderConstructionValue(assignment.Value, target.Type, diagnostics)), writer, diagnostics,
                 (location, value) => writer.Append($"({location}.Value.{ConstructionLowering.PropertyStore(property)} = "
-                    + $"{ConstructionLowering.Runtime()}.StoreProperty({value}, ref {location}.Constructed, {ConstructionLowering.PropertyKey(property)}))")))
+                    + $"{ConstructionLowering.Runtime()}.StoreProperty({value}, ref {location}.Constructed, {ConstructionLowering.SetterKey(property)}))")))
         {
             return true;
         }
 
+        if(ReplacementLifetimes.ReplacesInConstructors(property))
+        {
+            EmitPropertyStorageStore(assignment, target, property, writer, diagnostics);
+            return true;
+        }
+
+        if(AbsorbedStorage.Written(target) is not null)
+        {
+            EmitPropertyStorageStore(assignment, target, property, writer, diagnostics, replace: TrackedPropertyEmitter.Replaces(property));
+            return true;
+        }
+
+        var structure = ConstructionLowering.TracksStructProperty(property);
         var access = RenderLocation(target, diagnostics);
         var name = IdentifierSpelling.Of(property.Name);
         if(access != name && !access.EndsWith("." + name, StringComparison.Ordinal))
@@ -360,7 +373,6 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        var structure = ConstructionLowering.TracksStructProperty(property);
         var receiverState = structure ? AccessorReceiverState(target, diagnostics) : null;
         if(property.Setter is null)
         {
@@ -387,18 +399,62 @@ internal static partial class BodyEmitter
         EmitConstructionValue(assignment.Value, target.Type, writer, diagnostics);
         if(receiverState is not null)
         {
-            writer.Append($", ref {receiverState}, {ConstructionLowering.PropertyKey(property)})");
+            writer.Append($", ref {receiverState}, {ConstructionLowering.SetterKey(property)})");
         }
 
         writer.Append(")");
         return true;
     }
 
+    private static string? AbsorbedPropertyLocation(Expression place, DiagnosticBag diagnostics)
+    {
+        return AbsorbedStorage.Written(place) is { } storage && AsyncAccessors.Member(place) is Property property
+            && ConstructionLowering.TracksStructProperty(property) && AccessorReceiverState(place, diagnostics) is { } receiver
+            ? $"{ConstructionLowering.Runtime()}.Locate(ref {storage}, ref {ConstructionLowering.Runtime()}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)}))"
+            : null;
+    }
+
+    private static void EmitPropertyStorageStore(
+        AssignmentExpression assignment, Expression target, Property property, CSharpWriter writer, DiagnosticBag diagnostics, bool? replace = null, string? flag = null)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        var slot = target is BackingFieldReferenceExpression ? RenderLocation(target, diagnostics) : ConstructorSlot(target, property, diagnostics);
+        var receiver = ConstructionLowering.TracksStructProperty(property) ? AccessorReceiverState(target, diagnostics) : null;
+        var state = PropertyStorageState(property, slot, receiver);
+
+        var value = RenderConstructionValue(assignment.Value, target.Type, diagnostics);
+        var replaces = replace ?? LifetimeLowering.Active.Replaces(assignment, out _);
+        var carries = ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type));
+        if(carries && state is not null)
+        {
+            var location = $"{runtime}.Locate(ref {slot}, ref {state})";
+            var end = replaces ? ConstructionRelease(target.Type, flag) : "null";
+            var suspends = !blockingAwaits && ContainsAwait(assignment.Value);
+            writer.Append(suspends ? $"{runtime}.TakeInto({value}, {location}, {end})" : $"{runtime}.Assign({location}, {value}, {end})");
+            return;
+        }
+
+        var installed = $"{runtime}.Store({value}, out {state ?? "_"})";
+        var take = !blockingAwaits && ContainsAwait(assignment.Value);
+        var store = replaces ? ReplacementStore(slot, installed, target.Type, flag, take) : $"{slot} = {installed}";
+        writer.Append($"{runtime}.Read({store}, {state ?? "true"})");
+    }
+
+    private static string? PropertyStorageState(Property property, string slot, string? receiver)
+    {
+        if(ConstructionLowering.TracksStructProperty(property))
+        {
+            return receiver is null ? null : $"{ConstructionLowering.Runtime()}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)})";
+        }
+
+        return slot[..^BackingStorage.Slot(property).Length] + ConstructionLowering.PropertyState(property);
+    }
+
     private static string? AccessorReceiverState(Expression target, DiagnosticBag diagnostics)
     {
         return target switch
         {
-            PropertyReferenceExpression => constructionReceiver,
+            PropertyReferenceExpression or BackingFieldReferenceExpression => constructionReceiver,
             _ when AsyncAccessorReceiver.ExplicitReceiver(target) is { } receiver && (IsPlainRead(receiver) || receiver is ThisExpression)
                 => ConstructionFlag(receiver, RenderLocation(receiver, diagnostics)),
             _ => null,

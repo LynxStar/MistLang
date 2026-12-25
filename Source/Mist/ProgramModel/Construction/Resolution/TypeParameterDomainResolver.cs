@@ -63,40 +63,40 @@ internal sealed class TypeParameterDomainResolver
             return;
         }
 
-        if(!IsSettled && Underlying(domain) is StructType structType
-            && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
+        if(Underlying(domain) is not StructType structType
+            || WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
+        {
+            _ = Admits(domain, annotation);
+        }
+        else if(!IsSettled || Admits(domain, annotation))
         {
             unsettled.Add((domain, annotation));
-        }
-        else
-        {
-            Judge(domain, annotation);
         }
     }
 
     /// <summary>
     /// Judges the domains whose answer needed a struct's modifiers and fields, which exist only once every
     /// type's members are built (runtime-dependent-values Requirement 6). Every domain resolved after this is
-    /// judged where it is resolved.
+    /// judged where it is resolved. A struct admitted here is judged once more when the predicates of the ranges
+    /// among its fields and the values of enum members are bound, since only then is it known whether each holds its default.
     /// </summary>
     public void Settle()
     {
         IsSettled = true;
 
-        foreach(var (domain, annotation) in unsettled)
-        {
-            Judge(domain, annotation);
-        }
-
-        unsettled.Clear();
+        _ = unsettled.RemoveAll(entry => !Admits(entry.Domain, entry.Annotation));
     }
 
-    private void Judge(IMistType domain, SyntaxNode annotation)
+    private bool Admits(IMistType domain, SyntaxNode annotation)
     {
-        if(DependentDomains.Primitive(domain) is null)
+        if(DependentDomains.Primitive(domain) is not null)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
+            return true;
         }
+
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
+
+        return false;
     }
 
     /// <summary>

@@ -58,7 +58,7 @@ internal static partial class PostfixBinder
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
-        var yieldsTask = TaskResult.IsTask(returnType);
+        var yieldsTask = TaskResult.IsTask(TaskResult.Unaliased(returnType));
         if(present is not null)
         {
             returnType = OptionalLifting.Lift(returnType, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);

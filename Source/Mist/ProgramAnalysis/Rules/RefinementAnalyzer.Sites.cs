@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -35,7 +37,7 @@ internal sealed partial class RefinementAnalyzer
                     || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
                 { Node: SwapExpression or ReplaceExpression } => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
                     || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
-                { Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation } => Operates(operation),
+                { Node: BinaryExpression operation } => Operates(operation),
                 { Node: ReturnStatement returned } => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 { Node: IndexExpression } => true,
                 { Node: InvocationExpression call } => Targets(call.ParameterTypes) || Flattened(call.Arguments, call.ParameterTypes, call.Parameters) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
@@ -214,6 +216,13 @@ internal sealed partial class RefinementAnalyzer
 
         public bool NeedOperands(FactState state, BinaryExpression operation, Expression? stored = null)
         {
+            if(BitwiseOperators.IsShift(operation.OperatorKind) && BitwiseOperators.Width(operation.Left.Type) is > 0 and var width
+                && BitwiseOperators.Width(operation.Right.Type) > 0)
+            {
+                Need(state, operation.Right, new Requirement(Admitted.Between(0, width - 1), []), operation.Right,
+                    target: DiagnosticSnapshot.Type(operation.Right.Type, "shift count"));
+            }
+
             if(operation.ParameterTypes is not [var left, var right])
             {
                 return true;
@@ -244,7 +253,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool Operates(BinaryExpression operation)
         {
-            return Targets(operation.ParameterTypes) || operation.ParameterTypes?.Any(TupleEntry.HoldsRefinedSlot) == true || SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
+            return BitwiseOperators.IsShift(operation.OperatorKind) || Targets(operation.ParameterTypes) || operation.ParameterTypes?.Any(TupleEntry.HoldsRefinedSlot) == true || SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
         }
 
         private static bool Lent(IReadOnlyList<Parameter>? parameters)

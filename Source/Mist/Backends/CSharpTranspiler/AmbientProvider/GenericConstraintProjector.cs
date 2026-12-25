@@ -25,6 +25,7 @@ internal static class GenericConstraintProjector
             if((special & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+                parameter.ClrDeclaresClass = true;
             }
 
             if((special & GenericParameterAttributes.DefaultConstructorConstraint) != 0)

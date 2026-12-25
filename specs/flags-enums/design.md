@@ -1,5 +1,10 @@
 # Design Document
 
+> **Replaced by [packed-types](../packed-types/requirements.md), Requirements 9 to 12.**
+> The bracket syntax described below is historical and is refused. Build values with `|`,
+> test members with `is`, change flags with `|=`, `&=` and `^=`, and write `default` for zero.
+
+
 ## Overview
 
 A .NET flags enum stays an `EnumType`. The model gains one fact about it and three expressions; the emitter

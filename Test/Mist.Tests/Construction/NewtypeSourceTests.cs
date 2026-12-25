@@ -10,6 +10,46 @@ namespace Mist.Tests.Construction;
 [Trait("Tier", "2")]
 public sealed class NewtypeSourceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APackedEnumNewtypeKeepsNominalMembersAndItsLayoutContract(bool generic)
+    {
+        var fragments = new BindingFragments();
+        var assembly = fragments.Built.Model.AddSelfAssembly("Probe", isLibrary: true);
+        var declaration = At<EnumDeclarationNode>();
+        declaration.Name = Token("Access");
+        declaration.Packed = At<PackedSpecifierNode>();
+        declaration.Type = TypeName("Byte");
+        declaration.Members = new EnumMemberListNode { EnumMember = new EnumMemberNode { Name = Token("Read") } };
+        var source = new EnumType("Access", "Probe", fragments.Types, null, declaration) { Assembly = assembly };
+        var copy = new Newtype(generic ? "Rights<>" : "Rights", "Probe", fragments.Types, null, new NewtypeDeclarationNode { SourceType = TypeName("Access") }) { Assembly = assembly };
+        if(generic)
+        {
+            copy.TypeParametersList.Add(new TypeParameter("T", 0, copy.Scope, copy));
+        }
+
+        fragments.Register(source);
+        fragments.Register(copy);
+
+        NewtypeCloner.CloneAll(fragments.Builder);
+        var clone = Assert.IsType<EnumType>(fragments.Built.Model.FindQualifiedType(generic ? "Probe.Rights<>" : "Probe.Rights"));
+        var builder = new EnumTypeBuilder(fragments.Builder, fragments.Builder.Resolver);
+        builder.Build(clone);
+        builder.Build(source);
+
+        Assert.Equal(generic ? 1 : 0, clone.TypeParametersList.Count);
+        Assert.Same(source, clone.PackedSource);
+        Assert.Same(source, clone.PackedSourceType);
+        Assert.Same(source.Packing, clone.Packing);
+        Assert.True(clone.IsFlags);
+        Assert.True(clone.HasFlagBacking);
+        Assert.Same(source.UnderlyingType, clone.UnderlyingType);
+        Assert.Equal("Read", Assert.Single(clone.MembersList).Name);
+        Assert.NotSame(source.MembersList[0], clone.MembersList[0]);
+        _ = Assert.Single(source.MembersList);
+    }
+
     [Fact]
     public void AnAliasAndAConstructedQualifierReachTheGenericLeaf()
     {

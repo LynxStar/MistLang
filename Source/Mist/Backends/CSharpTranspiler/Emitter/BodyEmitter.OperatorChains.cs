@@ -21,11 +21,20 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
+        var wrappers = new List<(string Opening, string Closing)>();
+        var current = from;
+        foreach(var step in steps)
+        {
+            wrappers.Add(OperatorChains.Copying(current, step) ?? ($"({TypeNameEmitter.Emit(step)})", ""));
+            current = step;
+        }
+
+        var casts = string.Concat(wrappers.Select(wrapper => wrapper.Opening).Reverse());
+        var tails = string.Concat(wrappers.Select(wrapper => wrapper.Closing));
 
         return OperatorChains.EntersInterface(slot) && EnteringBase(steps[^1], slot) is var (opening, closing)
-            ? ($"{opening}{casts}", closing)
-            : ($"{UnionEntry.Factory(steps[^1], slot)}({casts}", ")");
+            ? ($"{opening}{casts}", tails + closing)
+            : ($"{UnionEntry.Factory(steps[^1], slot)}({casts}", tails + ")");
     }
 
     /// <summary>

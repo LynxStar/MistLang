@@ -59,6 +59,10 @@ internal static class EnumConstants
             } unary when Requirement.IsIntegral(Requirement.Unrefined(unary.Type))
                 => Read(operand, visited) is { } constant && constant != long.MinValue ? -constant : null,
 
+            BinaryExpression binary when BitwiseOperators.IsBinary(binary.OperatorKind)
+                => IntegralConstant.Fold(binary) is { } value && value >= long.MinValue && value <= long.MaxValue ? (long)value : null,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } unary
+                => IntegralConstant.Fold(unary) is { } value && value >= long.MinValue && value <= long.MaxValue ? (long)value : null,
             CloneExpression clone => Read(clone.Source, visited),
             _ => null,
         };

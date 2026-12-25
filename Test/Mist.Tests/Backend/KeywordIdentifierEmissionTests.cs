@@ -146,8 +146,8 @@ public sealed class KeywordIdentifierEmissionTests
 
         var text = writer.ToString();
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("public static readonly Mode @lock = new Mode(1);", text, StringComparison.Ordinal);
-        Assert.Contains("if(ReferenceEquals(this, Mode.@lock)) return \"lock\";", text, StringComparison.Ordinal);
+        Assert.Contains("public static readonly Mode @lock = new Mode { numberλ = 0 };", text, StringComparison.Ordinal);
+        Assert.Contains("_ => \"lock\",", text, StringComparison.Ordinal);
         Assert.Equal("Mode.@lock", EmitExpression(new MemberAccessExpression(HandBuiltModel.Node(),
             new TypeReferenceExpression(HandBuiltModel.Node(), mode), "lock", mode)));
     }

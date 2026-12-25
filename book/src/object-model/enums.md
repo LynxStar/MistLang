@@ -167,4 +167,20 @@ Enum values support pattern matching with the `is` keyword.
 {{#endtab }}
 {{#endtabs }}
 
-`d is Direction.North` checks equality — it's the same as `d == Direction.North`. Because the enum's underlying type is always readonly, reference-type members are the same instance, so `==` works correctly for both value types and class types.
+`d is Direction.North` checks equality — it's the same as `d == Direction.North`. Two values are equal when they are the same member or their members hold equal values, whatever the underlying type is.
+
+## How an Enum Is Stored
+
+When each member has a distinct constant number and the backing type is one of the eight C# integer types, Mist emits a .NET enum. It takes the width of that type. A name-only enum takes one byte and an `int` enum takes four. .NET can sort these values, parse their names and use them as dictionary keys. By default, `System.Text.Json` writes a number. With `JsonStringEnumConverter` it writes a name.
+
+Such an enum also meets the constraint `System.Enum`, so `Enum.GetNames<Mode>()`, `Enum.GetValues<Mode>()` and `JsonStringEnumConverter<Mode>` work, and so does your own `where T : Enum`. An enum stored as a struct is refused there with `MIST0178`, which gives the reason.
+
+A number read from .NET can have no matching member. It prints as a number. A Mist cast still looks for a member and returns an absent value when there is no match.
+
+Other enums use a struct that stores the member position. This includes string and union values, values computed at run time, members that share a number, and the member name `value__` reserved by C#. Up to 256 members fit in one byte. The underlying values are shared. JSON carries a `Value` property and reading it selects the first equal member. If none matches, the constructor throws `JsonException`.
+
+An enum is not an object of its own, so it cannot be used as a lock: `Monitor.Enter(mode)` locks a copy. Lock on an object made for the purpose.
+
+An enum that marks a [`default` member](../advanced/default-keyword.md#enum-default-variant-designation) is [stampable](../type-system/stampability.md#enums-ranges-and-newtypes), so `new Mode[100]` is allowed and every element holds that default.
+
+Mist initializes storage with the declared default even when its number is nonzero. A .NET method returning the zero value of a native enum gives number zero, which can be a different member or have no name.

@@ -1,6 +1,6 @@
 # Compound Assignment and Increment
 
-Mist has the compound assignment operators `+=`, `-=`, `*=`, `/=` and `%=`, and the increment and decrement operators `++` and `--`. Each is shorthand for an ordinary assignment: `x op= e` means `x = x op e`, and `x++` as a statement means `x = x + 1`, with the 1 of `x`'s own type. The shorthand selects the same operator, produces the same result type and follows the same rules as the long form, so whatever is valid for `x = x op e` is valid for `x op= e`, and nothing else is.
+Mist has the compound assignment operators `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=`, and the increment and decrement operators `++` and `--`. Each is shorthand for an ordinary assignment: `x op= e` means `x = x op e`, and `x++` as a statement means `x = x + 1`, with the 1 of `x`'s own type. The shorthand selects the same operator, produces the same result type and follows the same rules as the long form, so whatever is valid for `x = x op e` is valid for `x op= e`, and nothing else is.
 
 ## Compound Assignment
 

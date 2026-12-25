@@ -105,6 +105,7 @@ Struct inheritance introduces structural composition for value types in Mist. A 
 3. WHEN a struct has multi-level inheritance (C extends B extends A), THE CSharp_Emitter SHALL emit implicit conversion operators for each ancestor level (C→B and C→A).
 4. THE CSharp_Emitter SHALL NOT emit a C# inheritance relationship (no `: BaseStruct` in the emitted C#), since the CLR does not support struct inheritance.
 5. WHEN emitting flattened fields from ancestor structs, THE CSharp_Emitter SHALL preserve the original field name, type, and access modifier from the ancestor declaration.
+6. Cleanup of the flattened value SHALL follow [Drop Semantics Requirement 10](../drop-semantics/requirements.md#requirement-10-synthetic-drop-and-field-containment) for the complete struct and its inherited storage.
 
 ---
 

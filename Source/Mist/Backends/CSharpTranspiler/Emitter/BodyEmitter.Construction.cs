@@ -18,9 +18,6 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static string? constructionCall;
 
-    [ThreadStatic]
-    private static string? constructionReceiver;
-
     internal static IDisposable EnterConstructionCall(string? name)
     {
         var previous = constructionCall;
@@ -36,63 +33,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static IDisposable EnterConstructionReceiver(string? state)
-    {
-        var previous = constructionReceiver;
-        constructionReceiver = state;
-        return new ConstructionReceiverScope(previous);
-    }
-
-    private sealed class ConstructionReceiverScope(string? previous) : IDisposable
-    {
-        public void Dispose()
-        {
-            constructionReceiver = previous;
-        }
-    }
-
-    private static string? ReceiverConstruction(InvocationExpression invocation, DiagnosticBag diagnostics)
-    {
-        if(invocation.Receiver is MethodReferenceExpression)
-        {
-            return constructionReceiver;
-        }
-
-        return invocation.Receiver is MemberAccessExpression { Receiver: var receiver }
-            && (IsPlainRead(receiver) || receiver is ThisExpression)
-                ? ConstructionFlag(receiver, RenderLocation(receiver, diagnostics))
-                : null;
-    }
-
-    internal static void EmitConstructionReceiver(
-        ConcreteType owner, string call, string initial, bool initializeFields, CSharpWriter writer, Action<string> emit)
-    {
-        var state = TemporaryName();
-        var runtime = ConstructionLowering.Runtime();
-        using var receiver = EnterConstructionReceiver(state);
-        writer.WriteLine($"{runtime}.State {state} = {initial};");
-        if(initializeFields)
-        {
-            foreach(var field in owner.FieldsList.Where(field => !field.Modifiers.IsStatic
-                && field.Initializer is not null && ConstructionLowering.Carries(field.Type)))
-            {
-                writer.WriteLine($"{runtime}.State.Field(ref {state}, {ConstructionLowering.FieldKey(field)}) = true;");
-            }
-        }
-
-        writer.WriteLine("try");
-        using(writer.Block())
-        {
-            emit(state);
-        }
-
-        writer.WriteLine("finally");
-        using(writer.Block())
-        {
-            writer.WriteLine($"{call}.Returned({state});");
-        }
-    }
-
     private static string? ConstructionFlag(Expression place, string storage)
     {
         if(place is LocalReferenceExpression local)
@@ -105,12 +45,17 @@ internal static partial class BodyEmitter
             return constructionReceiver;
         }
 
+        if(place is BackingFieldReferenceExpression { Property: var property })
+        {
+            return ConstructionLowering.TracksPropertyStorage(property) ? PropertyStorageState(property, storage, constructionReceiver) : null;
+        }
+
         if(ConstructionField(place) is not { } field)
         {
             return null;
         }
 
-        var fieldName = IdentifierSpelling.Of(field.Name);
+        var fieldName = StoredField.Name(field);
         if(!storage.EndsWith("." + fieldName, StringComparison.Ordinal))
         {
             return null;
@@ -186,7 +131,8 @@ internal static partial class BodyEmitter
         writer.Append($", out {flag})");
     }
 
-    private static (string Receiver, string Capture, string Value, string Flag)? CaptureConstructionReceiver(Expression place, string storage)
+    private static (string Receiver, string Capture, string Value, string Flag)? CaptureConstructionReceiver(
+        Expression place, string storage, string? savedReceiver = null)
     {
         if(ConstructionField(place) is not { } field || IsStructField(field))
         {
@@ -200,7 +146,7 @@ internal static partial class BodyEmitter
         }
 
         var receiver = storage[..separator];
-        if(receiver is "this" or "base"
+        if(receiver is "this" or "base" || receiver == savedReceiver
             || (!receiver.Contains('(') && !ConstructionLowering.TracksInstance(field, TypeNameEmitter.Closed(place.Type))))
         {
             return null;
@@ -212,7 +158,7 @@ internal static partial class BodyEmitter
     }
 
     private static string? ConstructedLocation(
-        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedArray = null)
+        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedRoot = null)
     {
         if(ConstructionReferenceCall(place) is { Method.Modifiers.ReturnsReadonlyRef: false } call)
         {
@@ -224,18 +170,23 @@ internal static partial class BodyEmitter
             return getter;
         }
 
+        if(AbsorbedPropertyLocation(place, diagnostics) is { } absorbed)
+        {
+            return absorbed;
+        }
+
         if(ReferenceEquals(place, savedIndex))
         {
-            return $"{ConstructionLowering.Runtime()}.Element({savedArray}.Array, {savedArray}.Index)";
+            return $"{ConstructionLowering.Runtime()}.Element({savedRoot}.Array, {savedRoot}.Index)";
         }
 
         if(place is MemberAccessExpression { Receiver: var owner } && owner is not ThisExpression
             && ConstructionField(place) is { Modifiers.IsReadonly: false } field && IsStructField(field)
-            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedArray) is { } enclosing)
+            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedRoot) is { } enclosing)
         {
             var ownerType = TypeNameEmitter.Emit(owner.Type);
             var fieldType = TypeNameEmitter.Emit(place.Type);
-            var member = IdentifierSpelling.Of(field.Name);
+            var member = StoredField.Name(field);
             return $"{ConstructionLowering.Runtime()}.Project<{ownerType}, {fieldType}>({enclosing}, {ConstructionLowering.FieldKey(field)}, static (ref {ownerType} value) => ref value.{member})";
         }
 
@@ -250,7 +201,7 @@ internal static partial class BodyEmitter
         }
 
         var runtime = ConstructionLowering.Runtime();
-        return CaptureConstructionReceiver(place, storage) is { } held
+        return CaptureConstructionReceiver(place, storage, savedRoot) is { } held
             ? $"({held.Receiver} is var {held.Capture} ? {runtime}.Locate(ref {held.Value}, ref {held.Flag}) : default)"
             : $"{runtime}.Locate(ref {storage}, ref {flag})";
     }
@@ -321,7 +272,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is ReplaceExpression replace && TryEmitConstructedReplacement(replace, writer, diagnostics))
+        if(value is ReplaceExpression replace && TryEmitMarkedStore(replace, output => TryEmitConstructedReplacement(replace, output, diagnostics), writer))
         {
             return;
         }
@@ -335,7 +286,7 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(TryEmitConstructedAssignment(assignment, assignment.Target, writer, diagnostics))
+            if(TryEmitMarkedStore(assignment, output => TryEmitConstructedAssignment(assignment, assignment.Target, output, diagnostics), writer))
             {
                 return;
             }
@@ -393,7 +344,7 @@ internal static partial class BodyEmitter
             var argument = TemporaryName();
             writer.Append($"{ConstructionLowering.Runtime()}.ReadField(");
             EmitConstructionValue(owner, owner.Type, writer, diagnostics);
-            writer.Append($", {ConstructionLowering.FieldKey(field)}, static {argument} => ");
+            writer.Append($", {ConstructionLowering.FieldKey(field)}, {argument} => ");
             using var bound = new BoundCallScope(new() { [owner] = argument });
             EmitEntering(value, type, writer, diagnostics);
             writer.Append(")");
@@ -490,7 +441,10 @@ internal static partial class BodyEmitter
         try
         {
             using var emitting = Emitting(lift.Operand);
-            EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            if(!EmitScopedLift(lift, constructs: true, writer, diagnostics))
+            {
+                EmitConstructionValue(lift.Operand, result, writer, diagnostics);
+            }
         }
         finally
         {
@@ -535,6 +489,19 @@ internal static partial class BodyEmitter
 
     private static bool EmitConstructionAssignment(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!assignment.IsCoalescing && assignment.Target is BackingFieldReferenceExpression backing
+            && !ConstructionLowering.TracksPropertyStorage(backing.Property) && !OwnedTypes.IsValueHolder(backing.Type)
+            && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(backing.Type)))
+        {
+            EmitReplacingAssignment(assignment, null, writer, diagnostics);
+            return true;
+        }
+
+        if(TryEmitUntrackedPropertyStore(assignment, writer, diagnostics))
+        {
+            return true;
+        }
+
         if(assignment.IsCoalescing)
         {
             return TryEmitCoalescingSetter(assignment, writer, diagnostics);
@@ -555,6 +522,24 @@ internal static partial class BodyEmitter
         if(assignment.IsCoalescing)
         {
             return false;
+        }
+
+        if(target is BackingFieldReferenceExpression backing && ConstructionLowering.TracksPropertyStorage(backing.Property))
+        {
+            EmitPropertyStorageStore(assignment, target, backing.Property, writer, diagnostics,
+                replace: LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(target.Type)));
+            return true;
+        }
+
+        if(DropPropertyStore(target) is var (stored, held))
+        {
+            if(!ConstructionLowering.TracksPropertyStorage(stored))
+            {
+                return false;
+            }
+
+            EmitPropertyStorageStore(assignment, target, stored, writer, diagnostics, replace: true, flag: held);
+            return true;
         }
 
         if(TryEmitConstructedSetter(assignment, target, writer, diagnostics)
@@ -612,9 +597,9 @@ internal static partial class BodyEmitter
         var staticField = ConstructionField(target) is { Modifiers.IsStatic: true };
         var releasesClosedStatic = staticField && !ReferenceEquals(closed, target.Type) && ConstructionLowering.Tracks(closed);
         var end = "null";
-        if(releasesClosedStatic || LifetimeLowering.Active.Replaces(assignment, out _))
+        if(LifetimeLowering.Active.Replaces(assignment, out var owner) || releasesClosedStatic)
         {
-            end = ConstructionRelease(closed);
+            end = ConstructionRelease(closed, owner is Field ? LifetimeLowering.FlagOf(owner) : null);
         }
         else if(staticField && closed is TypeParameter)
         {
@@ -656,13 +641,15 @@ internal static partial class BodyEmitter
         };
     }
 
-    internal static string ConstructionRelease(IMistType type)
+    internal static string ConstructionRelease(IMistType type, string? flag = null)
     {
         type = TypeNameEmitter.Closed(type);
         var old = TemporaryName();
         var state = ConstructionLowering.CarriesFieldState(type) ? TemporaryName() : "_";
         var release = DropInsertion.EndChain(old, type, blocking: true, state);
-        return $"{StaticUnlessOwing(release)}({old}, {state}) => {{ {release} }}";
+        return flag is null
+            ? $"{StaticUnlessOwing(release)}({old}, {state}) => {{ {release} }}"
+            : $"({old}, {state}) => {{ if ({flag}) {{ {release} }} }}";
     }
 
     private static (string? Capture, string Location, string Storage) ReplayConstructionLocation(
@@ -679,6 +666,21 @@ internal static partial class BodyEmitter
         var storage = RenderLocation(target, diagnostics);
         var replayed = ConstructedLocation(target, storage, diagnostics, root as IndexExpression, name);
         return ($"{saved.Value} is var {name}", replayed ?? location, storage);
+    }
+
+    private static bool TryEmitMarkedStore(Expression store, Func<CSharpWriter, bool> emit, CSharpWriter writer)
+    {
+        var stored = new CSharpWriter();
+        if(!emit(stored))
+        {
+            return false;
+        }
+
+        var marks = LifetimeLowering.MarksAfter(store);
+        LifetimeLowering.Open(marks, writer);
+        writer.Append(stored.ToString());
+        LifetimeLowering.Close(marks, writer);
+        return true;
     }
 
     private static bool TryEmitConstructedReplacement(ReplaceExpression replace, CSharpWriter writer, DiagnosticBag diagnostics)

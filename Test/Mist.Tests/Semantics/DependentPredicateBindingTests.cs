@@ -49,7 +49,7 @@ public sealed class DependentPredicateBindingTests
         {
             Left = new DirectPatternUnaryPatternNode
             {
-                Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = expression.Assignment.Target },
+                Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) },
             },
         };
     }

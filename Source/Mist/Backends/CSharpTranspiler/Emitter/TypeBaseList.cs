@@ -46,6 +46,11 @@ internal static class TypeBaseList
             bases.Add(slotBase);
         }
 
+        if(PackedEmitter.OffersEquatable)
+        {
+            bases.Add($"{TypeNames.Of("System.IEquatable")}<{typeName}>");
+        }
+
         bases.AddRange(UnknownPlaceRelays.Bases(type));
 
         if(SlotAnchors.DeclaresView(type))

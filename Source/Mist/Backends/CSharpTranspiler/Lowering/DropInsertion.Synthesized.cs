@@ -137,7 +137,12 @@ internal static partial class DropInsertion
 
     public static List<InstanceStorage> DroppableStorage(ConcreteType type)
     {
-        return [.. InstanceStorage.Of(type).Where(slot => Droppable(TypeNameEmitter.Closed(slot.Type))).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
+        return [.. InDeclarationOrder(InstanceStorage.Of(type).Where(slot => Droppable(TypeNameEmitter.Closed(slot.Type))), slot => slot)];
+    }
+
+    private static IEnumerable<T> InDeclarationOrder<T>(IEnumerable<T> released, Func<T, InstanceStorage> slotOf)
+    {
+        return released.OrderBy(item => slotOf(item).DeclarationNode?.Span.Start ?? int.MaxValue);
     }
 
     public static string StorageDrop(InstanceStorage slot, string? ownerState = null, bool awaits = false)

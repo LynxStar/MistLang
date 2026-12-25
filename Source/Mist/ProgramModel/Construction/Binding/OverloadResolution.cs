@@ -141,15 +141,21 @@ internal static partial class OverloadResolution
             closed = [.. closed.Except(inapplicable)];
             if(closed.Count == 0)
             {
-                return new OverloadChoice<T> { Selected = null, Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)] };
+                return new OverloadChoice<T>
+                {
+                    Selected = null,
+                    Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)],
+                    RefusedEnum = inapplicable.Select(candidate => RefusedEnum((candidate.Method as Method)!, candidate.Substitution, interner)).FirstOrDefault(refusal => refusal is not null),
+                };
             }
         }
 
+        closed = WithoutDeferred(closed, arguments, interner, candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
         closed = WithoutRefusedRivals(WithoutHidden(closed, interner), interner);
 
         if(closed.Count == 0)
         {
-            return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict };
+            return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict, RefusedEnum = refusedGroup() };
         }
 
         if(closed.Count == 1 && !judgesLone)
@@ -180,6 +186,7 @@ internal static partial class OverloadResolution
                     {
                         Selected = null,
                         Unresolvable = Methods(closed),
+                        RefusedEnum = refusedGroup(),
                         FailedEarlier = contextual is not null && closed.Exists(
                             candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual.AdmittingPriorFailures, constructTask)),
                     };
@@ -208,6 +215,16 @@ internal static partial class OverloadResolution
         }
 
         return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
+
+        EnumBoundRefusal? refusedGroup()
+        {
+            var taught = from candidate in open
+                         let substitution = Close(candidate, arguments, substitutionFor(candidate), typeArguments: null, interner, lambdas, constructTask, slots: null, out _, admitsRefusedEnum: true)
+                         where substitution is not null
+                         select new Applicant<T>(candidate, substitution, FormOf(candidate, substitution, arguments, interner, retypesArrays));
+            return RefusedGroup(closed.Concat(taught), arguments,
+                (candidate, admit) => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admit));
+        }
     }
 
     internal static bool AdmitsConstraintOverload(
@@ -460,7 +477,8 @@ internal static partial class OverloadResolution
         ILambdaTrials? lambdas,
         Func<IMistType, IMistType>? constructTask,
         ISlotInference? slots,
-        out TypeArgumentConflict? conflict)
+        out TypeArgumentConflict? conflict,
+        bool admitsRefusedEnum = false)
         where T : class, IOverload
     {
         conflict = null;
@@ -471,7 +489,7 @@ internal static partial class OverloadResolution
         }
 
         var own = typeArguments is null
-            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict, constructTask, slots))
+            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict, constructTask, slots, admitsRefusedEnum))
             : TypeSubstitution.ForMethod(candidate, typeArguments)
             ;
 
@@ -558,7 +576,8 @@ internal static partial class OverloadResolution
         TypeInterner interner,
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
-        Func<IMistType, IMistType>? constructTask)
+        Func<IMistType, IMistType>? constructTask,
+        Action<EnumBoundRefusal>? admitRefusal = null)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -577,7 +596,7 @@ internal static partial class OverloadResolution
             // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
             {
-                if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask))
+                if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask, admitRefusal))
                 {
                     return false;
                 }
@@ -607,7 +626,7 @@ internal static partial class OverloadResolution
 
             if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask),
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask) { AdmitRefusal = admitRefusal },
                     targetIsFailed: lambdas is null && declared.IsFailed))
                 {
                     return false;

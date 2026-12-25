@@ -193,6 +193,16 @@ internal static partial class ConstructionLowering
             && Carries(type);
     }
 
+    public static bool TracksStructField(Field field, IMistType type)
+    {
+        return field is
+        {
+            Modifiers: { IsStatic: false, IsIntrinsic: false },
+            DeclaringType: StructType { IsIntrinsic: false, IsRef: false, Assembly.HasMistSource: true } owner,
+        }
+            && Tracks(owner) && Carries(type);
+    }
+
     public static string? InstanceInitializerState(InstanceStorage slot)
     {
         return slot switch

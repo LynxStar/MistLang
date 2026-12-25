@@ -32,7 +32,10 @@ internal static class RelevantHandoffs
             case NewExpression creation:
                 for(var i = 0; i < creation.Arguments.Count; i++)
                 {
-                    yield return (creation.Arguments, i);
+                    if(!PassedTasks.Keeps(creation, i))
+                    {
+                        yield return (creation.Arguments, i);
+                    }
                 }
 
                 break;
@@ -40,7 +43,7 @@ internal static class RelevantHandoffs
             case InvocationExpression call:
                 for(var i = 0; i < call.Arguments.Count; i++)
                 {
-                    if(call.Parameters is not { } parameters || i >= parameters.Count || !parameters[i].Modifier.IsRef)
+                    if((call.Parameters is not { } parameters || i >= parameters.Count || !parameters[i].Modifier.IsRef) && !PassedTasks.Keeps(call, i))
                     {
                         yield return (call.Arguments, i);
                     }

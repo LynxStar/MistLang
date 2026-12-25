@@ -14,6 +14,7 @@ internal enum HeldTask
     Nothing,
     Unread,
     Read,
+    Watched,
     HandedOn,
 }
 
@@ -21,15 +22,18 @@ internal enum HeldTask
 /// The assignments that put another task in a task local, each with what may have become of the task it replaces. The
 /// local's scope owes a replaced task its completion too (structured-concurrency 7.2), with two limits. A task something may
 /// have read is owed only while it runs, because its reader saw its fault. A task that may have been handed on is not owed,
-/// as a local whose task is handed on is not released at its scope's end.
+/// as a local whose task is handed on is not released at its scope's end. A task passed to a call that may still run is
+/// watched: it is owed its completion, and its fault is that call's to see.
 /// </summary>
 internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 {
     private readonly object holder;
+    private readonly HashSet<object> watched;
 
-    private ReplacedTasks(object holder)
+    private ReplacedTasks(object holder, HashSet<object> watched)
     {
         this.holder = holder;
+        this.watched = watched;
     }
 
     public static IReadOnlyDictionary<Expression, HeldTask> Owed(
@@ -68,6 +72,25 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
             && !nodes.OfType<ReturnStatement>().Any(returned => returned.Value is { } value && Operands.Selected(value).Any(leaf => TaskHolders.Names(leaf, holder)));
     }
 
+    public static HeldTask AtEnd(object holder, object scope)
+    {
+        var watched = Watched(PurityJudge.ScopeNodes(scope), holder);
+        if(scope is not Statement statement || !BodyWalker.DescendantsAndSelf(scope).Any(node => Replaces(node, holder)))
+        {
+            return watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
+        }
+
+        var graph = FlowGraphBuilder.Build(statement as Block ?? new Block(new BlockNode()) { Statements = [statement] });
+        var solution = FlowSolution<HeldTask>.Solve(graph, new ReplacedTasks(holder, watched), HeldTask.Unread);
+        return solution.ReachesExit ? solution.AtExit : HeldTask.Read;
+    }
+
+    private static HashSet<object> Watched(IEnumerable<object> nodes, object holder)
+    {
+        return PassedTasks.PassedIn(nodes).Where(passed => passed.Held is HeldTask.Watched && TaskHolders.Names(passed.Argument, holder))
+            .Select(passed => Operands.Unwrapped(passed.Argument)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+    }
+
     private static bool Stores(Parameter parameter)
     {
         return parameter.Modifier is { Direction: ByRefDirection.None or ByRefDirection.Ref, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
@@ -93,8 +116,9 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
         var inside = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression).SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var captured = inside.Exists(node => TaskHolders.Names(node, holder));
         first = captured && (first is not HeldTask.Nothing || inside.Exists(node => Replaces(node, holder))) ? HeldTask.Read : first;
-        var nested = nodes.Exists(node => HandsOn(node, holder)) ? HeldTask.HandedOn : HeldTask.Read;
-        var lattice = new ReplacedTasks(holder);
+        var watched = Watched(nodes, holder);
+        var nested = nodes.Exists(node => HandsOn(node, holder)) ? HeldTask.HandedOn : watched.Count > 0 ? HeldTask.Watched : HeldTask.Read;
+        var lattice = new ReplacedTasks(holder, watched);
         solve(FlowGraphBuilder.Build(scope), first);
 
         return owed.Where(entry => entry.Value is not (HeldTask.Nothing or HeldTask.HandedOn)).ToDictionary(ReferenceEqualityComparer.Instance);
@@ -151,6 +175,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 
         return state is HeldTask.Nothing ? state
             : HandsOn(step.Node, holder) ? HeldTask.HandedOn
+            : watched.Contains(step.Node) ? Join(state, HeldTask.Watched)
             : TaskHolders.Names(step.Node, holder) || Exchanges.Written(step.Node).Any(written => TaskHolders.Names(written, holder)) ? Join(state, HeldTask.Read)
             : state;
     }

@@ -545,6 +545,11 @@ internal static partial class BodyEmitter
                 => (true, tuple.Initializer),
             _ => (false, null),
         };
+        if(!awaits && awaitsCleanup && statements[index] is Statement starting)
+        {
+            awaits = FreshReceivers.In(starting).Any(started => TaskResult.Awaits(started.Type));
+        }
+
         return awaits;
     }
 

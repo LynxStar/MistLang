@@ -9,7 +9,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// where it is made (drop-semantics Requirement 4), so what the use returns never matters: an alias neither takes the
 /// release nor moves it, and a relevant local is released even after an explicit <c>Drop</c>. Each evaluation of a loop's
 /// condition or step is a scope of its own, so neither belongs to the statement. A payload pattern reads a Result through
-/// a <c>Value</c> the source never wrote, so its subject is matched and is no receiver.
+/// a <c>Value</c> the source never wrote, so its subject is matched and is no receiver. A task started as an argument is
+/// owed the same way, because the call leaves it to its caller (<see cref="PassedTasks"/>).
 /// </summary>
 internal static class FreshReceivers
 {
@@ -43,7 +44,7 @@ internal static class FreshReceivers
             _ => null,
         };
 
-        return receiver is null ? [] : Fresh(receiver);
+        return (receiver is null ? [] : Fresh(receiver)).Concat(PassedTasks.StartedFor(node).Select(passed => passed.Started));
     }
 
     private static void Collect(object node, List<Expression> found)

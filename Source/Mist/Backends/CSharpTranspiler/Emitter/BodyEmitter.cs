@@ -545,6 +545,11 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type, bool awaitsDrop)
     {
+        if(LifetimeLowering.StartedAs(name) is var (held, owesResult))
+        {
+            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult);
+        }
+
         var state = LifetimeLowering.ConstructionOf(name);
         var release = DropInsertion.EndChain(name, type, blockingAwaits, state, awaitsDrop: awaitsDrop);
         return state is null ? release : $"if ({state}) {{ {release} }}";

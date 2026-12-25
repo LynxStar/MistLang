@@ -369,6 +369,7 @@ internal static partial class BodyEmitter
             || (expression is NewExpression && UnitHoisting.Substitution(expression) is not null)
             || (expression is AssignmentExpression { IsCoalescing: false } assignment
                 && (MayWriteConstructedContents(assignment.Target)
+                    || (assignment.Target is BackingFieldReferenceExpression backing && ConstructionLowering.TracksPropertyStorage(backing.Property))
                     || ConstructionLowering.TracksSetterCall(AsyncAccessors.Member(assignment.Target))
                     || (AsyncAccessors.Member(assignment.Target) is Property property && ConstructionLowering.TracksPropertyStorage(property))))
             || (expression is ReplaceExpression replace

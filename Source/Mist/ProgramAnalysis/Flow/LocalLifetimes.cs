@@ -205,6 +205,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
 
         LendYieldedLeaves(root, plan);
+        foreach(var (started, owed) in PassedTasks.StartedIn(BodyWalker.DescendantsAndSelf(root)))
+        {
+            plan.HoldTask(started, owed);
+        }
 
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
         {
@@ -227,7 +231,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             foreach(var owner in owners.Entered)
             {
-                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? Holding.Unowned : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
+                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? TaskHolders.EntryOf((Parameter)owner) : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
                 entry = entry.SetItem(owner, plan.EntryOf(owner));
             }
 
@@ -302,7 +306,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
-                state = state.SetItem(introduced, introduced is Parameter && owners.Tasks.ContainsKey(introduced) ? Holding.Unowned : Holding.Owned);
+                state = state.SetItem(introduced, introduced is Parameter entered && owners.Tasks.ContainsKey(introduced) ? TaskHolders.EntryOf(entered) : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Leave or FlowStepKind.End, Node: var scope }:

@@ -63,6 +63,7 @@ DIAGNOSTIC = re.compile(r"(?:^|: )(?:warning|info|error) [A-Z0-9_]+:")
 ROLES = {
     "orchestrator":        {"invocation": "run",  "compare": "exact",      "runs": True},
     "executable":          {"invocation": "run",  "compare": "exact",      "runs": True},
+    "companion-consumer":  {"invocation": "run",  "compare": "exact",      "runs": True, "scan_stdout": True},
     "generator-consumer":  {"invocation": "run",  "compare": "exact",      "runs": True, "scan_stdout": True},
     "msbuild-consumer":    {"invocation": "run",  "compare": "contains",   "runs": True, "scan_stdout": True},
     "ef-consumer":         {"invocation": "run",  "compare": "contains",   "runs": True, "network": True, "scan_stdout": True},
@@ -128,12 +129,16 @@ def discover_referenced_csproj(mist_dirs):
                 continue
             target = os.path.normpath(os.path.join(REPO_ROOT, rel, path))
             if os.path.isfile(target) and target.endswith(".csproj"):
-                companions.add(os.path.relpath(os.path.dirname(target), REPO_ROOT))
+                companions.add(os.path.relpath(reference_directory(target), REPO_ROOT))
             elif os.path.isdir(target):
                 csprojs = [f for f in os.listdir(target) if f.endswith(".csproj")]
                 if csprojs and not os.path.exists(os.path.join(target, "mist.toml")):
                     companions.add(os.path.relpath(target, REPO_ROOT))
     return sorted(companions)
+
+
+def reference_directory(target):
+    return os.path.dirname(target) if target.endswith(".csproj") else target
 
 
 def referenced_paths(entry):
@@ -151,9 +156,7 @@ def referenced_paths(entry):
             if not path:
                 continue
             target = os.path.normpath(os.path.join(REPO_ROOT, entry["path"], path))
-            if target.endswith(".csproj") and os.path.isfile(target):
-                target = os.path.dirname(target)
-            out.append(os.path.relpath(target, REPO_ROOT))
+            out.append(os.path.relpath(reference_directory(target), REPO_ROOT))
     return out
 
 
@@ -649,7 +652,7 @@ def main(argv):
         elif spec.get("network") and not args.include_network:
             results[entry["name"]] = {"name": entry["name"], "role": entry["role"], "path": entry["path"],
                                       "status": "skipped-prerequisite",
-                                      "reasons": ["needs network and dotnet-ef; rerun with --include-network"]}
+                                      "reasons": ["needs NuGet access; rerun with --include-network"]}
         else:
             runnable.append(entry)
 

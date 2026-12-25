@@ -57,7 +57,7 @@ internal static class TextCalls
         }
     }
 
-    public static void EmitFile(string outputDir, List<string> emittedFiles)
+    public static void EmitFile(string outputDir, GeneratedFiles files)
     {
         if(!searches && !sequences)
         {
@@ -67,8 +67,7 @@ internal static class TextCalls
         var writer = new CSharpWriter();
         Emit(writer);
         var path = Path.Combine(outputDir, "__Text.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(path, writer.ToString());
     }
 
     internal static void Emit(CSharpWriter writer)

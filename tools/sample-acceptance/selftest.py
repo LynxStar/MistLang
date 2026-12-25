@@ -356,6 +356,19 @@ def _():
     assert run.verdict([{"name": "L", "status": "not-exercised"}], [], True, True) == 1
 
 
+@case("direct project files and directory references share a consumer key")
+def _():
+    assert run.reference_directory("samples/A/Interop/A.csproj") == "samples/A/Interop"
+    assert run.reference_directory("samples/A/Interop") == "samples/A/Interop"
+
+
+@case("direct companion consumers require exact clean output")
+def _():
+    role = "companion-consumer"
+    assert run.evaluate(role, 0, "ok\nextra\n", "", "ok\n")[0] == "fail"
+    assert not run.capture_verdict(role, 0, "warning CS1234: failure\nok\n", "")[0]
+
+
 def main():
     failed = 0
     tiers = {}

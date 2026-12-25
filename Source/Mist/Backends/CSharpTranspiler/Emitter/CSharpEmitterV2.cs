@@ -265,8 +265,8 @@ internal sealed partial class CSharpEmitterV2
             }
         }
 
-        CapabilityAdapters.EmitFiles(outputDir, emittedFiles);
-        TextCalls.EmitFile(outputDir, emittedFiles);
+        CapabilityAdapters.EmitFiles(outputDir, files);
+        TextCalls.EmitFile(outputDir, files);
         IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics);
         OverloadNames.Emit(outputDir, files);
         initializerAccessors.Emit(outputDir, files);

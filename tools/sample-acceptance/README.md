@@ -21,7 +21,7 @@ generation parity; the Mist-authored generations remain MIST-1071/MIST-1073.
   stdout mismatch, an empty or missing expectation is a failure, never a new
   baseline. Compiler diagnostics are refused on the channel each role actually uses:
   always on the compiler's stderr, and for roles that build or run generated C#
-  through MSBuild/dotnet (`test-library`, `msbuild-consumer`, `generator-consumer`,
+  through MSBuild/dotnet (`test-library`, `msbuild-consumer`, `companion-consumer`, `generator-consumer`,
   `ef-consumer`) also on stdout, where a generated-C# build warning lands. A plain
   executable's stdout is its application output and is only compared, never scanned.
   Even `--capture` refuses to write a run that emitted a diagnostic, exited nonzero,
@@ -46,8 +46,9 @@ companion, each with a role. It is executable acceptance input, not a work ledge
 | `orchestrator` | `mist run` of AllFeaturesV2 | reuses `samples/__baselines__/AllFeaturesV2.out` (never duplicated) |
 | `executable` | standalone `mist run` | `expectations/<name>.out`, compared exactly |
 | `generator-consumer` | `mist run`, driving a source generator through the generator protocol | `expectations/<name>.out` |
+| `companion-consumer` | standalone `mist run` with a direct C# project reference | exact output with diagnostic checks on both streams |
 | `msbuild-consumer` | `mist run` of a sub-project that references a C# project (builds MSBuild) | `expectations/<name>.out`, complete application-result line match |
-| `ef-consumer` | the manual EF demonstration; needs network + `dotnet-ef` | run only with `--include-network` |
+| `ef-consumer` | the manual EF demonstration; uses checked-in migrations and NuGet | run only with `--include-network` |
 | `test-library` | `mist test` | `expectations/<name>.tally` (regex lines) |
 | `library` | built/exercised through its consumer; not run directly | — |
 | `composed-executable` | defaults to executable but has no standalone entry point; run standalone to record its `MIST0108` failure, and cross-covered through AllFeaturesV2's `RunDemo()` | — |
@@ -55,6 +56,12 @@ companion, each with a role. It is executable acceptance input, not a work ledge
 | `csharp-companion` | a `.csproj` the compiler builds while compiling its consumer | — |
 
 ## Running it
+
+Use Python 3.11 or newer for the standard library TOML reader. The EF demonstration
+runs the committed migrations with SQLite. Creating new migrations requires
+`dotnet-ef`. The acceptance run only needs access to the referenced NuGet packages.
+Both project-directory references and explicit `.csproj` paths identify the companion
+by its directory, including the interop fixtures under `Test/`.
 
 ```sh
 # Build the compiler once (the harness does not build it):
@@ -105,8 +112,7 @@ report), so an aggregate pass and a standalone pass cannot disagree.
 Two kinds of composed sample are not block-cross-checked against the baseline, and
 each run lists them explicitly:
 
-- `composed-executable` samples (`ClrRefReadonly`, `ExtensionMethods`, `PatternMatching`,
-  `SizedSequencePatterns`, `Tuples`, `TypeAliases`, `TypeUnions`) have a `RunDemo()`
+- `composed-executable` samples (`ClrRefReadonly`, `Tuples`, `TypeAliases`, `TypeUnions`) have a `RunDemo()`
   but no standalone entry point, so a standalone `mist run` fails with `MIST0108`. The
   harness still runs each one standalone and records that failure truthfully (so the
   run is incomplete until the samples gain entry points), while the Tier 6 aggregate

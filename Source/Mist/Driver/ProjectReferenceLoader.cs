@@ -71,7 +71,7 @@ public static class ProjectReferenceLoader
 
         var manifest = Path.GetFullPath(Path.Combine(projectFolder, ProjectFileParser.FileName));
         var chain = BuildChain.Format(BuildChain.Extend(BuildChain.Current(), manifest));
-        var (assemblies, count) = CSharpProjectBuilder.BuildAll(resolution.ExternalReferences, configuration.TargetFramework, chain, diagnostics, services.Run);
+        var (assemblies, count) = CSharpProjectBuilder.BuildAll(resolution.ExternalReferences, configuration.TargetFramework, chain, diagnostics, services.Run, CSharpBuildReuse.Default);
         return new LoadedReferences(resolution.Projects, assemblies, count);
     }
 

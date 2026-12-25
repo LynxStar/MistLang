@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -180,6 +181,13 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             }
         }
 
+        TypeInterner? internerFor(Visit? parent, IMistType open)
+        {
+            // Surveying an unused intrinsic array result must not request a specialized copy of every array element's owner.
+            return parent?.Definition is ConcreteType { IsIntrinsic: true } owner
+                && OwnedTypeArguments.IsArray(owner) && OptionalUnion.InnerType(open) is TypeParameter ? null : interner;
+        }
+
         ClosedTypeUse reached(Visit visit, IMistType type)
         {
             var isArray = type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition);
@@ -188,7 +196,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             {
                 foreach(var written in WrittenPath(visit.Parent, includeProjectedReceivers: isArray))
                 {
-                    form = written.Apply(form, interner);
+                    form = written.Apply(form, internerFor(visit.Parent, visit.Open));
                     earlier.Add(form);
                 }
             }
@@ -236,7 +244,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                         route += typeUse.RouteFrom(container);
                     }
 
-                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage,
+                    addType(substitution.Apply(typeUse.Type, internerFor(parent, typeUse.Type)), typeUse.Type, substitution, seed, parent, route, holdsStorage,
                         expandDependencies, typeUse.BoundIn, arrayElementOnly);
                     break;
 

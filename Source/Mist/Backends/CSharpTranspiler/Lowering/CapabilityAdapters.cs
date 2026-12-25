@@ -146,15 +146,14 @@ internal static class CapabilityAdapters
         return call;
     }
 
-    public static void EmitFiles(string outputDir, List<string> emittedFiles)
+    public static void EmitFiles(string outputDir, GeneratedFiles files)
     {
         foreach(var name in used ?? [])
         {
             using var stream = typeof(CapabilityAdapters).Assembly.GetManifestResourceStream($"Mist.Runtime.{name}.cs")!;
             using var reader = new StreamReader(stream);
             var path = Path.Combine(outputDir, $"__{name}.g.cs");
-            File.WriteAllText(path, "#nullable enable\nusing System;\nusing System.Collections.Generic;\n" + reader.ReadToEnd());
-            emittedFiles.Add(path);
+            files.Add(path, "#nullable enable\nusing System;\nusing System.Collections.Generic;\n" + reader.ReadToEnd());
         }
     }
 

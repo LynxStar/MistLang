@@ -12,6 +12,7 @@
 #   executable         standalone `mist run`; stdout compared exactly to expectations/<name>.out.
 #   composed-executable defaults to executable but has no standalone entry point; run standalone
 #                      to record its MIST0108 failure, and cross-covered through the aggregate.
+#   companion-consumer builds a direct C# reference and compares complete standalone output.
 #   generator-consumer `mist run`; drives a source generator through the generator protocol.
 #   msbuild-consumer   `mist run` of a sub-project that references a C# project (builds MSBuild).
 #   ef-consumer        manual EF demonstration; needs network + dotnet-ef (run only with --include-network).
@@ -151,7 +152,7 @@ expectation = "ClrCallContracts.out"
 [[project]]
 path = "samples/ClrRefInterop"
 name = "ClrRefInterop"
-role = "executable"
+role = "companion-consumer"
 expectation = "ClrRefInterop.out"
 
 [[project]]
@@ -213,7 +214,7 @@ path = "samples/EfCoreMigrations/App"
 name = "EfCoreMigrations.App"
 role = "ef-consumer"
 expectation = "EfCoreMigrations.App.out"
-note = "manual EF demonstration; needs network and dotnet-ef"
+note = "manual EF demonstration with checked-in migrations, needs NuGet access"
 
 [[project]]
 path = "samples/EfCoreMigrations/App.Data"
@@ -530,7 +531,7 @@ expectation = "SizedSequencePatterns.out"
 [[project]]
 path = "samples/SliceableTypes"
 name = "SliceableTypes"
-role = "executable"
+role = "companion-consumer"
 expectation = "SliceableTypes.out"
 
 [[project]]
@@ -732,7 +733,7 @@ expectation = "BitwiseOperators.out"
 [[project]]
 path = "samples/ClrCatch"
 name = "ClrCatch"
-role = "executable"
+role = "companion-consumer"
 expectation = "ClrCatch.out"
 
 [[project]]

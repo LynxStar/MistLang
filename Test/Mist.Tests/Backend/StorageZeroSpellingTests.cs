@@ -24,6 +24,23 @@ public sealed class StorageZeroSpellingTests
         Assert.Contains("this.Pair = (__default_T(), default(int));", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ATupleAConstructorLeavesStartsFromItsDefaultsWhereTheConstraintGivesThem(bool isStruct, bool constrained)
+    {
+        var owner = shapes.Type("Owner", isStruct);
+        _ = Constructor(owner);
+        _ = Slot(owner, "Pair", new TupleType([Parameter(owner, defaultConstrained: constrained), shapes.Integer]));
+        var writer = new CSharpWriter();
+
+        DefaultWitnesses.EmitInitializers(owner, writer, new DiagnosticBag());
+
+        Assert.Equal(constrained ? "this.Pair = (__default_T(), default(int));" : isStruct ? "this.Pair = default(Owner<T>).Pair!;" : "", writer.ToString().Trim());
+    }
+
     [Fact]
     public void ARefinementArgumentSuppliesItsBasesStorageZero()
     {

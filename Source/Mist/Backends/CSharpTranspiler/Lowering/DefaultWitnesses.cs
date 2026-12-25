@@ -397,7 +397,7 @@ internal static partial class DefaultWitnesses
                     slot: state is null ? null : assignment.Storage.Type, construction: state);
             }
             else if(assignment.Storage.Initializer is null
-                && (storageType is RefinedType refined ? StorageDefaults.Fills(refined) : Defaultability.HasDefault(storageType))
+                && StartsFromDefault(storageType)
                 && DefaultSynthesis.StorageZero(assignment.Storage.Type) is { } zero)
             {
                 writer.WriteLine($"this.{slot} = {zero};");
@@ -412,6 +412,16 @@ internal static partial class DefaultWitnesses
                 writer.WriteLine($"this.{slot} = default({TypeEmitter.EmitTypeName(declaration)}).{slot}!;");
             }
         }
+    }
+
+    private static bool StartsFromDefault(IMistType storage)
+    {
+        return storage switch
+        {
+            RefinedType => StorageDefaults.Fills(storage),
+            ITupleType => Defaultability.IsUndecided(storage) && Defaultability.HasZero(storage),
+            _ => Defaultability.HasDefault(storage),
+        };
     }
 
     public static MemberType? Declaring(InstanceStorage storage)

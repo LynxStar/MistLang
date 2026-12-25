@@ -808,6 +808,26 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.Equal(!isNewtype, ZeroedFactories.DefaultsPossible);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultsOfAStructNamedInsideItsGenericOwner_AreRegisteredAsTheProgramClosesTheOwner(bool namesTheOwner)
+    {
+        var outer = shapes.Type("Outer<>");
+        var around = Parameter(outer, "Z", defaultConstrained: true);
+        var nested = new StructType("Cell<>", "Probe", new Scope(null), outer, null);
+        var own = Parameter(nested, "T", defaultConstrained: true);
+        shapes.Types.Add(nested);
+        var closed = Close(around, shapes.String);
+        _ = model.TypeInterner.GetOrCreateConstructedType(nested, [shapes.Integer], namesTheOwner ? closed : null);
+        _ = model.TypeInterner.GetOrCreateConstructedType(nested, [], closed);
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), own));
+
+        Assert.Equal(["int", "string"], runtime.Split('\n').Where(line => line.Contains("if(type == typeof(System.Func<", StringComparison.Ordinal))
+            .Select(line => line.Split("Func<")[1].Split('>')[0]).Order(StringComparer.Ordinal));
+    }
+
     private IDisposable? Entered()
     {
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };

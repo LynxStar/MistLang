@@ -109,6 +109,26 @@ internal static class TaskCombinators
             }
 
             var pending = TypeNames.Of("System.Threading.Tasks.Task");
+            var flag = $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<bool>";
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static readonly {TypeNames.Of("System.Runtime.CompilerServices.ConditionalWeakTable")}<{pending}, {flag}> handed = new();");
+            foreach(var (name, body) in new[]
+            {
+                ("Returned", $"if (task is {pending} given) {{ _ = handed.TryAdd(given, new {flag}(false)); }}"),
+                ("Stored", $"if (task is {pending} given) {{ handed.AddOrUpdate(given, new {flag}(true)); }}"),
+                ("Passed", $"if (task is {pending} given && handed.TryGetValue(given, out var stored) && !stored.Value) {{ _ = handed.Remove(given); }}"),
+                ("Kept", $"if (task is {pending} given && !handed.TryAdd(given, new {flag}(false))) {{ return default!; }}"),
+            })
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"public static T {name}<T>(T task)");
+                using(writer.Block())
+                {
+                    writer.WriteLine(body);
+                    writer.WriteLine("return task;");
+                }
+            }
+
             writer.WriteBlankLine();
             writer.WriteLine($"public static T Replacing<T>(T value, T old, {TypeNames.Of("System.Collections.Generic.List")}<{pending}> replaced, {TypeNames.Of("System.Func")}<T, {pending}> task, bool read, object? incoming = null)");
             using(writer.Block())

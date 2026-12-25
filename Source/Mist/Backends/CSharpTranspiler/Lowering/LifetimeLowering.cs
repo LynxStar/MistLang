@@ -278,7 +278,7 @@ internal static partial class LifetimeLowering
 
         if(Active.TaskOf(value) is { } task)
         {
-            started![temp] = (task, EndedValues.OwesResult(value));
+            started![temp] = (task, EndedValues.OwesResult(value), Active.MayHandOn(value));
         }
 
         lent![value] = (temp, flag);

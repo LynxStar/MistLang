@@ -205,9 +205,17 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
 
         LendYieldedLeaves(root, plan);
-        foreach(var (started, owed) in PassedTasks.StartedIn(BodyWalker.DescendantsAndSelf(root)))
+        foreach(var (argument, owed, mayHandOn) in PassedTasks.PassedIn(BodyWalker.DescendantsAndSelf(root)))
         {
-            plan.HoldTask(started, owed);
+            if(PassedTasks.IsStarted(argument))
+            {
+                plan.HoldTask(argument, owed);
+            }
+
+            foreach(var owner in mayHandOn ? TaskHolders.NamedBy(argument) : [])
+            {
+                plan.HandOn(owner);
+            }
         }
 
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)

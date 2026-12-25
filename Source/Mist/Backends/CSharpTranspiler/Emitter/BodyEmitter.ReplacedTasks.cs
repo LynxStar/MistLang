@@ -18,7 +18,7 @@ internal static partial class BodyEmitter
     private static Dictionary<object, ReplacedTaskList>? replacedTasks;
 
     private sealed record ReplacedTaskList(
-        IReadOnlyDictionary<Expression, HeldTask> Owed, IReadOnlySet<ReturnStatement> Returns, string? Replaced, string? Lent, string? Incoming);
+        IReadOnlyDictionary<Expression, HeldTask> Owed, IReadOnlySet<ReturnStatement> Returns, string? Replaced, string? Lent, string? Incoming, bool MayHandOn);
 
     private static List<(string?, string)> DeclareReplacedTasks(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
@@ -30,6 +30,7 @@ internal static partial class BodyEmitter
         object holder, IMistType type, string slot, IReadOnlyDictionary<Expression, HeldTask> owed, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
     {
         var owesLast = ReplacedTasks.OwesLast(holder, type, later, release);
+        var mayHandOn = LifetimeLowering.Active.MayHandOn(holder);
         var lends = owesLast || owed.Keys.Any(displacing => displacing is not AssignmentExpression);
         if(owed.Count == 0 && !lends)
         {
@@ -46,7 +47,7 @@ internal static partial class BodyEmitter
 
         var returns = later.SelectMany(AsyncCallGraph.OwnNodes).OfType<ReturnStatement>().ToHashSet<ReturnStatement>(ReferenceEqualityComparer.Instance);
         replacedTasks ??= new Dictionary<object, ReplacedTaskList>(ReferenceEqualityComparer.Instance);
-        replacedTasks[holder] = new ReplacedTaskList(owed, returns, replaced, lent, incoming);
+        replacedTasks[holder] = new ReplacedTaskList(owed, returns, replaced, lent, incoming, mayHandOn);
         var blocking = release is LifetimeRelease.None || LifetimeLowering.Active.TaskOf(holder) is not null ? !AwaitsReleases : blockingAwaits;
         var owing = new List<(string?, string)>();
         if(replaced is not null)
@@ -58,7 +59,7 @@ internal static partial class BodyEmitter
 
         if(lent is not null)
         {
-            var last = owesLast ? $"{TaskCombinators.Member("Lend")}({slot}, {LentTo(lent, type, incoming, owed.Values.Append(LifetimeLowering.Active.TaskOf(holder) ?? HeldTask.Nothing).Contains(HeldTask.Watched) ? HeldTask.Watched : HeldTask.Read)}); " : "";
+            var last = owesLast ? $"{TaskCombinators.Member("Lend")}({slot}, {LentTo(lent, type, incoming, owed.Values.Append(LifetimeLowering.Active.TaskOf(holder) ?? HeldTask.Nothing).Contains(HeldTask.Watched) ? HeldTask.Watched : HeldTask.Read, mayHandOn)}); " : "";
             var running = $"{TaskCombinators.Member("Running")}({lent})";
             owing.Add((null, last + (blocking ? $"{running}.GetAwaiter().GetResult();" : $"await {running};")));
         }
@@ -108,10 +109,10 @@ internal static partial class BodyEmitter
         return replacedTasks?.GetValueOrDefault(local) ?? (local.Parameter is { } parameter ? replacedTasks?.GetValueOrDefault(parameter) : null);
     }
 
-    private static string LentTo(string list, IMistType type, string? incoming, HeldTask held)
+    private static string LentTo(string list, IMistType type, string? incoming, HeldTask held, bool mayHandOn)
     {
         var old = TemporaryName();
-        return $"{list}, static {old} => {TaskReleases.Owing(old, type, held)}{(incoming is null ? "" : $", {incoming}")}";
+        return $"{list}, static {old} => {TaskReleases.Owing(mayHandOn ? TaskReleases.Kept(old) : old, type, held)}{(incoming is null ? "" : $", {incoming}")}";
     }
 
     /// <summary>
@@ -141,7 +142,7 @@ internal static partial class BodyEmitter
             }
 
             writer.Append($"{TaskCombinators.Member("Lent")}({keyword}");
-            return $", {LentTo(lent.Lent!, local.Type, lent.Incoming, lent.Owed[arguments[index]])})";
+            return $", {LentTo(lent.Lent!, local.Type, lent.Incoming, lent.Owed[arguments[index]], lent.MayHandOn)})";
         }
 
         if(last != index || keyword.Length > 0 || (parameter is not null && AsyncLentLocations.TakesCell(callee, parameter)) || !ContainsAwait(arguments[index]))
@@ -158,7 +159,7 @@ internal static partial class BodyEmitter
                 var type = HandoffType(arguments[index], target, parameter, callee);
                 var types = type is null or "var" || AnonymousReach.Mentions(held.Type) ? "" : $"<{type}, {TypeNameEmitter.Emit(held.Type)}>";
                 writer.Append($"{TaskCombinators.Member("Lending")}{types}(");
-                closing += $", {LocalSlot(held)}, {LentTo(earlier.Lent!, held.Type, earlier.Incoming, earlier.Owed[arguments[i]])})";
+                closing += $", {LocalSlot(held)}, {LentTo(earlier.Lent!, held.Type, earlier.Incoming, earlier.Owed[arguments[i]], earlier.MayHandOn)})";
             }
         }
 
@@ -175,7 +176,8 @@ internal static partial class BodyEmitter
     {
         return LifetimeLowering.Active.TaskOf(target) is { } held
             ? TaskReleases.Held(LocalSlot(target), target.Type, held, !AwaitsReleases,
-                dropsResult: EndedValues.IsUnread(target, TaskHolders.Elements(deconstruction).First(pair => ReferenceEquals(pair.Target, target)).Element, later))
+                dropsResult: EndedValues.IsUnread(target, TaskHolders.Elements(deconstruction).First(pair => ReferenceEquals(pair.Target, target)).Element, later),
+                mayHandOn: LifetimeLowering.Active.MayHandOn(target))
             : ReleasedAtScope(LocalSlot(target), target.Type);
     }
 
@@ -193,7 +195,7 @@ internal static partial class BodyEmitter
         EmitEntering(assignment.Value, local.Type, writer, diagnostics);
         var old = TemporaryName();
         var incoming = replaced.Incoming is { } passed ? $", {passed}" : "";
-        writer.Append($", {slot}, {replaced.Replaced}, static {old} => {TaskReleases.Owing(old, local.Type, held)}, {(held is HeldTask.Unread ? "false" : "true")}{incoming})");
+        writer.Append($", {slot}, {replaced.Replaced}, static {old} => {TaskReleases.Owing(replaced.MayHandOn ? TaskReleases.Kept(old) : old, local.Type, held)}, {(held is HeldTask.Unread ? "false" : "true")}{incoming})");
         return true;
     }
 

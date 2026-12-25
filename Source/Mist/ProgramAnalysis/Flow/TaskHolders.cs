@@ -72,6 +72,12 @@ internal static class TaskHolders
         return node is LocalReferenceExpression { Local: var local } && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
     }
 
+    public static IEnumerable<object> NamedBy(Expression argument)
+    {
+        return argument is not LocalReferenceExpression { Local: var local } ? [argument]
+            : local.Parameter is { } parameter ? [argument, local, parameter] : [argument, local];
+    }
+
     public static bool IsTaskReference(IMistType type)
     {
         return TaskResult.IsTask(OptionalUnion.InnerType(type) ?? type) && !HoldsValueTask(type);
@@ -122,7 +128,7 @@ internal static class TaskHolders
 
     private static bool IsPassedOn(LocalVariable local, object scope)
     {
-        return PurityJudge.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(node).Any(passed => passed.Held is not HeldTask.Unread && Names(passed.Argument, local))
+        return PurityJudge.ScopeNodes(scope).Any(node => PassedTasks.PassedBy(node).Any(passed => (passed.Held is not HeldTask.Unread || passed.MayHandOn) && Names(passed.Argument, local))
             || (node is ReturnStatement or InvocationExpression or NewExpression && TaskResult.Dropped((node as Expression)!) is null
                 && RelevantHandoffs.Of(node).Any(handoff => Names(handoff.Operands[handoff.Index], local))));
     }

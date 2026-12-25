@@ -227,7 +227,6 @@ public static class CliArgumentParser
                 : new CliParseResult(new CliArguments("", Command: command, Quiet: quiet, Generators: true), errors);
         }
 
-        // Version command needs no project folder or further validation.
         if(command == CliCommand.Version)
         {
             if(errors.Count > 0)

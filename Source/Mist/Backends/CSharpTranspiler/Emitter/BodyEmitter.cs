@@ -575,6 +575,7 @@ internal static partial class BodyEmitter
     internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        ShiftedPackElements.Refuse(statement, diagnostics);
         if(statement is LocalDeclarationStatement local)
         {
             EmitStoredLocal(local, writer, diagnostics, awaitFollows);
@@ -1015,6 +1016,7 @@ internal static partial class BodyEmitter
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         MissingPackElements.Refuse(expression, diagnostics);
+        ShiftedPackElements.Refuse(expression, diagnostics);
 
         if(EmitEvaluatingCaptures(expression, writer, diagnostics))
         {

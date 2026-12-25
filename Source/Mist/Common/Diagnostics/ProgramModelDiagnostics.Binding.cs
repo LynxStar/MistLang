@@ -463,6 +463,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name), new Slot("index", SlotKind.Quantity)]);
 
+    public static readonly MistDiagnostic PackElementOfUnknownType = new(
+        DiagnosticNumber.Mint("MIST0734"),
+        Title: "Element of unknown type",
+        Template: "The type of '{member}' is not known here: it is counted through the pack '{pack}', whose length is not known, so it can be an element of '{pack}' or one after it. Use it where the length is known, or keep the value in a member of its own.",
+        Description: "A numbered element such as 'Item2' of values that spread a pack of unknown length and then hold more, such as 'Ts..., bool', is a different element for each length of the pack, so the body cannot say what type it has. Showing the element, matching it against a pattern and copying it to the same element of another value need no type and are allowed. The body is refused only where the program uses it with a length that makes the element another one.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("pack", SlotKind.Name)]);
+
     public static readonly MistDiagnostic PackIndexOutOfBounds = new(
         DiagnosticNumber.Mint("MIST0410"),
         Title: "Pack index out of bounds",

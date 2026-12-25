@@ -35,9 +35,9 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                     break;
 
                 case SwapExpression swap when ExchangeDecision.NotAnOperand(swap.Left, byReference: true) is null && ExchangeDecision.NotAnOperand(swap.Right, byReference: true) is null
-                    && !Assignability.Identical(swap.Left.Type, swap.Right.Type):
+                    && Assignability.JudgeSwap(swap.Left.Type, swap.Right.Type) is { } differ:
                     context.Refuse(
-                        swap, ProgramAnalysisDiagnostics.SwapTypesDiffer, [swap.Left, swap.Right],
+                        swap, differ, [swap.Left, swap.Right],
                         RefinementFindings.Snapshot(swap.Left.Type), RefinementFindings.Snapshot(swap.Right.Type));
                     break;
 

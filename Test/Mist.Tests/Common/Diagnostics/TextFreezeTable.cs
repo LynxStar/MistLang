@@ -599,6 +599,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.DuplicateTypeParameter"] = "Type parameter 'arg0' is declared more than once in the same type parameter list.",
         ["ProgramModelDiagnostics.NestedTypeNamedLikeTypeParameter"] = "Nested type 'arg0' has the same name as type parameter 'arg0' of 'arg1'. Rename one of them.",
         ["ProgramModelDiagnostics.UnprovenPackIndex"] = "'arg0[arg1]' indexes a pack whose length is not known here, so it may hold no element arg1. Only a pack declared with a fixed size, 'Type[N]:arg0', or the binding of a guard proving its size, 'if (arg0 is Type[N] fixed)', can be indexed in a type position.",
+        ["ProgramModelDiagnostics.PackElementOfUnknownType"] = "The type of 'arg0' is not known here: it is counted through the pack 'arg1', whose length is not known, so it can be an element of 'arg1' or one after it. Use it where the length is known, or keep the value in a member of its own.",
         ["ProgramModelDiagnostics.PackIndexOutOfBounds"] = "'arg0[arg1]' is outside the pack: 'arg0' is declared to hold exactly arg2 element(s), indexed from 0.",
         ["ProgramModelDiagnostics.TooFewTypeArgumentsForPack"] = "'arg0' needs at least arg1 type arguments to fill the slots around its pack, but arg2 were given.",
         ["ProgramModelDiagnostics.SpreadStemCollision"] = "'arg0' collides with the spread member 'arg1', which owns that name and every 'arg1' followed by an index.",

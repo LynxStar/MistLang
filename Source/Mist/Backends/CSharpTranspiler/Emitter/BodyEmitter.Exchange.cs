@@ -38,7 +38,7 @@ internal static partial class BodyEmitter
         }
 
         var storage = RebindsCapturedStorage(swap.Left) || RebindsCapturedStorage(swap.Right)
-            ? CapturedReceivers.BoxType(swap.Left.Type)
+            ? CapturedReceivers.BoxType(SpreadProjection.OneElement(swap.Left.Type))
             : null;
         writer.Append(ExchangeLowering.Swap(left, right, storage));
     }

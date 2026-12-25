@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -148,6 +149,62 @@ public sealed class PackElementReferenceEmissionTests
         MissingPackElements.Refuse(Exchange("replace", target, value), diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("declaration", 0, false)]
+    [InlineData("declaration", 1, false)]
+    [InlineData("declaration", 2, true)]
+    [InlineData("declaration of any value", 2, false)]
+    [InlineData("tuple", 1, false)]
+    [InlineData("tuple", 2, true)]
+    [InlineData("tuple of any value", 2, false)]
+    [InlineData("tuple as any value", 2, false)]
+    [InlineData("hole of a tuple", 2, false)]
+    [InlineData("as any value", 2, false)]
+    [InlineData("return", 2, true)]
+    [InlineData("comparison", 2, true)]
+    [InlineData("comparison of a constrained element", 2, false)]
+    [InlineData("text", 2, false)]
+    [InlineData("condition", 2, true)]
+    [InlineData("default", 2, true)]
+    [InlineData("hole", 2, false)]
+    [InlineData("discard", 2, false)]
+    [InlineData("copy", 2, false)]
+    public void AnElementThePackMovesIsRefusedOnlyWhereItsTypeMatters(string use, int width, bool refused)
+    {
+        var (packParameter, access) = TrailingProjection();
+        var anything = new ClassType("Object", "System", new Scope(null), null, null);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [access, access], [null, null], new TupleType([number, number]));
+        object consumer = use switch
+        {
+            "tuple" => new LocalDeclarationStatement(new LocalVariable("z", tuple.Type), tuple),
+            "tuple of any value" => new LocalDeclarationStatement(new LocalVariable("z", new TupleType([anything, anything])), tuple),
+            "tuple as any value" => new LocalDeclarationStatement(new LocalVariable("z", anything), tuple),
+            "hole of a tuple" => new InterpolatedStringHole(tuple),
+            "as any value" => new AsExpression(HandBuiltModel.Node(), access, anything, AsConversionKind.Widening, null, anything),
+            "declaration" => new LocalDeclarationStatement(new LocalVariable("z", number), access),
+            "declaration of any value" => new LocalDeclarationStatement(new LocalVariable("z", anything), access),
+            "return" => new ReturnStatement(access, number),
+            "text" => new BinaryExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Add, access, new ClassType("String", "System", new Scope(null), null, null)),
+            "condition" => new WhileStatement(access, HandBuiltModel.Block()),
+            "default" => new AssignmentExpression(HandBuiltModel.Node(), access, new DefaultExpression(HandBuiltModel.Node(), number), number),
+            "comparison" or "comparison of a constrained element" => new BinaryExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Equal, access, number),
+            "hole" => new InterpolatedStringHole(access),
+            "discard" => new ExpressionStatement(access) { IsExplicitDiscard = true },
+            _ => new AssignmentExpression(HandBuiltModel.Node(), access, access, number),
+        };
+        if(use == "comparison of a constrained element")
+        {
+            packParameter.ConstraintsList.Add(new TypeConstraint(new AbstractType("ISame", "Probe", new Scope(null), null, null)));
+        }
+
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        ShiftedPackElements.Refuse(consumer, diagnostics);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
     }
 
     private (TypeParameter Pack, MemberAccessExpression Access) TrailingProjection()

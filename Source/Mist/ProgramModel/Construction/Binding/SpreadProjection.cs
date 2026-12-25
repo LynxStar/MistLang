@@ -106,12 +106,20 @@ internal static class SpreadProjection
                 : null;
     }
 
+    public static IMistType OneOf(TupleType tuple, Field element)
+    {
+        return tuple.DeclaredIndex(element, null) is { } index ? OneOf(tuple, index) : element.Type;
+    }
+
+    public static IMistType OneElement(IMistType type)
+    {
+        return type is SpreadType { Operand: TypeParameter { IsPack: true } pack } ? pack.ElementAt(0) : type;
+    }
+
     private static IMistType OneOf(TupleType tuple, int index)
     {
-        return tuple.ElementTypes[index] is SpreadType { Operand: TypeParameter { IsPack: true } pack }
-            && (index + 1 == tuple.ElementTypes.Count || pack.PackLength is > 0)
-                ? pack.ElementAt(0)
-                : tuple.ElementTypes[index];
+        var element = tuple.ElementTypes[index];
+        return index + 1 == tuple.ElementTypes.Count || element is SpreadType { Operand: TypeParameter { PackLength: > 0 } } ? OneElement(element) : element;
     }
 
     /// <summary>

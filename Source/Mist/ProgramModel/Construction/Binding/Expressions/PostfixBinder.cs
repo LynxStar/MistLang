@@ -446,7 +446,7 @@ internal static partial class PostfixBinder
 
         var substitution = TypeSubstitution.ForMember(constructed, found, interner, projected);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
-        var resolved = substitution.Apply(MemberTypeOf(found, constructed), interner);
+        var resolved = substitution.Apply(MemberTypeOf(found, constructed, projected), interner);
 
         var lifted = OptionalLifting.Lift(
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
@@ -567,7 +567,7 @@ internal static partial class PostfixBinder
             (reached.Count == 0
                 ? TypeSubstitution.ForMember(reaching, found, interner, receiver.Type)
                 : TypeSubstitution.ForPath(reaching, path, interner).WithAssociatedTypes(receiver.Type, interner))
-                .Apply(MemberTypeOf(found, constructed), interner),
+                .Apply(MemberTypeOf(found, constructed, receiver.Type), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
@@ -677,10 +677,11 @@ internal static partial class PostfixBinder
     /// No method-group arm: a group has no single type to contribute and is intercepted before this
     /// is reached.
     /// </summary>
-    private static IMistType MemberTypeOf(LookupResult found, ConstructedType? constructed)
+    private static IMistType MemberTypeOf(LookupResult found, ConstructedType? constructed, IMistType receiver)
     {
         return found switch
         {
+            FieldResult { Field: { Type: SpreadType } element } when MemberResolution.Answering(receiver) is TupleType tuple => SpreadProjection.OneOf(tuple, element),
             FieldResult field => field.Field.Type,
             PropertyResult property => property.Property.Type,
             EnumMemberResult member => constructed is { Definition: EnumType } && ReferenceEquals(constructed.Definition, member.DeclaringType)

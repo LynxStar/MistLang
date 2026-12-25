@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -46,6 +48,28 @@ public sealed class AssignabilityDecisionTests
         };
 
         Assert.Same(refused ? ProgramAnalysisDiagnostics.ReturnNeedsValue : null, Assignability.JudgeBareReturn(type));
+    }
+
+    [Theory]
+    [InlineData("element", "spread", true)]
+    [InlineData("spread", "element", true)]
+    [InlineData("spread", "spread", true)]
+    [InlineData("other spread", "element", false)]
+    [InlineData("other spread", "spread", false)]
+    [InlineData("integer", "spread", false)]
+    public void ASwapTakesOneElementOfAPackHoweverItsTypeIsWritten(string left, string right, bool admitted)
+    {
+        var pack = new TypeParameter("Us", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var other = new TypeParameter("Ts", 1, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var types = new Dictionary<string, IMistType>
+        {
+            ["element"] = pack.ElementAt(0),
+            ["spread"] = new SpreadType(pack),
+            ["other spread"] = new SpreadType(other),
+            ["integer"] = HandBuiltModel.Struct("Number"),
+        };
+
+        Assert.Same(admitted ? null : ProgramAnalysisDiagnostics.SwapTypesDiffer, Assignability.JudgeSwap(types[left], types[right]));
     }
 
     [Fact]

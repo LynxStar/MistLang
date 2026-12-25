@@ -129,6 +129,18 @@ public sealed class StorageProjectionTests
         Assert.Same(pack, Assert.IsType<SpreadType>(field.Type).Operand);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnElementOfAPlainTupleHasTheElementsOwnTypeOnlyWhereThePackComesLast(bool followed, bool known)
+    {
+        var (_, pack, _) = Bundle();
+        IMistType spread = new SpreadType(pack);
+        var tuple = new TupleType(followed ? [spread, new HandBuiltModel().Type("Boolean")] : [spread]);
+
+        Assert.Same(known ? pack.ElementAt(0) : spread, SpreadProjection.OneOf(tuple, tuple.PositionalFields[0]));
+    }
+
     [Fact]
     public void ClosedPackProjectionDoesNotAnswerToALeadingZero()
     {

@@ -24,6 +24,7 @@ internal static partial class BodyEmitter
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
+        ShiftedPackElements.Refuse(declaration, diagnostics);
         EmitRefReplays(declaration, writer);
         using var emitting = Emitting(declaration);
         DeclareKeptLocals(declaration, writer);

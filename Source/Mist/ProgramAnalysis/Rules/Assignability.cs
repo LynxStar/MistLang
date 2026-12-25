@@ -144,6 +144,11 @@ internal static class Assignability
         return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
     }
 
+    public static MistDiagnostic? JudgeSwap(IMistType left, IMistType right)
+    {
+        return Identical(SpreadProjection.OneElement(left), SpreadProjection.OneElement(right)) ? null : ProgramAnalysisDiagnostics.SwapTypesDiffer;
+    }
+
     public static MistDiagnostic? JudgeByReference(IMistType location, IMistType parameter)
     {
         location = ConversionRelation.Unrefined(location);

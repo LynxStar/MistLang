@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -20,6 +21,9 @@ internal static class PackedEmitter
     [ThreadStatic]
     private static StructType? self;
 
+    [ThreadStatic]
+    private static IReadOnlyList<Method>? methods;
+
     [field: ThreadStatic]
     public static bool Used { get; private set; }
 
@@ -34,7 +38,9 @@ internal static class PackedEmitter
     {
         var outer = layouts;
         var parent = self;
+        var outerMethods = methods;
         self = owner as StructType;
+        methods = flattened is not null ? flattened.Methods : self?.MethodsList;
         layouts = [];
         if(self is not null)
         {
@@ -61,7 +67,7 @@ internal static class PackedEmitter
             }
         }
 
-        return new Scope(outer, parent);
+        return new Scope(outer, parent, outerMethods);
     }
 
     public static void EmitStorage(string typeName, CSharpWriter writer)
@@ -108,16 +114,32 @@ internal static class PackedEmitter
             writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => !(left == right);");
         }
 
-        if(!self.MethodsList.Exists(method => method.Name == "Equals" && method.ParametersList.Count == 1))
+        if(!HasObjectEquals(self, methods))
         {
             writer.WriteLine($"public override readonly bool Equals(object? other) => other is {typeName} same && this == same;");
         }
 
-        if(!self.MethodsList.Exists(method => method.Name == "GetHashCode" && method.ParametersList.Count == 0))
+        if(!(methods ?? self.MethodsList).Any(method => method.Name == "GetHashCode" && method.ParametersList.Count == 0))
         {
             var hash = HasSameTypeOperator(self, OperatorKind.EqualEqual) ? "0" : $"{Runtime}.Hash(this, ǀPackedShape)";
             writer.WriteLine($"public override readonly int GetHashCode() => {hash};");
         }
+    }
+
+    internal static bool HasObjectEquals(StructType owner, IEnumerable<Method>? emitted = null)
+    {
+        return (emitted ?? owner.MethodsList).Any(method => method.Name == "Equals" && !method.Modifiers.IsStatic
+            && method.TypeParametersList.Count == 0 && PackedStorage.Unwrap(method.ReturnType).FullyQualifiedName is "Standard.Boolean" or "System.Boolean"
+            && method.ParametersList is [var parameter] && parameter.Modifier == default
+            && IsObjectParameter(parameter.Type));
+    }
+
+    private static bool IsObjectParameter(IMistType type)
+    {
+        type = PackedStorage.Unwrap(TypeNameEmitter.Closed(type));
+        return type is UnknownType || type.FullyQualifiedName == "System.Object"
+            || (type is UnionType union && union.Constituents.Count == 2
+                && union.Constituents.Any(OptionalUnion.IsVoid) && union.Constituents.Any(IsObjectParameter));
     }
 
     internal static bool HasSameTypeOperator(StructType owner, OperatorKind kind)
@@ -222,12 +244,13 @@ internal static class PackedEmitter
         return $"new {Runtime}.Shape({Quote(shape.Kind)}, {shape.Bits}, {(shape.Signed ? "true" : "false")}, {Quote((shape.Default & mask).ToString(CultureInfo.InvariantCulture))}, new {Runtime}.Part[] {{ {parts} }}, new {Runtime}.Variant[] {{ {variants} }}, new {Runtime}.Range[] {{ {ranges} }}{test})";
     }
 
-    private sealed class Scope(List<(PackedRegion Region, PackedLayout Layout)>? outer, StructType? parent) : IDisposable
+    private sealed class Scope(List<(PackedRegion Region, PackedLayout Layout)>? outer, StructType? parent, IReadOnlyList<Method>? outerMethods) : IDisposable
     {
         public void Dispose()
         {
             layouts = outer;
             self = parent;
+            methods = outerMethods;
         }
     }
 }

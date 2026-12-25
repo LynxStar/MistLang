@@ -256,6 +256,11 @@ fields of intrinsic Standard structs such as `Index` and `Range`, rather than th
 
 Numeric casts require an explicit length of at most eight bytes and an exact fill. Conversion
 from a number checks each field's domain and the bits above the region. Skipped bits are ignored
-on input and cleared on output. Equality visits fields, uses a nested struct's declared equality
+on input and cleared on output. A declared conversion takes precedence when its parameter accepts the
+operand; an unrelated overload does not prevent the built-in numeric route. A refined packed target still
+owes its predicate at compile time, as an ordinary refined target does. Newtype copies reach packed
+fields and automatic-property storage through their generated getters and setters, including inherited
+storage, rather than asking for C# fields that do not exist. Equality visits fields, uses a nested struct's declared equality
 operator where present, and ignores skipped bits and padding. Floating-point equality uses `==`,
-so a NaN remains unequal to itself.
+so a NaN remains unequal to itself. The generated object equality override is retained beside unrelated
+`Equals` overloads and omitted when that signature is already among the emitted methods, inherited ones included.

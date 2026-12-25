@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -62,5 +63,26 @@ public sealed class PackedRepresentationTests
         var closed = new ConstructedType(owner, [refined]);
 
         Assert.StartsWith("default(", DefaultSynthesis.StorageZero(closed), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InheritedObjectEqualityAndHashingAreNotEmittedTwice()
+    {
+        var built = new HandBuiltModel();
+        var ancestor = HandBuiltModel.Struct("Ancestor");
+        ancestor.MethodsList.Add(new Method("Equals", built.Type("Boolean"),
+            [new Parameter("other", new ClassType("Object", "System", null, null, null))], default));
+        ancestor.MethodsList.Add(new Method("GetHashCode", built.Type("Int32"), [], default));
+        var owner = HandBuiltModel.Struct("Packet");
+        owner.BaseType = ancestor;
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        var flattened = new StructFlattener(new DiagnosticBag()).Flatten(owner);
+        using var packing = PackedEmitter.Enter(owner, flattened);
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet", writer);
+
+        Assert.DoesNotContain("Equals(object?", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("GetHashCode()", writer.ToString(), StringComparison.Ordinal);
     }
 }

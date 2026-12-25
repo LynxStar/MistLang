@@ -253,8 +253,8 @@ internal sealed partial class ReadonlyInference(
     {
         return target switch
         {
-            _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,
-            SpreadExpression spread => Writes(spread.Operand, origins, member),
+            _ when Target(target) is { } written => !Privileged(member, target, written.DeclaringType, written.Modifiers) && HolderOf(origins, target) is not Origin.Own,
+            SpreadExpression { Operand: var pack } => !BuildsPack(member, pack) && Writes(pack, origins, member),
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
             LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
@@ -401,7 +401,19 @@ internal sealed partial class ReadonlyInference(
         };
     }
 
-    private static bool Privileged(object member, Expression target, Field written)
+    private static bool BuildsPack(object member, Expression target)
+    {
+        var property = target switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult { Property: var accessed } } => accessed,
+            _ => null,
+        };
+
+        return property is not null && Privileged(member, target, property.DeclaringType, property.Modifiers);
+    }
+
+    private static bool Privileged(object member, Expression target, MistType? declaring, MemberModifiers modifiers)
     {
         var (built, statics) = member switch
         {
@@ -411,8 +423,8 @@ internal sealed partial class ReadonlyInference(
             _ => (null, false),
         };
 
-        return built is not null && ReferenceEquals(written.DeclaringType, built) && written.Modifiers.IsStatic == statics
-            && (statics || target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression });
+        return built is not null && ReferenceEquals(declaring, built) && modifiers.IsStatic == statics
+            && (statics || target is FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression });
     }
 
     private bool Unproven(Method? callee, List<object> callees)

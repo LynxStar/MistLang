@@ -53,6 +53,32 @@ public sealed class ReadonlyInferenceReachTests
     }
 
     [Theory]
+    [InlineData("plain name", true)]
+    [InlineData("this", true)]
+    [InlineData("another box", false)]
+    [InlineData("static", false)]
+    public void AConstructorSpreadsIntoAPackPropertyOfTheObjectItBuilds(string through, bool expected)
+    {
+        var pack = new Property("Pack", integer, new MemberModifiers { IsStatic = through == "static" })
+        {
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = box,
+        };
+        var other = new Parameter("other", box);
+        var target = through switch
+        {
+            "this" => new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), box), "Pack", integer, member: new PropertyResult(pack, box, [])),
+            "another box" => new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", box) { Parameter = other }), "Pack", integer, member: new PropertyResult(pack, box, [])),
+            _ => (Expression)new PropertyReferenceExpression(HandBuiltModel.Node(), pack),
+        };
+        var assigned = new AssignmentExpression(HandBuiltModel.Node(), new SpreadExpression(HandBuiltModel.Node(), target, integer), One(), integer);
+        var constructor = new Constructor("Box", box, [other], default) { Body = HandBuiltModel.Block(new ExpressionStatement(assigned)), DeclaringType = box };
+
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(constructor));
+    }
+
+    [Theory]
     [InlineData("auto", true)]
     [InlineData("body-writing-nothing", true)]
     [InlineData("body-writing-a-static", false)]

@@ -10,7 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "2")]
 public sealed class GuardedIndexerTests
 {
     private readonly FieldEffectFragments f = new();
@@ -37,6 +36,7 @@ public sealed class GuardedIndexerTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData("nothing", null)]
     [InlineData("a call that writes no field", null)]
     [InlineData("a call that writes a field", "MIST0277")]
@@ -65,6 +65,7 @@ public sealed class GuardedIndexerTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, false, null)]
     [InlineData(false, true, null)]
     [InlineData(true, false, "MIST0277")]
@@ -78,6 +79,7 @@ public sealed class GuardedIndexerTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, null)]
     [InlineData(true, "MIST0277")]
     public void AGuardOutsideALoopHoldsOnlyWhereNoTurnWrites(bool writes, string? expected)
@@ -88,6 +90,7 @@ public sealed class GuardedIndexerTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnIndexWithoutAGuardIsRefusedForReadWriteAndCompoundWrite()
     {
         Expression[] uses =
@@ -101,12 +104,14 @@ public sealed class GuardedIndexerTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AGuardOverAnObjectTheBodyDidNotBuildProvesNothing()
     {
         Assert.Equal("MIST0277", Judge(Guarded(HandBuiltRefinements.Evaluate(At(rack)))));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ACapturedLocalKeepsNoFacts()
     {
         var clears = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Call(rack, Clear())), false, f.H.Int);

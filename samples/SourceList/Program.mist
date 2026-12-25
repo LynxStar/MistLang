@@ -18,6 +18,25 @@ public linear class Page
     public void Drop() { Console.WriteLine($"drop page {this.Id}"); }
 }
 
+public class ClearingItem : System.IComparable<ClearingItem>
+{
+    private List<ClearingItem> items;
+    private int calls;
+
+    public ClearingItem(List<ClearingItem> items) { this.items = items; }
+
+    public int CompareTo(ClearingItem other)
+    {
+        this.calls += 1;
+        if (this.calls + other.calls >= 2)
+        {
+            this.items.Clear();
+        }
+
+        return 1;
+    }
+}
+
 public class Program
 {
     private static int picks = 0;
@@ -46,6 +65,7 @@ public class Program
         Console.WriteLine("=== Source List ===");
         Guards();
         Values();
+        ReentrantOperations();
         Optionals();
         Shared();
         Sized(3);
@@ -124,6 +144,48 @@ public class Program
         };
     }
 
+    private static void ReentrantOperations()
+    {
+        var values = new List<int>();
+        values.Add(7);
+        var enumerator = values.GetEnumerator();
+        var before = enumerator.Current;
+        var advanced = enumerator.MoveNext();
+        var current = enumerator.Current;
+        var ended = !enumerator.MoveNext();
+        Console.WriteLine($"current {before} {advanced} {current} {ended} {enumerator.Current}");
+
+        var removal = System.Exception.Catch(RemoveDuringEnumeration) switch
+        {
+            int count => $"left={count}",
+            System.Exception error => error.GetType().Name
+        };
+        Console.WriteLine($"enumeration {removal}");
+
+        var items = new List<ClearingItem>();
+        items.Add(new ClearingItem(items));
+        items.Add(new ClearingItem(items));
+        items.Add(new ClearingItem(items));
+        items.Sort();
+        Console.WriteLine($"sort after clear {items.Count}");
+    }
+
+    private static int RemoveDuringEnumeration()
+    {
+        var values = new List<int>();
+        values.AddRange([1, 2, 3]);
+        foreach (var value in values)
+        {
+            Console.WriteLine($"visiting {value}");
+            if (value == 2)
+            {
+                _ = values.Remove(value);
+            }
+        }
+
+        return values.Count;
+    }
+
     private static void Optionals()
     {
         var xs = new List<int?>();
@@ -132,6 +194,11 @@ public class Program
         if (xs.Count > 1)
         {
             Console.WriteLine($"optional {xs.Count} {xs[0] is void} {xs[1] is void} {xs.IndexOf(void)} {xs.IndexOf(4)}");
+        }
+
+        foreach (var value in xs)
+        {
+            Console.WriteLine($"enumerated optional void {value is void}");
         }
     }
 

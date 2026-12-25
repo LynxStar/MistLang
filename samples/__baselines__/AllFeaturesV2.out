@@ -3498,7 +3498,14 @@ each 1
 each 4
 each 1
 sum 10 of 4, 2 above one
+current 0 True 7 True 0
+visiting 1
+visiting 2
+enumeration InvalidOperationException
+sort after clear 0
 optional 2 True False 0 1
+enumerated optional void True
+enumerated optional void False
 shared 2 True
 sized 3 6
 owned 2

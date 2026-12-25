@@ -69,13 +69,15 @@ internal static class PackedEnumEmitter
             writer.WriteLine($"public static bool operator !=({name} left, {name} right) => !left.Equals(right);");
             writer.WriteLine($"private static readonly {name}[] Membersλ = new {name}[] {{ {string.Join(", ", type.MembersList.Select(member => EnumMemberSpelling.Of(type, member.Name)))} }};");
             writer.WriteLine($"private static readonly string[] Namesλ = new string[] {{ {string.Join(", ", type.MembersList.Select(member => $"\"{member.Name}\""))} }};");
-            writer.WriteLine($"private static readonly int[] Singlesλ = new int[] {{ {string.Join(", ", FlagSet.FlagMembers(type).Select(member => type.MembersList.IndexOf(member)))} }};");
+            writer.WriteLine($"private static readonly int[] TextOrderλ = new int[] {{ {string.Join(", ", type.MembersList.OrderByDescending(FlagSet.Bits).Where(member => FlagSet.Bits(member) != 0).Select(member => type.MembersList.IndexOf(member)))} }};");
             writer.WriteLine("public override readonly string ToString()");
             using(writer.Block())
             {
                 writer.WriteLine("for(var i = 0; i < Membersλ.Length; i++) if(this == Membersλ[i]) return Namesλ[i];");
                 writer.WriteLine($"var names = new {TypeNames.Of("System.Collections.Generic.List")}<string>();");
-                writer.WriteLine($"foreach(var i in Singlesλ) if((this & Membersλ[i]) != default({name})) names.Add(Namesλ[i]);");
+                writer.WriteLine("var remaining = this;");
+                writer.WriteLine("foreach(var i in TextOrderλ) if((remaining & Membersλ[i]) == Membersλ[i]) { names.Add(Namesλ[i]); remaining &= ~Membersλ[i]; }");
+                writer.WriteLine("names.Reverse();");
                 writer.WriteLine("return names.Count == 0 ? \"0\" : string.Join(\", \", names);");
             }
         }

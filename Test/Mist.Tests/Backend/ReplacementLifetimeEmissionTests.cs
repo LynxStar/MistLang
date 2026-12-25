@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -36,6 +37,25 @@ public sealed class ReplacementLifetimeEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Matches(@"MistExchange\.Assign<Shared>\(ref field, value, static (__e\d+) => \{ if \(\1 is not null\) \{ \1\.Drop\(\);", writer.ToString());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbstractRelevantPropertyKeepsItsBodilessSetter()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = new AbstractType("Contract", "Probe", new Scope(null), null, null),
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Shared Slot { get; set; }", writer.ToString());
     }
 
     [Theory]

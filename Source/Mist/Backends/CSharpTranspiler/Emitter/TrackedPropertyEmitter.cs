@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -27,7 +28,8 @@ internal static class TrackedPropertyEmitter
 
     public static bool Replaces(Property property)
     {
-        return property.Setter is { IsAuto: true } && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(property.Type));
+        return property is { DeclaringType: ConcreteType, Setter.IsAuto: true }
+            && LocalLifetimes.IsRelevant(TypeNameEmitter.Closed(property.Type));
     }
 
     public static void EmitSetter(string header, Property property, string storage, CSharpWriter writer)

@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -30,6 +32,14 @@ internal static class StorageDefaults
 
     public static bool Constructs(IMistType type, IReadOnlyCollection<object> assigned)
     {
+        if(Defaultability.NewtypeShape(type) is { } shape)
+        {
+            var assignedNames = assigned.OfType<Field>().Select(field => field.Name).ToHashSet(StringComparer.Ordinal);
+            return TupleNewtypes.Elements(shape, spread => PackTupleElements.Positions([spread])!)
+                .Select((element, index) => (element.Type, Name: TupleNewtypes.StorageName(element.Label, index)))
+                .All(element => assignedNames.Contains(element.Name) || (Defaultability.HasZero(element.Type) && ZeroAdmitted(element.Type)));
+        }
+
         return ZeroAdmitted(type) || (RefusedZeroes(type).ToList() is { Count: > 0 } refused && refused.TrueForAll(assigned.Contains));
     }
 

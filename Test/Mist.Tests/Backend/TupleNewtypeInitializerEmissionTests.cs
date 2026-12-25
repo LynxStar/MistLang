@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -50,4 +51,51 @@ public sealed class TupleNewtypeInitializerEmissionTests
         Assert.DoesNotContain("new Probe.", emitted, StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnAssignedDefaultlessElementDoesNotEraseAnOmittedElementsDefault(bool spread, bool statement)
+    {
+        var shapes = new GenericDefaultShapes();
+        var mode = new EnumType("Mode", "Probe", null, null, null);
+        mode.MembersList.Add(new EnumMember("Active", true, HandBuiltModel.Literal(shapes.String, "active")));
+        var connection = shapes.Connection();
+        var row = new TupleNewtype("Row", "Probe", null, null);
+        IMistType type = row;
+        if(spread)
+        {
+            var pack = GenericDefaultShapes.Parameter(row);
+            pack.PackKind = TypePackKind.Unbracketed;
+            row.Shape = new TupleType([new SpreadType(pack)]);
+            type = GenericDefaultShapes.Construct(row, new LiftedType(shapes.Integer, new TypePackValue([connection, mode])));
+        }
+        else
+        {
+            row.Shape = new NamedTupleType(new TupleType([connection, mode]), ["Head", "Tail"]);
+        }
+
+        row.CloneSourceType = row.Shape;
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), spread ? "tuple\u03bbItem1" : "tuple\u03bbNamed_Head",
+            new NewExpression(HandBuiltModel.Node(), connection, [HandBuiltModel.Literal(shapes.Integer, 4L)], connection.ConstructorsList[0], [], [shapes.Integer]), connection);
+        var creation = new NewExpression(HandBuiltModel.Node(), type, [], null, [entry], []);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        if(statement)
+        {
+            BodyEmitter.EmitStatement(new ReturnStatement(creation, type), writer, diagnostics);
+        }
+        else
+        {
+            BodyEmitter.EmitExpression(creation, writer, diagnostics);
+        }
+
+        var emitted = writer.ToString();
+        Assert.Contains("default(Connection), Mode.__CreateDefault()", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{entry.MemberName} = ", emitted, StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
 }

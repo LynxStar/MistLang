@@ -310,6 +310,23 @@ public sealed class ConstructedDefaultabilityTests
         Assert.Equal(available, Defaultability.HasDefault(Construct(shapes.Box(), row)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOpenSpreadHasElementDefaultsUnderThePacksDefaultConstraint(bool constrained)
+    {
+        var pack = Pack(shapes.Type("Owner"));
+        if(constrained)
+        {
+            pack.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        }
+
+        var row = Construct(Row(), Closing(new SpreadType(pack)));
+
+        Assert.Equal(constrained, Defaultability.HasDefault(row));
+        Assert.True(Defaultability.IsDefaultable(Row()));
+    }
+
     private LiftedType Closing(params IMistType[] elements)
     {
         return new LiftedType(shapes.Integer, new TypePackValue([.. elements]));

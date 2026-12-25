@@ -79,8 +79,10 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
                 && Defaultability.DeclarationOf(constructed) is { } declaration
                 && !Defaultability.NeedsSentinel(declaration)
                 && !Explained(declaration, judged)
-                && (!Defaultability.HasImplicitConstructor(constructed)
-                    || (Defaultability.HasDefault(constructed) && !StorageDefaults.Constructs(constructed, Assigned(allocation)))))
+                && (Defaultability.NewtypeShape(constructed) is not null
+                    ? !StorageDefaults.Constructs(constructed, Assigned(allocation))
+                    : !Defaultability.HasImplicitConstructor(constructed)
+                        || (Defaultability.HasDefault(constructed) && !StorageDefaults.Constructs(constructed, Assigned(allocation)))))
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, allocation.Node, [allocation], DiagnosticSnapshot.Type(constructed));
             }

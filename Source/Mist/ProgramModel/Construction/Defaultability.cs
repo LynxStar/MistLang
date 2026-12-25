@@ -209,6 +209,11 @@ internal static class Defaultability
         return entry is not null || slot.Initializer is not null || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
     }
 
+    public static bool HasZero(IMistType type)
+    {
+        return HasZero(type, assumed: false);
+    }
+
     private static bool HasZero(IMistType type, bool assumed)
     {
         if(type is RefinedType refined)
@@ -219,6 +224,11 @@ internal static class Defaultability
         if(type is TypeParameter parameter)
         {
             return assumed || IsDefaultConstrained(parameter);
+        }
+
+        if(type is SpreadType { Operand: TypeParameter { IsPack: true } pack })
+        {
+            return assumed || IsDefaultConstrained(pack);
         }
 
         return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed)))

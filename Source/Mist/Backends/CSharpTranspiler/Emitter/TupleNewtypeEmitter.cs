@@ -48,7 +48,7 @@ internal static class TupleNewtypeEmitter
                 }
             }
 
-            if(DefaultSynthesis.IsDefaultable(clone))
+            if(!DefaultSynthesis.IsUnwritten(clone) && DefaultSynthesis.IsDefaultable(clone))
             {
                 var anyEmitted = elements.Count > 0;
                 DefaultEmitter.Emit(clone, writer, diagnostics, ref anyEmitted);

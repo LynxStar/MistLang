@@ -1,0 +1,46 @@
+using Standard;
+
+namespace ResultCleanupExample;
+
+public linear class Connection
+{
+    public int Id;
+
+    public Connection(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"closed {Id}");
+    }
+}
+
+public class Program
+{
+    public static owned Result<Connection, string> Open(int id)
+    {
+        if (id < 0)
+        {
+            return "cannot connect";
+        }
+
+        return new Connection(id);
+    }
+
+    public static Result<int, string> Copy(int from, int to)
+    {
+        var source = Open(from)!;
+        var target = Open(to)!;
+        Console.WriteLine($"copied {source.Id} to {target.Id}");
+        return 1;
+    }
+
+    public static void Main()
+    {
+        _ = Copy(1, 2);
+        _ = Copy(3, -1);
+        _ = Open(4);
+    }
+}

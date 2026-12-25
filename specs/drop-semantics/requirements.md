@@ -70,7 +70,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 2. IF a variable is accessed after `Drop()` has been called on it (and the type is affine or linear), THEN THE Compiler SHALL report a compile-time error (use-after-drop).
 3. WHEN `Drop()` is called on a relevant type, THE Compiler SHALL NOT treat it as consuming — the variable remains accessible (idempotent semantics).
 4. WHEN `Drop()` returns a value on an owned type (affine/linear), THE Compiler SHALL allow the return value to be captured by the caller: `T result = value.Drop();`.
-5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value.
+5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value. A return with its own cleanup obligation is cleaned up in turn, as [exceptions](../exceptions/requirements.md) Requirement 6 amends this rule; an ordinary Result MAY be left unread.
 
 ### Requirement 4: Auto-Drop Insertion at Scope Exit
 

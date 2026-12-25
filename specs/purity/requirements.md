@@ -355,5 +355,5 @@ public class CoreDemo
 
 ## Deferred
 
-1. **A default that cannot fail.** A default is data, and it should not be able to fail. But Mist has no promise that a computation cannot fail, no notion of a total or panic-free member, so no rule can require it yet. Until Mist has such a promise, a default may fail the way any pure expression may (dividing by zero is pure). Because it is pure, it fails the same way every time it is taken. Once Mist gains such a promise, defaults should require it.
+1. **A default that cannot fail.** A default is data, and it should not be able to fail. But Mist has no promise that a computation cannot fail, no notion of a total or panic-free member, so no rule can require it yet. Until Mist has such a promise, a default may fail the way any pure expression may. Arithmetic is no longer such a case: under [exceptions](../exceptions/requirements.md) Requirement 4, a division not proven safe is a Result value. Because it is pure, it fails the same way every time it is taken. Once Mist gains such a promise, defaults should require it.
 2. **Promises on enums and newtypes.** `readonly` is admitted on an enum and a newtype, and `local`, `local readonly` and `pure` probably should be too. Deferred by Arthur on 2026-09-27 until the purity work is done, to keep it from growing; until then they are a placement error there (Requirement 15.1).

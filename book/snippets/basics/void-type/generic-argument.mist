@@ -1,27 +1,15 @@
 using Standard;
 
-public class Result<T>
+// Success carries no value, so its type argument is void.
+public static Result<void, string> Save(string name)
 {
-    private T value;
-    private bool success;
-
-    public Result(T value, bool success)
+    if (name == "")
     {
-        this.value = value;
-        this.success = success;
+        return "a document needs a name";
     }
 
-    public bool IsSuccess()
-    {
-        return success;
-    }
+    return void;
 }
 
-// Using Result<void> to represent success with no value:
-public static Result<void> SuccessResult()
-{
-    return new Result<void>(void, true);
-}
-
-var success = SuccessResult();
-Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
+Console.WriteLine($"named: {Save("notes").IsSuccess}");
+Console.WriteLine($"unnamed: {Save("").IsSuccess}");

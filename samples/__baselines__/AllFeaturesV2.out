@@ -2679,6 +2679,51 @@ verdict whole success=True
 verdict error=lost
 qualified whole success=True
 drop=8
+sharing
+share computed
+drop=20
+value=6
+sharing
+drop=20
+error=Attempted to divide by zero.
+sharing
+drop=20
+clr=FormatException
+outside
+operand=left
+operand=right
+operand=scale
+value=9
+operand=left
+operand=right
+operand=scale
+error=Attempted to divide by zero.
+operand=left
+operand=right
+error=Attempted to divide by zero.
+value=8
+value=0
+error=unknown person
+drop=31
+value=31
+drop=32
+error=Attempted to divide by zero.
+clr=FormatException
+drop=40
+clr=TaskCanceledException
+save=-1
+save=-2
+save=-4
+save=-5
+save=-6
+save=7
+replaced=True,stored=False
+drop=30
+discarded token released
+task still owed
+finished=at scope exit
+finished=at await
+outcome discarded
 === CLR Catch ===
 value=7
 error=InvalidOperationException

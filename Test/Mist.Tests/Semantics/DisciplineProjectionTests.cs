@@ -80,6 +80,7 @@ public sealed class DisciplineProjectionTests
         Assert.Same(shared ? variant : list, direct.Definition);
         Assert.True(TypeIdentity.Same(direct, forwarded));
         Assert.Equal("List<Item>", TypeDisplay.Mist(direct));
+        Assert.Equal("List", TypeDisplay.Mist(variant));
     }
 
     [Fact]

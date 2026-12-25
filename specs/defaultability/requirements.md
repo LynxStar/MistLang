@@ -129,6 +129,9 @@ public class DatabaseConnection
 10. THE Compiler SHALL treat a type parameter as defaultable exactly when it carries a Default_Constraint.
 11. WHEN a class or struct declares more than one Default_Block, THE Compiler SHALL report an error naming the type.
 
+> `Standard.Result<T, E>` has no default ([exceptions](../exceptions/requirements.md) Requirement 1.6): its
+> constructors are private and it declares no default, so these rules refuse `default(Result<T, E>)`.
+
 ### Requirement 4: Construction and the Implicit Constructor
 
 **User Story:** As a Mist developer, I want `new T()` and `default(T)` to relate predictably, so that I know which runs my constructor and which returns the default.

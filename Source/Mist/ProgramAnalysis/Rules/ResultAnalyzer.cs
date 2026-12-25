@@ -48,7 +48,7 @@ internal sealed class ResultAnalyzer : IProgramAnalyzer
 
     public static MistDiagnostic? JudgeDiscard(ExpressionStatement statement)
     {
-        if(statement.IsExplicitDiscard || statement.Expression is AssignmentExpression or CompoundAssignmentExpression)
+        if(statement.IsExplicitDiscard || statement.Expression is AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression)
         {
             return null;
         }
@@ -59,6 +59,11 @@ internal sealed class ResultAnalyzer : IProgramAnalyzer
     private static bool EstablishesResult(IMistType type, HashSet<TypeParameter>? seen = null)
     {
         type = Ancestry.Unwrap(type);
+        if(type is UnionType union)
+        {
+            return union.Constituents.Any(constituent => EstablishesResult(constituent, seen));
+        }
+
         if(type is not TypeParameter parameter)
         {
             return ResultTypes.Of(type) is not null;

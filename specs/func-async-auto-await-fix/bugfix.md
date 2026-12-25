@@ -26,7 +26,7 @@ Three related defects in the structured concurrency and drop systems:
 
 2.2 WHEN a sync method contains `Task<T>`-typed locals produced by async functor expressions THEN the system SHALL mark the method as `NeedsCSharpAsync` so that scope-exit `await` statements in try/finally blocks emit valid C#
 
-2.3 WHEN a scope-exit auto-drop fires and `Drop()` returns a droppable type that is not assigned to a variable THEN the system SHALL immediately drop the returned value, chaining recursively until reaching a non-droppable return type or void
+2.3 WHEN a scope-exit auto-drop fires and `Drop()` returns a droppable type that is not assigned to a variable THEN the system SHALL immediately drop the returned value, chaining recursively until reaching a non-droppable return type or void, with no fixed limit on the chain ([exceptions](../exceptions/requirements.md) Requirement 6)
 
 2.4 The recursive drop chaining SHALL apply uniformly to all auto-drop sites: scope-exit drops for named locals, discarded task wrapping, synthetic field drops, and with-block drops
 

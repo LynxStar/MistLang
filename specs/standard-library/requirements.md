@@ -90,6 +90,11 @@ This document specifies requirements only. Distribution/loading strategy is an o
 9. THE `String` type SHALL declare Operator_Declarations for `==` and `!=` between two `String` operands returning a `Boolean`.
 10. EACH Operator_Declaration described in this Requirement SHALL carry a member-level Intrinsic_Marker as described in Requirement 5 (member-level markers remain required on each operator, constructor, and method even when the containing type carries a type-level Intrinsic_Marker per Requirement 5; the type-level marker does not auto-promote members).
 
+> **Amended by [exceptions](../exceptions/requirements.md) Requirement 4.** The declared result of integer
+> `/` and `%` is `Result<T, DivisionError>`, and of every binary `Decimal` operator
+> `Result<Decimal, System.Exception>`. An operation proven safe has the numeric type, and one proven
+> invalid is refused.
+
 ### Requirement 4: First-Class User-Definable Operators
 
 **User Story:** As a Mist user (including the stdlib author), I want to declare operators on my own types using normal member syntax, so that the stdlib's operator declarations are not a privileged mechanism and I can define `+` on, for example, my own `Vector3` type.

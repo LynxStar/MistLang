@@ -146,6 +146,10 @@ Type unions with refinements are supported: each constituent of a union can carr
 3. A Refinement_Type SHALL be a nominal subtype of its Base_Type. WHEN a Refinement_Type value is passed to a method expecting the Base_Type, THE Type_Checker SHALL accept the assignment (widening from refinement to base is always safe).
 4. WHEN a method returns a Refinement_Type, THE Type_Checker SHALL enforce the refinement constraint on the return value using the same rules as variable assignment (compile-time check for literals, pattern matching required for non-constant expressions).
 
+> **Amended by [exceptions](../exceptions/requirements.md) Requirement 4.** Criterion 1's Base_Type is the
+> result of an operation that cannot fail or is proven safe, which a refinement may prove. A fallible
+> operation that is not proven safe produces a Result over the Base_Type.
+
 ### Requirement 9: Assignability Between Refinement Types
 
 **User Story:** As a Mist developer, I want the compiler to allow assignment between refinement types when one is provably a subset of another, so that I can use more-constrained types where less-constrained types are expected.

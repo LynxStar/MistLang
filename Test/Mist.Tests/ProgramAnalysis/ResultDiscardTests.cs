@@ -48,6 +48,32 @@ public sealed class ResultDiscardTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void AUnionThatMayHoldAResultRequiresAcknowledgement()
+    {
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        var optional = shapes.Built.Interner.GetOrCreateUnionType([result, shapes.Void]);
+        var plain = shapes.Built.Interner.GetOrCreateUnionType([shapes.Integer, shapes.Void]);
+        var bounded = new TypeParameter("T", 0, shapes.Definition.Scope, null);
+        bounded.ConstraintsList.Add(new TypeConstraint(result));
+
+        Assert.Same(ProgramAnalysisDiagnostics.DiscardedResult, ResultAnalyzer.JudgeDiscard(new ExpressionStatement(Call(optional))));
+        Assert.Same(ProgramAnalysisDiagnostics.DiscardedResult, ResultAnalyzer.JudgeDiscard(new ExpressionStatement(Call(shapes.Built.Interner.GetOrCreateUnionType([bounded, shapes.Void])))));
+        Assert.Null(ResultAnalyzer.JudgeDiscard(new ExpressionStatement(Call(optional)) { IsExplicitDiscard = true }));
+        Assert.Null(ResultAnalyzer.JudgeDiscard(new ExpressionStatement(Call(plain))));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void OverwritingABoundResultIsAcknowledged()
+    {
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        var slot = new LocalReferenceExpression(Node(), new LocalVariable("saved", result));
+
+        Assert.Null(ResultAnalyzer.JudgeDiscard(new ExpressionStatement(new ReplaceExpression(Node(), slot, Call(result), result))));
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void OnlyTheBareStatementIsReportedInABodyThatAlsoUsesResults()
     {

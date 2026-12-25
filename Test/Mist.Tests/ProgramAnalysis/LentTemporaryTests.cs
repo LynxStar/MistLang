@@ -453,6 +453,32 @@ public sealed class LentTemporaryTests
         Assert.Equal([made], answer.Receivers);
     }
 
+    [Theory]
+    [InlineData("interface", true)]
+    [InlineData("result", true)]
+    [InlineData("optional", true)]
+    [InlineData("union", true)]
+    [InlineData("task", true)]
+    [InlineData("number", false)]
+    [InlineData("scalar result", false)]
+    public void AnAnswerCanHideTheReceiverBehindAnInterface(string shape, bool expected)
+    {
+        var contract = new AbstractType("ILook", "Probe", null, null, null);
+        var shapes = new ResultModel();
+        var type = shape switch
+        {
+            "interface" => contract,
+            "result" => shapes.Result(contract, shapes.Text),
+            "optional" => new UnionType([contract, f.Void]),
+            "union" => new UnionType([contract, f.Int32, shapes.Text]),
+            "task" => new PendingTaskFragments().TaskOf(contract),
+            "scalar result" => shapes.Result(f.Int32, shapes.Text),
+            _ => f.Int32,
+        };
+
+        Assert.Equal(expected, YieldedReceivers.CanHideReceiver(type));
+    }
+
     private Method Answering(string name, params Statement[] statements)
     {
         return new Method(name, f.Shared, [], default) { DeclaringType = f.Shared, Body = HandBuiltModel.Block(statements) };

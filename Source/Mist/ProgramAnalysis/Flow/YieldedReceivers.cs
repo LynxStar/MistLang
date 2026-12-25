@@ -1,9 +1,11 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -18,7 +20,7 @@ internal sealed record ReceiverAnswer(IReadOnlyList<Expression> Receivers, IMist
 
 /// <summary>
 /// A relevant value may be aliased, so a use of a fresh one can answer with the value itself or a relevant part of it.
-/// Whoever takes that answer owes its release, and ending the receiver with the statement would end it under them.
+/// An interface can carry that same receiver beyond the statement even though its static type owes no release.
 /// Until the use answers, at the await for a task, the release stays the statement's. An answer that names a part cannot
 /// be told from an unrelated value once the use has run, so there any answer takes the receiver.
 /// </summary>
@@ -50,8 +52,24 @@ internal static class YieldedReceivers
     {
         var awaits = new Dictionary<Expression, Expression>(ReferenceEqualityComparer.Instance);
         var passed = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        foreach(var use in BodyWalker.DescendantsAndSelf(root).OfType<Expression>())
+        var discarded = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
+            if(node is ExpressionStatement statement)
+            {
+                _ = discarded.Add(Operands.Unwrapped(statement.Expression));
+            }
+
+            if(node is not Expression use)
+            {
+                continue;
+            }
+
+            if(discarded.Contains(use) && use is ResultPropagationExpression propagation)
+            {
+                _ = discarded.Add(Operands.Unwrapped(propagation.Operand));
+            }
+
             if(TaskResult.Dropped(use) is { } task)
             {
                 awaits[Operands.Unwrapped(task)] = use;
@@ -69,6 +87,13 @@ internal static class YieldedReceivers
                 continue;
             }
 
+            var source = Operands.Unwrapped(receiver);
+            if(source is InvocationExpression or ResultPropagationExpression
+                && (discarded.Contains(use) || (!CanHideReceiver(use.Type) && !LocalLifetimes.IsRelevant(use.Type))))
+            {
+                _ = discarded.Add(source);
+            }
+
             if(passed.Contains(use))
             {
                 continue;
@@ -79,31 +104,51 @@ internal static class YieldedReceivers
                 _ = passed.Add(part);
             }
 
-            if(Answer(use, receiver, awaits.GetValueOrDefault(use)) is { } answer)
+            var at = awaits.GetValueOrDefault(use, use);
+            if(Answer(use, receiver, at.Type, discarded.Contains(at)) is { } answer)
             {
-                yield return (awaits.GetValueOrDefault(use, use), answer);
+                yield return (at, answer);
             }
         }
     }
 
-    private static ReceiverAnswer? Answer(Expression use, Expression receiver, Expression? awaited)
+    internal static bool CanHideReceiver(IMistType type)
     {
-        var type = (awaited ?? use).Type;
-        var reach = use switch
+        return TaskResult.Of(type) is { } awaited ? CanHideReceiver(awaited)
+            : LocalLifetimes.Members(type) is { Count: > 0 } members ? members.Any(CanHideReceiver)
+            : PurityJudge.DefinitionOf(type) is AbstractType or TypeParameter || EmittedType.IsRoot(type);
+    }
+
+    private static ReceiverAnswer? Answer(Expression use, Expression receiver, IMistType type, bool discarded)
+    {
+        var method = (use as InvocationExpression)?.Method;
+        if(method is null ? use is not IndexExpression { Indexer: null or { Modifiers.IsRef: false } } : ReturnsLocation(method))
         {
-            InvocationExpression { Method: { } method } when !ReturnsLocation(method) => Reached(method, []),
-            IndexExpression { Indexer: null or { Modifiers.IsRef: false } } when LocalLifetimes.IsRelevant(type) => ReceiverReach.Part,
-            _ => (ReceiverReach?)null,
-        };
-        var isPart = !ReferenceEquals(Origin(receiver), receiver);
-        var opaque = isPart || TaskResult.Awaits(type);
-        if(reach is not { } reached || !(LocalLifetimes.IsRelevant(type) || TaskResult.Awaits(type)) || (opaque && reached is ReceiverReach.None))
+            return null;
+        }
+
+        var relevant = LocalLifetimes.IsRelevant(type);
+        var pending = TaskResult.Awaits(type);
+        var hidden = !relevant && !pending;
+        if((method is null && !relevant) || (hidden && (discarded || !CanHideReceiver(type))))
         {
             return null;
         }
 
         var held = LentValues.HeldReceiver(use).Where(leaf => LocalLifetimes.IsRelevant(leaf.Type)).ToList();
-        return held.Count == 0 ? null : new ReceiverAnswer(held, type, opaque ? ReceiverReach.Part : reached);
+        if(held.Count == 0)
+        {
+            return null;
+        }
+
+        if(hidden)
+        {
+            return new ReceiverAnswer(held, type, ReceiverReach.Whole);
+        }
+
+        var reach = method is null ? ReceiverReach.Part : Reached(method, []);
+        var opaque = pending || !ReferenceEquals(Origin(receiver), receiver);
+        return opaque && reach is ReceiverReach.None ? null : new ReceiverAnswer(held, type, opaque ? ReceiverReach.Part : reach);
     }
 
     private static bool ReturnsLocation(Method method)
@@ -123,7 +168,8 @@ internal static class YieldedReceivers
 
     private static ReceiverReach Reached(Method method, HashSet<Method> asked)
     {
-        if(!LocalLifetimes.IsRelevant(TaskResult.Of(method.ReturnType) ?? method.ReturnType) || !asked.Add(method))
+        var result = TaskResult.Of(method.ReturnType) ?? method.ReturnType;
+        if((!LocalLifetimes.IsRelevant(result) && !CanHideReceiver(result)) || !asked.Add(method))
         {
             return ReceiverReach.None;
         }

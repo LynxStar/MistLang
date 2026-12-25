@@ -147,9 +147,17 @@ internal sealed partial class RefinementAnalyzer
             if(index.FromEnd is { } counted)
             {
                 var written = index.Index is ImplicitConversionExpression conversion ? conversion.Operand : index.Index;
-                var position = written is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset }
-                    ? Counted(counted).Minus(Known(state, offset).Values)
-                    : Admitted.Everything;
+                var position = Admitted.Everything;
+
+                if(written is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset })
+                {
+                    if(ProvesFromEnd(state, index.Receiver, counted, offset))
+                    {
+                        return;
+                    }
+
+                    position = Counted(counted).Minus(Known(state, offset).Values);
+                }
 
                 NeedPosition(position, counted, written.Node, RefinementFindings.Display(written), [written]);
                 return;
@@ -159,6 +167,15 @@ internal sealed partial class RefinementAnalyzer
             {
                 Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type, Path = OwnSlots.Path(index) });
             }
+        }
+
+        private bool ProvesFromEnd(FactState state, Expression receiver, CountedIndexer counted, Expression offset)
+        {
+            var position = new BinaryExpression(
+                offset.Node, FactReading.Through(receiver, counted.Count), BinaryOperatorKind.Subtract, offset, Requirement.Unrefined(counted.Count.Type));
+
+            return Considered(counted.ParameterType, position.Type, value: null)
+                .Exists(constituent => ProveRefinement(state, position, constituent, Reading.ForReceiver(receiver), measured: null) is Proven);
         }
 
         public void NeedArguments(

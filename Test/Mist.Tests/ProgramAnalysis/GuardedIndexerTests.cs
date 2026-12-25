@@ -66,6 +66,20 @@ public sealed class GuardedIndexerTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(0L, "MIST0277")]
+    [InlineData(1L, null)]
+    [InlineData(2L, null)]
+    [InlineData(3L, "MIST0277")]
+    public void ACountGuardProvesAnOffsetFromTheEndNoLongerThanTheCount(long offset, string? expected)
+    {
+        var guard = HandBuiltRefinements.If(
+            f.H.Binary(ReadCount(), BinaryOperatorKind.GreaterThanOrEqual, f.H.Literal(2L)), [HandBuiltRefinements.Evaluate(FromEnd(offset))]);
+
+        Assert.Equal(expected, Judge(HandBuiltRefinements.Give(rack, Made()), guard));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, false, null)]
     [InlineData(false, true, null)]
     [InlineData(true, false, "MIST0277")]
@@ -256,9 +270,25 @@ public sealed class GuardedIndexerTests
 
     private IfStatement Guarded(params Statement[] statements)
     {
-        var observed = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(rack.Local), "Count", f.H.Int, member: new PropertyResult(count, f.Owner, []));
+        var observed = ReadCount();
         return HandBuiltRefinements.If(f.H.And(f.H.Binary(HandBuiltRefinements.Read(slot.Local), BinaryOperatorKind.GreaterThanOrEqual, f.H.Literal(0L)),
             f.H.Binary(HandBuiltRefinements.Read(slot.Local), BinaryOperatorKind.LessThan, observed)), statements);
+    }
+
+    private MemberAccessExpression ReadCount()
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(rack.Local), "Count", f.H.Int, member: new PropertyResult(count, f.Owner, []));
+    }
+
+    private IndexExpression FromEnd(long offset)
+    {
+        var bounds = indexer.ParametersList[0].Type;
+        var end = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.FromEnd, f.H.Literal(offset), f.H.Int);
+        return new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(rack.Local), end, f.H.Int)
+        {
+            Indexer = indexer,
+            FromEnd = new CountedIndexer(indexer, bounds, count),
+        };
     }
 
     private IndexExpression At(LocalReferenceExpression receiver)

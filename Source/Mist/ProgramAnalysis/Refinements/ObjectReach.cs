@@ -163,8 +163,9 @@ internal sealed class ObjectReach
                 yield return access.Receiver;
                 break;
 
-            case IndexExpression { Indexer: { } indexer, FromEnd: null, Slice: null } index when !lent.Contains(index)
-                && ObjectMembers.KeepsPrivate(indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType):
+            case IndexExpression { Indexer: { } indexer, Slice: null } index when !lent.Contains(index)
+                && ObjectMembers.KeepsPrivate(indexer.Getter, indexer.Setter, indexer.Modifiers, indexer.Type, indexer.DeclaringType)
+                && (index.FromEnd is not { Count: var count } || ObjectMembers.KeepsPrivate(count.Getter, count.Setter, count.Modifiers, count.Type, count.DeclaringType)):
                 yield return index.Receiver;
                 break;
         }

@@ -67,20 +67,15 @@ internal static class PackedEnumEmitter
 
             writer.WriteLine($"public static bool operator ==({name} left, {name} right) => left.Equals(right);");
             writer.WriteLine($"public static bool operator !=({name} left, {name} right) => !left.Equals(right);");
+            writer.WriteLine($"private static readonly {name}[] Membersλ = new {name}[] {{ {string.Join(", ", type.MembersList.Select(member => EnumMemberSpelling.Of(type, member.Name)))} }};");
+            writer.WriteLine($"private static readonly string[] Namesλ = new string[] {{ {string.Join(", ", type.MembersList.Select(member => $"\"{member.Name}\""))} }};");
+            writer.WriteLine($"private static readonly int[] Singlesλ = new int[] {{ {string.Join(", ", FlagSet.FlagMembers(type).Select(member => type.MembersList.IndexOf(member)))} }};");
             writer.WriteLine("public override readonly string ToString()");
             using(writer.Block())
             {
-                foreach(var member in type.MembersList)
-                {
-                    writer.WriteLine($"if(this == {EnumMemberSpelling.Of(type, member.Name)}) return \"{member.Name}\";");
-                }
-
+                writer.WriteLine("for(var i = 0; i < Membersλ.Length; i++) if(this == Membersλ[i]) return Namesλ[i];");
                 writer.WriteLine($"var names = new {TypeNames.Of("System.Collections.Generic.List")}<string>();");
-                foreach(var member in FlagSet.FlagMembers(type))
-                {
-                    writer.WriteLine($"if((this & {EnumMemberSpelling.Of(type, member.Name)}) != default({name})) names.Add(\"{member.Name}\");");
-                }
-
+                writer.WriteLine($"foreach(var i in Singlesλ) if((this & Membersλ[i]) != default({name})) names.Add(Namesλ[i]);");
                 writer.WriteLine("return names.Count == 0 ? \"0\" : string.Join(\", \", names);");
             }
         }

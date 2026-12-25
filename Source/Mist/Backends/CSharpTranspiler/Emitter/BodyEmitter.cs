@@ -2345,6 +2345,11 @@ internal static partial class BodyEmitter
             return BooleanPatternConditions.OfItsOwnType(comparison, value, bound => Render(bound, diagnostics));
         }
 
+        if(FlagPatternEmitter.Test(comparison, value, bound => Render(bound, diagnostics)) is { } flags)
+        {
+            return flags;
+        }
+
         var variant = ClrEnumNumber.ComparedVariant(comparison);
 
         if(ComparesOpen(comparison))

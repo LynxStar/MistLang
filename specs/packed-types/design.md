@@ -318,6 +318,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     Static member initialization and text formatting may allocate. A loop snapshots the value before
     selecting the single-bit members in bit order. Byte codecs carry the same value into packed regions.
 
+37. **Flag patterns describe sets of bits, not intervals of member positions.** Reachability and
+    completeness use a reduced ordered decision diagram, with shared nodes for equal branches.
+    A bare member constrains its on bits; zero and `== member` constrain every bit. This permits
+    complements and conjunctions without enumerating combinations. Numeric refinement learning
+    deliberately declines containment patterns. Imported flags retain every backing bit and require
+    a fallback for completeness, including inside an optional.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

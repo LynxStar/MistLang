@@ -3383,9 +3383,9 @@ same hash: True
 with a literal: True, False
 text: ReadOnly, Hidden; ReadWrite
 --- patterns ---
-is Read: False, Read is on: True
+is Read: True, Read is on: True
 is ReadWrite: True
-switch: read only, can write, something else
+switch: read only, read only, something else
 --- numbers ---
 stored: 35
 loaded: ReadOnly, Hidden, Archive, equal: True

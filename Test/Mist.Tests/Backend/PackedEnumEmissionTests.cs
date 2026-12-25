@@ -72,6 +72,22 @@ public sealed class PackedEnumEmissionTests
         Assert.DoesNotContain("unchecked((ulong)value)", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TextFormattingHasABoundedBodyAsMembersGrow()
+    {
+        var type = Flags("UInt64", 65);
+        for(var i = 0; i < 32; i++)
+        {
+            type.MembersList.Add(new EnumMember("F" + i, false, null) { FlagBits = BigInteger.One << i });
+        }
+
+        var writer = new CSharpWriter();
+        EnumEmitter.Emit(type, writer, new DiagnosticBag());
+        var emitted = writer.ToString();
+        var body = emitted[emitted.IndexOf("public override readonly string ToString()", StringComparison.Ordinal)..];
+        Assert.True(body.Length < 700, body);
+    }
+
     private static EnumType Flags(string backing, int width)
     {
         return new EnumType("Access", "Probe", null, null, BindingFragments.At<EnumDeclarationNode>())

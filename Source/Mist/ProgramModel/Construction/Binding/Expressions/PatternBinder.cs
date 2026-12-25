@@ -192,6 +192,15 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context, bool scrutineeFailed)
     {
+        if(bareType.Type.SingleTypeRefs.Length > 0
+            && bareType.Type.SingleTypeRefs.Prepend(bareType.Type.First).Any(part =>
+                EnumVariant(node, new TypeReferenceNode { First = part }, ctx, context) is { } member && FlagPatterns.Type(member.Type) is not null))
+        {
+            context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, node, null,
+                new TextValue("Use 'and' or 'or' between flag patterns; '|' combines flag values outside a pattern"));
+            return new CatchAllPattern(node, ErrorType.Instance, null) { IsFailed = true };
+        }
+
         if(EnumVariant(node, bareType.Type, ctx, context) is { } variant)
         {
             return new ComparisonPattern(node, scrutineeType, ComparisonKind.Equal, variant);

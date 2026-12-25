@@ -16,7 +16,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
-            ComparisonPattern comparison => ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => FlagPatterns.Contains(comparison) || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
@@ -34,7 +34,7 @@ internal static class BooleanPatternConditions
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             TypeTestPattern or TuplePattern when BodyEmitter.OpenedTuple((pattern as TuplePattern)?.TestedType ?? pattern.NarrowedType, comparisonSubject ?? subject) is not null => true,
-            ComparisonPattern comparison => ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => FlagPatterns.Contains(comparison) || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             ConjunctionPattern conjunction =>
                 (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))
@@ -78,6 +78,11 @@ internal static class BooleanPatternConditions
 
     public static string OfItsOwnType(ComparisonPattern comparison, string value, Func<Expression, string> expression)
     {
+        if(FlagPatternEmitter.Test(comparison, value, expression) is { } flags)
+        {
+            return flags;
+        }
+
         var bound = expression(comparison.Bound);
         if(EnumClosings.Declared(comparison.Bound.Type) is null)
         {
@@ -153,6 +158,7 @@ internal static class BooleanPatternConditions
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, subject, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
+            ComparisonPattern comparison when FlagPatterns.Contains(comparison) => $"({FlagPatternEmitter.Test(comparison, value, expression)})",
             ComparisonPattern comparison when ClosedPatterns.IsOfAnotherType(comparison) => $"({OfItsOwnType(comparison, value, expression)})",
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             ComparisonPattern comparison when ReadsEnumValue(comparison) => ComparedValue(comparison, value, expression(comparison.Bound)),

@@ -30,6 +30,22 @@ internal static class FiniteCoverage
     public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms, TypeInterner? interner = null, bool held = false)
     {
         var patterns = arms.ToList();
+        if(FlagPatterns.Type(scrutinee) is { } flags && FlagSpaces.Of(scrutinee) is { } space)
+        {
+            var covered = space.Nothing;
+            foreach(var pattern in patterns)
+            {
+                if(space.Read(pattern) is not { } values || space.Or(covered, values) is not { } joined)
+                {
+                    return ["_"];
+                }
+
+                covered = joined;
+            }
+
+            return (flags.Packing is not null || patterns.Any(pattern => ExhaustivenessAnalyzer.CoversAll(pattern, scrutinee))) && space.IsSubsetOf(space.Everything, covered) ? [] : ["_"];
+        }
+
         var selection = new Selection(interner);
         var witnesses = new List<string>();
         var open = false;

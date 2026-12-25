@@ -131,7 +131,7 @@ internal static class PropertyEmitter
         }
 
         var isStatic = property.Modifiers.IsStatic;
-        var modifiers = isStatic ? "private static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "private readonly " : "private ";
+        var modifiers = $"{BackingStorage.Accessibility(property)} {(isStatic ? "static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "readonly " : "")}";
 
         var initializer = StaticDefaults.Initializer(property);
         if(deferInitializer || initializer is null || (!isStatic && DefaultWitnesses.Deferred(initializer, property.DeclaringType)))

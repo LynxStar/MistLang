@@ -329,7 +329,7 @@ internal static partial class BodyEmitter
 
         private static bool CarriesConstruction(UnitHoisting.InitializerCut branch)
         {
-            return !branch.Location && ConstructionLowering.Carries(TypeNameEmitter.Closed(branch.Expression.Type));
+            return !branch.Location && ConstructionLowering.CarriesValue(branch.Expression);
         }
 
         private static void ContinueSelected(UnitHoisting.InitializerCut branch, string result, Action next, string? release, bool paired)

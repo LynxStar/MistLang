@@ -371,6 +371,12 @@ internal static partial class BodyEmitter
                 writer.Append(";");
                 writer.AppendLine();
             }
+            else if(ConstructionLowering.CarriesValue(step.Expression) && CloneDemand.PrivateCopy(step.Expression) is null)
+            {
+                writer.WriteLine($"var {temporary} = {RenderConstructionValue(step.Expression, step.Expression.Type, diagnostics)};");
+                hoisting.Bind(step.Expression, $"{temporary}.Value", isLocation: true, construction: temporary);
+                continue;
+            }
             else
             {
                 var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);

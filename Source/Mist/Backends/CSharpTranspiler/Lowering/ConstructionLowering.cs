@@ -53,6 +53,7 @@ internal static partial class ConstructionLowering
             projectedLocals = null;
             TracksReceiverDelegateCalls = false;
             ConstructionDispatch.Reset();
+            ResetAliases();
             NeedsTrackedRelease = false;
         }
     }
@@ -74,6 +75,7 @@ internal static partial class ConstructionLowering
 
     public static void DiscoverCalls(ProgramModel.Model.ProgramModel model)
     {
+        DiscoverAliases(model);
         if(!EmittedSources.Types(model).OfType<StructType>().Any(Tracks))
         {
             return;
@@ -304,7 +306,7 @@ internal static partial class ConstructionLowering
 
     public static bool TracksParameters(Method method)
     {
-        return method.ParametersList.Any(parameter => Carries(parameter.Type) || TracksProjectedParameter(parameter));
+        return method.ParametersList.Any(parameter => TracksParameter(parameter) || TracksProjectedParameter(parameter));
     }
 
     public static bool TracksReturn(Method method)
@@ -368,6 +370,11 @@ internal static partial class ConstructionLowering
 
     public static bool TracksCall(Method method)
     {
+        if(TracksExtension(method))
+        {
+            return true;
+        }
+
         return method is { Body: not null, DeclaringBlock: null, IsSupplied: false }
             && (method.DeclaringType is ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }
                 || TracksLocalFunction(method))
@@ -395,7 +402,7 @@ internal static partial class ConstructionLowering
 
     public static string? RefParameter(Parameter parameter)
     {
-        return parameter.Modifier.IsRef && Carries(parameter.Type) ? $"ǀconstruction_{parameter.Name}" : null;
+        return parameter.Modifier.IsRef && TracksParameter(parameter) ? $"ǀconstruction_{parameter.Name}" : null;
     }
 
     public static bool ReferencesInCall(Method? method)
@@ -429,7 +436,7 @@ internal static partial class ConstructionLowering
         for(var index = 0; index < constructor.ParametersList.Count; index++)
         {
             var parameter = constructor.ParametersList[index];
-            if(Carries(parameter.Type) || TracksProjectedParameter(parameter))
+            if(TracksParameter(parameter) || TracksProjectedParameter(parameter))
             {
                 locals[parameter] = $"{call}.Fallback({index})";
             }
@@ -452,7 +459,7 @@ internal static partial class ConstructionLowering
         {
             var parameter = method.ParametersList[index];
             var projected = TracksProjectedParameter(parameter);
-            if(!Carries(parameter.Type) && !projected)
+            if(!TracksParameter(parameter) && !projected)
             {
                 continue;
             }
@@ -464,19 +471,19 @@ internal static partial class ConstructionLowering
             (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
             if(fromCaller is null)
             {
-                var state = projected ? "ProjectedArgument" : inCall ? "RefArgument" : "HasArgument";
-                writer.WriteLine($"var {flag} = {call}.{state}({index});");
+                var state = projected ? $"ProjectedArgument({index})" : inCall ? $"RefArgument({index})" : HeldArgument(parameter, index);
+                writer.WriteLine($"var {flag} = {call}.{state};");
             }
         }
     }
 
     public static void DeclareLambdaParameter(LocalVariable parameter, string call, int index, CSharpWriter writer)
     {
-        if(Carries(parameter.Type))
+        if(CarriesArgument(parameter.Type))
         {
-            var flag = "ǀconstructed_" + BodyEmitter.TemporaryName();
-            (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
-            writer.WriteLine($"var {flag} = {call}.HasArgument({index});");
+            var flag = BindLocalState(parameter);
+            var state = HeldArgument(parameter.Type, LocalNames.Identifier(parameter), index);
+            writer.WriteLine($"var {flag} = {call}.{state};");
         }
     }
 
@@ -541,7 +548,10 @@ internal static partial class ConstructionLowering
             using(writer.Block())
             {
                 writer.WriteLine("private readonly CallState? state;");
-                writer.WriteLine("private Call(CallState state) => this.state = state;");
+                writer.WriteLine("private readonly Caller caller;");
+                writer.WriteLine("private Call(CallState? state, Caller caller = default) { this.state = state; this.caller = caller; }");
+                writer.WriteLine("public Call FromMist() => new(state, Caller.Mist);");
+                writer.WriteLine("public Call Entered() => state is null && caller is not Caller.Mist ? new(null, Caller.Clr) : this;");
                 writer.WriteLine("public static Call Create() => new(new CallState());");
                 writer.WriteLine("public State ReturnConstructed => state is null ? (State)true : state.ReturnConstructed;");
                 writer.WriteLine("public ref State ResultReference => ref state!.ReturnConstructed;");
@@ -576,6 +586,7 @@ internal static partial class ConstructionLowering
 
                 writer.WriteLine("public void Returned(State constructed) { if (state is not null) { state.ReturnConstructed = constructed; } }");
                 writer.WriteLine("public State HasArgument(int index) => state is null ? (State)true : state.ArgumentState(index);");
+                writer.WriteLine("public State HasArgument(int index, object? value) => state is null ? (State)(caller is not Caller.Clr || TakesFromClr(value)) : state.ArgumentState(index);");
                 writer.WriteLine("public State ProjectedArgument(int index) => state is null ? default : state.Fallback(index);");
                 writer.WriteLine("public State RefArgument(int index) => state is null ? (State)true : state.Fallback(index);");
                 writer.WriteLine("public T Argument<T>(int index, (T Value, State Constructed) value) => state!.Argument(index, value);");
@@ -636,6 +647,7 @@ internal static partial class ConstructionLowering
             EmitArrayState(writer);
             EmitTaskState(writer);
             EmitDelegateState(writer);
+            EmitClrPasses(writer);
             writer.WriteLine("public delegate void End<T>(T value, State constructed);");
             writer.WriteLine("public static (T Value, State Constructed) Assign<T>(Location<T> slot, (T Value, State Constructed) value, End<T>? end, bool knownConstructed = false)");
             using(writer.Block())

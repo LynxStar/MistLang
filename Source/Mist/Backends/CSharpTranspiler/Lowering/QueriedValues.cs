@@ -1,9 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,8 +20,6 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class QueriedValues : IDisposable
 {
-    private const string Queryable = "System.Linq.IQueryable";
-
     [ThreadStatic]
     private static QueriedValues? current;
 
@@ -154,24 +151,6 @@ internal sealed class QueriedValues : IDisposable
     {
         return expression is InvocationExpression { Receiver: MemberAccessExpression { Receiver: var source }, Method.DeclaringBlock.DeclarationNode: null } call
             && !OptionalUnion.IsVoid(call.Type) && call.Arguments.Any(argument => argument is LambdaExpression)
-            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => IsQueryable(node.Type) || (IsInferred(node) && Present(source.Type) is AbstractType));
-    }
-
-    private static bool IsInferred(Expression node)
-    {
-        return node is LocalReferenceExpression { Local.IsPatternBound: true } || Present(node.Type) is AnonymousType;
-    }
-
-    private static IMistType Present(IMistType type)
-    {
-        return PurityJudge.DefinitionOf(type) is UnionType union && OptionalUnion.InnerType(union) is { } present ? Present(present) : PurityJudge.DefinitionOf(type);
-    }
-
-    private static bool IsQueryable(IMistType type)
-    {
-        var present = Present(type);
-        return present is AbstractType definition
-            ? AbstractInheritance.Reached([definition], interner: null).Any(reached => reached.Definition.FullyQualifiedName == Queryable)
-            : ClrCallbacks.Implements(present, Queryable);
+            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => QueriedLambdas.IsQueryable(node.Type) || (QueriedLambdas.IsInferred(node) && QueriedLambdas.Present(source.Type) is AbstractType));
     }
 }

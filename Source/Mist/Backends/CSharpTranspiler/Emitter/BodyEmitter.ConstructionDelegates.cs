@@ -15,7 +15,7 @@ internal static partial class BodyEmitter
     private static bool TracksDelegate(IFunctionType function)
     {
         return ConstructionLowering.Carries(TaskResult.Of(function.ReturnType) ?? function.ReturnType)
-            || function.ParameterTypes.Any(ConstructionLowering.Carries);
+            || function.ParameterTypes.Any(ConstructionLowering.CarriesArgument);
     }
 
     private static bool RememberConstructionGroup(FunctionReferenceExpression group, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -132,17 +132,27 @@ internal static partial class BodyEmitter
                     writer.Append(", ");
                 }
 
+                var argument = invocation.Arguments[index];
                 var parameter = function.ParameterTypes[index];
-                if(ConstructionLowering.Carries(parameter))
+                EmitArgumentHandoff(argument, parameter, "", () =>
                 {
-                    writer.Append($"{call}.Argument({index}, ");
-                    EmitConstructionValue(invocation.Arguments[index], parameter, writer, diagnostics);
-                    writer.Append(")");
-                }
-                else
-                {
-                    EmitEntering(invocation.Arguments[index], parameter, writer, diagnostics);
-                }
+                    if(ConstructionLowering.PassesAliases(parameter))
+                    {
+                        writer.Append($"{call}.Argument({index}, ");
+                        EmitClrArgument(argument, parameter, writer, diagnostics);
+                        writer.Append(")");
+                    }
+                    else if(ConstructionLowering.Carries(parameter) || ConstructionLowering.StatesAlias(argument))
+                    {
+                        writer.Append($"{call}.Argument({index}, ");
+                        EmitConstructionValue(argument, parameter, writer, diagnostics);
+                        writer.Append(")");
+                    }
+                    else
+                    {
+                        EmitEntering(argument, parameter, writer, diagnostics);
+                    }
+                }, writer);
             }
 
             if(argumentTypes.Length > 1)

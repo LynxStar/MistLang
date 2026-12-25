@@ -201,9 +201,9 @@ internal static class MethodEmitter
             callName, string.Join(", ", arguments));
     }
 
-    private static void EmitConstructionForwarder(Method method, string callName, CSharpWriter writer)
+    internal static void EmitConstructionForwarder(Method method, string callName, CSharpWriter writer, string prefix = "", IEnumerable<string>? hidden = null)
     {
-        var parts = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]).ToList();
+        var parts = (hidden ?? HiddenParameters(method, Kept(method))).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]).ToList();
         parts.AddRange(method.ParametersList.Select((parameter, index) =>
         {
             var argument = ForwardArgument(method, parameter, null, index);
@@ -215,7 +215,7 @@ internal static class MethodEmitter
         var reference = EmitReturnType(method).StartsWith("ref ", StringComparison.Ordinal) ? "ref " : "";
         if(!method.ParametersList.Any(parameter => ConstructionLowering.RefParameter(parameter) is not null))
         {
-            writer.WriteLine($"    => {reference}{callName}({receive}{forwarded});");
+            writer.WriteLine($"    => {reference}{callName}({prefix}{receive}{forwarded});");
             return;
         }
 
@@ -225,7 +225,7 @@ internal static class MethodEmitter
             writer.WriteLine($"var {call} = {receive};");
             EmitReceivedReferences(method, call, writer);
             var lead = OptionalUnion.IsVoid(method.ReturnType) ? "" : $"return {reference}";
-            writer.WriteLine($"{lead}{callName}({call}{forwarded});");
+            writer.WriteLine($"{lead}{callName}({prefix}{call}{forwarded});");
         }
     }
 

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Access = Mist.ProgramModel.Model.Enums.Accessibility;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -19,7 +20,7 @@ internal static class BackingStorage
 {
     public static string? DeclaredField(Property property)
     {
-        if(ReplacementLifetimes.ReplacesInConstructors(property) || ReplacesInDrop(property))
+        if(ReplacementLifetimes.ReplacesInConstructors(property) || ReplacedProperties.Contains(property) || ReplacesInDrop(property))
         {
             return IdentifierSpelling.Generated("__field", MemberName(property));
         }
@@ -45,6 +46,19 @@ internal static class BackingStorage
             PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
             MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
             _ => false,
+        };
+    }
+
+    /// <summary>
+    /// A replace may stand in any type that can use both accessors, so its storage is reachable from all of them.
+    /// </summary>
+    public static string Accessibility(Property property)
+    {
+        return (ReplacedProperties.Contains(property), property.Modifiers.Accessibility) switch
+        {
+            (false, _) or (_, Access.Private) => "private",
+            (_, Access.Protected) => "private protected",
+            _ => "internal",
         };
     }
 

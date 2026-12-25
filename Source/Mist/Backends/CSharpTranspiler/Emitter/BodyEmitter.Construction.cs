@@ -237,12 +237,31 @@ internal static partial class BodyEmitter
         }
 
         value = LocationOperand(value);
-        if(UnitHoisting.ReplacementOf(value) is { Construction: { } stored })
+        var replaced = UnitHoisting.ReplacementOf(value);
+        if(replaced is { Construction: { } stored })
         {
             writer.Append(stored);
             return;
         }
 
+        var held = LifetimeLowering.LentAt(value) is { } lent ? LifetimeLowering.ConstructionOf(lent.Temp) : null;
+        if(replaced is not null || held is not null)
+        {
+            EmitConstructionRead(value, type, held, writer, diagnostics);
+            return;
+        }
+
+        if(ConstructionLowering.IsAliasRead(value))
+        {
+            EmitAliasRead(value, type, writer, diagnostics);
+            return;
+        }
+
+        EmitConstructionSource(value, type, writer, diagnostics);
+    }
+
+    private static void EmitConstructionSource(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(value is CoalesceExpression coalesce)
         {
             EmitConstructionCoalesce(coalesce, writer, diagnostics);
@@ -377,12 +396,25 @@ internal static partial class BodyEmitter
             }
         }
 
+        EmitConstructionRead(value, type, state: null, writer, diagnostics);
+    }
+
+    private static void EmitConstructionRead(Expression value, IMistType type, string? state, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var payload = new CSharpWriter();
-        EmitEntering(value, type, payload, diagnostics);
+        if(LifetimeLowering.Active.EndsAtStatement(value))
+        {
+            EmitMarked(value, payload, diagnostics);
+        }
+        else
+        {
+            EmitEntering(value, type, payload, diagnostics);
+        }
+
         var emitted = payload.ToString();
         var runtime = ConstructionLowering.Runtime();
-        var flag = ConstructionFlag(value, emitted) ?? "true";
-        if(CaptureConstructionReceiver(value, emitted) is { } held)
+        var flag = state ?? ConstructionFlag(value, emitted) ?? "true";
+        if(state is null && CaptureConstructionReceiver(value, emitted) is { } held)
         {
             writer.Append($"({held.Receiver} is var {held.Capture} ? {runtime}.Read<{TypeNameEmitter.Emit(type)}>({held.Value}, {held.Flag}) : default)");
         }
@@ -464,7 +496,7 @@ internal static partial class BodyEmitter
         }
 
         if(UnionMembers.Union(TypeNameEmitter.Closed(type)) is null
-            || !ConstructionLowering.Carries(TypeNameEmitter.Closed(operand.Type))
+            || !ConstructionLowering.CarriesValue(operand)
             || TypeNameEmitter.Emit(operand.Type) == TypeNameEmitter.Emit(type))
         {
             return false;
@@ -555,7 +587,7 @@ internal static partial class BodyEmitter
         }
 
         var closed = TypeNameEmitter.Closed(target.Type);
-        var carries = ConstructionLowering.Carries(closed);
+        var carries = ConstructionLowering.Carries(closed) || ConstructionLowering.MayHoldAlias(target);
         if(!carries && !MayWriteConstructedContents(target))
         {
             return false;
@@ -599,7 +631,7 @@ internal static partial class BodyEmitter
         var end = "null";
         if(LifetimeLowering.Active.Replaces(assignment, out var owner) || releasesClosedStatic)
         {
-            end = ConstructionRelease(closed, owner is Field ? LifetimeLowering.FlagOf(owner) : null);
+            end = ConstructionRelease(closed, owner is Field || (owner is LocalVariable && LifetimeLowering.Active.Follows(owner)) ? LifetimeLowering.FlagOf(owner) : null);
         }
         else if(staticField && closed is TypeParameter)
         {
@@ -680,26 +712,6 @@ internal static partial class BodyEmitter
         LifetimeLowering.Open(marks, writer);
         writer.Append(stored.ToString());
         LifetimeLowering.Close(marks, writer);
-        return true;
-    }
-
-    private static bool TryEmitConstructedReplacement(ReplaceExpression replace, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(!ConstructionLowering.Carries(TypeNameEmitter.Closed(replace.Slot.Type)) && !MayWriteConstructedContents(replace.Slot))
-        {
-            return false;
-        }
-
-        if(ConstructedLocation(replace.Slot, RenderLocation(replace.Slot, diagnostics), diagnostics) is not { } location)
-        {
-            return false;
-        }
-
-        var runtime = ConstructionLowering.Runtime();
-        var value = replace is { IsTake: true, Value: DefaultExpression fill } && DefaultSynthesis.StorageZero(fill.Type) is { } zero
-            ? $"{runtime}.Read<{TypeNameEmitter.Emit(fill.Type)}>({zero}, false)"
-            : RenderConstructionValue(replace.Value, replace.Slot.Type, diagnostics);
-        writer.Append($"{runtime}.Replace({value}, {location})");
         return true;
     }
 }

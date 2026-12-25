@@ -166,11 +166,14 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes.
+    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes. A query there plans them for its
+    /// lambdas, which could not tell from themselves that C# makes trees of them.
     /// </summary>
-    private static IDisposable? EnterLifetimes(LambdaExpression lambda)
+    private static IDisposable? EnterLifetimes(Expression expression)
     {
-        return lambda.Result is null || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null : LifetimeLowering.Enter(lambda, lambda);
+        return ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty)
+            && (expression is LambdaExpression || (expression is InvocationExpression call && QueriedLambdas.Of(call).Any()))
+            ? LifetimeLowering.Enter(expression, expression) : null;
     }
 
     /// <summary>
@@ -219,7 +222,8 @@ internal static partial class BodyEmitter
             var keeps = KeepsWithin(result);
             var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
 
-            if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null || LocalNames.OwnsBoundCell(parameter))
+            if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null || LocalNames.OwnsBoundCell(parameter)
+                || LifetimeLowering.Active.ReleaseOf(parameter) is not LifetimeRelease.None)
                 && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && !LifetimeLowering.Lends(result) && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
                 writer.Append(" ");
@@ -236,7 +240,8 @@ internal static partial class BodyEmitter
                 {
                     EmitLambdaBindings(lambda, call, localFunction is null, owing);
                     DeclareKeptLocals(result, owing);
-                    List<(string?, string)> held = [.. LifetimeLowering.Lend(result, owing, awaited).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                    var held = LambdaReleases(lambda, owing);
+                    held.AddRange(LifetimeLowering.Lend(result, owing, awaited).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type))));
                     EmitWrapped(held, 0, () =>
                     {
                         if(awaited)
@@ -266,9 +271,26 @@ internal static partial class BodyEmitter
             EmitLambdaBindings(lambda, call, localFunction is null, writer);
             if(lambda.Body is { } body)
             {
-                EmitOwing(lambda.IsAsync, writer, owing => EmitReturningUnit(YieldsUnit(lambda), body, owing, diagnostics));
+                EmitOwing(lambda.IsAsync, writer, owing =>
+                    EmitWrapped(LambdaReleases(lambda, owing), 0, () => EmitReturningUnit(YieldsUnit(lambda), body, owing, diagnostics), owing));
             }
         }
+    }
+
+    private static List<(string?, string)> LambdaReleases(LambdaExpression lambda, CSharpWriter writer)
+    {
+        var held = new List<(string?, string)>();
+        foreach(var parameter in lambda.Parameters)
+        {
+            var release = LifetimeLowering.Active.ReleaseOf(parameter);
+            if(release is not LifetimeRelease.None)
+            {
+                var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
+                held.Add((flag, ReleaseLocal(parameter)));
+            }
+        }
+
+        return held;
     }
 
     private static void EmitLambdaBindings(LambdaExpression lambda, string? call, bool receive, CSharpWriter writer)

@@ -58,6 +58,20 @@ internal static class RelevantHandoffs
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="operands"/> are what <paramref name="node"/> passes by value. An argument read from a slot is
+    /// an alias or a copy, so unlike a return it leaves the slot's own release where it was (drop-semantics Requirement 6.5).
+    /// </summary>
+    public static bool PassesArgument(object node, IReadOnlyList<Expression> operands)
+    {
+        return node switch
+        {
+            InvocationExpression call => ReferenceEquals(call.Arguments, operands),
+            NewExpression => true,
+            _ => false,
+        };
+    }
+
     public static Parameter? ParameterAt(Expression operand)
     {
         return operand is LocalReferenceExpression { Local.Parameter: { } parameter } ? parameter : null;

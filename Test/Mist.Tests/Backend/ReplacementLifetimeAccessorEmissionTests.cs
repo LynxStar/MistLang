@@ -143,8 +143,8 @@ public sealed class ReplacementLifetimeAccessorEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", value), read)));
 
-        Assert.Matches(@"MistConstruction\.Result\(MistConstruction\.Begin\(out var (__e\d+)\), new Probe\.Holder\(\1\)\) is var (__e\d+) \?"
-            + @" MistConstruction\.GetterResult<Probe\.Counted>\(MistConstruction\.BeforeGetter\(\), \2\.Value\[MistConstruction\.IndexReceiver<int>\(7, ""\[\]"", \2\.Constructed\)\]", emitted);
+        Assert.Matches(@"MistOwnership\.Taken\((__e\d+) = MistConstruction\.Store\(MistConstruction\.Result\(MistConstruction\.Begin\(out var (__e\d+)\), new Probe\.Holder\(\2\)\), out (__e\d+)\), ref __e\d+\), \3\) is var (__e\d+) \?"
+            + @" MistConstruction\.GetterResult<Probe\.Counted>\(MistConstruction\.BeforeGetter\(\), \4\.Value\[MistConstruction\.IndexReceiver<int>\(7, ""\[\]"", \4\.Constructed\)\][\s\S]*if \(\3\) \{ \1\.Drop\(\); \}", emitted);
     }
 
     [Fact]

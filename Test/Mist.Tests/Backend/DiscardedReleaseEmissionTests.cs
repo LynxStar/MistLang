@@ -108,8 +108,7 @@ public sealed class DiscardedReleaseEmissionTests
             f.Holder.FieldsList.Add(kept);
         }
 
-        var take = new Method("Take", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        Statement handoff = Run(f.Call(take, read()));
+        Statement handoff = Run(DropOf(read()));
         Expression fresh = shape == "struct" ? Made(present) : f.New(7, f.Shared);
         var store = new AssignmentExpression(HandBuiltModel.Node(), read(), fresh, type, isCoalescing: true);
         var drop = f.HolderDrop(HandBuiltModel.Block(conditional ? f.If(HandBuiltModel.Block(handoff)) : handoff, Run(store)));
@@ -126,19 +125,18 @@ public sealed class DiscardedReleaseEmissionTests
     }
 
     [Theory]
-    [InlineData(false, @"\((__e\d+), (__e\d+)\) = \(true, false\);")]
-    [InlineData(true, @"\((__e\d+), (__e\d+)\) = \(true, \1\);")]
-    public void ASwapWritesTheFlagsItsFieldsExchanged(bool conditional, string flags)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASwapWritesTheFlagsItsFieldsExchanged(bool conditional)
     {
-        var kept = new Field("Kept", f.Shared, default, default) { DeclaringType = f.Holder };
-        var other = new Field("Other", f.Shared, default, default) { DeclaringType = f.Holder };
+        var kept = new Field("Kept", f.Optional(f.Shared), default, default) { DeclaringType = f.Holder };
+        var other = new Field("Other", f.Optional(f.Shared), default, default) { DeclaringType = f.Holder };
         f.Holder.FieldsList.AddRange([kept, other]);
-        var take = new Method("Take", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        Statement handoff = Run(f.Call(take, Ref(kept)));
+        Statement handoff = Run(DropOf(Ref(kept)));
         var swap = new SwapExpression(HandBuiltModel.Node(), Ref(kept), Ref(other), f.Void);
         var drop = f.HolderDrop(HandBuiltModel.Block(conditional ? f.If(HandBuiltModel.Block(handoff)) : handoff, Run(swap)));
 
-        Assert.Matches(@"Swap\(ref this\.Kept, ref this\.Other\);\s+" + flags, EmittedMethod(drop, f.Holder));
+        Assert.Matches(@"Swap\(ref this\.Kept, ref this\.Other\);\s+\((__e\d+), (__e\d+)\) = \(true, \1\);", EmittedMethod(drop, f.Holder));
     }
 
     [Theory]

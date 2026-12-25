@@ -95,6 +95,34 @@ public sealed class ExchangeDecisionTests
         Assert.Equal("extension property 'Count'", ExchangeDecision.NotAnOperand(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), holder, count, "HolderExtensions", h.Int)));
     }
 
+    [Theory]
+    [InlineData("auto", null)]
+    [InlineData("bare", null)]
+    [InlineData("static", null)]
+    [InlineData("get only", "property 'Count'")]
+    [InlineData("authored getter", "property 'Count'")]
+    [InlineData("authored setter", "property 'Count'")]
+    [InlineData("by reference", "property 'Count'")]
+    [InlineData("abstract", "property 'Count'")]
+    [InlineData("conditional", "a conditional access")]
+    [InlineData("pack element", "property 'Count'")]
+    public void AReplaceTakesOnlyAPropertyWithTwoAutomaticAccessors(string shape, string? refused)
+    {
+        var count = new Property("Count", h.Int, new MemberModifiers { IsStatic = shape == "static", IsRef = shape == "by reference" })
+        {
+            DeclaringType = shape == "abstract" ? new AbstractType("Counted", "Probe", null, null, null) : owner,
+            Getter = new PropertyAccessor { IsAuto = shape != "authored getter" },
+            Setter = shape == "get only" ? null : new PropertyAccessor { IsAuto = shape != "authored setter" },
+            StorageSource = shape == "pack element" ? new Property("Counts", h.Int, default) : null,
+        };
+        Expression receiver = shape == "static" ? new TypeReferenceExpression(HandBuiltModel.Node(), owner) : HandBuiltRefinements.Local(owner, "holder");
+        Expression slot = shape == "bare" ? new PropertyReferenceExpression(HandBuiltModel.Node(), count)
+            : new MemberAccessExpression(HandBuiltModel.Node(), receiver, count.Name, count.Type, isConditional: shape == "conditional", member: new PropertyResult(count, owner, []));
+
+        Assert.Equal(refused, ExchangeDecision.NotReplaceable(slot));
+        Assert.NotNull(ExchangeDecision.NotAnOperand(slot));
+    }
+
     [Fact]
     public void AFieldOfACallResultIsNotNamedFromTheScope()
     {

@@ -120,6 +120,10 @@ internal static partial class BodyEmitter
             {
                 ConstructionLowering.DeclareParameters(method, construction, writer);
             }
+            else if(ConstructionLowering.ReceivesFromClr(method))
+            {
+                ConstructionLowering.DeclareReceived(method, writer);
+            }
 
             using var defaults = capturesContext ? null : DefaultWitnesses.UsingStored(method, EnclosingType);
             using var borrowedCarriers = EnterBorrowedCarriers(method);
@@ -1085,6 +1089,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var lifetimes = EnterLifetimes(expression);
+
         if(QueriedValues.Enter(expression) is { } query)
         {
             using(query)
@@ -1792,7 +1798,7 @@ internal static partial class BodyEmitter
                     element, arrayLiteral.ElementType, "", () =>
                     {
                         using var spelled = inferred ? SpellingSlots(element) : null;
-                        EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics);
+                        EmitArrayElement(element, arrayLiteral.ElementType, writer, diagnostics);
                     }, writer));
 
                 if(arrayLiteral.Elements.Count > 0)
@@ -2102,7 +2108,7 @@ internal static partial class BodyEmitter
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
                 || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
                 || (ConstructionLowering.TracksParameters(called)
-                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)))))
+                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
             ? TemporaryName() : null);
         var existingCall = capturesResult || referenceConstruction is not null;
         if(capturesResult)

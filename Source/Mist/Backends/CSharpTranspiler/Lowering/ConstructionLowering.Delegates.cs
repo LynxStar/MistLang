@@ -49,7 +49,7 @@ internal static partial class ConstructionLowering
         {
             writer.WriteLine("var call = delegateCall;");
             writer.WriteLine("delegateCall = default;");
-            writer.WriteLine("return call;");
+            writer.WriteLine("return call.Entered();");
         }
 
         writer.WriteBlankLine();
@@ -57,7 +57,7 @@ internal static partial class ConstructionLowering
         using(writer.Block())
         {
             writer.WriteLine("private readonly Call previous;");
-            writer.WriteLine("public DispatchScope(Call call) { previous = delegateCall; delegateCall = call; }");
+            writer.WriteLine("public DispatchScope(Call call) { previous = delegateCall; delegateCall = call.FromMist(); }");
             writer.WriteLine("public void Dispose() => delegateCall = previous;");
         }
 

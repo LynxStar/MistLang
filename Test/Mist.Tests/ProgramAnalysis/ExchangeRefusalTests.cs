@@ -109,6 +109,28 @@ public sealed class ExchangeRefusalTests
     }
 
     [Fact]
+    public void AnAutomaticPropertyIsReplacedButNeitherTakenFromNorSwapped()
+    {
+        var property = new Property("Count", h.Int, default)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        MemberAccessExpression count()
+        {
+            return new(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "holder"), "Count", h.Int, member: new PropertyResult(property, owner, []));
+        }
+
+        var other = HandBuiltRefinements.Local(h.Int, "a");
+
+        Assert.Empty(Analyze(new ExchangeAnalyzer(), new ReplaceExpression(HandBuiltModel.Node(), count(), h.Literal(1L), h.Int)));
+        Assert.Equal("MIST0157", Assert.Single(Analyze(new AssignabilityAnalyzer(), new ReplaceExpression(HandBuiltModel.Node(), count(), h.Literal("text"), h.Int))).Number.Value);
+        Assert.Equal("MIST0516", Assert.Single(Analyze(new ExchangeAnalyzer(), Swap(count(), other))).Number.Value);
+        Assert.Equal("MIST0516", Assert.Single(h.Built.Analyze(new ExchangeAnalyzer(), HandBuiltModel.Block(Take(other, count())))).Number.Value);
+    }
+
+    [Fact]
     public void AReplacedValueIsJudgedAgainstTheSlotAsAnAssignedOneIs()
     {
         var assigned = Analyze(new AssignabilityAnalyzer(), HandBuiltRefinements.Assign(HandBuiltRefinements.Local(h.Int, "a"), h.Literal("text")));

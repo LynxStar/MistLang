@@ -41,6 +41,42 @@ internal static class ExchangeDecision
     }
 
     /// <summary>
+    /// What a replace refuses as its slot. It takes an auto-property as well as an operand (ownership-v3 Requirement 8.5),
+    /// because both accessors reach the one backing slot; <see cref="AccessorAnalyzer"/> judges whether each may be used here.
+    /// </summary>
+    public static string? NotReplaceable(Expression slot)
+    {
+        if(ReplacedProperty(slot) is null || InvalidPath(slot) is not null)
+        {
+            return NotAnOperand(slot);
+        }
+
+        return StorageLocations.NotAssignable(slot) ?? (Normalized(slot) is MemberAccessExpression { Receiver: var receiver } ? Unnamed(receiver) : null);
+    }
+
+    /// <summary>
+    /// The auto-property whose backing slot <paramref name="slot"/> names.
+    /// </summary>
+    public static Property? ReplacedProperty(Expression slot)
+    {
+        var property = Normalized(slot) switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+        return property is
+        {
+            Getter.IsAuto: true,
+            Setter.IsAuto: true,
+            DeclaringType: ConcreteType { IsIntrinsic: false },
+            Modifiers: { IsIntrinsic: false, IsRef: false, IsClrProjected: false },
+            ProjectedParameter: null,
+            StorageSource: null,
+        } ? property : null;
+    }
+
+    /// <summary>
     /// A swap in ordinary storage passes two references and never writes their type, so it works even where the type is a
     /// spread. A replacement, a take and an exchange in packed storage must write it, and a spread is no C# type.
     /// </summary>

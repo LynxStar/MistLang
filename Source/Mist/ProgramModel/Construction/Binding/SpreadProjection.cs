@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Construction.Members;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -103,24 +102,16 @@ internal static class SpreadProjection
         return closed is TupleType tuple
             && index <= tuple.ElementTypes.Count
             && !(inherited && tuple.ElementTypes.Take(index).Any(element => element is SpreadType))
-                ? (OneOf(tuple, elementIndex, context.ProgramModel.TypeInterner), elementIndex)
+                ? (OneOf(tuple, elementIndex), elementIndex)
                 : null;
     }
 
-    internal static IMistType OneOf(TupleType tuple, int index, TypeInterner? interner)
+    private static IMistType OneOf(TupleType tuple, int index)
     {
-        if(tuple.ElementTypes[index] is not SpreadType { Operand: TypeParameter { IsPack: true } pack })
-        {
-            return tuple.ElementTypes[index];
-        }
-
-        if(index + 1 == tuple.ElementTypes.Count || pack.PackLength is > 0)
-        {
-            return pack.ElementAt(0);
-        }
-
-        var projection = index == 0 ? tuple : new TupleType([.. tuple.ElementTypes.Skip(index)]);
-        return interner?.GetOrCreateProjection(pack, projection) ?? new PackElementType(pack, 0) { Projection = projection };
+        return tuple.ElementTypes[index] is SpreadType { Operand: TypeParameter { IsPack: true } pack }
+            && (index + 1 == tuple.ElementTypes.Count || pack.PackLength is > 0)
+                ? pack.ElementAt(0)
+                : tuple.ElementTypes[index];
     }
 
     /// <summary>
@@ -129,13 +120,13 @@ internal static class SpreadProjection
     /// </summary>
     public static bool IsClosed(LookupResult found)
     {
-        var aggregate = found switch
+        var (aggregate, element) = found switch
         {
-            FieldResult { Field.StorageSource: { } field } => field.Type,
-            PropertyResult { Property.StorageSource: { } property } => property.Type,
-            _ => null,
+            FieldResult { Field: { StorageSource: { } field } projected } => (field.Type, projected.Type),
+            PropertyResult { Property: { StorageSource: { } property } projected } => (property.Type, projected.Type),
+            _ => (null, null),
         };
 
-        return aggregate is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter { PackLength: null } }] };
+        return element is not SpreadType && aggregate is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter { PackLength: null } }] };
     }
 }

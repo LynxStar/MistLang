@@ -13,17 +13,16 @@ namespace Mist.Tests.Semantics;
 public sealed class TypeParameterIdentityTests
 {
     [Fact]
-    public void AnOpenElementIsIdentifiedByItsPackAndIndex()
+    public void OnlyThePacksFirstElementConvertsToAndFromItsSpread()
     {
         var pack = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
         var other = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
-        var first = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("A")]) };
-        var second = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("B")]) };
+        var spread = new SpreadType(pack);
 
-        Assert.True(ConversionRelation.IsIdentity(first, second));
-        Assert.True(ConversionRelation.IsIdentity(first, pack.ElementAt(0)));
-        Assert.False(ConversionRelation.IsIdentity(first, pack.ElementAt(1)));
-        Assert.False(ConversionRelation.IsIdentity(first, other.ElementAt(0)));
+        Assert.True(ConversionRelation.IsWithin(pack.ElementAt(0), spread));
+        Assert.True(ConversionRelation.IsWithin(spread, pack.ElementAt(0)));
+        Assert.False(ConversionRelation.IsWithin(pack.ElementAt(1), spread));
+        Assert.False(ConversionRelation.IsWithin(other.ElementAt(0), spread));
     }
 
     [Fact]

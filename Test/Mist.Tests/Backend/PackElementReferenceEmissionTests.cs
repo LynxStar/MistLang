@@ -73,10 +73,11 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
-    [InlineData(0, null, false)]
+    [InlineData(0, null, true)]
     [InlineData(1, null, true)]
+    [InlineData(0, 2, false)]
     [InlineData(1, 2, false)]
-    public void AnElementPastAPackOfUnknownLengthIsNoOperand(int position, int? length, bool refused)
+    public void AnElementAtOrPastAPackOfUnknownLengthIsNoOperandWhereMoreFollows(int position, int? length, bool refused)
     {
         var (open, element) = OpenPack();
         var spread = new SpreadType(new TypeParameter("Us", 0, open.Scope, open) { PackKind = TypePackKind.Unbracketed, PackLength = length });
@@ -87,91 +88,37 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Equal(refused, ExchangeDecision.NotAnOperand(Access(receiver, projected)) is not null);
     }
 
-    [Fact]
-    public void AnEmptyForwardedPackLeavesTheFollowingElementAvailable()
-    {
-        var (open, element) = OpenPack();
-        var parameter = open.TypeParametersList[0];
-        var projection = new PackElementType(parameter, 0) { Projection = new TupleType([new SpreadType(parameter), number]) };
-        var field = new Field("Item1", projection, default, default) { StorageSource = element.StorageSource, StorageElementIndex = 0 };
-        var diagnostics = new DiagnosticBag();
-
-        using(Monomorph.For(open.TypeParametersList, [0])!.Enter())
-        {
-            _ = BodyEmitter.Render(Access(Local("a"), field), diagnostics);
-            Assert.Equal(TypeNameEmitter.Emit(number), TypeNameEmitter.Emit(projection));
-        }
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-    }
-
     [Theory]
     [InlineData(0, true)]
     [InlineData(1, false)]
-    public void OnlyAnEmptyPackMakesDifferentFollowingTypesDisagree(int width, bool refused)
+    public void APositionOfTheTupleIsRefusedInAClosingTooShortToHoldIt(int width, bool refused)
     {
         var (open, _) = OpenPack();
-        var parameter = open.TypeParametersList[0];
-        var left = ProjectedLocal("left", parameter, number);
-        var right = ProjectedLocal("right", parameter, bag);
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var whole = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
         var diagnostics = new DiagnosticBag();
 
         using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
         {
-            _ = BodyEmitter.Render(Exchange("swap", left, right), diagnostics);
-            _ = BodyEmitter.Render(new AssignmentExpression(HandBuiltModel.Node(), left, right, left.Type), diagnostics);
+            _ = BodyEmitter.Render(Exchange("swap", Access(whole, tuple.PositionalFields[1]), other), diagnostics);
         }
 
-        var reported = diagnostics.ToImmutableArray();
-        Assert.Equal(refused, reported.Any(item => item.Number == ProgramAnalysisDiagnostics.SwapTypesDiffer.Number));
-        Assert.Equal(refused, reported.Any(item => item.Number == ProgramAnalysisDiagnostics.NoImplicitConversion.Number));
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));
     }
 
     [Theory]
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    public void AFollowingTypeMustMeetTheConstraintUsedByACall(int width, bool refused)
+    [InlineData("swap", false)]
+    [InlineData("replace", true)]
+    [InlineData("take", true)]
+    public void OnlyASwapReachesAnElementWhoseTypeIsASpread(string operation, bool refused)
     {
         var (open, _) = OpenPack();
-        var parameter = open.TypeParametersList[0];
-        var shape = new AbstractType("IShape", "g", null, null, null);
-        parameter.ConstraintsList.Add(new TypeConstraint(shape));
-        var value = ProjectedLocal("value", parameter, number);
-        var method = new Method("Area", number, [], default) { DeclaringType = shape };
-        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), value, method.Name, number);
-        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], number, method, []);
-        var diagnostics = new DiagnosticBag();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var first = Access(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple)), tuple.PositionalFields[0]);
+        var exchange = Exchange(operation, first, first);
 
-        using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
-        {
-            _ = BodyEmitter.Render(value, diagnostics);
-            Assert.Empty(diagnostics.ToImmutableArray());
-            _ = BodyEmitter.Render(call, diagnostics);
-        }
-
-        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(item => item.Number == ProgramAnalysisDiagnostics.ConstraintNotSatisfied.Number));
-    }
-
-    [Fact]
-    public void AShortPackHasNoElementToCompareWithTheFollowingType()
-    {
-        var (open, element) = OpenPack();
-        var target = ProjectedLocal("target", open.TypeParametersList[0], number);
-        var missing = Access(Local("a"), element);
-        var diagnostics = new DiagnosticBag();
-
-        using(Monomorph.For(open.TypeParametersList, [0])!.Enter())
-        {
-            _ = BodyEmitter.Render(new AssignmentExpression(HandBuiltModel.Node(), target, missing, target.Type), diagnostics);
-        }
-
-        Assert.Equal(ProgramModelDiagnostics.UnprovenPackIndex.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
-    }
-
-    private static LocalReferenceExpression ProjectedLocal(string name, TypeParameter pack, StructType following)
-    {
-        var projection = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), following]) };
-        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, projection));
+        Assert.Equal(refused, ExchangeDecision.NotAnOperand(first, ExchangeDecision.IsByReference(exchange)) is not null);
     }
 
     private static (StructType Open, Field Element) OpenPack()

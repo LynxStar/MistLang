@@ -24,8 +24,6 @@ internal sealed class PackElementType : TypeParameter
 
     public int Index { get; }
 
-    public TupleType? Projection { get; init; }
-
     /// <summary>
     /// The pack's own list and not a copy of it: an element named in a signature is created before the
     /// declaration's <c>where</c> clauses are resolved, and a copy taken then would stay empty.

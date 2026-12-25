@@ -272,12 +272,6 @@ internal sealed partial class TypeSubstitution
 
         if(type is PackElementType element)
         {
-            if(element.Projection is { } projection)
-            {
-                var closed = (TupleType)Apply(projection, interner);
-                return ReferenceEquals(closed, projection) || closed.ElementTypes.Count == 0 ? element : SpreadProjection.OneOf(closed, 0, interner);
-            }
-
             return TryGetPack(element.Pack, out var bound) && bound is LiftedType { Value: TypePackValue closing }
                 ? ElementAt(closing, element) ?? type
                 : type;

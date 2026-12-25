@@ -14,7 +14,6 @@ internal sealed class TypeInterner
     private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
     private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
     private readonly Dictionary<UnionTypeKey, UnionType> unionTypes = [];
-    private readonly Dictionary<(TypeParameter Pack, TypeListKey Following), PackElementType> projections = [];
     private readonly Dictionary<TypeListKey, TupleType> tupleTypes = [];
     private readonly Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> functionTypes = [];
     private readonly Dictionary<AnonymousTypeKey, AnonymousType> anonymousTypes = [];
@@ -274,18 +273,6 @@ internal sealed class TypeInterner
     public IReadOnlyCollection<LiftedType> LiftedTypes => liftedSequence;
 
     public IReadOnlyCollection<ConstructedType> ConstructedTypes => constructedSequence;
-
-    public PackElementType GetOrCreateProjection(TypeParameter pack, TupleType projection)
-    {
-        var key = (pack, new TypeListKey([.. projection.ElementTypes.Skip(1)]));
-        if(!projections.TryGetValue(key, out var element))
-        {
-            element = new PackElementType(pack, 0) { Projection = projection };
-            projections.Add(key, element);
-        }
-
-        return element;
-    }
 
     public TupleType GetOrCreateTupleType(IReadOnlyList<IMistType> elementTypes)
     {

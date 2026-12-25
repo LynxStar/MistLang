@@ -320,7 +320,6 @@ internal static partial class BodyEmitter
     {
         for(var i = index; i < statements.Count; i++)
         {
-            ClosedPackUses.Check(statements[i], diagnostics);
             var enclosing = suspension;
             using var position = BeforeReading(statements.Skip(i + 1));
             var awaitFollows = statements[i] switch
@@ -968,7 +967,6 @@ internal static partial class BodyEmitter
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         MissingPackElements.Refuse(expression, diagnostics);
-        ClosedPackUses.Check(expression, diagnostics);
 
         if(EmitEvaluatingCaptures(expression, writer, diagnostics))
         {

@@ -327,14 +327,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     of it is `MIST0516`. Inside a type or a method whose pack is still open, `this.Item1` has the type of the
     pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
     type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
-    emitted, because the closings that do hold it are valid programs. A projection at the start of a spread
-    retains the types that follow it. For `Bag<Ts..., bool>`, `Item1` is the first element of `Ts` when present
-    and `bool` when `Ts` is empty. While the pack is open, its first element has the same
-    type in every such projection, whatever follows the spread. When the pack closes empty, each projection
-    takes its own following type. Check the conversions, exchanges, member uses and call constraints again
-    with those types. Independent reads need no agreement between the following types.
-    An element after a pack of unknown length, such as `Item2` of that bag, has no known position. An exchange
-    that names it directly or through a longer field or index path is refused with `MIST0516`.
+    emitted, because the closings that do hold it are valid programs.
+    Where more types follow a pack of unknown length, as in `Bag<Ts..., bool>`, no type is right for `Item1` in every
+    closing: it is the pack's first element, or `bool` when the pack is empty. `Item1` keeps the spread `Ts...` as
+    its type there, and reads and assignments carry the value between it and the first element of the same pack.
+    An exchange has to name the location, so `:=:`, `=:` and `:=` refuse `Item1` and every element after the pack with
+    `MIST0516`, as an operand and on the path to one. The value that `=:` stores is only read, so it can be such an
+    element. Through the tuple, `a.Item.Item1 :=: b.Item.Item1` swaps two references without writing their type and is
+    admitted in ordinary storage. In packed storage, and for `=:` and `:=`, it is `MIST0516` too.
     C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
     it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,
     its own or inherited, directly or through a method of its class, stays usable in a default and in a pure scope.

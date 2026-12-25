@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -15,17 +14,33 @@ internal static class MissingPackElements
 {
     public static void Refuse(Expression expression, DiagnosticBag diagnostics)
     {
+        foreach(var (operand, _, _) in ExchangeDecision.Operands(expression))
+        {
+            if(operand is MemberAccessExpression { Member: FieldResult found, Receiver.Type: TupleType tuple } positional
+                && tuple.ElementTypes.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault() is { } pack
+                && tuple.DeclaredIndex(found.Field, null) is { } position
+                && SpreadProjectionEmitter.Elements(tuple) is { } held && held.Count <= position)
+            {
+                Report(positional, pack, position, diagnostics);
+            }
+        }
+
         foreach(var named in Named(expression))
         {
             for(var at = named as MemberAccessExpression; at is not null; at = at.Receiver as MemberAccessExpression)
             {
                 if(Projected(at) is { } element && IsMissing(element))
                 {
-                    using var emission = EmissionDiagnostics.Enter(diagnostics, at.Node);
-                    EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.UnprovenPackIndex, new NameValue(element.Pack.Name), new QuantityValue(element.Index));
+                    Report(at, element.Pack, element.Index, diagnostics);
                 }
             }
         }
+    }
+
+    private static void Report(Expression at, TypeParameter pack, int index, DiagnosticBag diagnostics)
+    {
+        using var emission = EmissionDiagnostics.Enter(diagnostics, at.Node);
+        EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.UnprovenPackIndex, new NameValue(pack.Name), new QuantityValue(index));
     }
 
     private static IEnumerable<Expression> Named(Expression expression)
@@ -51,9 +66,8 @@ internal static class MissingPackElements
         return declared is PackElementType ? TypeNameEmitter.Closed(declared) as PackElementType : null;
     }
 
-    internal static bool IsMissing(IMistType type)
+    private static bool IsMissing(PackElementType element)
     {
-        return type is PackElementType element
-            && SpreadProjectionEmitter.Elements(element.Projection ?? new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
+        return SpreadProjectionEmitter.Elements(new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
     }
 }

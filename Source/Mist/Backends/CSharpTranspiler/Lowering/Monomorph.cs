@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -34,10 +33,6 @@ internal sealed class Monomorph
         this.expansions = expansions;
         this.parameterNames = parameterNames;
         this.parent = parent;
-        if(parent?.EmptyPackTypes is not null || expansions.Any(expansion => expansion.Count == 0))
-        {
-            EmptyPackTypes = new TypeInterner();
-        }
     }
 
     /// <summary>
@@ -55,8 +50,6 @@ internal sealed class Monomorph
     /// having no way to say where the first pack ends.
     /// </summary>
     public IReadOnlyList<TypeParameter> Packs { get; }
-
-    public TypeInterner? EmptyPackTypes { get; }
 
     public IReadOnlyList<int> Widths => [.. expansions.Select(expansion => expansion.Count)];
 

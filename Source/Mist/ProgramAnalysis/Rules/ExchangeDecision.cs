@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,7 +20,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class ExchangeDecision
 {
-    public static string? NotAnOperand(Expression operand)
+    public static string? NotAnOperand(Expression operand, bool byReference = false)
     {
         if(InvalidPath(operand) is { } reason)
         {
@@ -28,6 +29,7 @@ internal static class ExchangeDecision
 
         return operand switch
         {
+            MemberAccessExpression { Type: SpreadType, Member: FieldResult { Field: var element } } when !byReference => Undetermined(element),
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
@@ -36,6 +38,15 @@ internal static class ExchangeDecision
             InvocationExpression => "the result of a call",
             _ => StorageLocations.NotAssignable(operand) ?? Unnamed(operand),
         };
+    }
+
+    /// <summary>
+    /// A swap in ordinary storage passes two references and never writes their type, so it works even where the type is a
+    /// spread. A replacement, a take and an exchange in packed storage must write it, and a spread is no C# type.
+    /// </summary>
+    public static bool IsByReference(object node)
+    {
+        return node is SwapExpression swap && !InPackedStorage(swap.Left) && !InPackedStorage(swap.Right);
     }
 
     public static IReadOnlyList<(Expression Operand, string Action, string Symbol)> Operands(object node)
@@ -117,13 +128,23 @@ internal static class ExchangeDecision
         };
     }
 
-    private static bool FollowsOpenPack(IMistType holder, Field pack, int position)
+    private static string Undetermined(Field element)
+    {
+        return $"element '{element.Name}', which depends on a pack of unknown length";
+    }
+
+    private static bool InPackedStorage(Expression operand)
+    {
+        return PackedComponents.Written(Normalized(operand)) is not null;
+    }
+
+    private static bool DependsOnOpenPack(IMistType holder, Field pack, int position)
     {
         return holder is ConstructedType { Definition: IHasTypeParameters definition } receiver
             && pack.Type is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter declared }] }
             && definition.TypeParametersList.Contains(declared)
             && TypeSubstitution.ForReceiver(receiver).Apply(pack.Type, interner: null) is TupleType held
-            && held.ElementTypes.Take(position).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } });
+            && held.ElementTypes.Take(Math.Min(position + 1, held.ElementTypes.Count - 1)).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } });
     }
 
     private static string? InvalidPath(Expression operand)
@@ -137,8 +158,8 @@ internal static class ExchangeDecision
                 case MemberAccessExpression { IsConditional: true }:
                     return "a conditional access";
                 case MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } element }, Receiver.Type: var holder }
-                    when FollowsOpenPack(holder, pack, position):
-                    return $"element '{element.Name}', whose position follows a pack of unknown length";
+                    when DependsOnOpenPack(holder, pack, position):
+                    return Undetermined(element);
                 case MemberAccessExpression access:
                     current = Normalized(access.Receiver);
                     continue;

@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -304,11 +303,6 @@ internal static partial class TypeNameEmitter
     {
         var monomorph = Monomorph.InScope();
 
-        if(element.Projection is { } projection && SpreadProjectionEmitter.Elements(projection) is [var first, ..])
-        {
-            return first;
-        }
-
         return monomorph?.Element(element.Pack, element.Index)
             ?? (monomorph?.Binds(element.Pack) == true ? UnknownType.Instance : element.Pack);
     }
@@ -537,13 +531,7 @@ internal static partial class TypeNameEmitter
         }
     }
 
-    internal static TypeInterner? EmptyPackTypes => substituting?.EmptyPackTypes ?? Monomorph.InScope()?.EmptyPackTypes;
-
-    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature)
-    {
-        public TypeInterner? EmptyPackTypes { get; } = Outer?.EmptyPackTypes
-            ?? (Substitution.Bindings.Values.Any(value => value is LiftedType { Value: TypePackValue { Elements.Length: 0 } }) ? new TypeInterner() : null);
-    }
+    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature);
 
     private sealed class SubstitutionScope(Frame? enclosing) : IDisposable
     {

@@ -84,6 +84,11 @@ argument, including through a constructed base. A generic caller that knows only
 `where T : owned` cannot assume the value can be copied. A reference result,
 a write and a read of an unrelated field receive no such permission.
 
+An explicit `where T : owned` on the class leaves no ordinary storage to select, so the
+class is owned in every storage mode it admits. `Box<int>` and `Box<owned int>` then
+name the same owned type. The bound proves ownership and not copying, so its getters
+follow the same rule.
+
 Apply existing overload ranking to applicable candidates. If two candidates tie,
 the call remains ambiguous. A result type never breaks the tie. Inside open generic
 code the proof uses the facts visible there, and a later instantiation preserves

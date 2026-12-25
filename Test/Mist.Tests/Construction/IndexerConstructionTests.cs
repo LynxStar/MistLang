@@ -144,15 +144,18 @@ public sealed class IndexerConstructionTests
     }
 
     [Theory]
-    [InlineData("int", true)]
-    [InlineData("engine", false)]
-    [InlineData("owned-parameter", false)]
-    public void AGetterOnOwnedStorageRequiresProofAtTheActualClosing(string argument, bool available)
+    [InlineData("int", true, true)]
+    [InlineData("engine", true, false)]
+    [InlineData("owned-parameter", true, false)]
+    [InlineData("int", false, true)]
+    [InlineData("engine", false, false)]
+    [InlineData("owned-parameter", false, false)]
+    public void AGetterOnOwnedStorageRequiresProofAtTheActualClosing(string argument, bool generated, bool available)
     {
         var types = new OwnedTypeArgumentShapes();
         var host = new ClassType("Holder<>", "Probe", f.Types, null, null)
         {
-            IsUndisciplinedProjection = true,
+            IsUndisciplinedProjection = generated,
             ProjectionClones = types.Clones,
         };
         var slot = new TypeParameter("T", 0, host.Scope, host) { ProjectedOwnership = OwnershipKind.Owned };

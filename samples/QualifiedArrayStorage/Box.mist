@@ -1,0 +1,11 @@
+namespace QualifiedArrayStorage;
+
+public @discipline class Box<@discipline T>
+    where T : owned
+{
+    private T item;
+
+    public Box(T value) with @discipline(value) { this.item = value; }
+
+    public local readonly T this[int index] { get { return this.item; } }
+}

@@ -2980,6 +2980,7 @@ stored integer True
 integer capacity 4
 ordinary read 7
 owned reads 7 7 count 1
+bounded reads 1 1
 read alias at revision 8
 ticket drop at revision 8
 list dropped with item

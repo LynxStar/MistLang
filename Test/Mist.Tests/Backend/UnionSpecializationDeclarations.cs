@@ -46,6 +46,10 @@ internal sealed class UnionSpecializationDeclarations
         _ = Close(slot, Text);
         _ = OptionalType("Unused<>");
         _ = Close(OptionalType("ValueSlot<>", TypeParameterConstraintKind.Struct), integer);
+        var lease = Declare("LeaseSlot<>", "K").TypeParametersList[0];
+        lease.ProjectedOwnership = OwnershipKind.Borrowed;
+        lease.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        _ = AddField((ClassType)lease.DeclaringType!, "Item", Optional(QualifiedType.Create(lease, OwnershipKind.Borrowed)));
         _ = Close(OptionalType("RefSlot<>", TypeParameterConstraintKind.Class), Text);
 
         AddGenericCalls(slot);

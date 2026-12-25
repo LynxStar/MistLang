@@ -93,7 +93,7 @@ internal sealed class IndexerBuilder
             var result = OptionalUnion.InnerType(declared.Type) ?? declared.Type;
             if(ReferenceEquals(result is QualifiedType storage ? storage.ReferentType : result, slot))
             {
-                if(holder is { ProjectionMode: OwnershipKind.Owned, IsUndisciplinedProjection: true })
+                if(holder.ProjectionMode == OwnershipKind.Owned && OwnedTypes.DeclaredDiscipline(slot) == SubstructuralDiscipline.None)
                 {
                     readCondition = slot;
                 }

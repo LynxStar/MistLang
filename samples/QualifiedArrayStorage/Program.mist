@@ -123,6 +123,9 @@ public class Program
         numbers.Add(7);
         Console.WriteLine($"owned reads {numbers[0]} {numbers[0]} count {numbers.Count}");
 
+        owned var bounded = new Box<owned int>(1);
+        Console.WriteLine($"bounded reads {bounded[0]} {bounded[0]}");
+
         var tickets = new UserList<Ticket>();
         tickets.Add(new Ticket());
         var entry = tickets[0];

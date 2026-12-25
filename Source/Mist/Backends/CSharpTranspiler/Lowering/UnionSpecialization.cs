@@ -749,7 +749,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        foreach(var parameter in typeOwners.Keys.Concat(methodOwners.Keys).Where(parameter => OwnedTypes.CanBeLinear(parameter) || parameter.ProjectedOwnership == OwnershipKind.Unrestricted || parameter.DeclaringType is ClassType { IsUndisciplinedProjection: true }))
+        foreach(var parameter in typeOwners.Keys.Concat(methodOwners.Keys).Where(parameter => OwnedTypes.CanBeLinear(parameter) || parameter.ProjectedOwnership == OwnershipKind.Unrestricted || parameter.DeclaringType is ClassType { DisciplineSlot: not null }))
         {
             require(parameter);
         }

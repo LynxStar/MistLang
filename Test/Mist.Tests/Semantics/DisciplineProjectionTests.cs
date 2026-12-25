@@ -75,6 +75,18 @@ public sealed class DisciplineProjectionTests
     }
 
     [Fact]
+    public void AClassOwnedByItsExplicitBoundSelectsOwnedStorage()
+    {
+        var (list, _) = OrdinaryList();
+        var owner = HandBuiltModel.OwnedClass("Owned<>");
+        list.UndisciplinedProjections.Add(OwnershipKind.Owned, owner);
+        var bounded = HandBuiltModel.OwnedClass("Box<>");
+        bounded.TypeParametersList.Add(new TypeParameter("T", 0, bounded.Scope, bounded) { ProjectedOwnership = OwnershipKind.Owned });
+
+        Assert.Same(owner, ClassType.Project(list, [new ConstructedType(bounded, [HandBuiltModel.OwnedStruct("Number")])]).Definition);
+    }
+
+    [Fact]
     public void OrdinaryArgumentsComposeThroughOpenAndNestedStorage()
     {
         var (list, ordinary) = OrdinaryList();

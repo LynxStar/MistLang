@@ -188,6 +188,17 @@ public sealed class CloneSynthesisTests
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, required, model.Interner, model.Model.Clones)?.Number.Value);
     }
 
+    [Fact]
+    public void AProjectedClassJudgesItsArgumentsByTheProgramsClones()
+    {
+        var bounded = Class("Box<>");
+        bounded.StorageProjections.Add(OwnershipKind.Borrowed, Class("BorrowedBox<>"));
+
+        Synthesize();
+
+        Assert.Same(model.Model.Clones, bounded.ProjectionClones);
+    }
+
     private void Synthesize()
     {
         CloneSynthesis.Run(declared, model.Model);

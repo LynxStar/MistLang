@@ -57,7 +57,7 @@ internal sealed class ClassType(
         type = ConversionRelation.Unrefined(type);
         var definition = type is ConstructedType closed ? closed.Definition : type;
         return definition is ClassType { IsUndisciplinedProjection: true, ProjectionMode: not OwnershipKind.Unrestricted }
-            || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && OwnedDeclarations.IsOwned(type))
+            || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } && OwnedDeclarations.IsOwned(type))
             || (definition is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Owned));
     }
 

@@ -121,7 +121,8 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 slot.ConstraintsList.Add(new KeywordConstraint(reading));
             }
 
-            typeDef.Modifiers = modifiers with { Discipline = OwnedTypes.DeclaredDiscipline(slot) ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || (projected.IsUndisciplinedProjection && !projected.IsOrdinaryProjection) };
+            var declared = OwnedTypes.DeclaredDiscipline(slot);
+            typeDef.Modifiers = modifiers with { Discipline = declared ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || declared == SubstructuralDiscipline.None };
         }
     }
 

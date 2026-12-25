@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -45,6 +46,35 @@ public sealed class ProjectionArgumentTests
         Assert.Same(list.UndisciplinedProjections[OwnershipKind.Owned], closed.Definition);
         Assert.Same(handle, Assert.Single(closed.TypeArguments));
         Assert.Same(engine, Assert.Single(handle.FieldsList).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Owned)]
+    [InlineData(OwnershipKind.Borrowed)]
+    [InlineData(OwnershipKind.Frozen)]
+    [InlineData(OwnershipKind.ReadonlyRef)]
+    public void AnExplicitOwnedBoundOwnsTheClassInEveryStorageMode(OwnershipKind mode)
+    {
+        var f = new BindingFragments();
+        var body = new TypeBodyDeclarationNode
+        {
+            Name = BindingFragments.Token("Box"),
+            Keyword = new ClassKeywordTypeKeywordNode(),
+            Members = [],
+            Constraints = [new GenericConstraintClauseWhereClauseNode
+            {
+                Name = BindingFragments.Token("T"),
+                Constraints = new ConstraintListNode { Constraint = new OwnedConstraintConstraintNode(), Constraints = [] },
+            }],
+        };
+        var box = new ClassType("Box<>", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = body }) { ProjectionMode = mode };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box) { ProjectedOwnership = mode });
+
+        new ConcreteTypeBuilder(f.Builder, f.Builder.Resolver).Build(box);
+
+        Assert.True(box.IsOwned);
+        Assert.Equal(SubstructuralDiscipline.None, box.Discipline);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

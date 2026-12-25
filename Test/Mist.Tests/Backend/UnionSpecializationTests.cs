@@ -20,6 +20,7 @@ public sealed class UnionSpecializationTests
     [InlineData("Slot", true)]
     [InlineData("Unused", true)]
     [InlineData("Caller", true)]
+    [InlineData("LeaseSlot", true)]
     [InlineData("Cell", false)]
     [InlineData("ValueSlot", false)]
     [InlineData("RefSlot", false)]

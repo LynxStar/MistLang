@@ -260,7 +260,7 @@ internal static partial class BodyEmitter
                 {
                     writer.Append($"{construction}.InitializeProperty(");
                     EmitConstructionValue(entry.Value, entry.TargetType!, writer, diagnostics);
-                    writer.Append($", {ConstructionLowering.PropertyKey(stored)})");
+                    writer.Append($", {ConstructionLowering.SetterKey(stored)})");
                 }
                 else
                 {

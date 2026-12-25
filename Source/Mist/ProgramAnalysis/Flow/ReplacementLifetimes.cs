@@ -22,10 +22,35 @@ internal static class ReplacementLifetimes
         return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
             && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
                 or MemberAccessExpression { Member: FieldResult }
+                || ConstructorStorage(assignment.Target) is not null
                 || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
                     && UsesLocationConstruction(assignment.Target))
                 || IsConstructionArrayElement(assignment.Target))
             && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(assignment.Target));
+    }
+
+    public static Property? ConstructorStorage(Expression target)
+    {
+        var property = target switch
+        {
+            PropertyReferenceExpression reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+        return property is not null && ReplacesInConstructors(property) ? property : null;
+    }
+
+    public static bool ReplacesInConstructors(Property property)
+    {
+        return property is
+        {
+            Getter.IsAuto: true,
+            Setter: null,
+            DeclaringType: ConcreteType { IsIntrinsic: false },
+            Modifiers: { IsIntrinsic: false, IsRef: false },
+            ProjectedParameter: null,
+        }
+            && (LocalLifetimes.IsRelevant(property.Type) || TracksConstruction(property.Type) || HasRelevantParameter(property.Type));
     }
 
     private static bool IsConstructionArrayElement(Expression target)

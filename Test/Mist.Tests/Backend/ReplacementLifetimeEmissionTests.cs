@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -17,6 +19,139 @@ namespace Mist.Tests.Backend;
 public sealed class ReplacementLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARelevantReferenceAutoSetterReleasesOnlyPresentBackingStorage()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref field, value, static (__e\d+) => \{ if \(\1 is not null\) \{ \1\.Drop\(\);", writer.ToString());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbstractRelevantPropertyKeepsItsBodilessSetter()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = new AbstractType("Contract", "Probe", new Scope(null), null, null),
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Shared Slot { get; set; }", writer.ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorReleasesTheReferenceItsGetOnlyPropertyDisplaces(bool qualified)
+    {
+        var holder = HandBuiltModel.Class("Owner");
+        var property = new Property("Slot", f.Shared, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+        holder.PropertiesList.Add(property);
+        var node = HandBuiltModel.Node();
+        Expression target = qualified
+            ? new MemberAccessExpression(node, new ThisExpression(node, holder), property.Name, f.Shared, member: new PropertyResult(property, holder, []))
+            : new PropertyReferenceExpression(node, property);
+        var constructor = new Constructor(holder.Name, holder, [], default)
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(Run(new AssignmentExpression(node, target, f.New(2, f.Shared), f.Shared))),
+        };
+        holder.ConstructorsList.Add(constructor);
+        var writer = new CSharpWriter();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
+
+        Assert.Matches(@"MistExchange\.Assign<Shared>\(ref (this\.)?__fieldλSlot, new Shared\(2\), static (__e\d+) => \{ if \(\2 is not null\) \{ \2\.Drop\(\);",
+            EmittedMethod(constructor, holder));
+        Assert.Contains("private Shared __fieldλSlot;", writer.ToString());
+        Assert.Contains("get => __fieldλSlot;", writer.ToString());
+        Assert.DoesNotContain("set", writer.ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StorageAConstructorReplacesHasANameNoMistIdentifierCanSpell(bool isStatic)
+    {
+        var property = new Property("Slot", f.Shared, new MemberModifiers { IsStatic = isStatic })
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+
+        var storage = BackingStorage.DeclaredField(property);
+
+        Assert.NotNull(storage);
+        Assert.Contains(storage, letter => !char.IsAscii(letter));
+        Assert.Equal(storage, BackingStorage.Slot(property));
+        Assert.Equal(storage, BackingStorage.MetadataName(property));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConstructorStoreIsNotCapturedByALocalSpelledLikeDeclaredStorage()
+    {
+        var holder = HandBuiltModel.Class("Owner");
+        var property = new Property("Slot", f.Shared, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } };
+        holder.PropertiesList.Add(property);
+        var node = HandBuiltModel.Node();
+        var local = f.Local("__Slot_field", f.Shared);
+        var constructor = new Constructor(holder.Name, holder, [], default)
+        {
+            DeclaringType = holder,
+            Body = HandBuiltModel.Block(
+                Declare(local, f.New(9, f.Shared)),
+                Run(new AssignmentExpression(node, new PropertyReferenceExpression(node, property), f.New(2, f.Shared), f.Shared))),
+        };
+        holder.ConstructorsList.Add(constructor);
+
+        var emitted = EmittedMethod(constructor, holder);
+
+        Assert.Contains("__Slot_field = new Shared(9);", emitted);
+        Assert.DoesNotContain("ref __Slot_field", emitted);
+        Assert.Contains($"ref {BackingStorage.Slot(property)}, new Shared(2)", emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUserSetterDoesNotAcquireAnImplicitReleaseFromAnAutoGetter()
+    {
+        var property = new Property("Slot", f.Shared, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(f.Call(f.Risky))) },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("Risky()", writer.ToString());
+        Assert.DoesNotContain(".Drop()", writer.ToString());
+    }
 
     [Fact]
     [Trait("Tier", "2")]

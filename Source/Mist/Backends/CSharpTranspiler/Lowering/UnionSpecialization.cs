@@ -699,7 +699,7 @@ internal sealed partial class UnionSpecialization
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>(respelled);
-        requiredTypes.UnionWith(PackedDeclarations(read));
+        requiredTypes.UnionWith(PackedDeclarations(read, model.TypeInterner.ConstructedTypes.ToArray()));
         foreach(var op in read.SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
         {

@@ -120,6 +120,11 @@ internal static partial class TypeEmitter
             var concrete = type as ConcreteType;
             var anyEmitted = false;
             PackedEmitter.EmitStorage(typeName, writer);
+            if(type is StructType && !PackedStorage.IsPacked(type))
+            {
+                PackedCodecEmitter.EmitOwn((IMistType?)instance ?? type, writer);
+            }
+
             var inStruct = type is StructType;
             var readonlyMembers = ReadonlyEmission.For(type);
             var inheritedSlots = InheritedSlots.Of(type, diagnostics);

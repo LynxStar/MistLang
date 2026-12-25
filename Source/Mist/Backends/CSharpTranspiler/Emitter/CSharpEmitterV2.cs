@@ -222,6 +222,7 @@ internal sealed partial class CSharpEmitterV2
         using var zeroed = ZeroedFactories.Enter(model);
         ReportForeignConformances();
 
+        PackedCodecEmitter.Prepare(model);
         var files = new GeneratedFiles();
         using var deferral = TypeNames.Defer();
 

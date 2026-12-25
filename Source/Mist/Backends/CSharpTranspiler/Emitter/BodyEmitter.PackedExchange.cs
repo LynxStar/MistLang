@@ -14,7 +14,7 @@ internal static partial class BodyEmitter
 
         var left = ExchangeSlot(swap.Left, diagnostics);
         var right = ExchangeSlot(swap.Right, diagnostics);
-        return $"{PackedEmitter.Runtime}.Swap<{left.Type}, {right.Type}, {TypeNameEmitter.Emit(swap.Left.Type)}>(ref {left.Location}, {left.Path}, ref {right.Location}, {right.Path})";
+        return $"{PackedEmitter.Access}.Swap<{left.Type}, {right.Type}, {TypeNameEmitter.Emit(swap.Left.Type)}>(ref {left.Location}, {left.Path}, ref {right.Location}, {right.Path})";
     }
 
     private static string? PackedReplacement(ReplaceExpression replace, DiagnosticBag diagnostics)
@@ -25,7 +25,7 @@ internal static partial class BodyEmitter
         }
 
         var slot = ExchangeSlot(replace.Slot, diagnostics);
-        return $"{PackedEmitter.Runtime}.Replace<{slot.Type}, {TypeNameEmitter.Emit(replace.Slot.Type)}>({ReplacementValue(replace, diagnostics)}, ref {slot.Location}, {slot.Path})";
+        return $"{PackedEmitter.Access}.Replace<{slot.Type}, {TypeNameEmitter.Emit(replace.Slot.Type)}>({ReplacementValue(replace, diagnostics)}, ref {slot.Location}, {slot.Path})";
     }
 
     private static (string Type, string Location, string Path) ExchangeSlot(Expression slot, DiagnosticBag diagnostics)

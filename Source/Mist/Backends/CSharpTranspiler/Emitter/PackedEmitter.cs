@@ -7,6 +7,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -301,9 +302,10 @@ internal static class PackedEmitter
             var names = path.Append(child.Name).ToArray();
             var start = offset + child.Offset;
             var childDescriptor = $"{descriptor}.Parts[{index}].Shape";
+            var inPlace = child.Member is not Property property || SpreadMember.IsSpread(property.Type);
             if(!CanName(child.Shape.Type, self!))
             {
-                if(child.Member is not Property)
+                if(inPlace)
                 {
                     EmitFlattened(owner, names, start, child.Shape, childDescriptor, region, bytes, values, writer);
                 }
@@ -320,7 +322,7 @@ internal static class PackedEmitter
                 EmitAccessors(child.Shape, start, region, childDescriptor, writer);
             }
 
-            if(child.Member is not Property)
+            if(inPlace)
             {
                 EmitFlattened(owner, names, start, child.Shape, childDescriptor, region, bytes, values, writer);
             }

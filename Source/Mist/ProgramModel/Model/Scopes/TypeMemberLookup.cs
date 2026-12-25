@@ -320,6 +320,8 @@ internal static class TypeMemberLookup
                         new Property(request.Name, element, property.Modifiers)
                         {
                             DeclaringType = property.DeclaringType,
+                            StorageSource = property,
+                            StorageElementIndex = element.Index,
                             Getter = property.Getter,
                             Setter = property.Setter,
                         },

@@ -176,6 +176,11 @@ internal static partial class BodyEmitter
                 path.Insert(0, TupleType.PositionalName(element + 1));
                 member = aggregate;
             }
+            else if(member is ProgramModel.Model.Members.Property { StorageSource: { } spread, StorageElementIndex: { } position })
+            {
+                path.Insert(0, TupleType.PositionalName(position + 1));
+                member = spread;
+            }
 
             path.Insert(0, at is BackingFieldReferenceExpression backing ? BackingStorage.Slot(backing.Property) : member switch { ProgramModel.Model.Members.Field field => field.Name, ProgramModel.Model.Members.Property property => property.Name, _ => "" });
             if(ReferenceEquals(at, root))

@@ -303,10 +303,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     Operators taking `Object` retain C#'s boxing cost; direct typed field equality does not add boxing.
 
 34. **Pack projections select aggregate storage.** A projection uses its recorded aggregate field and
-    element index: `C.Shape2` selects `C.Shape.Item2`, including when that element contains another
-    projection or a deeper field. Every write and exchange resolves this path before selecting its
-    accessor or slot. A path absent from the measured shape is an internal compiler failure rather
-    than a request for an undeclared slot.
+    element index: `C.Shape2` selects `C.Shape.Item2`, whether a field or a property declares the pack,
+    including when that element contains another projection or a deeper field. Every write and exchange
+    resolves this path before selecting its accessor or slot. A path absent from the measured shape is an
+    internal compiler failure rather than a request for an undeclared slot.
 
 ## Packed Struct and Group Layout
 

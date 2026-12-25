@@ -14,6 +14,32 @@ public sealed class ConstructedDefaultabilityTests
     private readonly GenericDefaultShapes shapes = new();
 
     [Fact]
+    public void TupleNewtype_ExpandsTuplesIntroducedBySubstitution()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        _ = Slot(clone, "Item1", Parameter(clone));
+
+        Assert.True(Defaultability.HasDefault(Construct(clone, new TupleType([shapes.String, shapes.Inner()]))));
+        Assert.False(Defaultability.HasDefault(Construct(clone, new TupleType([shapes.String, shapes.Connection()]))));
+    }
+
+    [Fact]
+    public void TupleNewtype_PropagatesWitnessesAndCyclesThroughTupleArguments()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        _ = Slot(clone, "Item1", Parameter(clone));
+        var owner = shapes.Type("Holder");
+        var parameter = Parameter(owner);
+        _ = Slot(owner, "Pair", Construct(clone, new TupleType([shapes.String, parameter])));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(owner));
+
+        var recursive = shapes.Type("Recursive");
+        _ = Slot(recursive, "Pair", Construct(clone, new TupleType([shapes.String, recursive])));
+        Assert.False(Defaultability.HasDefault(recursive));
+    }
+
+    [Fact]
     public void TupleNewtype_NestedElementsRequireTheClosedArgumentsDefault()
     {
         var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);

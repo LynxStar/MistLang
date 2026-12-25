@@ -158,6 +158,38 @@ public sealed class StaticDefaultTests
         Assert.Contains("new Pair(\"\", (\"\", Inner.__CreateDefault()))", Emitted(pair), StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void TupleNewtype_WitnessBuildsEachElementOfTheSubstitutedTuple()
+    {
+        var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null);
+        var parameter = Parameter(pair);
+        pair.Shape = new TupleType([shapes.Integer, parameter]);
+        _ = Slot(pair, "Item1", shapes.Integer);
+        _ = Slot(pair, "Item2", parameter);
+        var closed = Construct(pair, new TupleType([shapes.String, new TupleType([shapes.String, shapes.Inner()])]));
+
+        Assert.True(StaticDefaults.Needs(closed));
+        Assert.Equal(["() => (\"\", (\"\", Inner.__CreateDefault()))"], DefaultWitnesses.FactoryArguments(pair, closed));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void StaticTupleWitness_RegistersTheEnclosingParametersDefault()
+    {
+        var owner = shapes.Type("Holder", isStruct: true);
+        var parameter = Parameter(owner, defaultConstrained: true);
+        var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null);
+        _ = Slot(pair, "Item1", Parameter(pair));
+        var closed = Construct(pair, new TupleType([shapes.Integer, parameter]));
+        _ = Declared(owner, "Field", closed, 10);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.True(DefaultWitnesses.DefaultsInStaticStorage(owner));
+        Assert.Equal(new ConstructorInput(parameter, Nested: true), Assert.Single(ConstructorWitnesses.DefaultInputs(closed)));
+    }
+
     private static string Emitted(TupleNewtype clone)
     {
         var writer = new CSharpWriter();

@@ -123,6 +123,16 @@ internal static partial class ConstructorWitnesses
             yield break;
         }
 
+        if(type is ITupleType tuple)
+        {
+            foreach(var input in tuple.ElementTypes.SelectMany(element => DefaultInputs(ClosedProduct(element), visiting, nested: true)))
+            {
+                yield return input;
+            }
+
+            yield break;
+        }
+
         var key = $"default({type.FullyQualifiedName})";
         if(DefaultSynthesis.DeclarationWithDefault(type) is not { } declaration || !visiting.Add(key))
         {

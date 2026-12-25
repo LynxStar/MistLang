@@ -330,7 +330,7 @@ internal static partial class DefaultWitnesses
         foreach(var parameter in parameters)
         {
             var product = substitution.Apply(parameter, interner: null);
-            var argument = Argument(product, witnessReceiver);
+            var argument = Argument(product, witnessReceiver, type is ConstructedType { Definition: TupleNewtype });
             if(argument is null)
             {
                 var zeroes = requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter);
@@ -452,7 +452,7 @@ internal static partial class DefaultWitnesses
             .Select(parameter => (parameter[..parameter.LastIndexOf(' ')], parameter[(parameter.LastIndexOf(' ') + 1)..]));
     }
 
-    private static string? Argument(IMistType type, string? witnessReceiver = null)
+    private static string? Argument(IMistType type, string? witnessReceiver, bool tupleStorage)
     {
         type = Unfilled(TypeNameEmitter.Closed(type));
 
@@ -467,8 +467,13 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
+        string? synthesize()
+        {
+            return tupleStorage && type is ITupleType ? DefaultSynthesis.StorageZero(type) : DefaultSynthesis.Expression(type);
+        }
+
         return QueriedValues.Named(() => DefaultConstraintWitness.DelegateType(type), () => NestedFactories.Of(type, () => RestatedSource(type)
-            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? HeldFactories.Apart(type, DefaultConstraintWitness.DelegateType(type), $"() => {value}") : StructStamp.Supplied(TypeNameEmitter.Closed(type)))));
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => synthesize() is { } value ? HeldFactories.Apart(type, DefaultConstraintWitness.DelegateType(type), $"() => {value}") : StructStamp.Supplied(TypeNameEmitter.Closed(type)))));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

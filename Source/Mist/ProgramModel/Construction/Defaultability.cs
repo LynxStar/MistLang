@@ -189,7 +189,7 @@ internal static class Defaultability
         }
 
         return entry is not null || slot.Initializer is not null
-            || StorageParts(type, slot.Type).All(part => HasZero(arguments.Apply(part, interner: null), assumed));
+            || StorageParts(type, arguments.Apply(slot.Type, interner: null)).All(part => HasZero(part, assumed));
     }
 
     private static IEnumerable<IMistType> StorageParts(ConcreteType owner, IMistType type)
@@ -284,7 +284,8 @@ internal static class Defaultability
             TypeParameter parameter => [parameter],
             RefinedType refined => NeededBy(refined.BaseType, visiting),
             ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
-                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
+                .SelectMany(parameter => StorageParts(declaration, TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null)))
+                .SelectMany(part => NeededBy(part, visiting))
                 .ToList(),
             ConcreteType { IsIntrinsic: false } nested => Needed(nested, visiting).ToList(),
             _ => [],
@@ -319,7 +320,8 @@ internal static class Defaultability
         var arguments = TypeSubstitution.ForReceiver(constructed);
 
         return ZeroNeeded(declaration)
-            .SelectMany(parameter => DeclarationsNeededBy(Unrefined(arguments.Apply(parameter, interner: null))))
+            .SelectMany(parameter => StorageParts(declaration, arguments.Apply(parameter, interner: null)))
+            .SelectMany(part => DeclarationsNeededBy(Unrefined(part)))
             .Prepend(declaration);
     }
 

@@ -208,6 +208,11 @@ internal static partial class BodyEmitter
 
             if(shape.Parts?.FirstOrDefault(part => part.Name == path[index]) is not { } child)
             {
+                if(MissingPackElements.Of(target).Any())
+                {
+                    return null;
+                }
+
                 throw new InvalidOperationException($"Packed storage path '{string.Join(".", path)}' has no part '{path[index]}' in '{shape.Type.FullyQualifiedName}'.");
             }
 

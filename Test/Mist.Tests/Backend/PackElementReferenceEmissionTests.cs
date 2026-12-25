@@ -89,9 +89,10 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    public void APositionOfTheTupleIsRefusedInAClosingTooShortToHoldIt(int width, bool refused)
+    [InlineData("swap", 0, true)]
+    [InlineData("assign", 0, true)]
+    [InlineData("swap", 1, false)]
+    public void APositionOfTheTupleIsRefusedInAClosingTooShortToHoldIt(string operation, int width, bool refused)
     {
         var (open, _) = OpenPack();
         var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
@@ -101,7 +102,9 @@ public sealed class PackElementReferenceEmissionTests
 
         using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
         {
-            _ = BodyEmitter.Render(Exchange("swap", Access(whole, tuple.PositionalFields[1]), other), diagnostics);
+            var position = Access(whole, tuple.PositionalFields[1]);
+            _ = BodyEmitter.Render(
+                operation == "swap" ? Exchange("swap", position, other) : new AssignmentExpression(HandBuiltModel.Node(), position, other, number), diagnostics);
         }
 
         Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));

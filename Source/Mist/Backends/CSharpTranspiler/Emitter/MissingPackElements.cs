@@ -14,33 +14,22 @@ internal static class MissingPackElements
 {
     public static void Refuse(Expression expression, DiagnosticBag diagnostics)
     {
-        foreach(var (operand, _, _) in ExchangeDecision.Operands(expression))
+        foreach(var (at, pack, index) in Named(expression).SelectMany(Of))
         {
-            if(operand is MemberAccessExpression { Member: FieldResult found, Receiver.Type: TupleType tuple } positional
-                && tuple.ElementTypes.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault() is { } pack
-                && tuple.DeclaredIndex(found.Field, null) is { } position
-                && SpreadProjectionEmitter.Elements(tuple) is { } held && held.Count <= position)
-            {
-                Report(positional, pack, position, diagnostics);
-            }
-        }
-
-        foreach(var named in Named(expression))
-        {
-            for(var at = named as MemberAccessExpression; at is not null; at = at.Receiver as MemberAccessExpression)
-            {
-                if(Projected(at) is { } element && IsMissing(element))
-                {
-                    Report(at, element.Pack, element.Index, diagnostics);
-                }
-            }
+            using var emission = EmissionDiagnostics.Enter(diagnostics, at.Node);
+            EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.UnprovenPackIndex, new NameValue(pack.Name), new QuantityValue(index));
         }
     }
 
-    private static void Report(Expression at, TypeParameter pack, int index, DiagnosticBag diagnostics)
+    public static IEnumerable<(Expression At, TypeParameter Pack, int Index)> Of(Expression path)
     {
-        using var emission = EmissionDiagnostics.Enter(diagnostics, at.Node);
-        EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.UnprovenPackIndex, new NameValue(pack.Name), new QuantityValue(index));
+        for(var at = path as MemberAccessExpression; at is not null; at = at.Receiver as MemberAccessExpression)
+        {
+            if((Projected(at) ?? Positional(at)) is var (pack, index, held) && SpreadProjectionEmitter.Elements(held)?.Count <= index)
+            {
+                yield return (at, pack, index);
+            }
+        }
     }
 
     private static IEnumerable<Expression> Named(Expression expression)
@@ -54,7 +43,7 @@ internal static class MissingPackElements
         };
     }
 
-    private static PackElementType? Projected(MemberAccessExpression access)
+    private static (TypeParameter Pack, int Index, TupleType Held)? Projected(MemberAccessExpression access)
     {
         var declared = access.Member switch
         {
@@ -63,11 +52,17 @@ internal static class MissingPackElements
             _ => null,
         };
 
-        return declared is PackElementType ? TypeNameEmitter.Closed(declared) as PackElementType : null;
+        return declared is PackElementType && TypeNameEmitter.Closed(declared) is PackElementType element
+            ? (element.Pack, element.Index, new TupleType([new SpreadType(element.Pack)]))
+            : null;
     }
 
-    private static bool IsMissing(PackElementType element)
+    private static (TypeParameter Pack, int Index, TupleType Held)? Positional(MemberAccessExpression access)
     {
-        return SpreadProjectionEmitter.Elements(new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
+        return access is { Member: FieldResult found, Receiver.Type: TupleType tuple }
+            && tuple.ElementTypes.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault() is { } pack
+            && tuple.DeclaredIndex(found.Field, null) is { } index
+                ? (pack, index, tuple)
+                : null;
     }
 }

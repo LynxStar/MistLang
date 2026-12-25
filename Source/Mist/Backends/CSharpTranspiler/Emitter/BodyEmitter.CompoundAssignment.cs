@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Root(compound.Target, EnclosingType) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && PackedComponents.Root(compound.Target, ImplicitReceiver) is null && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }

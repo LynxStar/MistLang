@@ -230,6 +230,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     name to calls, method groups, inherited declarations and specialized copies. A by-value `readonly`
     parameter has the same emitted signature.
 
+25. **Component rules use the type that holds the body.** A packed struct's own body, and bodies held by
+    an ordinary descendant, receive the same component checks as inherited bodies. Unqualified inherited
+    names keep that effective receiver during assignment checks and accessor emission. A nested write
+    through stored component properties changes the root storage, so readonly inference judges that
+    root rather than the ordinary copy returned by a property read. Computed properties still end a
+    component path. Inference retains the declaring type of each accessor while judging its body.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

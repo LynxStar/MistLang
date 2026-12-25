@@ -13,11 +13,15 @@ namespace Mist.Tests.Backend;
 public sealed class InheritedPackedEmissionTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void AnInheritedBodyWritesItsNestedComponentThroughThePackedReceiver(bool explicitlyThis, bool compound)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void AnInheritedBodyWritesItsNestedComponentThroughThePackedReceiver(bool explicitlyThis, bool compound, bool accessor)
     {
         var numberType = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
         var voidType = new HandBuiltModel().Type("Void");
@@ -41,7 +45,16 @@ public sealed class InheritedPackedEmissionTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
-        BodyEmitter.EmitMethodBody(method, body, writer, diagnostics, owner: packet);
+        if(accessor)
+        {
+            var getter = new PropertyAccessor { Body = body };
+            var property = new Property("Read", numberType, default) { DeclaringType = ancestor, Getter = getter };
+            AccessorEmitter.Emit(getter, property, false, false, writer, diagnostics, numberType, self: packet);
+        }
+        else
+        {
+            BodyEmitter.EmitMethodBody(method, body, writer, diagnostics, owner: packet);
+        }
 
         Assert.False(diagnostics.HasErrors);
         Assert.Contains(PackedEmitter.PathName([field.Name, number.Name]), writer.ToString(), StringComparison.Ordinal);

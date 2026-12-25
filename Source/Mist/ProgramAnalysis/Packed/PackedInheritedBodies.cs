@@ -15,7 +15,7 @@ internal static class PackedInheritedBodies
     public static void Analyze(AnalysisContext context, StructType owner)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(owner).ToList();
-        foreach(var (ancestor, _, closing) in chain.Skip(1))
+        foreach(var (ancestor, _, closing) in chain)
         {
             foreach(var (root, member) in SourceBodies.OfMembers(ancestor))
             {
@@ -121,10 +121,18 @@ internal static class PackedInheritedBodies
                 }
             }
 
-            if(node is AssignmentExpression assignment && PositionDecision.ReceiverSet(assignment.Target) is { } receiver && describe(receiver) is { } held)
+            var target = node switch
             {
-                context.Report(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, assignment.Target.Node, [assignment.Target],
-                    new NameValue(PackedComponents.Member(assignment.Target) is Property property ? property.Name : "this[]"), new NameValue(held));
+                AssignmentExpression assignment => assignment.Target,
+                CompoundAssignmentExpression compound => compound.Target,
+                _ => null,
+            };
+            if(target is not null && PackedComponents.Root(target, owner) is null
+                && StorageLocations.NotAssignable(target, context.OwnerOf(target)) is null
+                && PositionDecision.ReceiverSet(target) is { } receiver && describe(receiver) is { } held)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, target.Node, [target],
+                    new NameValue(PackedComponents.Member(target) is Property property ? property.Name : "this[]"), new NameValue(held));
             }
 
             foreach(var child in BodyWalker.ChildrenOf(node))

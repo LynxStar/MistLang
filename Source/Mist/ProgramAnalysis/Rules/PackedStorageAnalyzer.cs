@@ -17,7 +17,8 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
         var entriesReported = new HashSet<(SyntaxNode Node, string Reason)>();
         foreach(var owner in context.Types.OfType<MemberType>())
         {
-            if(owner is StructType { BaseType: not null } packed && packed.PackedRegions.Exists(region => region.WholeType))
+            if(owner is StructType { BaseType: not null } packed
+                && ConformanceAnalyzer.ReceiverChain(packed).Any(link => link.Type.PackedRegions.Exists(region => region.WholeType)))
             {
                 PackedInheritedBodies.Analyze(context, packed);
             }

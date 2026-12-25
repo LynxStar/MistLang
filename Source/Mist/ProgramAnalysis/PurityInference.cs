@@ -492,7 +492,7 @@ internal sealed partial class PurityInference(
     {
         if(owner.IsSetter)
         {
-            return (accessor.OwnModifiers ?? owner.Modifiers).IsReadonly || readonlyInference.IsReadonlySetter(accessor);
+            return (accessor.OwnModifiers ?? owner.Modifiers).IsReadonly || readonlyInference.IsReadonlySetter(accessor, owner.DeclaringType);
         }
 
         return owner.Property is { } property ? readonlyInference.IsReadonlyGetter(property) : readonlyInference.IsReadonlyGetter(owner.Indexer!);

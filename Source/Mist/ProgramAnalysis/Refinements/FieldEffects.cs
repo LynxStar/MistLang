@@ -115,7 +115,7 @@ internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
         {
             (Property property, true) => inference.IsReadonlyGetter(property),
             (Indexer indexer, true) => inference.IsReadonlyGetter(indexer),
-            _ => inference.IsReadonlySetter(accessor),
+            _ => inference.IsReadonlySetter(accessor, declaring),
         };
     }
 

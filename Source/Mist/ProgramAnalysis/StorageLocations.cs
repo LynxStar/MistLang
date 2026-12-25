@@ -16,9 +16,9 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class StorageLocations
 {
-    public static string? NotALocation(Expression expression)
+    public static string? NotALocation(Expression expression, IMistType? self = null)
     {
-        if(PackedComponents.Root(expression) is not null)
+        if(PackedComponents.Root(expression, self) is not null)
         {
             return "a packed field";
         }
@@ -30,7 +30,7 @@ internal static class StorageLocations
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
             MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
                 ? null
-                : NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
+                : NotALocation(access.Receiver, self) is { } holder ? $"a field of {holder}" : null,
             InvocationExpression { Signature.Modifiers.IsRef: true } => null,
             InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
             InvocationExpression => "the result of a call",
@@ -41,9 +41,9 @@ internal static class StorageLocations
             IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
             IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             FlagReadExpression read => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
-            ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand),
-            SpreadSourceExpression source => NotALocation(source.Operand) ?? "a computed value",
-            SpreadSourceReadExpression read => NotALocation(read.Source),
+            ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand, self),
+            SpreadSourceExpression source => NotALocation(source.Operand, self) ?? "a computed value",
+            SpreadSourceReadExpression read => NotALocation(read.Source, self),
             LiteralExpression => "a literal",
             _ => "a computed value",
         };
@@ -64,11 +64,11 @@ internal static class StorageLocations
     /// setter, which <see cref="Rules.AccessorAnalyzer"/> judges, unless it is reached through a struct that
     /// is itself a value, whose copy the write would be lost on.
     /// </summary>
-    public static string? NotAssignable(Expression target)
+    public static string? NotAssignable(Expression target, IMistType? self = null)
     {
-        if(PackedComponents.Root(target) is { } packed)
+        if(PackedComponents.Root(target, self) is { } packed)
         {
-            return packed is MemberAccessExpression access ? CopiedHolder(false, access.Receiver) : null;
+            return packed is MemberAccessExpression access ? CopiedHolder(false, access.Receiver, self) : null;
         }
 
         return target switch
@@ -76,17 +76,17 @@ internal static class StorageLocations
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
-            SpreadExpression spread => NotAssignable(spread.Operand),
+            SpreadExpression spread => NotAssignable(spread.Operand, self),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access
-                => CopiedHolder(property.Modifiers.IsStatic, access.Receiver) is { } holder ? $"a property of {holder}" : null,
-            IndexExpression { Indexer: not null } index => CopiedHolder(isStatic: false, index.Receiver) is { } holder ? $"the indexer of {holder}" : null,
+                => CopiedHolder(property.Modifiers.IsStatic, access.Receiver, self) is { } holder ? $"a property of {holder}" : null,
+            IndexExpression { Indexer: not null } index => CopiedHolder(isStatic: false, index.Receiver, self) is { } holder ? $"the indexer of {holder}" : null,
             IndexExpression index when !Indexability.IsRange(index.Index.Type) && !IsText(index.Receiver.Type) => null,
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } dependent } => $"dependent parameter '{dependent.Name}'",
             TypeReferenceExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
             TypeLiteralExpression type => $"the type '{TypeDisplay.Mist(type.ReferencedType)}'",
-            ThisExpression self when !OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) => "'this'",
+            ThisExpression receiver when !OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => "'this'",
             TupleLiteralExpression => "a tuple literal",
-            _ => NotALocation(target),
+            _ => NotALocation(target, self),
         };
     }
 
@@ -116,9 +116,9 @@ internal static class StorageLocations
         return Requirement.Unrefined(receiver).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
     }
 
-    private static string? CopiedHolder(bool isStatic, Expression receiver)
+    private static string? CopiedHolder(bool isStatic, Expression receiver, IMistType? self = null)
     {
-        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver) : null;
+        return !isStatic && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) ? NotALocation(receiver, self) : null;
     }
 
     public static bool HoldsElements(IMistType receiver)

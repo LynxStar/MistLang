@@ -9,6 +9,45 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class PackedEqualityTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutomaticPackedEqualityDoesNotSelectABaseOperator(bool packedBase)
+    {
+        var built = new HandBuiltModel();
+        var ancestor = HandBuiltModel.Struct("Base");
+        if(packedBase)
+        {
+            ancestor.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        }
+
+        ancestor.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, built.Type("Boolean"),
+            [new Parameter("left", ancestor), new Parameter("right", ancestor)], default)
+        { DeclaringType = ancestor });
+        var owner = HandBuiltModel.Struct("Derived");
+        owner.BaseType = ancestor;
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+
+        Assert.Null(PackedEquality.Expression(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutomaticPackedEqualityKeepsItsExactSignatureAheadOfWiderOperators(bool optional)
+    {
+        var built = new HandBuiltModel();
+        var owner = HandBuiltModel.Struct("Packet");
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        var operand = optional ? built.Interner.GetOrCreateUnionType([owner, built.Type("Void")])
+            : new ClassType("Object", "System", null, null, null);
+        owner.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, built.Type("Boolean"),
+            [new Parameter("left", optional ? operand : owner), new Parameter("right", operand)], default)
+        { DeclaringType = owner });
+
+        Assert.Null(PackedEquality.Expression(owner));
+    }
+
     [Fact]
     public void ClosedGenericEqualityUsesTheDeclaredOperator()
     {

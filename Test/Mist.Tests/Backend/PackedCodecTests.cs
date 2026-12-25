@@ -13,6 +13,42 @@ namespace Mist.Tests.Backend;
 public sealed class PackedCodecTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnOperatorUsesItsDeclaredHashWhenAvailable(bool imported, bool declaresHash)
+    {
+        var built = new HandBuiltModel();
+        var owner = HandBuiltModel.Struct("Value");
+        owner.ClrMetadataName = imported ? "Probe.Value" : null;
+        owner.OperatorsList.Add(new Operator(OperatorKind.EqualEqual, built.Type("Boolean"),
+            [new Parameter("left", owner), new Parameter("right", owner)], default)
+        { DeclaringType = owner });
+        if(declaresHash)
+        {
+            owner.MethodsList.Add(new Method("GetHashCode", built.Type("Int32"), [], default) { DeclaringType = owner });
+        }
+
+        var writer = new CSharpWriter();
+        _ = new PackedCodecEmitter(writer).Emit(new PackedShape(owner, 0, "struct", Parts: []));
+
+        Assert.Contains(imported || declaresHash ? "return value.GetHashCode();" : "return 0;", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOpenShapeCannotBecomeAZeroWidthCodec(bool nested)
+    {
+        var owner = HandBuiltModel.Struct("Open<>");
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var open = new PackedShape(parameter, 0, "open");
+        var shape = nested ? new PackedShape(owner, 0, "struct", Parts: [new PackedPart("X", null, 0, open)]) : open;
+
+        _ = Assert.Throws<InvalidOperationException>(() => new PackedCodecEmitter(new CSharpWriter()).Emit(shape));
+    }
+
+    [Theory]
     [InlineData("Boolean", 1, "bool")]
     [InlineData("Int32", 3, "integer")]
     [InlineData("Single", 32, "float")]
@@ -69,6 +105,80 @@ public sealed class PackedCodecTests
         Assert.DoesNotContain("Holder__", text, StringComparison.Ordinal);
         Assert.DoesNotContain("static T ", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Holder<B>", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APrivateArgumentKeepsTheCodecWhereTheClosingCanBeNamed(bool nested)
+    {
+        var built = new HandBuiltModel();
+        var assembly = built.Model.AddSelfAssembly("Probe");
+        var enclosing = HandBuiltModel.Struct("Holder<>");
+        enclosing.Assembly = assembly;
+        var parameter = DeclarationFragments.Parameter(enclosing, enclosing.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var holder = nested ? new StructType("Inner", "Probe", enclosing.Scope, enclosing, null) { Assembly = assembly } : enclosing;
+        holder.FieldsList.Add(new Field("Item", parameter, default, default) { DeclarationNode = HandBuiltModel.Node(), DeclaringType = holder });
+        var outer = HandBuiltModel.Class("Outer");
+        outer.Assembly = assembly;
+        var hidden = new StructType("Hidden", "Probe", outer.Scope, outer, null)
+        {
+            Assembly = assembly,
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        var closed = new ConstructedType(enclosing, [hidden]);
+        IMistType component = nested ? new ConstructedType(holder, [], closed) : closed;
+        var owner = new StructType("Packet", "Probe", outer.Scope, outer, null) { Assembly = assembly };
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        owner.PackedRegions.Add(region);
+        region.Entries.Add(new PackedEntry(new Field("Held", component, default, default), 0, HandBuiltModel.Node()));
+        var unit = new CompilationUnit { SourcePath = "probe.mist" };
+        unit.Types.AddRange([enclosing, holder, outer, hidden, owner]);
+        assembly.CompilationUnits.Add(unit);
+        PackedCodecEmitter.Prepare(built.Model);
+        var declaration = new CSharpWriter();
+        PackedCodecEmitter.EmitOwn(holder, declaration);
+        var local = new CSharpWriter();
+
+        _ = new PackedCodecEmitter(local).Emit(PackedShape.Of(component));
+
+        Assert.Empty(declaration.ToString());
+        var text = local.ToString();
+        Assert.Contains("Accessor<T>", text, StringComparison.Ordinal);
+        Assert.Contains($"Accessor<{TypeNameEmitter.Emit(hidden)}>.Get(ref value)", text, StringComparison.Ordinal);
+        Assert.Contains("extern ref T Get(ref Probe.Holder<T>" + (nested ? ".Inner" : "") + " value)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANestedCodecMeasuresTheClosedEnclosingParameter()
+    {
+        var built = new HandBuiltModel();
+        var assembly = built.Model.AddSelfAssembly("Probe");
+        var outer = HandBuiltModel.Struct("Outer<>");
+        outer.Assembly = assembly;
+        var parameter = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var inner = new StructType("Inner", "Probe", outer.Scope, outer, null) { Assembly = assembly };
+        inner.FieldsList.Add(new Field("X", parameter, default, default) { DeclarationNode = HandBuiltModel.Node(), DeclaringType = inner });
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        outer.PackedRegions.Add(region);
+        region.Entries.Add(new PackedEntry(new Field("Held", inner, default, default), 0, HandBuiltModel.Node()));
+        var number = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var closed = built.Interner.GetOrCreateConstructedType(outer, [number]);
+        var unit = new CompilationUnit { SourcePath = "probe.mist" };
+        unit.Types.AddRange([outer, inner]);
+        assembly.CompilationUnits.Add(unit);
+        _ = built.Model.RegisterType(outer);
+        using var lowering = Backends.CSharpTranspiler.Lowering.UnionSpecialization.Enter(built.Model, new Mist.Common.Diagnostics.DiagnosticBag());
+        PackedCodecEmitter.Prepare(built.Model);
+        using var substitution = TypeNameEmitter.Substituting(ProgramModel.Construction.Binding.TypeSubstitution.ForReceiver(closed));
+        var writer = new CSharpWriter();
+
+        PackedCodecEmitter.EmitOwn(inner, writer);
+
+        Assert.Contains("offset, 32)", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("offset, 0)", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

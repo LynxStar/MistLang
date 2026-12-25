@@ -40,12 +40,13 @@ internal sealed partial class PackedCodecEmitter
 
     private static void Visit(PackedShape shape)
     {
-        if(shape.Error is not null || shape.Kind == "open" || TypeParameterReach.Collect(shape.Type).Count > 0)
+        if(shape.Error is not null || shape.Kind == "open" || (shape.Parts ?? []).Any(HasOpenShape)
+            || TypeParameterReach.Collect(shape.Type).Count > 0)
         {
             return;
         }
 
-        if(Declaration(shape.Type) is StructType structure && IsSource(structure))
+        if(Declaration(shape.Type) is StructType structure && IsSource(structure) && PackedEmitter.CanName(shape.Type, structure))
         {
             if(!required!.TryGetValue(structure, out var shapes))
             {
@@ -95,8 +96,8 @@ internal sealed partial class PackedCodecEmitter
             return;
         }
 
-        var shape = PackedShape.Of(type);
-        if(shape.Error is null)
+        var shape = PackedShape.Of(TypeNameEmitter.Closed(type));
+        if(shape.Error is null && shape.Kind != "open" && TypeParameterReach.Collect(shape.Type).Count == 0)
         {
             _ = new PackedCodecEmitter(writer, "ǀPackedMemberCodec").Emit(shape, own: true);
         }

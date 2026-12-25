@@ -28,7 +28,7 @@ internal static class PackedReflectionEmitter
         writer.WriteLine($"private static {type} {prefix}Read(in byte first, long offset, bool natural = false) => natural ? {Runtime}.ReadNatural<{type}>(in first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor}) : {Runtime}.Read<{type}>(in first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor});");
         writer.WriteLine($"private static void {prefix}Write(ref byte first, long offset, {type} value) => {Runtime}.Write(ref first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor}, value);");
         var equal = customEquality ?? $"{Runtime}.Equal(left, right, {descriptor})";
-        var hash = customEquality is not null ? "0" : $"{Runtime}.Hash(value, {descriptor})";
+        var hash = PackedEquality.HasHash(shape.Type) ? "value.GetHashCode()" : customEquality is not null ? "0" : $"{Runtime}.Hash(value, {descriptor})";
         writer.WriteLine($"private static bool {prefix}Equal({type} left, {type} right) => {equal};");
         writer.WriteLine($"private static int {prefix}Hash({type} value) => {hash};");
         if(shape.Bits <= 64)

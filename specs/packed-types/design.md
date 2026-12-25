@@ -190,8 +190,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 17. **Packed codecs are typed.** Ordinary Mist structs carry codecs inside their own declaration, where private
     nested types are nameable. Imported structs use `UnsafeAccessor` field stubs, including private readonly fields.
     A .NET struct with an inaccessible nested storage type retains the reflection fallback described below.
-18. **A user-defined nested equality uses a conservative hash contribution.** Returning zero for
-    such a component preserves the equal-key invariant even when its operator ignores fields.
+18. **An operator uses the hash its type supplies.** Imported .NET components use their own `GetHashCode`.
+    A Mist component that declares an equality operator and a `GetHashCode` uses that hash too. Without a
+    declared hash, its contribution is zero: an operator can ignore fields, so a field hash need not agree.
 19. **Equal-number enum members keep their identities.** Such an enum belongs to the ordinal row
     of Requirement 3.1, even when every value is a whole-number constant. The coordinator's reading
     for MIST-4414 preserves every written member, as ordinary enum storage does. Protocol conversions
@@ -265,8 +266,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 31. **Closed codecs do not copy ordinary generic declarations.** A packed field can hold `Holder<int>` while
     `Holder<T>` keeps its one generic C# declaration, ordinary layout, type name and recursive methods. Each
     reached closed layout adds named static codec methods inside that declaration. Their signatures name the
-    closing they encode; no body, enclosing generic declaration or ordinary use is specialized for a codec.
+    closing they encode when that declaration can name the closing. Otherwise the codec is emitted at the
+    packed use, which can name its private arguments, and reaches source fields through `UnsafeAccessor`.
+    Accessor holders carry the declaring type's generic parameters, enclosing parameters first, with their
+    original constraints. No body, enclosing generic declaration or ordinary use is specialized for a codec.
     Types that own packed storage still specialize, together with their generic enclosing declarations.
+    A nested codec measures the type after substituting its enclosing closing. An open or invalid shape is
+    never emitted as a zero-width codec; the backend refuses that internal state.
 32. **Imported generic field accessors use generic holders.** `UnsafeAccessor` matches the declaring type's
     generic parameter positions. A generic accessor method uses method parameters instead and throws
     `MissingFieldException`, as a direct C# probe does on .NET 10 and 11. A generic holder preserves the field signature.
@@ -274,7 +280,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 33. **Component equality follows operator selection.** The same overload selection used for a written `==`
     chooses a component's operator, including inherited operators, with its closing, wider operands and optional operands. The codec casts
     operands to the selected parameter types and uses the backend's operator-method route where required.
-    Its hash contribution is zero whenever an operator decides equality. A declared operator whose result is
+    Hashing follows choice 18. This selection applies to ordinary components. A packed struct's generated
+    same-type operator compares its own fields, including inherited fields, without converting the whole
+    value to a base. It also takes precedence over declared wider or optional overloads: those remain callable
+    for operands matching their signatures. A declared exact same-type operator takes precedence over the
+    generated operator. This rule follows Requirements 8.1 and 8.3. A declared operator whose result is
     not Boolean does not stop unused codec code compiling: comparing that component throws
     `InvalidCastException`, as the previous reflection comparison does when it casts the result to Boolean.
     This preserves read/write-only programs containing `SqlInt32` or a Mist operator returning a number.
@@ -304,8 +314,9 @@ runtime bit offset, in byte-sized chunks with a scalar accumulator of at most 64
 `PackedCodecEmitter` emits typed read, write, equality and hash methods for composite values. A read
 starts with CLR-zero storage and fills its fields, bypassing constructors, initializers and accessor
 bodies. A write visits the corresponding fields. Ordinary Mist structs carry those methods inside their
-own declaration, so private nested types need no exposed C# signature. An ordinary generic struct keeps its generic declaration and carries separate static codec methods for each
-reached layout. Private fields remain reachable from those methods without changing ordinary generic bodies. Imported private fields use
+own declaration, so private nested types need no exposed C# signature. An ordinary generic struct keeps its generic declaration. A closed codec lives there when its signature is
+nameable there, and otherwise at the packed use. Private fields use typed field accessors when a codec lives
+outside their declaration, without changing ordinary generic bodies or the accessibility of source types. Imported private fields use
 `UnsafeAccessorKind.Field`; a constructed imported struct's accessor lives in a generic static class,
 so its field signature uses type parameters rather than method parameters. `DateTime`, `Guid` and
 `KeyValuePair<byte, int>` use this route without runtime reflection.
@@ -329,7 +340,9 @@ use an eight-byte stack buffer when reading a protocol number.
 
 Nested field paths have generated accessors into the same region, including scalar paths below a private
 type. Every intermediate component nameable from the packed owner also has a slot; a private signature keeps
-that slot private. An unnameable intermediate is skipped while its nameable descendants remain reachable.
+that slot private. An internal generic bridge returns that same cached reference with the caller's component
+type, so the enclosing type and copied inherited bodies can use the slot without exposing a private type
+in an internal signature. The bridge casts a reference and neither boxes a value nor allocates. An unnameable intermediate is skipped while its nameable descendants remain reachable.
 Tuple element aliases select their positional storage names for both accessors and exchange slots. Tuple
 newtypes count and encode their synthesized fields even though those fields have no source declaration node. Native C# assignments and compound assignments preserve evaluation order, including awaited right
 operands. Operations that need to retain the containing location use `PackedAccess` with static cached

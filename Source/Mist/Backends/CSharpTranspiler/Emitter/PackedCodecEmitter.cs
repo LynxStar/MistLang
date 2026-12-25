@@ -16,8 +16,14 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
 
     public string Emit(PackedShape shape, bool own = false, string? ownPrefix = null)
     {
+        if(shape.Error is not null || shape.Kind == "open" || (shape.Parts ?? []).Any(HasOpenShape))
+        {
+            throw new InvalidOperationException($"ICE: packed codec requires a closed valid shape for {shape.Type.FullyQualifiedName}.");
+        }
+
         var type = TypeNameEmitter.Emit(shape.Type);
-        if(!own && Declaration(shape.Type) is StructType structure && IsSource(structure) && required?.ContainsKey(structure) == true)
+        if(!own && Declaration(shape.Type) is StructType structure && IsSource(structure)
+            && required?.GetValueOrDefault(structure)?.Exists(candidate => TypeIdentity.Same(candidate.Type, shape.Type)) == true)
         {
             var bridge = $"{type}.{OwnPrefix(structure, shape.Type)}";
             if(shape.Bits <= 64 && BodyEmitter.PackedPredicate(shape.Type, "value") is { } predicate)
@@ -44,7 +50,7 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         }
 
         var children = (shape.Parts ?? []).Select(part => (Part: part, Codec: Emit(part.Shape))).ToArray();
-        var fields = children.Select((child, index) => Member(shape, child.Part, $"{prefix}Field{index}")).ToArray();
+        var fields = children.Select((child, index) => Member(shape, child.Part, $"{prefix}Field{index}", own)).ToArray();
         writer.WriteLine($"{access} static {type} {prefix}Read(in byte first, long offset, bool natural = false)");
         using(writer.Block())
         {
@@ -106,7 +112,7 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         {
             if(custom is not null)
             {
-                writer.WriteLine("return 0;");
+                writer.WriteLine(PackedEquality.HasHash(shape.Type) ? "return value.GetHashCode();" : "return 0;");
             }
             else if(shape.Kind == "struct")
             {
@@ -205,7 +211,12 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         }
     }
 
-    private Func<string, string> Member(PackedShape owner, PackedPart part, string name)
+    private static bool HasOpenShape(PackedPart part)
+    {
+        return part.Shape.Error is not null || part.Shape.Kind == "open" || (part.Shape.Parts ?? []).Any(HasOpenShape);
+    }
+
+    private Func<string, string> Member(PackedShape owner, PackedPart part, string name, bool own)
     {
         var type = TypeNameEmitter.Emit(owner.Type);
         var fieldType = TypeNameEmitter.Emit(part.Shape.Type);
@@ -215,7 +226,7 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
             return value => $"{value}.{IdentifierSpelling.Of(slot)}";
         }
 
-        if(owner.Type is ITupleType || (Declaration(owner.Type) is StructType source && IsSource(source) && part.Member is not Property)
+        if(owner.Type is ITupleType || (own && Declaration(owner.Type) is StructType source && IsSource(source) && part.Member is not Property)
             || (part.Name == "Value" && part.Member is null))
         {
             return value => $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {value}.{IdentifierSpelling.Of(part.Name)})";
@@ -223,14 +234,17 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
 
         var metadata = part.Member is Property stored ? BackingStorage.MetadataName(stored) : part.Name;
         var attribute = $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = {PackedEmitter.Quote(metadata)})]";
-        if(PackedStorage.Unwrap(owner.Type) is ConstructedType { Definition: StructType { ImportedStorage: { } storage } definition } closing)
+        if(PackedStorage.Unwrap(owner.Type) is ConstructedType { Definition: StructType definition } closing)
         {
-            var arguments = $"<{string.Join(", ", closing.TypeArguments.Select(TypeNameEmitter.Emit))}>";
+            var parameters = Parameters(definition).ToArray();
+            var substitution = TypeSubstitution.ForReceiver(closing);
+            var arguments = parameters.Length == 0 ? "" : $"<{string.Join(", ", parameters.Select(parameter => TypeNameEmitter.Emit(substitution.Apply(parameter, interner: null))))}>";
             using var unsubstituted = TypeNameEmitter.Unsubstituted();
-            var parameters = definition.TypeParametersList;
-            var open = new ConstructedType(definition, parameters.Cast<IMistType>().ToArray());
-            var original = storage.Fields.First(field => field.Name == part.Name).Type;
-            writer.WriteLine($"private static class {name}Accessor<{string.Join(", ", parameters.Select(parameter => parameter.Name))}>");
+            var open = OpenEnclosing(definition)!;
+            var original = definition.ImportedStorage is { } storage ? storage.Fields.First(field => field.Name == part.Name).Type
+                : part.Member switch { Field field => field.Type, Property property => property.Type, _ => part.Shape.Type };
+            var declared = parameters.Length == 0 ? "" : $"<{string.Join(", ", parameters.Select(parameter => parameter.Name))}>";
+            writer.WriteLine($"private static class {name}Accessor{declared}");
             ConstraintEmitter.Emit(parameters, writer);
             using(writer.Block())
             {
@@ -244,6 +258,16 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
         writer.WriteLine(attribute);
         writer.WriteLine($"private static extern ref {fieldType} {name}(ref {type} value);");
         return value => $"{name}(ref {value})";
+    }
+
+    private static IEnumerable<TypeParameter> Parameters(MistType? type)
+    {
+        return type is MemberType owner ? Parameters(owner.DeclaringType).Concat(owner.TypeParametersList) : [];
+    }
+
+    private static ConstructedType? OpenEnclosing(MistType? type)
+    {
+        return type is MemberType owner ? new ConstructedType(owner, owner.TypeParametersList.Cast<IMistType>().ToArray(), OpenEnclosing(owner.DeclaringType)) : null;
     }
 
     private static string Bound(BigInteger value, bool signed)

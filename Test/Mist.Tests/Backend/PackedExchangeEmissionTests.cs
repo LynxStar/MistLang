@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -20,6 +21,20 @@ public sealed class PackedExchangeEmissionTests
     {
         Modifiers = new MemberModifiers { IsIntrinsic = true },
     };
+
+    [Fact]
+    public void APrivateComponentRequestsTheTypedSlotBridge()
+    {
+        var hidden = new StructType("Hidden", "Probe", packet.Scope, packet, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        var slot = Own("Part", hidden, throughThis: true);
+
+        var text = Emit(new ReplaceExpression(HandBuiltModel.Node(), slot, Call("Value", hidden), hidden));
+
+        Assert.Contains(PackedEmitter.AccessSlotName(["Part"]) + "Of<" + TypeNameEmitter.Emit(hidden) + ">()", text, StringComparison.Ordinal);
+    }
 
     [Theory]
     [InlineData(false)]

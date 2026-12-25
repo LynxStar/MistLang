@@ -151,7 +151,8 @@ internal static partial class BodyEmitter
 
     private static string PackedSlot(PackedTarget packed)
     {
-        return $"{TypeNameEmitter.Emit(PackedOwner(packed))}.{PackedEmitter.AccessSlotName([PackedRootName(packed), .. packed.Path.Skip(1)])}";
+        var suffix = PackedEmitter.Flattens(TypeNameEmitter.Closed(packed.Type)) ? "" : $"Of<{TypeNameEmitter.Emit(packed.Type)}>()";
+        return $"{TypeNameEmitter.Emit(PackedOwner(packed))}.{PackedEmitter.AccessSlotName([PackedRootName(packed), .. packed.Path.Skip(1)])}{suffix}";
     }
 
     private static PackedTarget? PackedPath(Expression target)
@@ -203,8 +204,8 @@ internal static partial class BodyEmitter
             direct = PackedEmitter.Flattens(shape.Type);
         }
 
-        return new PackedTarget(root, path, direct);
+        return new PackedTarget(root, path, direct, target.Type);
     }
 
-    private sealed record PackedTarget(Expression Root, IReadOnlyList<string> Path, bool Direct);
+    private sealed record PackedTarget(Expression Root, IReadOnlyList<string> Path, bool Direct, IMistType Type);
 }

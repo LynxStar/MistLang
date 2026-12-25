@@ -208,7 +208,7 @@ internal static class PackedEmitter
                 && union.Constituents.Any(OptionalUnion.IsVoid) && union.Constituents.Any(IsObjectParameter));
     }
 
-    internal static bool HasSameTypeOperator(StructType owner, OperatorKind kind)
+    internal static bool HasSameTypeOperator(StructType owner, OperatorKind kind, bool includeMethods = false)
     {
         var closed = TypeNameEmitter.Closed(UnionSpecialization.Place(owner));
         if(closed is not ConstructedType && owner.TypeParametersList.Count > 0)
@@ -216,7 +216,7 @@ internal static class PackedEmitter
             closed = new ConstructedType(owner, owner.TypeParametersList.Select(TypeNameEmitter.Closed).ToArray());
         }
 
-        return owner.OperatorsList.Exists(op => op.Kind == kind && !OperatorMethods.Applies(op) && op.ParametersList.Count == 2
+        return owner.OperatorsList.Exists(op => op.Kind == kind && (includeMethods || !OperatorMethods.Applies(op)) && op.ParametersList.Count == 2
             && op.ParametersList.All(parameter => TypeIdentity.Same(TypeNameEmitter.Closed(parameter.Type), closed)));
     }
 
@@ -339,9 +339,14 @@ internal static class PackedEmitter
         var first = self.IsRef ? "value" : $"value.ǀPackedBits{region}.First";
         var type = TypeNameEmitter.Emit(shape.Type);
         var access = Flattens(shape.Type) ? "internal" : "private";
-        writer.WriteLine($"{access} static readonly {Access}.Slot<{place}, {type}> {AccessSlotName(path)} = new {Access}.Slot<{place}, {type}>(");
+        var name = AccessSlotName(path);
+        writer.WriteLine($"{access} static readonly {Access}.Slot<{place}, {type}> {name} = new {Access}.Slot<{place}, {type}>(");
         writer.WriteLine($"static (ref {place} value) => {codec}Read(in {first}, {offset}),");
         writer.WriteLine($"static (ref {place} value, {type} part) => {codec}Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {first}), {offset}, part));");
+        if(access == "private")
+        {
+            writer.WriteLine($"internal static {Access}.Slot<{place}, T> {name}Of<T>() => ({Access}.Slot<{place}, T>)(object){name};");
+        }
     }
 
     private static void EmitAccessors(PackedShape shape, BigInteger offset, int region, string descriptor,

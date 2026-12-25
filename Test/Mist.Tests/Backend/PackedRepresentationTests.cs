@@ -134,6 +134,7 @@ public sealed class PackedRepresentationTests
 
         Assert.Contains(PackedEmitter.AccessSlotName(["Held", "Part"]), writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("private static readonly", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(PackedEmitter.AccessSlotName(["Held", "Part"]) + "Of<T>()", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

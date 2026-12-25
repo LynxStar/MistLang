@@ -20,6 +20,13 @@ internal static class PackedEquality
     public static string? Expression(IMistType type, OperatorKind kind = OperatorKind.EqualEqual)
     {
         type = TypeNameEmitter.Closed(type);
+        var bare = PackedStorage.Unwrap(type);
+        var declaration = (bare as ConstructedType)?.Definition ?? bare;
+        if(declaration is StructType packed && PackedStorage.IsPacked(type) && !PackedEmitter.HasSameTypeOperator(packed, kind, includeMethods: true))
+        {
+            return null;
+        }
+
         var (selected, tied) = OperatorSelection.Select(kind, [type, type], constants: null, interner);
         if(selected is null)
         {
@@ -40,5 +47,14 @@ internal static class PackedEquality
         return OperatorMethods.Applies(selected.Declaration)
             ? OperatorMethods.Call(selected.Declaration, selected.Owner, arguments, EmissionDiagnostics.Ambient)
             : $"{arguments[0]} {selected.Declaration.Symbol} {arguments[1]}";
+    }
+
+    public static bool HasHash(IMistType type)
+    {
+        var bare = PackedStorage.Unwrap(TypeNameEmitter.Closed(type));
+        var declaration = (bare as ConstructedType)?.Definition ?? bare;
+        return declaration is StructType structure && (structure.ImportedStorage is not null || structure.ClrMetadataName is not null
+            || structure.MethodsList.Exists(method => method.Name == "GetHashCode" && !method.Modifiers.IsStatic
+                && method.ParametersList.Count == 0 && method.TypeParametersList.Count == 0));
     }
 }

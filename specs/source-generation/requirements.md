@@ -281,6 +281,9 @@ to live where it cannot pollute a source tree.
 **User Story:** As a compiler maintainer, I want the capability proven at the tiers the testing philosophy
 assigns, so that no rule is covered only by a manual probe.
 
+For the Storm implementation and its test migration, see
+[Storm in Mist (MIST-1047)](design.md#storm-in-mist-mist-1047). The criteria below cover the generator host.
+
 #### Acceptance Criteria
 
 1. Staleness_Key and compiled-generator key composition SHALL be pure functions over precomputed hashes,

@@ -537,6 +537,56 @@ The owner settled the following on 2026-10-30 (MIST-1046). Each row names the re
 The implementation children are created under Self Hosting/Source Generation with this spec as their source
 reference.
 
+## Storm in Mist (MIST-1047)
+
+Storm stays in [StormLang](https://github.com/LynxStar/StormLang). Both repositories use their own
+`self-host` branch during the port. MistLang consumes a specific StormLang commit through the existing
+`Source/Storm.SourceGenerator` submodule. Moving a branch never changes the consumer's pin.
+
+### Building Storm
+
+In a StormLang checkout, use the installed Mist CLI. The C# generator and a MistLang checkout are
+unnecessary for a normal Mist build. Document the minimum supported CLI version alongside the project.
+
+| StormLang path | Purpose |
+|---|---|
+| `Source/Storm/` | Mist library for the frontend, analysis, automata and writers |
+| `Source/Storm.Generator/` | Executable Mist source generator that references the library and implements the generator protocol |
+| `Test/Storm.Tests/` | Mist tests referencing the library |
+| `Test/Fixtures/` | Grammar inputs shared by both implementations |
+
+Run these commands from the StormLang root once the projects are present.
+
+```sh
+mist build Source/Storm.Generator
+mist test Test/Storm.Tests
+```
+
+The library lets tests exercise Storm in process. Requirement 5.3 prohibits an ordinary project reference
+to the generator executable. Keep compiler outputs out of the C# project's source inputs.
+
+### Testing the port
+
+Port the existing `Test/Storm.SourceGenerator.Tests/` suite to Mist alongside each implementation slice.
+Preserve the cases, including failures and property checks. During migration, continue to run the C# suite
+with `dotnet test Storm.slnx`. Use its behavior as the reference for the paired harness (MIST-1054).
+Compare the same fixtures for token kinds and spans, syntax trees and child order, source locations,
+diagnostics and generated runtime, AST, lexer and parser behavior. C# and Mist source text can differ.
+The final Storm test suite runs with `mist test` independently of the C# implementation.
+
+Give each new or migrated test one runnable tier. Prove individual rules at Tier 1, internal chains at
+Tier 2 and complete phases at Tier 3. Reserve Tier 4 for named integration boundaries. Keep tests of
+Mist's own grammar and consumers in MistLang under `Test/Mist.StormIntegration.Tests/`. The existing
+`AllFeaturesV2` test remains the sole Tier 6 orchestrator.
+
+### Bootstrapping Mist
+
+MistLang selects the compiler for each generation. Generation 0 uses the C# Roslyn generator and builds
+generation 1 under D04. Each subsequent build uses generation N to compile the pinned Mist Storm,
+regenerate the frontend from the grammar inputs and build generation N+1. An installed compiler cannot
+stand in for generation N. Retire the C# reference implementation and its tests only after the ported
+suite demonstrates parity and MistLang proves the two clean, seed-free builds required by D05.
+
 ## Open Items
 
 Settled on 2026-10-30; see the decision register. The list below is kept as the record of what the

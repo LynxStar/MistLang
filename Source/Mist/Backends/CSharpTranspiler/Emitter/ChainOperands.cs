@@ -63,12 +63,13 @@ internal static class ChainOperands
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => BodyWalker.DescendantsAndSelf(passed).Contains(argument, ReferenceEqualityComparer.Instance));
         var started = ChainCalls.Of(constructor) is { } call ? BodyWalker.DescendantsAndSelf(call).SelectMany(PassedTasks.StartedFor).ToList() : [];
-        var passed = started.Select(task => task.Started).Where(task => Operands.Selected(argument).Contains(task, ReferenceEqualityComparer.Instance));
+        var passed = started.Select(task => task.Argument).Where(task => Operands.Selected(argument).Contains(task, ReferenceEqualityComparer.Instance));
         return [.. FreshReceivers.Within(argument).Concat(passed)
             .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())
             {
                 IsScoped = true,
-                Task = started.Find(task => ReferenceEquals(task.Started, receiver)).Held,
+                Task = started.Find(task => ReferenceEquals(task.Argument, receiver)).Held,
+                MayHandOn = started.Exists(task => ReferenceEquals(task.Argument, receiver) && task.MayHandOn),
             })];
     }
 
@@ -275,7 +276,7 @@ internal static class ChainOperands
     {
         LifetimeLowering.RequireRuntime();
         var type = operand.Value is SwitchExpression or CoalesceExpression ? $"<{TypeNameEmitter.Emit(operand.Value.Type)}>" : "";
-        return $"{TypeNames.Of("MistOwnership")}.Present{type}({value}, out var {operand.Name})";
+        return $"{TypeNames.Of("MistOwnership")}.Present{type}({(operand.MayHandOn ? $"{TaskCombinators.Member("Passed")}({value})" : value)}, out var {operand.Name})";
     }
 
     public static void EmitEnds(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer)
@@ -299,7 +300,7 @@ internal static class ChainOperands
     private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
         return captured.Reverse().Select(operand => (operand.Flag, operand.Task is HeldTask.Nothing ? end(operand.Name, operand.Value.Type, operand.Construction)
-                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(operand.Value))))
+                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(operand.Value), mayHandOn: operand.MayHandOn)))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)
@@ -333,6 +334,8 @@ internal static class ChainOperands
         public bool IsScoped { get; init; }
 
         public HeldTask Task { get; init; }
+
+        public bool MayHandOn { get; init; }
 
         public string? Construction { get; init; }
     }

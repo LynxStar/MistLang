@@ -139,6 +139,7 @@ internal static partial class BodyEmitter
                 : DropInsertion.StorageOwner(method, concrete);
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
+            using var handovers = EnterHandovers(method);
             var absorbed = method is Constructor { DeclaringType: StructType ancestor } && EnclosingType is StructType absorber
                 && !ReferenceEquals(absorber, ancestor) && UnsafeReach.DerivesFrom(absorber, ancestor);
             var slotOwner = method.Modifiers.IsStatic || (method is Constructor && !absorbed) ? null : method.DeclaringType;
@@ -239,7 +240,7 @@ internal static partial class BodyEmitter
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             held.Add((flag, LifetimeLowering.Active.TaskOf(parameter) is { } task
-                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases)
+                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases, mayHandOn: LifetimeLowering.Active.MayHandOn(parameter))
                 : ConstructionLowering.Guard(parameter, slot(parameter), parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
         }
 
@@ -550,9 +551,9 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type, bool awaitsDrop)
     {
-        if(LifetimeLowering.StartedAs(name) is var (held, owesResult))
+        if(LifetimeLowering.StartedAs(name) is var (held, owesResult, mayHandOn))
         {
-            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult);
+            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult, mayHandOn: mayHandOn);
         }
 
         var state = LifetimeLowering.ConstructionOf(name);
@@ -1044,6 +1045,8 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var recorded = RecordsHandover(expression) is { } record ? $"{TaskCombinators.Member(record)}(" : "";
+        writer.Append(recorded);
         var choice = LifetimeLowering.ChoiceAt(expression);
         if(choice is not null)
         {
@@ -1064,6 +1067,8 @@ internal static partial class BodyEmitter
         {
             writer.Append($", ref {selected.Slot}, {selected.Index})");
         }
+
+        writer.Append(recorded.Length == 0 ? "" : ")");
     }
 
     private static string HandedReceiver(Expression callee, string receiver)

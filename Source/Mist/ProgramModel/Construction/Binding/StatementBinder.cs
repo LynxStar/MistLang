@@ -255,7 +255,7 @@ internal static class StatementBinder
             }
         }
 
-        return new ExpressionStatement(expression);
+        return new ExpressionStatement(expression) { IsExplicitDiscard = statement.ExpressionStatement.Discard is not null };
     }
 
     private static bool IsReadonlyBinding(bool hasReadonlyModifier, OwnershipSpecifierNode? specifier)

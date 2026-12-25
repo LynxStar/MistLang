@@ -592,7 +592,9 @@ rule RefRebindStatement = REF name:RefRebindName EQUAL REF source:Expression SEM
 
 rule RefRebindName = identifier:IDENTIFIER;
 
-rule ExpressionStatement = expression:Expression SEMICOLON;
+rule ExpressionStatement = discard:DiscardPrefix? expression:Expression SEMICOLON;
+
+rule DiscardPrefix = DISCARD EQUAL;
 
 // Both are tried after ExpressionStatement, which no exchange satisfies, so an ordinary statement
 // never pays for parsing its operands a second time.

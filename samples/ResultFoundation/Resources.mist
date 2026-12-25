@@ -59,6 +59,35 @@ public class Resources
         return new Token(id).AsSuccess();
     }
 
+    public static owned Result<Token> Wrap(owned Token token)
+    {
+        var p = token.AsSuccess();
+        return p;
+    }
+
+    public static void StoredProjections()
+    {
+        {
+            owned var result = Wrap(new Token(8));
+            if (result is owned Token token)
+            {
+                Console.WriteLine($"stored moved={token.Id}");
+            }
+
+            Console.WriteLine("stored moved out");
+        }
+        {
+            owned var result = Wrap(new Token(9));
+            Console.WriteLine($"stored held={result.IsSuccess}");
+        }
+        {
+            var token = new Token(10);
+            var p = token.AsSuccess();
+            Console.WriteLine($"stored unconverted={p.Payload.Id}");
+        }
+        Console.WriteLine("stored done");
+    }
+
     public static int Take(owned Token token)
     {
         var id = token.Id;
@@ -70,6 +99,7 @@ public class Resources
     {
         Console.WriteLine($"projected={Project(6, false) switch { owned Token token => Take(token), Error error => -1 }}");
         Console.WriteLine($"projected named={Project(7, true) switch { owned Token token => Take(token), Error error => -1 }}");
+        StoredProjections();
         Console.WriteLine(Program.Describe(Cleanup(false)));
         Console.WriteLine(Program.Describe(Cleanup(true)));
         {

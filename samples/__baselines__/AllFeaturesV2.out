@@ -2629,6 +2629,14 @@ drop=6
 projected=6
 drop=7
 projected named=7
+stored moved=8
+drop=8
+stored moved out
+stored held=True
+drop=9
+stored unconverted=10
+drop=10
+stored done
 after propagation
 drop=1
 success=42

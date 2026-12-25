@@ -885,8 +885,9 @@ internal static class LifetimeLowering
                 {
                     var state = ConstructionLowering.Runtime() + ".State";
                     var name = ConstructionLowering.DropName("Drop");
+                    var step = ConstructionLowering.DropName(DropInsertion.ReturnStep);
                     writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
-                    writer.WriteLine($"if (construction is {{ }} state && value is not null && value.GetType().GetMethod(\"{name}\", flags, [typeof({state})]) is {{ }} tracked)");
+                    writer.WriteLine($"if (construction is {{ }} state && value is not null && (value.GetType().GetMethod(\"{step}\", flags, [typeof({state})]) ?? value.GetType().GetMethod(\"{name}\", flags, [typeof({state})])) is {{ }} tracked)");
                     using(writer.Block())
                     {
                         writer.WriteLine($"Pending(tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null)).GetAwaiter().GetResult();");
@@ -903,7 +904,8 @@ internal static class LifetimeLowering
             using(writer.Block())
             {
                 writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
-                writer.WriteLine($"return value?.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop");
+                writer.WriteLine("var type = value?.GetType();");
+                writer.WriteLine($"return (type?.GetMethod(\"{DropInsertion.ReturnStep}\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) ?? type?.GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes)) is {{ }} drop");
                 writer.WriteLine($"    ? Pending(drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null)) : {task}.CompletedTask;");
             }
 

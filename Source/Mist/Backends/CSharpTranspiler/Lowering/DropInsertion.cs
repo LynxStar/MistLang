@@ -110,17 +110,7 @@ internal static partial class DropInsertion
             : OwedDrop(value, closed, construction) ?? $"{ScopeExitChain(value, type, construction)};";
     }
 
-    /// <summary>
-    /// The full release of a value: its own drop, and then the drop of whatever that returned, for as
-    /// long as the results keep being droppable. A drop may HAND BACK what it was holding -- a box's
-    /// gives up its contents -- and the obligation travels with the value, so stopping at the first
-    /// call would leak exactly what the box was protecting.
-    /// <para>
-    /// Depth-limited because a type whose drop returns itself would otherwise chain forever. Nothing
-    /// declares one, and a limit is cheaper than proving none can.
-    /// </para>
-    /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null, bool awaits = false)
+    public static string DropChain(string receiver, IMistType type, bool absentable = false, string? construction = null, bool awaits = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -129,7 +119,7 @@ internal static partial class DropInsertion
 
         if(Collapsed(type) is { } one)
         {
-            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one), construction);
+            return DropChain(receiver, one, absentable || !OwnedTypes.IsValue(one), construction);
         }
 
         type = TypeNameEmitter.Closed(type);
@@ -140,7 +130,7 @@ internal static partial class DropInsertion
 
         if(Optional(type) is { } inner)
         {
-            return DropChain(receiver, inner, depth, absentable: true, construction);
+            return DropChain(receiver, inner, absentable: true, construction);
         }
 
         if(ArrayPayload(type) is { } element && Droppable(element))
@@ -162,6 +152,11 @@ internal static partial class DropInsertion
             return receiver;
         }
 
+        if(EndsThroughStep(type))
+        {
+            return StepCall(receiver, type, absentable, awaits && !absentable);
+        }
+
         var arguments = construction is not null && PassesConstructionToDrop(type) ? construction : "";
         if(arguments.Length > 0)
         {
@@ -177,10 +172,7 @@ internal static partial class DropInsertion
         var call = $"{receiver}{access}{action}({arguments})";
         var returned = TaskOfDrop(type) is { } task ? CompleteTask(ref call, task, type, awaits && !absentable) : DropReturns(type);
 
-        return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
-            ? DropChain($"({call})", returned, depth + 1, absentable)
-            : call
-            ;
+        return returned is not null && Owes(returned) ? EndReturned(call, type, returned, absentable) : call;
     }
 
     private static bool HidesDispose(IMistType type)
@@ -231,8 +223,6 @@ internal static partial class DropInsertion
         return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union ? OptionalUnion.InnerType(union) : null;
     }
 
-    private const int ChainLimit = 8;
-
     internal static Method? StructDrop(IMistType type)
     {
         for(var definition = Definition(type) as StructType; definition is not null;)
@@ -246,38 +236,6 @@ internal static partial class DropInsertion
         }
 
         return null;
-    }
-
-    private static IMistType? DropReturns(IMistType type)
-    {
-        for(var current = type; current is not null && Definition(current) is MemberType member;)
-        {
-            if(member.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop)
-            {
-                return current is ConstructedType constructed
-                    ? Substituted(drop.ReturnType, member, constructed)
-                    : drop.ReturnType
-                    ;
-            }
-
-            current = !SynthesizesDrop(current) && member is ConcreteType { BaseType: { } parent }
-                ? TypeSubstitution.ForReceiver(current as ConstructedType).Apply(parent, interner: null)
-                : null;
-        }
-
-        return null;
-    }
-
-    private static IMistType Substituted(
-        IMistType declared, MemberType definition, ConstructedType constructed)
-    {
-        var index = definition.TypeParametersList.FindIndex(
-            parameter => ReferenceEquals(parameter, declared));
-
-        return index >= 0 && index < constructed.TypeArguments.Count
-            ? constructed.TypeArguments[index]
-            : declared
-            ;
     }
 
     /// <summary>

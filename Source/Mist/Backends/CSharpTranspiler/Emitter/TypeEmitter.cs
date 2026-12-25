@@ -192,6 +192,7 @@ internal static partial class TypeEmitter
             SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
             UnknownPlaceRelays.EmitAnswers(type, writer, ref anyEmitted);
             AbstractFactoryEmitter.Emit(type, writer, ref anyEmitted);
+            AbstractDefaultEmitter.Emit(type, writer, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.

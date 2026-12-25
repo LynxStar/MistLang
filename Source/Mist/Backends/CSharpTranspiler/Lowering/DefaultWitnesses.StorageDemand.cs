@@ -25,7 +25,8 @@ internal static partial class DefaultWitnesses
                 foreach(var (declaration, entry) in demands.ToArray())
                 {
                     var inputs = entry.NestedTypes.SelectMany(StoredInputs)
-                        .Concat(entry.Sources.SelectMany(source => Inputs(source.Product, source.ForBase)));
+                        .Concat(entry.Sources.SelectMany(source => Inputs(source.Product, source.ForBase)))
+                        .Concat(entry.Answers.SelectMany(DefaultInputs));
                     foreach(var parameter in inputs)
                     {
                         if(Encloses(parameter.DeclaringType, declaration) && entry.Parameters.Add(parameter))
@@ -52,7 +53,7 @@ internal static partial class DefaultWitnesses
                 var parameters = ConstrainedInScope(declaration).Concat(nestedZeroes)
                     .Where(parameter => Encloses(parameter.DeclaringType, declaration));
                 demand = new Demand(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
-                    nestedTypes, Sources(declaration).ToList());
+                    nestedTypes, Sources(declaration).ToList(), Answers(declaration).ToList());
                 demands.Add(declaration, demand);
             }
 
@@ -90,6 +91,12 @@ internal static partial class DefaultWitnesses
                     yield return (closing.Apply(factory.Parameter, interner: null), false);
                 }
             }
+        }
+
+        private static IEnumerable<IMistType> Answers(ConcreteType declaration)
+        {
+            return AbstractInheritance.Reached(SlotLift.Reached(declaration), interner: null).SelectMany(reached =>
+                AbstractDefaultEmitter.Constrained(reached.Definition).Select(parameter => AbstractDefaultEmitter.Product(parameter, reached.Type, declaration)));
         }
 
         private IEnumerable<TypeParameter> Inputs(IMistType product, bool forBase)
@@ -150,6 +157,6 @@ internal static partial class DefaultWitnesses
         }
 
         private sealed record Demand(HashSet<TypeParameter> Parameters, List<ConcreteType> NestedTypes,
-            List<(IMistType Product, bool ForBase)> Sources);
+            List<(IMistType Product, bool ForBase)> Sources, List<IMistType> Answers);
     }
 }

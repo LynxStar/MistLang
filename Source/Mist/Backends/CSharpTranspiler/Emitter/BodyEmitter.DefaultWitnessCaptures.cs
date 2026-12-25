@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -74,6 +75,16 @@ internal static partial class BodyEmitter
         using var within = new Enclosing(owner);
         var stored = DefaultWitnesses.Stored(owner);
         return stored.Count > 0 && BodyWalker.DescendantsAndSelf(body).SelectMany(node => Defaults(HiddenInputs(node))).Any(stored.Contains);
+    }
+
+    internal static HashSet<TypeParameter> DefaultsRead(AbstractType owner)
+    {
+        using var within = Within(owner);
+        var bodies = owner.MethodsList.Where(method => !method.Modifiers.IsStatic).Select(method => method.Body).OfType<Block>().ToList();
+
+        return [.. bodies.SelectMany(BodyWalker.DescendantsAndSelf).SelectMany(DefaultReads)
+            .Concat(bodies.SelectMany(body => Defaults(NestedInputs(body)))).Concat(bodies.SelectMany(StampDefaultReads))
+            .Select(DefaultWitnesses.Declared)];
     }
 
     internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)

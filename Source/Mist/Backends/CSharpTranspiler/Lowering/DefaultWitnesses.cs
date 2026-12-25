@@ -460,6 +460,17 @@ internal static partial class DefaultWitnesses
             .Select(parameter => (parameter[..parameter.LastIndexOf(' ')], parameter[(parameter.LastIndexOf(' ') + 1)..]));
     }
 
+    public static string? Handed(ConcreteType conformer, IMistType product)
+    {
+        if(conformer is not StructType structure)
+        {
+            return Argument(product);
+        }
+
+        var written = SlotReach.HeldOutside(structure, () => Argument(product) ?? "");
+        return written.Length == 0 ? null : written;
+    }
+
     private static string? Argument(IMistType type, string? witnessReceiver = null)
     {
         type = Unfilled(TypeNameEmitter.Closed(type));

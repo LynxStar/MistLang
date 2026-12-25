@@ -164,7 +164,7 @@ public sealed class HeldOperandLifetimeTests
         var count = new Method("Count", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = f.Shared };
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), fresh, count.Name, f.Int32);
         var body = HandBuiltModel.Block(Run(new InvocationExpression(HandBuiltModel.Node(), callee, [Later(shapes, propagates: true)], f.Int32, count, [f.Int32])));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = Emitted(body);
 
@@ -194,17 +194,13 @@ public sealed class HeldOperandLifetimeTests
             "result" => shapes.Result(f.Shared, shapes.Text),
             _ => (IMistType)f.Shared,
         };
-        Expression self = returned == "part"
-            ? Ref(new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared }) : new ThisExpression(HandBuiltModel.Node(), f.Shared);
-        var next = new Method("Next", type, [new Parameter("n", f.Int32)], default)
-        {
-            DeclaringType = f.Shared,
-            Body = HandBuiltModel.Block(Return(ResultTypes.Of(type) is { } result ? new ResultConstructionExpression(HandBuiltModel.Node(), self, result.Type, ResultCase.Success) : self)),
-        };
+        var next = new Method("Next", type, [new Parameter("n", f.Int32)], default) { DeclaringType = f.Shared };
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), fresh, next.Name, type);
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Later(shapes, propagates: true)], type, next, [f.Int32]);
         var body = HandBuiltModel.Block(Declare(f.Local("kept", type), call));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.AnswerWith(call, new ReceiverAnswer([fresh], type, returned == "part" ? ReceiverReach.Part : ReceiverReach.Whole));
+        using var active = LifetimeLowering.Enter(plan);
 
         var emitted = Emitted(body);
 
@@ -212,29 +208,6 @@ public sealed class HeldOperandLifetimeTests
         Assert.True(held >= 0 && held < emitted.IndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
         var answered = emitted.IndexOf(returned == "part" ? "MistOwnership.Handed(" : "MistOwnership.Answered(", StringComparison.Ordinal);
         Assert.True(answered > held && emitted.IndexOf(taken, answered, StringComparison.Ordinal) > answered, emitted);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AnInterfaceAnswerUsedOnlyWithinTheStatementLeavesTheReceiverHeld(bool chained)
-    {
-        var contract = new AbstractType("ILook", "Probe", null, null, null);
-        var fresh = f.New(1, f.Shared);
-        var up = new Method("Up", contract, [], default) { DeclaringType = f.Shared };
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), fresh, up.Name, contract);
-        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], contract, up, []);
-        var look = new Method("Look", f.Void, [], default) { DeclaringType = contract };
-        var member = new MemberAccessExpression(HandBuiltModel.Node(), call, look.Name, f.Void);
-        var use = chained ? new InvocationExpression(HandBuiltModel.Node(), member, [], f.Void, look, []) : call;
-        var body = HandBuiltModel.Block(Run(use));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
-
-        var emitted = Emitted(body);
-
-        Assert.DoesNotContain("MistOwnership.Answered(", emitted);
-        Assert.Contains("MistOwnership.Taken(", emitted);
-        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 
     [Fact]

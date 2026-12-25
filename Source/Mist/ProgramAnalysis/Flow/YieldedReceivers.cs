@@ -65,6 +65,11 @@ internal static class YieldedReceivers
                 continue;
             }
 
+            foreach(var target in ValueNames.Stores(use))
+            {
+                _ = discarded.Add(Operands.Unwrapped(target));
+            }
+
             if(discarded.Contains(use) && use is ResultPropagationExpression propagation)
             {
                 _ = discarded.Add(Operands.Unwrapped(propagation.Operand));
@@ -88,7 +93,7 @@ internal static class YieldedReceivers
             }
 
             var source = Operands.Unwrapped(receiver);
-            if(source is InvocationExpression or ResultPropagationExpression
+            if(source is InvocationExpression or ResultPropagationExpression or MemberAccessExpression or IndexExpression
                 && (discarded.Contains(use) || (!CanHideReceiver(use.Type) && !LocalLifetimes.IsRelevant(use.Type))))
             {
                 _ = discarded.Add(source);
@@ -122,15 +127,17 @@ internal static class YieldedReceivers
     private static ReceiverAnswer? Answer(Expression use, Expression receiver, IMistType type, bool discarded)
     {
         var method = (use as InvocationExpression)?.Method;
-        if(method is null ? use is not IndexExpression { Indexer: null or { Modifiers.IsRef: false } } : ReturnsLocation(method))
-        {
-            return null;
-        }
-
         var relevant = LocalLifetimes.IsRelevant(type);
         var pending = TaskResult.Awaits(type);
         var hidden = !relevant && !pending;
-        if((method is null && !relevant) || (hidden && (discarded || !CanHideReceiver(type))))
+        var byValue = use switch
+        {
+            InvocationExpression => method is not null && !ReturnsLocation(method),
+            IndexExpression element => element.Indexer?.Modifiers.IsRef != true && (relevant || hidden),
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } or FieldResult } => hidden,
+            _ => false,
+        };
+        if(!byValue || (hidden && (discarded || !CanHideReceiver(type))))
         {
             return null;
         }

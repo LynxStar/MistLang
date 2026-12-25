@@ -196,6 +196,27 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     for MIST-4414 preserves every written member, as ordinary enum storage does. Protocol conversions
     use those ordinal bits; XOR with the default still makes all-zero internal storage read its declared default.
 
+20. **A narrower number can supply a wider protocol field.** The conversion into a packed struct accepts
+    every whole number type. Its own bit pattern is zero-extended to the packed length, including a signed
+    source's existing sign bit. Converting out still requires a number at least as wide as that length.
+21. **Generic layout includes enclosing parameters.** A nested packed type also specializes the generic
+    declarations enclosing it. Numeric casts in generic bodies are judged at each reached callable or type
+    closing; an open parameter is never measured as a zero-width field to decide a cast.
+22. **The language layout is unbounded; contiguous C# storage is not.** Lengths and offsets remain arbitrary
+    integers in the layout model. The C# backend reports `MIST0730` at a length or region when its byte count
+    exceeds `Int32.MaxValue`, before emitting it. `StructLayoutAttribute.Size` is an `int`; C# rejects
+    `Size = 3000000000` with CS0266, and dividing such a value between fields does not make a loadable CLR
+    value type. A .NET 10 probe with two 1,500,000,000-byte fields throws `TypeLoadException` (0x80131522).
+    This is a target representation refusal, not a limit imposed on the language's layout arithmetic.
+    An inline byte array of 268,435,455 elements also throws `TypeLoadException` ("Size of field ... is too
+    large"), although C# accepts it. An explicit-size byte buffer loads at that size and at 300,000,000
+    bytes, so inline arrays are not used. Runtime bit offsets and composite sizes use 64-bit integers;
+    scalar shifts remain bounded by each scalar's own width. The length still counts bytes.
+    The CLR also refuses arrays of very large structs independently of their loadable value layout:
+    `new Big[1]` for an explicit-size 300,000,002-byte C# struct throws `TypeLoadException` ("base value
+    type is too large"). The same type can be held by reference in a byte buffer and its fields read
+    and written. Mist retains that target limitation rather than substituting a different array layout.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`
@@ -204,7 +225,8 @@ from the resolved types. An entry's offset starts at the preceding entry's end. 
 come first. A declared byte length determines the region's reserved storage, while an omitted
 length rounds the entries up to whole bytes, with a minimum of one byte.
 
-The backend emits a byte-aligned inline buffer per region. Instance fields and stored properties
+The backend emits a byte-aligned buffer per region, with `StructLayout.Size` reserving its bytes and
+`Pack = 1` preserving array stride. Instance fields and stored properties
 become accessors into that buffer. Generic declarations with packed storage use the backend's
 existing specialization mechanism, so each closed type has its own buffer sizes and accessors.
 Ordinary structs retain their normal representation outside packed storage. Inside a component,
@@ -218,12 +240,14 @@ unsigned or two's-complement domain that contains their bounds. Enums use their 
 when available and distinct, and positions otherwise. Their internal representation XORs the default's bits,
 so zero-filled storage reads the declared default. Numeric protocol conversions undo this encoding.
 
-A composite read builds an ordinary value from its components. Nested field paths have generated accessors into the same buffer, so native C# assignment and
+A composite read builds an ordinary value from its components. Nested field paths that can name their types at internal accessibility have internal generated accessors into the same buffer, so native C# assignment and
 compound assignment retain their evaluation order, including an awaited right operand. Accessor
 calls that require an ordinary copy use a captured storage location and write copies back along
 the component path. Reflection
 provides access to private imported fields as well as emitted component accessors; this is a
-correctness implementation and does not yet cache reflection lookups.
+correctness implementation and does not yet cache reflection lookups. A path stops at a computed property: its result is an ordinary
+value, and a class returned there retains its own writable locations. Storage metadata also supplies the
+fields of intrinsic Standard structs such as `Index` and `Range`, rather than their projected properties.
 
 Numeric casts require an explicit length of at most eight bytes and an exact fill. Conversion
 from a number checks each field's domain and the bits above the region. Skipped bits are ignored

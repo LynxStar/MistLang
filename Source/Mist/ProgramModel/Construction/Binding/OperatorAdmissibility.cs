@@ -64,7 +64,7 @@ internal static class OperatorAdmissibility
             if(equality && selected is not null && (PackedStorage.IsPacked(left) || PackedStorage.IsPacked(right))
                 && (!TypeIdentity.Same(left, selected.ParameterTypes[0]) || !TypeIdentity.Same(right, selected.ParameterTypes[1])))
             {
-                return OperatorChoice.None;
+                return OperatorChoice.Typed(PackedStorage.Compares(left, right) ? wellKnown(WellKnownTypes.Boolean) : null);
             }
 
             return new OperatorChoice(selected?.ReturnType, selected, tied);

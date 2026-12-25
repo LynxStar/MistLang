@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -19,11 +20,16 @@ internal static class PackedComponents
         };
     }
 
+    private static bool IsStored(Expression expression)
+    {
+        return Member(expression) is Field or Property { HasBackingStorage: true, Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } };
+    }
+
     public static Expression? Root(Expression expression)
     {
         if(expression is MemberAccessExpression access && Root(access.Receiver) is { } parent)
         {
-            return parent;
+            return IsStored(expression) ? parent : null;
         }
 
         if(Member(expression) is { } member && PackedStorage.Region(member) is not null)
@@ -33,7 +39,6 @@ internal static class PackedComponents
 
         return expression switch
         {
-            MemberAccessExpression reached => Root(reached.Receiver),
             ImplicitConversionExpression { Operator: null } conversion => Root(conversion.Operand),
             _ => null,
         };

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -75,8 +76,8 @@ internal static class PackedEmitter
         {
             var layout = layouts[i].Layout;
             var bytes = BigInteger.Max(1, (layout.Bits + 7) / 8);
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.InlineArray")}({bytes})]");
-            writer.WriteLine($"private struct ǀPackedBuffer{i} {{ private byte value; }}");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential, Size = {bytes}, Pack = 1)]");
+            writer.WriteLine($"private struct ǀPackedBuffer{i} {{ public byte First; }}");
             writer.WriteLine($"private {(self.IsReadonly ? "readonly " : "")}ǀPackedBuffer{i} ǀPackedBits{i};");
             for(var j = 0; j < layout.Parts.Count; j++)
             {
@@ -152,8 +153,8 @@ internal static class PackedEmitter
             writer.WriteLine($"{prefix}{typeName} {IdentifierSpelling.Of(name)}");
             using(writer.Block())
             {
-                writer.WriteLine($"{(property is null ? "" : access.Getter)}{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{i}[0], {bytes}, {part.Offset}, ǀPackedShape{i}_{index});");
-                writer.WriteLine($"{(property is null ? "" : access.Setter)}set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{i}[0]), {bytes}, {part.Offset}, ǀPackedShape{i}_{index}, value);");
+                writer.WriteLine($"{(property is null ? "" : access.Getter)}{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{i}.First, {bytes}, {part.Offset}, ǀPackedShape{i}_{index});");
+                writer.WriteLine($"{(property is null ? "" : access.Setter)}set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{i}.First), {bytes}, {part.Offset}, ǀPackedShape{i}_{index}, value);");
             }
 
             return true;
@@ -164,7 +165,18 @@ internal static class PackedEmitter
 
     public static string PathName(IEnumerable<string> path)
     {
-        return "ǀPacked" + string.Concat(path.Select(name => $"_{name.Length}_{name}"));
+        return "ǀPacked" + string.Concat(path.Select(name => $"_{name.Length}_{Encode(name)}"));
+    }
+
+    private static string Encode(string name)
+    {
+        return name.All(character => char.IsLetterOrDigit(character) || character == '_') ? name
+            : string.Concat(name.Select(character => ((int)character).ToString("X4", CultureInfo.InvariantCulture)));
+    }
+
+    internal static bool Flattens(IMistType type)
+    {
+        return Declarations.IsAtLeast(Declarations.Effective(type), Accessibility.Internal);
     }
 
     private static void EmitFlattened(IReadOnlyList<string> path, BigInteger offset, PackedShape shape, string descriptor,
@@ -173,15 +185,20 @@ internal static class PackedEmitter
         for(var index = 0; index < (shape.Parts?.Count ?? 0); index++)
         {
             var child = shape.Parts![index];
+            if(!Flattens(child.Shape.Type))
+            {
+                continue;
+            }
+
             var names = path.Append(child.Name).ToArray();
             var start = offset + child.Offset;
             var childDescriptor = $"{descriptor}.Parts[{index}].Shape";
             var typeName = TypeNameEmitter.Emit(child.Shape.Type);
-            writer.WriteLine($"public {typeName} {PathName(names)}");
+            writer.WriteLine($"internal {typeName} {PathName(names)}");
             using(writer.Block())
             {
-                writer.WriteLine($"{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{region}[0], {bytes}, {start}, {childDescriptor});");
-                writer.WriteLine($"set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{region}[0]), {bytes}, {start}, {childDescriptor}, value);");
+                writer.WriteLine($"{(self!.IsReadonly ? "" : "readonly ")}get => {Runtime}.Read<{typeName}>(in ǀPackedBits{region}.First, {bytes}, {start}, {childDescriptor});");
+                writer.WriteLine($"set => {Runtime}.Write(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{region}.First), {bytes}, {start}, {childDescriptor}, value);");
             }
 
             EmitFlattened(names, start, child.Shape, childDescriptor, region, bytes, writer);

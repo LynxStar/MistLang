@@ -637,7 +637,8 @@ internal sealed partial class UnionSpecialization
     private static bool IsClosedInstance(ConstructedType instance, Func<IMistType, IReadOnlyList<TypeParameter>> carried)
     {
         // A construction of a nested generic can carry its enclosing arguments before it has any of its own.
-        return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
+        return instance.Definition is IHasTypeParameters generic && instance.TypeArguments.Count == generic.TypeParametersList.Count
+            && (instance.TypeArguments.Count > 0 || instance.Enclosing is not null) && carried(instance).Count == 0;
     }
 
     private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> refused, ConvertedViews views)
@@ -698,7 +699,7 @@ internal sealed partial class UnionSpecialization
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>(respelled);
-        requiredTypes.UnionWith(read.Where(type => type.TypeParametersList.Count > 0 && type.PackedRegions.Count > 0));
+        requiredTypes.UnionWith(PackedDeclarations(read));
         foreach(var op in read.SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
         {

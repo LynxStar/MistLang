@@ -90,6 +90,7 @@ internal static partial class BodyEmitter
             }
 
             shape = child.Shape;
+            direct &= PackedEmitter.Flattens(shape.Type);
         }
 
         var holder = root is MemberAccessExpression held ? Render(held.Receiver, diagnostics) : "this";

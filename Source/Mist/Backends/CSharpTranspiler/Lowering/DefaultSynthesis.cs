@@ -91,6 +91,12 @@ internal static class DefaultSynthesis
 
     public static string? StorageZero(IMistType type)
     {
+        type = TypeNameEmitter.Closed(type);
+        if(PackedStorage.IsPacked(type) && !DeclaredZero.Declares(type))
+        {
+            return $"default({TypeNameEmitter.Emit(type)})";
+        }
+
         return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
     }
 

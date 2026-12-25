@@ -33,6 +33,11 @@ internal static class PackedCasts
             return "A numeric cast requires a packed length of at most 8 bytes";
         }
 
+        if(ProgramModel.Construction.Binding.TypeParameterOccurrences.In(packed).Count > 0)
+        {
+            return null;
+        }
+
         var layout = PackedLayout.Of(packed);
         if(layout.UsedBits < length * 8)
         {
@@ -41,7 +46,7 @@ internal static class PackedCasts
         }
 
         var number = PackedStorage.IsPacked(from) ? to : from;
-        return PackedShape.Natural(number.FullyQualifiedName) < length * 8
+        return PackedStorage.IsPacked(from) && PackedShape.Natural(number.FullyQualifiedName) < length * 8
             ? $"The number type needs at least {length * 8} bits for this packed length" : null;
     }
 }

@@ -111,12 +111,18 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
 
     private static void CheckLength(AnalysisContext context, IMistType type, PackedRegion region, SyntaxNode? at)
     {
+        var layout = PackedLayout.Region(type, region);
+        if(RepresentationError(layout) is { } error)
+        {
+            Report(context, region.LengthNode ?? region.Node, error);
+            return;
+        }
+
         if(region.Length is not { } length || length < 1)
         {
             return;
         }
 
-        var layout = PackedLayout.Region(type, region);
         if(layout.UsedBits > length * 8)
         {
             var entry = PackedLayout.FirstOverflow(type, region);
@@ -132,6 +138,14 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
 
             Report(context, node, $"Packed type '{TypeDisplay.Mist(type)}' needs {layout.UsedBits} bits but its length has {length * 8} bits");
         }
+    }
+
+    internal static string? RepresentationError(PackedLayout layout)
+    {
+        var bytes = (layout.Bits + 7) / 8;
+        return bytes > int.MaxValue
+            ? $"The C#/.NET backend cannot represent packed storage of {bytes} bytes; its contiguous value storage supports at most {int.MaxValue} bytes"
+            : null;
     }
 
     internal static SyntaxNode? TypeArgumentAt(SyntaxNode node, int index)

@@ -2,49 +2,49 @@ namespace Mist.Backends.CSharpTranspiler.Runtime;
 
 internal static class MistPacked
 {
-    internal sealed record Part(string Name, int Offset, Shape Shape);
+    internal sealed record Part(string Name, long Offset, Shape Shape);
     internal sealed record Variant(string Name, string Number);
     internal sealed record Range(string Low, string High);
-    internal sealed record Shape(string Kind, int Bits, bool Signed, string Zero, Part[] Parts, Variant[] Variants, Range[] Ranges, Func<object, bool>? Test = null, Type? ValueType = null);
+    internal sealed record Shape(string Kind, long Bits, bool Signed, string Zero, Part[] Parts, Variant[] Variants, Range[] Ranges, Func<object, bool>? Test = null, Type? ValueType = null);
 
     private static System.Numerics.BigInteger Mask(int bits)
     {
         return (System.Numerics.BigInteger.One << bits) - 1;
     }
 
-    internal static T Read<T>(in byte first, int length, int offset, Shape shape)
+    internal static T Read<T>(in byte first, int length, long offset, Shape shape)
     {
         var bytes = System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref System.Runtime.CompilerServices.Unsafe.AsRef(in first), length);
         return (T)Read(typeof(T), bytes, offset, shape);
     }
 
-    internal static void Write<T>(ref byte first, int length, int offset, Shape shape, T value)
+    internal static void Write<T>(ref byte first, int length, long offset, Shape shape, T value)
     {
         var bytes = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref first, length);
         Write(typeof(T), bytes, offset, shape, value!);
     }
 
-    private static System.Numerics.BigInteger Get(ReadOnlySpan<byte> bytes, int offset, int width)
+    private static System.Numerics.BigInteger Get(ReadOnlySpan<byte> bytes, long offset, long width)
     {
         var result = System.Numerics.BigInteger.Zero;
-        for(var i = 0; i < width; i++)
+        for(var i = 0L; i < width; i++)
         {
-            if((bytes[(offset + i) / 8] & (1 << ((offset + i) % 8))) != 0)
+            if((bytes[(int)((offset + i) / 8)] & (1 << (int)((offset + i) % 8))) != 0)
             {
-                result |= System.Numerics.BigInteger.One << i;
+                result |= System.Numerics.BigInteger.One << (int)i;
             }
         }
 
         return result;
     }
 
-    private static void Put(Span<byte> bytes, int offset, int width, System.Numerics.BigInteger value)
+    private static void Put(Span<byte> bytes, long offset, long width, System.Numerics.BigInteger value)
     {
-        for(var i = 0; i < width; i++)
+        for(var i = 0L; i < width; i++)
         {
-            var bit = (byte)(1 << ((offset + i) % 8));
-            var index = (offset + i) / 8;
-            bytes[index] = (value & (System.Numerics.BigInteger.One << i)) == 0 ? (byte)(bytes[index] & ~bit) : (byte)(bytes[index] | bit);
+            var bit = (byte)(1 << (int)((offset + i) % 8));
+            var index = (int)((offset + i) / 8);
+            bytes[index] = (value & (System.Numerics.BigInteger.One << (int)i)) == 0 ? (byte)(bytes[index] & ~bit) : (byte)(bytes[index] | bit);
         }
     }
 
@@ -88,7 +88,7 @@ internal static class MistPacked
         return position is null ? Equals(left, right) : Equals(position.GetValue(left), position.GetValue(right));
     }
 
-    private static object Read(Type type, ReadOnlySpan<byte> bytes, int offset, Shape shape)
+    private static object Read(Type type, ReadOnlySpan<byte> bytes, long offset, Shape shape)
     {
         if(shape.Kind == "struct")
         {
@@ -103,7 +103,7 @@ internal static class MistPacked
         }
 
         var bits = Get(bytes, offset, shape.Bits) ^ System.Numerics.BigInteger.Parse(shape.Zero, System.Globalization.CultureInfo.InvariantCulture);
-        var number = shape.Signed && (bits & (System.Numerics.BigInteger.One << (shape.Bits - 1))) != 0 ? bits - (System.Numerics.BigInteger.One << shape.Bits) : bits;
+        var number = shape.Signed && (bits & (System.Numerics.BigInteger.One << (int)(shape.Bits - 1))) != 0 ? bits - (System.Numerics.BigInteger.One << (int)shape.Bits) : bits;
         if(shape.Kind == "enum")
         {
             foreach(var variant in shape.Variants)
@@ -136,7 +136,7 @@ internal static class MistPacked
         };
     }
 
-    private static void Write(Type type, Span<byte> bytes, int offset, Shape shape, object value)
+    private static void Write(Type type, Span<byte> bytes, long offset, Shape shape, object value)
     {
         if(shape.Kind == "struct")
         {
@@ -177,7 +177,7 @@ internal static class MistPacked
             };
         }
 
-        Put(bytes, offset, shape.Bits, (number & Mask(shape.Bits)) ^ System.Numerics.BigInteger.Parse(shape.Zero, System.Globalization.CultureInfo.InvariantCulture));
+        Put(bytes, offset, shape.Bits, (number & Mask((int)shape.Bits)) ^ System.Numerics.BigInteger.Parse(shape.Zero, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static object PutPath(object owner, string[] path, int index, object value)
@@ -219,7 +219,7 @@ internal static class MistPacked
         return (ulong)new System.Numerics.BigInteger(bytes, isUnsigned: true, isBigEndian: false);
     }
 
-    private static void Natural(Span<byte> bytes, int offset, Shape shape)
+    private static void Natural(Span<byte> bytes, long offset, Shape shape)
     {
         if(shape.Kind == "struct")
         {
@@ -234,7 +234,7 @@ internal static class MistPacked
         }
     }
 
-    private static bool Valid(ReadOnlySpan<byte> bytes, int offset, Shape shape)
+    private static bool Valid(ReadOnlySpan<byte> bytes, long offset, Shape shape)
     {
         if(shape.Kind == "struct")
         {
@@ -249,7 +249,7 @@ internal static class MistPacked
         else
         {
             var bits = Get(bytes, offset, shape.Bits);
-            var number = shape.Signed && (bits & (System.Numerics.BigInteger.One << (shape.Bits - 1))) != 0 ? bits - (System.Numerics.BigInteger.One << shape.Bits) : bits;
+            var number = shape.Signed && (bits & (System.Numerics.BigInteger.One << (int)(shape.Bits - 1))) != 0 ? bits - (System.Numerics.BigInteger.One << (int)shape.Bits) : bits;
             if(shape.Kind == "enum" && !Array.Exists(shape.Variants, variant => number == System.Numerics.BigInteger.Parse(variant.Number, System.Globalization.CultureInfo.InvariantCulture)))
             {
                 return false;
@@ -279,7 +279,7 @@ internal static class MistPacked
 
     internal static T? From<T>(ulong number, Shape shape) where T : struct
     {
-        if(shape.Bits < 64 && number >> shape.Bits != 0)
+        if(shape.Bits < 64 && number >> (int)shape.Bits != 0)
         {
             return null;
         }

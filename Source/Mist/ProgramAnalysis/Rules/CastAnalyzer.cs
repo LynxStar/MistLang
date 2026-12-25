@@ -16,6 +16,7 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        Packed.PackedGenericCasts.Analyze(context);
         foreach(var node in context.Nodes)
         {
             switch(node)

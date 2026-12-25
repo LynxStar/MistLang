@@ -265,9 +265,11 @@ internal static partial class OperatorBinder
                     var target = ctx.TargetType;
                     var operand = Suppressed(asyncExpression.Operand, ctx, context);
 
-                    if(TaskResult.IsTask(operand.Type))
+                    var task = TaskResult.Unaliased(operand.Type);
+
+                    if(TaskResult.IsTask(task))
                     {
-                        return new AsyncExpression(node, operand, operand.Type, isLift: false);
+                        return new AsyncExpression(node, operand, task, isLift: false);
                     }
 
                     var lifted = context.Resolver.ConstructTask(operand.Type);

@@ -403,11 +403,13 @@ internal sealed class LifetimeOwners
             {
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
-                    _ = Follow(deconstruction.Targets[i], TaskHolders.Following(deconstruction.Targets[i], tuple.Elements[i], block), block);
-                    if(Owns(deconstruction.Targets[i]))
+                    var target = deconstruction.Targets[i];
+                    var element = tuple.Elements[i];
+                    _ = Follow(target, TaskHolders.Following(target, element, block), block);
+                    if(!locals.IsLoan(target) && Flow.HeldOperands.TakesElement(target, element))
                     {
-                        homes[deconstruction.Targets[i]] = block;
-                        elements[deconstruction.Targets[i]] = tuple.Elements[i];
+                        homes[target] = block;
+                        elements[target] = element;
                     }
                 }
             }

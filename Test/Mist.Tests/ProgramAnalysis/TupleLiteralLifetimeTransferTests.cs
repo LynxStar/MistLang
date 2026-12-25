@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -9,6 +10,62 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class TupleLiteralLifetimeTransferTests
 {
+    [Fact]
+    public void FreshRelevantElementIsHeldUntilLaterPropagationSucceeds()
+    {
+        var f = new LifetimeFragments();
+        var fresh = f.New(1, f.Shared);
+        var later = Propagation(f);
+        var statement = new TupleDeconstructionStatement(
+            [f.Local("a", f.Shared), f.Local("b", later.Type)], f.Tuple(fresh, later));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+
+        Assert.True(plan.HoldsOperand(fresh));
+        Assert.Equal([new LifetimeMark(fresh, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FreshRelevantTargetDropsAtBlockExitWithOrWithoutLaterPropagation(bool propagates)
+    {
+        var f = new LifetimeFragments();
+        var fresh = f.New(1, f.Shared);
+        var target = f.Local("a", f.Shared);
+        Expression later = propagates ? Propagation(f) : HandBuiltModel.Literal(f.Int32, 2);
+        var statement = new TupleDeconstructionStatement([target, f.Local("b", later.Type)], f.Tuple(fresh, later));
+        var inner = HandBuiltModel.Block(statement);
+        var outer = HandBuiltModel.Block(inner);
+
+        Assert.True(LifetimeOwners.Of(outer, null, null).IsHome(target, inner));
+        Assert.Equal(LifetimeRelease.AtExit, LocalLifetimes.Plan(outer).ReleaseOf(target));
+    }
+
+    [Fact]
+    public void NamedRelevantElementKeepsOnlyItsOriginalCleanup()
+    {
+        var f = new LifetimeFragments();
+        var source = f.Local("source", f.Shared);
+        var declaration = Declare(source, f.New(1, f.Shared));
+        var read = Ref(source);
+        var target = f.Local("alias", f.Shared);
+        var statement = new TupleDeconstructionStatement([target, f.Local("other", f.Shared)], f.Tuple(read, f.New(2, f.Shared)));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
+
+        Assert.False(plan.HoldsOperand(read));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(target));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(declaration));
+    }
+
+    private static ResultPropagationExpression Propagation(LifetimeFragments f)
+    {
+        var shapes = new ResultModel();
+        var result = shapes.Result(shapes.Integer, shapes.Text);
+        return shapes.Propagate(Ref(f.Local("outcome", result)), result);
+    }
+
     [Fact]
     public void TupleElementsTransferCleanupFromOuterLocalsToTheirInnerTargets()
     {

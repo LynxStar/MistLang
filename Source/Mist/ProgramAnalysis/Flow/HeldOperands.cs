@@ -1,4 +1,6 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -44,7 +46,7 @@ internal static class HeldOperands
             ArrayLiteralExpression literal
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
-                => Held(tuple.Elements, i => deconstruction.Targets[i] is var target && LifetimeOwners.Owns(target.Type, target.IsRef, target.Ownership)),
+                => Held(tuple.Elements, i => TakesElement(deconstruction.Targets[i], tuple.Elements[i])),
             _ => [],
         };
     }
@@ -83,6 +85,13 @@ internal static class HeldOperands
             var whole => (LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
                 or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }) || IsFreshRelevant(whole) ? [whole] : [],
         };
+    }
+
+    public static bool TakesElement(LocalVariable target, Expression element)
+    {
+        return LifetimeOwners.Owns(target.Type, target.IsRef, target.Ownership)
+            || (!target.IsRef && target.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
+                && LocalLifetimes.IsRelevant(target.Type) && IsFreshRelevant(LocalLifetimes.Peeled(element)));
     }
 
     private static bool IsFreshRelevant(Expression operand)

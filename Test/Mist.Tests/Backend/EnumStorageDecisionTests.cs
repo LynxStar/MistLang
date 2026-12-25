@@ -58,6 +58,17 @@ public sealed class EnumStorageDecisionTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OnlyAnEnumWithComputedValuesCanNameTheVariantItWrites(bool constant, bool names)
+    {
+        var emitted = Emit(Computed(constant));
+
+        Assert.Equal(names, emitted.Contains("JsonPropertyName(\"Member\")", StringComparison.Ordinal));
+        Assert.Equal(names, emitted.Contains("(member is null || member == \"M1\") && Equals(", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("integer", false)]
     [InlineData("class", true)]
     [InlineData("string", false)]
@@ -84,17 +95,21 @@ public sealed class EnumStorageDecisionTests
     [InlineData(false, true)]
     public void OnlyComputedValuesAreComparedForEquality(bool constant, bool compared)
     {
-        var type = Enum(2);
-        type.MembersList[1].Value = constant ? HandBuiltModel.Literal(integer, 1)
-            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", integer));
-
-        Assert.Equal(compared, Emit(type).Contains("Default.Equals(Value, other.Value)", StringComparison.Ordinal));
+        Assert.Equal(compared, Emit(Computed(constant)).Contains("Default.Equals(Value, other.Value)", StringComparison.Ordinal));
     }
 
     private EnumType Enum(int count, int marked = -1)
     {
         var type = new EnumType("Words", "Probe", null, null, null) { Assembly = new MistAssembly("Probe", MistAssemblyKind.Self), UnderlyingType = integer };
         type.MembersList.AddRange(Enumerable.Range(0, count).Select(i => new EnumMember($"M{i}", i == marked, HandBuiltModel.Literal(integer, i))));
+        return type;
+    }
+
+    private EnumType Computed(bool constant)
+    {
+        var type = Enum(2);
+        type.MembersList[1].Value = constant ? HandBuiltModel.Literal(integer, 1)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", integer));
         return type;
     }
 

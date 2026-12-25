@@ -24,6 +24,10 @@ public readonly class Point
 
 public enum Corner : Point { default Near = new Point(1), Far = new Point(2) }
 
+public enum Level : int { default Low = Program.Same(1), Base = Program.Same(1), High = Program.Same(2) }
+
+public enum Twin : Point { default Left = new Point(1), Right = new Point(1) }
+
 public class Settings
 {
     public Mode? Mode { get; set; } = void;
@@ -54,6 +58,21 @@ public class Slot<T>
 public class Program
 {
     static Mode? claimed = void;
+
+    public static int Same(int number)
+    {
+        return number;
+    }
+
+    static void Again<T>(T value)
+    {
+        var text = JsonSerializer.Serialize(value);
+
+        if(JsonSerializer.Deserialize<T>(text) is T read)
+        {
+            Console.WriteLine($"again {text} {read}");
+        }
+    }
 
     static void Json()
     {
@@ -104,6 +123,25 @@ public class Program
         Console.WriteLine($"exchange {any.SwapIf(Mode.Paused, Mode.Idle)} {any.Swap(1)}");
     }
 
+    static string Pick(int number)
+    {
+        return "number";
+    }
+
+    static string Pick(Object value)
+    {
+        return "object";
+    }
+
+    static void Overloads()
+    {
+        Mode? present = Mode.Active;
+        Mode? absent = void;
+        var slot = new Slot<Mode?>(Mode.Paused);
+
+        Console.WriteLine($"overload {Pick(present)} {Pick(absent)} {Pick(slot.Swap(void))}");
+    }
+
     static void Objects()
     {
         Object one = Mode.Paused;
@@ -120,8 +158,14 @@ public class Program
     {
         Console.WriteLine("=== EnumObjects Sample ===");
         Json();
+        Again(Level.Low);
+        Again(Level.Base);
+        Again(Level.High);
+        Again(Twin.Left);
+        Again(Twin.Right);
         Exchanges();
         Objects();
+        Overloads();
     }
 
     public static void Main(string[] args)

@@ -127,7 +127,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     is no number to store for one. The same goes for `{}` where no member holds the zero of the underlying type, and for
     `null` where a `Mode` is asked for and not a `Mode?`. A class that is read is a new object, equal to no member's own
     unless the class defines equality. So for an enum of a class, or of a union with one, the member is the one whose
-    value alone has the same JSON text.
+    value alone has the same JSON text. Where the program gives two members equal values, as in
+    `enum Dyn : int { default A = Program.N(1), B = Program.N(1) }`, the value does not say which was written. A member
+    whose value alone would not read back as itself is then written with its name, `{"Value":1,"Member":"B"}`. All other
+    JSON is unchanged.
 13. **.NET treats an enum as it treats any struct.** What a .NET method does with one is .NET's affair, and no code is
     emitted to change it:
     - Each time an enum is held as an `Object` it is a new object, so `Object.ReferenceEquals(m, m)` is `False` and
@@ -136,3 +139,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     - `JsonIgnoreCondition.WhenWritingDefault` leaves out a property that holds the default member.
     - `JsonIgnoreCondition.WhenWritingNull` written on a property of a `Mode` is refused when the program runs.
     - `ReferenceHandler.Preserve` writes no `$id` for an enum.
+14. **A call given a `Mode?` runs the overload Mist chose.** A `Mode?` does not convert to `int`, so of `Pick(int)` and
+    `Pick(Object)` only the second takes one (method-overloading 3.2). While an enum was a class, C# chose again and ran
+    `Pick(int)`: `Pick(m)` printed `int`, threw a `NullReferenceException` where `m` was absent, and did not compile where
+    the result was used as what `Pick(Object)` returns. An optional struct has no such conversion in C# either, so
+    `Pick(Object)` now runs in all three. In the same way `Console.WriteLine(m)` prints `Active` where it printed `1`, and
+    of `P(Mode)` and `P(Object)` the second runs. "Prints the same" and method-overloading 3.2 cannot both hold here, and
+    keeping the old result would mean writing a call that Mist did not choose.

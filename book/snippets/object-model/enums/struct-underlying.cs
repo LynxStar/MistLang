@@ -66,17 +66,25 @@ public readonly struct CardinalDir : System.IEquatable<CardinalDir>
         return null;
     }
 
-    [System.Text.Json.Serialization.JsonConstructor]
-    public CardinalDir(Vec2 value) => this = (CardinalDir?)value ?? Readλ(value) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
+    public CardinalDir(Vec2 value) : this(value, null) { }
 
-    private static CardinalDir? Readλ(Vec2 value)
+    [System.Text.Json.Serialization.JsonConstructor]
+    private CardinalDir(Vec2 value, string? Writtenλ) => this = Readλ(value, Writtenλ) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
+
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonPropertyName("Member")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    private string? Writtenλ { get { try { return Readλ(System.Text.Json.JsonSerializer.Deserialize<Vec2>(System.Text.Json.JsonSerializer.Serialize<Vec2>(Value))!, null)?.numberλ == numberλ ? null : ToString(); } catch { return null; } } }
+
+    private static CardinalDir? Readλ(Vec2 value, string? member)
     {
+        if(member is null && (CardinalDir?)value is { } equal) return equal;
         var read = System.Text.Json.JsonSerializer.Serialize<Vec2>(value);
         CardinalDir? found = null;
-        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Up.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Up; }
-        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Down.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Down; }
-        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Left.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Left; }
-        if(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Right.Value) == read) { if(found is not null) return null; found = Snippet.CardinalDir.Right; }
+        if((member is null || member == "Up") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Up.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Up; }
+        if((member is null || member == "Down") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Down.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Down; }
+        if((member is null || member == "Left") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Left.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Left; }
+        if((member is null || member == "Right") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Right.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Right; }
         return found;
     }
 

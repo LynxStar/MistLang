@@ -173,30 +173,62 @@ internal static class EnumEmitter
     private static void EmitConstructor(EnumType type, string underlying, CSharpWriter writer)
     {
         var name = IdentifierSpelling.Of(type.Name);
-        var byText = ReadsByText(type.UnderlyingType!);
-        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]");
-        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {(byText ? $"{IdentifierSpelling.Generated("Read", "")}(value) ?? " : "")}throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\");");
-
-        if(!byText)
+        var refused = $"throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\")";
+        var constructor = $"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]";
+        if(HoldsConstants(type))
         {
+            writer.WriteLine(constructor);
+            writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {refused};");
             return;
         }
 
-        var text = $"{TypeNames.Of("System.Text.Json.JsonSerializer")}.Serialize<{underlying}>";
+        var read = IdentifierSpelling.Generated("Read", "");
+        var written = IdentifierSpelling.Generated("Written", "");
+        var byText = ReadsByText(type.UnderlyingType!);
+
+        writer.WriteLine($"public {name}({underlying} value) : this(value, null) {{ }}");
         writer.WriteBlankLine();
-        writer.WriteLine($"private static {name}? {IdentifierSpelling.Generated("Read", "")}({underlying} value)");
+        writer.WriteLine(constructor);
+        writer.WriteLine($"private {name}({underlying} value, string? {written}) => this = {read}(value, {written}) ?? {refused};");
+        writer.WriteBlankLine();
+        EmitWritten(underlying, read, written, byText, writer);
+        writer.WriteBlankLine();
+
+        string text(string value)
+        {
+            return byText ? $"{TypeNames.Of("System.Text.Json.JsonSerializer")}.Serialize<{underlying}>({value})" : value;
+        }
+
+        writer.WriteLine($"private static {name}? {read}({underlying} value, string? member)");
         using(writer.Block())
         {
-            writer.WriteLine($"var read = {text}(value);");
+            writer.WriteLine($"if(member is null && ({name}?)value is {{ }} equal) return equal;");
+            writer.WriteLine($"var read = {text("value")};");
             writer.WriteLine($"{name}? found = null;");
-
             foreach(var member in Declared(type))
             {
-                writer.WriteLine($"if({text}({Q(type, member)}.Value) == read) {{ if(found is not null) return null; found = {Q(type, member)}; }}");
+                writer.WriteLine($"if((member is null || member == \"{member.Name}\") && Equals({text($"{Q(type, member)}.Value")}, read)) {{ if(found is not null) return null; found = {Q(type, member)}; }}");
             }
 
             writer.WriteLine("return found;");
         }
+    }
+
+    /// <summary>
+    /// The variant's name, in the JSON of an enum with computed values, where the value alone would read back as another
+    /// variant or as none. A class is read back here with the default options, which may refuse a value the caller's own
+    /// options write, and then only the value is written.
+    /// </summary>
+    private static void EmitWritten(string underlying, string read, string written, bool byText, CSharpWriter writer)
+    {
+        var serializer = TypeNames.Of("System.Text.Json.JsonSerializer");
+        var value = byText ? $"{serializer}.Deserialize<{underlying}>({serializer}.Serialize<{underlying}>(Value))!" : "Value";
+        var name = $"{read}({value}, null)?.{Number} == {Number} ? null : ToString()";
+
+        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonInclude")}]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonPropertyName")}(\"Member\")]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonIgnore")}(Condition = {TypeNames.Of("System.Text.Json.Serialization.JsonIgnoreCondition")}.WhenWritingNull)]");
+        writer.WriteLine($"private string? {written} {(byText ? $"{{ get {{ try {{ return {name}; }} catch {{ return null; }} }} }}" : $"=> {name};")}");
     }
 
     // A class that is read from JSON is a new object, which equals no variant's own where the class defines no equality.
@@ -211,11 +243,16 @@ internal static class EnumEmitter
         };
     }
 
+    private static bool HoldsConstants(EnumType type)
+    {
+        return Declared(type).All(member => member.Value is LiteralExpression);
+    }
+
     // MIST0167 keeps two constants from being equal, so only values that are computed have to be compared.
     private static void EmitEquality(EnumType type, string name, string underlying, CSharpWriter writer)
     {
         var comparer = $"{TypeNames.Of("System.Collections.Generic.EqualityComparer")}<{underlying}>.Default";
-        var (equal, hash) = Declared(type).All(member => member.Value is LiteralExpression)
+        var (equal, hash) = HoldsConstants(type)
             ? ("", $"{Number}.GetHashCode()")
             : ($" || {comparer}.Equals(Value, other.Value)", $"Value is {{ }} value ? {comparer}.GetHashCode(value) : 0");
 

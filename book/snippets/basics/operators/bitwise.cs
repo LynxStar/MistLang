@@ -23,8 +23,24 @@ public readonly struct Mode : System.IEquatable<Mode>
         return null;
     }
 
+    public Mode(int value) : this(value, null) { }
+
     [System.Text.Json.Serialization.JsonConstructor]
-    public Mode(int value) => this = (Mode?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Mode'.");
+    private Mode(int value, string? Writtenλ) => this = Readλ(value, Writtenλ) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Mode'.");
+
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonPropertyName("Member")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    private string? Writtenλ => Readλ(Value, null)?.numberλ == numberλ ? null : ToString();
+
+    private static Mode? Readλ(int value, string? member)
+    {
+        if(member is null && (Mode?)value is { } equal) return equal;
+        var read = value;
+        Mode? found = null;
+        if((member is null || member == "Execute") && Equals(OperatorExample.Mode.Execute.Value, read)) { if(found is not null) return null; found = OperatorExample.Mode.Execute; }
+        return found;
+    }
 
     public bool Equals(Mode other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<int>.Default.Equals(Value, other.Value);
 

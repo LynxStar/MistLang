@@ -106,9 +106,34 @@ internal static class MethodGroupConversion
     /// </summary>
     internal static IMistType? ResultType(
         MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask = null)
+        Func<IMistType, IMistType>? constructTask = null, bool admitsRefusedEnum = false)
     {
-        return Preferred(group, parameterTypes, returnType: null, interner, constructTask) is [var match] ? match.ReturnType : null;
+        return Preferred(group, parameterTypes, returnType: null, interner, constructTask) is [var match] ? match.ReturnType
+            : admitsRefusedEnum && RefusedByEnum(group, parameterTypes, returnType: null, interner, constructTask) is [var refused, ..] ? refused.Match.ReturnType
+            : null;
+    }
+
+    internal static EnumBoundRefusal? RefusedEnum(
+        MethodGroupExpression group, IMistType? targetType, TypeInterner interner, Func<IMistType, IMistType>? constructTask = null)
+    {
+        return targetType is IFunctionType target
+            && Convert(group, target, interner, out var ambiguous, constructTask) is null && !ambiguous
+            && RefusedByEnum(group, target.ParameterTypes, target.ReturnType, interner, constructTask) is [var refused, ..]
+                ? refused.Refusal with { Node = group.Node }
+                : null;
+    }
+
+    private static List<(Match Match, EnumBoundRefusal Refusal)> RefusedByEnum(
+        MethodGroupExpression group, IReadOnlyList<IMistType> parameterTypes, IMistType? returnType, TypeInterner interner,
+        Func<IMistType, IMistType>? constructTask)
+    {
+        return [.. from proof in new[] { false, true }
+                   from candidate in @group.Candidates.Concat(@group.LessSpecific)
+                   let match = Closing(candidate, @group.StatedArgumentsFor(candidate), parameterTypes, returnType, Receiver(@group, candidate, interner), interner, constructTask, proof)
+                   where match is not null
+                   let refusal = OverloadResolution.RefusedEnum(match.Method, match.Substitution, interner)
+                   where refusal is not null
+                   select (match, refusal)];
     }
 
     private static List<Match> Preferred(
@@ -252,12 +277,26 @@ internal static class MethodGroupConversion
     {
         if(target is not null)
         {
-            ProjectedWithholding.Report(context.Diagnostics,
-                ambiguous ? ProgramModelDiagnostics.MethodGroupAmbiguous : ProgramModelDiagnostics.MethodGroupNotConverted,
-                group.Node, ProjectedWithholding.Frames(group, boundIn, context.ProgramModel.TypeInterner), new NameValue(group.MemberName));
+            Report(group, target, ambiguous, context, boundIn);
         }
 
         return new ErrorExpression(group.Node);
+    }
+
+    internal static void Report(MethodGroupExpression group, IMistType? target, bool ambiguous, BuilderContext context, Scope? boundIn)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var frames = ProjectedWithholding.Frames(group, boundIn, interner);
+
+        if(RefusedEnum(group, target, interner, context.Resolver.ConstructTask) is { } refusal)
+        {
+            OverloadFailure.ReportRefusedEnum(refusal, group.Node, context.Diagnostics, frames);
+            return;
+        }
+
+        ProjectedWithholding.Report(context.Diagnostics,
+            ambiguous ? ProgramModelDiagnostics.MethodGroupAmbiguous : ProgramModelDiagnostics.MethodGroupNotConverted,
+            group.Node, frames, new NameValue(group.MemberName));
     }
 
     private static Match? Closing(

@@ -22,6 +22,7 @@ public sealed class ConstraintTieTests
     private readonly AbstractType first = new("IFoo", "A", new Scope(null), null, null);
     private readonly AbstractType second = new("IFoo", "B", new Scope(null), null, null);
     private readonly ClassType both = HandBuiltModel.Class("Both");
+    private readonly ClassType systemEnum = new("Enum", "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true };
 
     public ConstraintTieTests()
     {
@@ -71,29 +72,41 @@ public sealed class ConstraintTieTests
     public void AMistEnumTakesTheEnumBoundOnlyWhereNoOtherOverloadDoes(bool rival)
     {
         var mode = MistEnum(null);
-        var system = Declare(new TypeConstraint(SystemEnum()));
+        var system = Declare(new TypeConstraint(systemEnum));
         var other = Declare(rival ? new KeywordConstraint(TypeParameterConstraintKind.Struct) : new TypeConstraint(first));
 
         Assert.Same(rival ? other : system, Select([system, other], mode).Selected);
     }
 
     [Fact]
-    public void AnEnumTheTargetCannotHoldIsRefusedWithTheReason()
+    public void AnEnumTheTargetCannotHoldLeavesTheReasonWithTheChoice()
     {
         var mode = MistEnum("it is computed");
-        Method[] candidates = [Declare(new TypeConstraint(SystemEnum())), Declare(new TypeConstraint(first))];
+        Method[] candidates = [Declare(new TypeConstraint(systemEnum)), Declare(new TypeConstraint(first))];
+
+        var choice = Select(candidates, mode);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal(new EnumBoundRefusal(mode, systemEnum, candidates[0].TypeParametersList[0], "it is computed"), choice.RefusedEnum);
+    }
+
+    [Fact]
+    public void ARefusedEnumIsReportedWithItsReason()
+    {
+        var candidate = Declare(new TypeConstraint(systemEnum));
+        var choice = new OverloadChoice<Method>
+        {
+            Selected = null,
+            Unresolvable = [candidate],
+            RefusedEnum = new EnumBoundRefusal(MistEnum(null), systemEnum, candidate.TypeParametersList[0], "it is computed"),
+        };
         var diagnostics = new DiagnosticBag();
 
-        OverloadFailure.Report(Select(candidates, mode), candidates, [], "method 'F'", HandBuiltModel.Node(), diagnostics);
+        OverloadFailure.Report(choice, [candidate], [], "method 'F'", HandBuiltModel.Node(), diagnostics);
 
         var reported = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal("MIST0178", reported.Number.Value);
         Assert.EndsWith("because it is computed.", reported.Message, StringComparison.Ordinal);
-    }
-
-    private static ClassType SystemEnum()
-    {
-        return new ClassType("Enum", "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true };
     }
 
     private EnumType MistEnum(string? obstacle)

@@ -19,7 +19,8 @@ internal static class TypeArgumentInference
         ILambdaTrials? lambdas,
         out TypeArgumentConflict? conflict,
         Func<IMistType, IMistType>? constructTask = null,
-        ISlotInference? reads = null)
+        ISlotInference? reads = null,
+        bool admitsRefusedEnum = false)
     {
         var bounds = NewBounds(method.TypeParametersList.Count);
 
@@ -28,7 +29,7 @@ internal static class TypeArgumentInference
             InferAcrossPack(method, arguments, receiver, interner, bounds, flattened, reads);
             var pending = Enumerable.Range(0, Math.Min(flattened, arguments.Count))
                 .Where(i => arguments[i] is UnboundLambdaExpression or MethodGroupExpression).ToList();
-            var blockedPack = InferFromCallables(method, arguments, pending, receiver, interner, lambdas, constructTask, bounds, reads);
+            var blockedPack = InferFromCallables(method, arguments, pending, receiver, interner, lambdas, constructTask, bounds, reads, admitsRefusedEnum);
             var packTypes = Fix(method.TypeParametersList, bounds, interner, out conflict);
             conflict = blockedPack ?? conflict;
             return packTypes;
@@ -53,7 +54,7 @@ internal static class TypeArgumentInference
             MatchArgument(declared, arguments[i], method.TypeParametersList, bounds, Reading(reads, method, arguments[i]));
         }
 
-        var blocked = InferFromCallables(method, arguments, callables, receiver, interner, lambdas, constructTask, bounds, reads);
+        var blocked = InferFromCallables(method, arguments, callables, receiver, interner, lambdas, constructTask, bounds, reads, admitsRefusedEnum);
         var fixedTypes = Fix(method.TypeParametersList, bounds, interner, out conflict);
         conflict = blocked ?? conflict;
 
@@ -75,7 +76,8 @@ internal static class TypeArgumentInference
         ILambdaTrials? lambdas,
         Func<IMistType, IMistType>? constructTask,
         List<IMistType>[] bounds,
-        ISlotInference? reads)
+        ISlotInference? reads,
+        bool admitsRefusedEnum)
     {
         var parameters = method.TypeParametersList;
         var frozen = new IMistType?[bounds.Length];
@@ -129,7 +131,7 @@ internal static class TypeArgumentInference
                 var output = arguments[i] switch
                 {
                     UnboundLambdaExpression unbound => lambdas?.ResultType(unbound, given),
-                    MethodGroupExpression group => MethodGroupConversion.ResultType(group, given, interner, constructTask),
+                    MethodGroupExpression group => MethodGroupConversion.ResultType(group, given, interner, constructTask, admitsRefusedEnum),
                     _ => null,
                 };
 

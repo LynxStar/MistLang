@@ -178,5 +178,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     same type argument again.
     - Of `F<T>(T) where T : Enum` and `F<T>(T) where T : struct`, a Mist enum takes the second, as it did when it met only
       that one. C# cannot declare such a pair. For a .NET enum the call stays ambiguous.
+    - An overloaded method group that no overload can fill because of this bound gives the same `MIST0178`, at the group,
+      also where it is an argument of an overloaded or inferred call. A group that fails for another reason keeps `MIST0387`.
     - A refinement of an enum does not satisfy the constraint, for a Mist enum or a .NET one: `GetValues` would
       return values the refinement excludes.

@@ -72,9 +72,7 @@ internal static partial class PostfixBinder
                 return converted;
             }
 
-            ProjectedWithholding.Report(context.Diagnostics,
-                ambiguous ? ProgramModelDiagnostics.MethodGroupAmbiguous : ProgramModelDiagnostics.MethodGroupNotConverted,
-                group.Node, ProjectedWithholding.Frames(group, ctx.Scope, context.ProgramModel.TypeInterner), new NameValue(group.MemberName));
+            MethodGroupConversion.Report(group, ctx.TargetType, ambiguous, context, ctx.Scope);
 
             return new ErrorExpression(group.Node);
         }

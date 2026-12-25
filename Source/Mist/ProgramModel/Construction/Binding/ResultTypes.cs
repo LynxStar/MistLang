@@ -24,17 +24,42 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
 
     public static bool IsResult(IMistType definition)
     {
-        return (definition is ClassType { ProjectionSource: { } source } ? source : definition).FullyQualifiedName == "Standard.Result<,>";
+        return Declared(definition).FullyQualifiedName == "Standard.Result<,>";
+    }
+
+    public static bool IsProjection(IMistType definition)
+    {
+        return Case(definition) is not null;
+    }
+
+    private static ResultCase? Case(IMistType definition)
+    {
+        return Declared(definition).FullyQualifiedName switch
+        {
+            "Standard.ResultSuccess<>" => ResultCase.Success,
+            "Standard.ResultFailure<>" => ResultCase.Failure,
+            _ => null,
+        };
+    }
+
+    private static IMistType Declared(IMistType definition)
+    {
+        return definition is ClassType { ProjectionSource: { } source } ? source : definition;
     }
 
     public static (ResultCase Case, IMistType Payload)? Projection(IMistType type)
     {
-        return type switch
-        {
-            ConstructedType { Definition.FullyQualifiedName: "Standard.ResultSuccess<>", TypeArguments: [var payload] } => (ResultCase.Success, payload),
-            ConstructedType { Definition.FullyQualifiedName: "Standard.ResultFailure<>", TypeArguments: [var payload] } => (ResultCase.Failure, payload),
-            _ => null,
-        };
+        return type is ConstructedType { TypeArguments: [var payload] } projection && Case(projection.Definition) is { } selected
+            ? (selected, payload) : null;
+    }
+
+    public static Expression Formed(InvocationExpression call, TypeInterner interner)
+    {
+        return ResultTransfers.Projected(call) is { } payload && OwnedDeclarations.IsOwned(call.Type)
+            && call.Type is ConstructedType { Definition: ClassType { ConstructorsList: [var constructor] } } projection
+            ? new NewExpression(call.Node, projection, [payload], constructor, [],
+                [TypeSubstitution.ForReceiver(projection).Apply(constructor.ParametersList[0].Type, interner)])
+            : call;
     }
 
     public ResultCase? Select(IMistType from, TypeInterner? interner, Int128? constant = null)
@@ -102,7 +127,8 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
         if(ReferenceEquals(payload, value) && Projection(value.Type) is { } projection && value.Type is ConstructedType { Definition: ConcreteType definition })
         {
             payload = new MemberAccessExpression(value.Node, value, "Payload", projection.Payload,
-                member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []));
+                member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []))
+            { MovesReceiver = OwnedDeclarations.IsOwned(value.Type) };
         }
 
         return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, PayloadType(selected), interner, site), Type, selected);

@@ -343,7 +343,7 @@ internal static partial class PostfixBinder
             InAsyncContext = ctx.IsAsyncContext,
         };
 
-        return TaskResult.IsDrop(selected) || !yieldsTask ? invocation : AutoDrop(invocation, ctx, context);
+        return TaskResult.IsDrop(selected) || !yieldsTask ? ResultTypes.Formed(invocation, interner) : AutoDrop(invocation, ctx, context);
     }
 
     /// <summary>

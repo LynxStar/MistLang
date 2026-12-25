@@ -134,6 +134,14 @@ until its target supplies the other payload type. Projections preserve ordinary
 ownership and cleanup obligations. Their internal representation is an
 implementation choice, not an unresolved construction policy.
 
+`ResultSuccess<T>` declares `T` as its discipline slot. A projection of an owned
+payload is therefore an owned value: forming it consumes the payload, and
+leaving its scope unconverted drops the payload under the payload's discipline.
+Converting it moves the whole projection into the Result, so a second conversion
+is a use after a move. Every other payload yields an ordinary projection, which
+can be converted repeatedly. An owned `E` has no such form because Result
+does not project its error slot.
+
 Current generic method inference learns type arguments from arguments and
 callable signatures, not from an enclosing return type. A naive
 AsSuccess<T, E>(T value) returning Result<T, E> cannot infer E from the receiver

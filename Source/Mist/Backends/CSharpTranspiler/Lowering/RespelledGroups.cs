@@ -41,6 +41,7 @@ internal static class RespelledGroups
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
             || StoredLists.Ending(reference.Method, StoredLists.Receiver(reference.Receiver)) is not null
+            || StoredLists.LentCallback(reference) is not null
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
     }
 
@@ -165,6 +166,12 @@ internal static class RespelledGroups
         if(ending is { Release: var release })
         {
             callArguments = callArguments.Append(release);
+        }
+
+        if(StoredLists.LentCallback(reference) is { } lent)
+        {
+            var adapter = StoredLists.CallbackAdapter(method, lent.Element, lent.Callback);
+            callArguments = [$"{adapter}({arguments[0]}, static (apply, item) => apply(item))"];
         }
 
         var carrier = ExtensionCalls.Carrier(method);

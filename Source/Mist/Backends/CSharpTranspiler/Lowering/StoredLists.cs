@@ -54,6 +54,18 @@ internal static class StoredLists
             ? element : null;
     }
 
+    public static (IMistType Callback, IMistType Element)? LentCallback(FunctionReferenceExpression reference)
+    {
+        return reference.Type is IFunctionType { ParameterTypes: [var callback] }
+            && LentCallbackElement(reference.Method, callback) is { } element ? (callback, element) : null;
+    }
+
+    public static string CallbackAdapter(Method method, IMistType element, IMistType callback)
+    {
+        var adapter = method.Name == "ForEach" ? "LendAction" : "LendPredicate";
+        return $"{ConstructionLowering.Runtime()}.{adapter}<{TypeNameEmitter.Emit(element)}, {TypeNameEmitter.Emit(callback)}>";
+    }
+
     public static IMistType? OwnedElement(IMistType type)
     {
         return Storage(type) is { } list && SlotLift.Definition(list) is ClassType

@@ -105,8 +105,13 @@ internal static partial class ConstructionLowering
             Viewed(node, views);
             passed.AddRange(PassedByValue(node));
             lent.AddRange(LentParameters(node));
-            if(node is InvocationExpression { Method: { } method, ParameterTypes: [var callback] }
-                && StoredLists.LentCallbackElement(method, callback) is { } element)
+            var lentElement = node switch
+            {
+                InvocationExpression { Method: { } method, ParameterTypes: [var callback] } => StoredLists.LentCallbackElement(method, callback),
+                FunctionReferenceExpression group => StoredLists.LentCallback(group)?.Element,
+                _ => null,
+            };
+            if(lentElement is { } element)
             {
                 if(HoldsReference(element))
                 {

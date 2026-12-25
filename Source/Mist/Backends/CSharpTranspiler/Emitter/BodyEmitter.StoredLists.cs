@@ -16,8 +16,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var adapter = callee!.Name == "ForEach" ? "LendAction" : "LendPredicate";
-        writer.Append($"{ConstructionLowering.Runtime()}.{adapter}<{TypeNameEmitter.Emit(element)}, {TypeNameEmitter.Emit(argument.Type)}>(");
+        writer.Append($"{StoredLists.CallbackAdapter(callee!, element, argument.Type)}(");
         EmitExpression(argument, writer, diagnostics);
         writer.Append(", static (apply, item) => apply(item))");
         return true;

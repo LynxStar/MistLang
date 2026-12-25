@@ -28,6 +28,27 @@ public sealed class SlotHandoffEmissionTests
     }
 
     [Theory]
+    [InlineData("ForEach", "LendAction", false)]
+    [InlineData("FindAll", "LendPredicate", true)]
+    public void AStoredListMethodGroupLendsItsElementsToTheCallback(string member, string adapter, bool finds)
+    {
+        var list = new ClassType("List<>", "Standard", new Scope(null), null, null) { StoredByTarget = true };
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var closed = f.Model.Interner.GetOrCreateConstructedType(list, [f.Shared]);
+        var callback = new FunctionType([f.Shared], finds ? f.Boolean : f.Void);
+        IMistType result = finds ? closed : f.Void;
+        var method = new Method(member, result, [new Parameter("callback", callback)], default) { DeclaringType = list };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), Ref(f.Local("items", closed)), method, new FunctionType([callback], result));
+        _ = Hosted(Declare(f.Local("visit", group.Type), group));
+        f.AddSourceTypes(f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        Assert.True(ConstructionLowering.CarriesArgument(f.Shared));
+        Assert.Contains($".{member}(MistConstruction.{adapter}<", BodyEmitter.Render(group, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, "read", 1, 0)]
     [InlineData(true, "read", 1, 0)]
     [InlineData(false, "replace", 0, 1)]

@@ -33,6 +33,30 @@ internal static class Captures
         return BodyWalker.DescendantsAndSelf(lift.Operand).ToList();
     }
 
+    public static (IEnumerable<LocalVariable> Parameters, IReadOnlyList<object> Inside) Of(object node)
+    {
+        return node switch
+        {
+            LambdaExpression lambda => (lambda.Parameters, Inside(lambda)),
+            LocalFunctionStatement function => (function.Parameters, Inside(function)),
+            AsyncBlockExpression block => ([], Inside(block)),
+            AsyncExpression lift => ([], Inside(lift)),
+            _ => ([], []),
+        };
+    }
+
+    public static IEnumerable<LocalVariable> Outer(object node)
+    {
+        var (parameters, inside) = Of(node);
+        if(inside.Count == 0)
+        {
+            return [];
+        }
+
+        var own = OwnNames(parameters, inside);
+        return inside.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local)).Distinct();
+    }
+
     public static HashSet<LocalVariable> OwnNames(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)
     {
         var own = new HashSet<LocalVariable>(parameters, ReferenceEqualityComparer.Instance);

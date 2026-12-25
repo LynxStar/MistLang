@@ -9,7 +9,8 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// <summary>
 /// Which occurrences in one body leave an object reachable only through that body's own locals. The positions are a
 /// whitelist, so a construct nobody considered hands the object to a possible external writer rather than keeping facts
-/// about it. A local that is captured or lent by reference holds no such object, because it can change unseen.
+/// about it. A local that is captured or lent by reference holds no such object, because it can change unseen, unless
+/// only <see cref="ReadingFunctions"/> capture it.
 /// </summary>
 internal sealed class ObjectReach
 {
@@ -21,6 +22,7 @@ internal sealed class ObjectReach
     private readonly HashSet<object> callees = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> lent = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> iterated = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, IReadOnlyList<LocalVariable>> lending = new(ReferenceEqualityComparer.Instance);
 
     private ObjectReach(IReadOnlyList<object> nodes)
     {
@@ -41,8 +43,29 @@ internal sealed class ObjectReach
         locals.UnionWith(nodes.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local)
             .Where(local => local is { IsRef: false, Parameter: null } and not SlotCapture));
         locals.ExceptWith(lent.OfType<LocalReferenceExpression>().Select(reference => reference.Local));
-        locals.ExceptWith(nodes.SelectMany(Captured));
 
+        var reading = ReadingFunctions.Of(nodes);
+        locals.ExceptWith(nodes.Where(node => node is not LocalFunctionStatement function || !reading.Contains(function)).SelectMany(Captures.Outer));
+
+        List<LocalVariable> exposed;
+        do
+        {
+            Settle(nodes);
+            exposed = [.. reading.SelectMany(function => ReadingFunctions.Exposed(function, Keeps)).Where(locals.Contains)];
+            locals.ExceptWith(exposed);
+        }
+        while(exposed.Count > 0);
+
+        foreach(var function in reading)
+        {
+            lending[function] = [.. Captures.Outer(function).Where(locals.Contains)];
+        }
+    }
+
+    private void Settle(IReadOnlyList<object> nodes)
+    {
+        kept.Clear();
+        leaving.Clear();
         foreach(var node in nodes)
         {
             var keeps = Keeps(node).ToHashSet<object>(ReferenceEqualityComparer.Instance);
@@ -59,6 +82,11 @@ internal sealed class ObjectReach
     public bool Holds(LocalVariable local)
     {
         return locals.Contains(local);
+    }
+
+    public IReadOnlyList<LocalVariable> LentTo(object closure)
+    {
+        return lending.GetValueOrDefault(closure) ?? [];
     }
 
     public bool Keeps(Expression occurrence)
@@ -167,24 +195,5 @@ internal sealed class ObjectReach
         };
 
         return places.Concat(Rules.FactFlow.WrittenArguments(node));
-    }
-
-    private static IEnumerable<LocalVariable> Captured(object node)
-    {
-        var (parameters, inside) = node switch
-        {
-            LambdaExpression lambda => (lambda.Parameters, Captures.Inside(lambda)),
-            LocalFunctionStatement function => (function.Parameters, Captures.Inside(function)),
-            AsyncBlockExpression block => ([], Captures.Inside(block)),
-            AsyncExpression lift => ([], Captures.Inside(lift)),
-            _ => ((IEnumerable<LocalVariable>)[], (IReadOnlyList<object>)[]),
-        };
-        if(inside.Count == 0)
-        {
-            return [];
-        }
-
-        var own = Captures.OwnNames(parameters, inside);
-        return inside.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local));
     }
 }

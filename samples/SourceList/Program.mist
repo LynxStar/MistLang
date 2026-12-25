@@ -69,6 +69,7 @@ public class Program
     {
         Console.WriteLine("=== Source List ===");
         Console.WriteLine($"local {PureList()} {new Program().ReadonlyList()}");
+        Console.WriteLine($"captured {Spread()}");
         Guards();
         Values();
         ReentrantOperations();
@@ -95,6 +96,41 @@ public class Program
         }
 
         return 0;
+    }
+
+    private static pure int Spread()
+    {
+        var xs = new List<int>();
+        xs.Add(3);
+        xs.Add(9);
+        xs.Add(4);
+
+        local readonly int Widest()
+        {
+            if (xs.Count <= 0)
+            {
+                return 0;
+            }
+
+            var lo = xs[0];
+            var hi = xs[0];
+            for (var i = 1; i < xs.Count; i += 1)
+            {
+                if (xs[i] < lo)
+                {
+                    lo = xs[i];
+                }
+
+                if (xs[i] > hi)
+                {
+                    hi = xs[i];
+                }
+            }
+
+            return hi - lo;
+        }
+
+        return Widest();
     }
 
     private readonly int ReadonlyList()

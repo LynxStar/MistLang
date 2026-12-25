@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -62,6 +63,33 @@ internal sealed partial class FactFlow
     private Value? Controlled(FactState state, LocalVariable local, Term? term)
     {
         return Named(term) is { } value && state.Controlled.Contains(value) && holders.Objects.Holds(local) ? value : null;
+    }
+
+    public ImmutableDictionary<LocalVariable, Value> Lending(FactState state, object closure)
+    {
+        return holders.Objects.LentTo(closure).Select(local => (Local: local, Value: state.Bindings.Get(local)))
+            .Where(lent => lent.Value is { } value && state.Controlled.Contains(value))
+            .ToImmutableDictionary(lent => lent.Local, lent => lent.Value!);
+    }
+
+    public ImmutableDictionary<LocalVariable, Value> LendingUncalled(object closure)
+    {
+        return holders.Objects.LentTo(closure).ToImmutableDictionary(local => local, local => new Value(local.Type, local.Name, local.DeclarationNode!));
+    }
+
+    // Two names the callers always give one object share it inside as well, so a guard through either proves both.
+    public static FactState Lent(FactState entry, IReadOnlyList<ImmutableDictionary<LocalVariable, Value>> calls)
+    {
+        var given = new List<(LocalVariable Local, Value Value)>();
+        foreach(var local in calls[0].Keys.Where(local => calls.All(call => call.ContainsKey(local))))
+        {
+            var same = given.Find(other => calls.All(call => ReferenceEquals(call[local], call[other.Local])));
+            var value = same.Value ?? FactReading.Fresh(ref entry, local.Type, local.Name, calls[0][local].Node);
+            given.Add((local, value));
+            entry = entry with { Bindings = entry.Bindings.Set(local, value), Controlled = entry.Controlled.Add(value) };
+        }
+
+        return entry;
     }
 
     // Two paths that leave one local naming different objects leave it naming neither, so a write through it would go unseen.

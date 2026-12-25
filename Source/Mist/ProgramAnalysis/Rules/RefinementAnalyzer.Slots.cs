@@ -34,7 +34,9 @@ internal sealed partial class RefinementAnalyzer
 
         public void Judge(FlowGraph graph, FactState entry, TupleRefinementSites tupleSites, IReadOnlyList<Parameter>? parameters = null)
         {
-            var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
+            var lent = graph.Nested.Where(pair => holders.Objects.LentTo(pair.Key).Count > 0 && NeedsFactsInOrBelow(pair.Value, tupleSites))
+                .Select(pair => pair.Key).ToHashSet(ReferenceEqualityComparer.Instance);
+            var needsReplay = lent.Count > 0 || written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
             NestedEntries? nestedEntries = null;
             if(needsReplay)
             {
@@ -43,7 +45,7 @@ internal sealed partial class RefinementAnalyzer
 
                 // A hoisted call can need the verdict of a signature written later in this graph.
                 written?.JudgeIn(graph, solution);
-                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written);
+                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written, lent);
                 var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
                 solution.Replay((state, step) =>
                 {
@@ -71,6 +73,11 @@ internal sealed partial class RefinementAnalyzer
                     JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing, tupleSites);
                 }
             }
+        }
+
+        private bool NeedsFactsInOrBelow(FlowGraph graph, TupleRefinementSites tupleSites)
+        {
+            return NeedsFacts(graph, tupleSites) || graph.Nested.Values.Any(nested => NeedsFactsInOrBelow(nested, tupleSites));
         }
 
         private void JudgeNested(object node, FlowGraph graph, FactState entry, TupleRefinementSites tupleSites)

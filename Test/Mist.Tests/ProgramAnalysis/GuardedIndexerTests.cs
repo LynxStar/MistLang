@@ -121,6 +121,92 @@ public sealed class GuardedIndexerTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("called", null)]
+    [InlineData("never called", null)]
+    [InlineData("called by a sibling", null)]
+    [InlineData("called by itself", null)]
+    [InlineData("called before the object leaves", null)]
+    [InlineData("called after the object left", "MIST0277")]
+    [InlineData("called before and after the object left", "MIST0277")]
+    [InlineData("converted to a value", "MIST0277")]
+    [InlineData("called from a lambda", "MIST0277")]
+    [InlineData("beside a lambda that writes", "MIST0277")]
+    [InlineData("async", "MIST0277")]
+    [InlineData("local only", "MIST0277")]
+    [InlineData("over an object the body did not build", "MIST0277")]
+    public void ALocalReadonlyFunctionProvesItsOwnGuardOverAnObjectTheBodyStillControls(string use, string? expected)
+    {
+        var reads = Function("Widest", new MemberModifiers { IsLocal = true, IsReadonly = use != "local only", IsAsync = use == "async" },
+            Guarded(HandBuiltRefinements.Evaluate(At(rack))));
+        var call = HandBuiltRefinements.Evaluate(Entering(reads));
+        var leaves = HandBuiltRefinements.Evaluate(Passed(rack));
+        var later = HandBuiltRefinements.Local(f.H.Int, "later");
+        var sibling = Function("Sibling", new MemberModifiers(), call);
+        Statement[] rest = use switch
+        {
+            "never called" => [],
+            "called by a sibling" => [sibling, HandBuiltRefinements.Evaluate(Entering(sibling))],
+            "called by itself" => [call],
+            "called before the object leaves" => [call, leaves],
+            "called after the object left" => [leaves, call],
+            "called before and after the object left" => [call, leaves, HandBuiltRefinements.Evaluate(Entering(reads))],
+            "converted to a value" => [HandBuiltRefinements.Give(later, new FunctionReferenceExpression(HandBuiltModel.Node(), null, reads.Function, f.H.Int)), call],
+            "called from a lambda" => [HandBuiltRefinements.Give(later, Lambda(call)), HandBuiltRefinements.Evaluate(Entering(reads))],
+            "beside a lambda that writes" => [HandBuiltRefinements.Give(later, Lambda(Call(rack, Clear()))), call],
+            _ => [call],
+        };
+        if(use == "called by itself")
+        {
+            ((List<Statement>)reads.Body.Statements).Add(HandBuiltRefinements.Evaluate(Entering(reads)));
+        }
+
+        Statement[] built = use == "over an object the body did not build" ? [] : [HandBuiltRefinements.Give(rack, Made())];
+        Assert.Equal(expected, Judge([.. built, reads, .. rest]));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("reads", null)]
+    [InlineData("passes it on", "MIST0277")]
+    [InlineData("returns an alias", "MIST0277")]
+    [InlineData("returns an alias assigned twice", "MIST0277")]
+    [InlineData("stores it outside", "MIST0277")]
+    public void ABodyKeepsItsGuardAcrossAReadingFunctionThatHandsTheObjectToNobody(string inside, string? expected)
+    {
+        var second = HandBuiltRefinements.Local(f.Owner, "second");
+        var outer = HandBuiltRefinements.Local(f.Owner, "outer");
+        var held = HandBuiltRefinements.Read(rack.Local);
+        Statement[] body = inside switch
+        {
+            "reads" => [HandBuiltRefinements.Give(alias, held), Call(alias, f.Method("Peek", f.Reads()))],
+            "passes it on" => [HandBuiltRefinements.Evaluate(Passed(rack))],
+            "returns an alias" => [HandBuiltRefinements.Give(alias, held), new ReturnStatement(HandBuiltRefinements.Read(alias.Local), f.Owner)],
+            "returns an alias assigned twice" => [HandBuiltRefinements.Give(alias, Made()),
+                HandBuiltRefinements.Give(second, HandBuiltRefinements.Assign(HandBuiltRefinements.Read(alias.Local), held)), new ReturnStatement(HandBuiltRefinements.Read(second.Local), f.Owner)],
+            _ => [HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(outer.Local), held))],
+        };
+        var reads = Function("Reads", new MemberModifiers { IsLocal = true, IsReadonly = true }, body);
+
+        Assert.Equal(expected, Judge(HandBuiltRefinements.Give(rack, Made()), HandBuiltRefinements.Give(outer, Made()), reads,
+            Guarded(HandBuiltRefinements.Evaluate(Entering(reads)), HandBuiltRefinements.Evaluate(At(rack)))));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, null)]
+    [InlineData(true, "MIST0277")]
+    public void TwoCapturedNamesShareAGuardOnlyWhereEveryCallGivesThemOneObject(bool parted, string? expected)
+    {
+        var reads = Function("Reads", new MemberModifiers { IsLocal = true, IsReadonly = true }, Guarded(HandBuiltRefinements.Evaluate(At(alias))));
+        Statement[] second = parted
+            ? [HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(alias.Local), Made())), HandBuiltRefinements.Evaluate(Entering(reads))] : [];
+
+        Assert.Equal(expected, Judge([HandBuiltRefinements.Give(rack, Made()), HandBuiltRefinements.Give(alias, HandBuiltRefinements.Read(rack.Local)), reads,
+            HandBuiltRefinements.Evaluate(Entering(reads)), .. second]));
+    }
+
+    [Theory]
     [Trait("Tier", "1")]
     [InlineData("own field", true)]
     [InlineData("static field", false)]
@@ -193,6 +279,22 @@ public sealed class GuardedIndexerTests
     {
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(receiver.Local), method.Name, method.ReturnType, member: new MethodGroupResult([method]));
         return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [], method.ReturnType, method, []));
+    }
+
+    private LocalFunctionStatement Function(string name, MemberModifiers modifiers, params Statement[] statements)
+    {
+        var body = new Block(new BlockNode()) { Statements = new List<Statement>(statements) };
+        return new LocalFunctionStatement(new Method(name, f.H.Int, [], modifiers) { Body = body }, []);
+    }
+
+    private InvocationExpression Entering(LocalFunctionStatement function)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), function.Function), [], f.H.Int, function.Function, []);
+    }
+
+    private LambdaExpression Lambda(params Statement[] statements)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(statements), false, f.H.Int);
     }
 
     private InvocationExpression Passed(LocalReferenceExpression argument)

@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -24,7 +27,7 @@ internal sealed partial class RefinementAnalyzer
             or Parameter { Modifier: { IsReadonly: true, IsRef: false, Direction: ByRefDirection.None } };
     }
 
-    private sealed class NestedEntries(FlowGraph graph, FactFlow flow, WrittenClosings? written)
+    private sealed class NestedEntries(FlowGraph graph, FactFlow flow, WrittenClosings? written, IReadOnlyCollection<object> lent)
     {
         private readonly HashSet<object> needsFacts = graph.Nested.Where(pair => written?.HasSitesInOrBelow(pair.Value) == true)
             .Select(pair => pair.Key).ToHashSet(ReferenceEqualityComparer.Instance);
@@ -33,11 +36,14 @@ internal sealed partial class RefinementAnalyzer
 
         private readonly Dictionary<object, List<object>> launches = new(ReferenceEqualityComparer.Instance);
 
+        private readonly Dictionary<object, List<ImmutableDictionary<LocalVariable, Value>>> calls = new(ReferenceEqualityComparer.Instance);
+
         private Dictionary<Method, (LocalFunctionStatement Function, FlowGraph Body)>? functions;
 
         public FactState? At(object node)
         {
-            return entries.GetValueOrDefault(node);
+            var entry = entries.GetValueOrDefault(node);
+            return calls.TryGetValue(node, out var lending) ? FactFlow.Lent(entry ?? FactFlow.Nothing, lending) : entry;
         }
 
         public void Record(FactState state, FlowStep step)
@@ -65,11 +71,16 @@ internal sealed partial class RefinementAnalyzer
                     entries[function] = ImmutableEntry(state);
                 }
             });
+
+            foreach(var function in lent.Where(function => !calls.ContainsKey(function)))
+            {
+                calls[function] = [flow.LendingUncalled(function)];
+            }
         }
 
         private void RecordLaunch((object Node, FlowGraph Body) launch, FactState state)
         {
-            if(needsFacts.Count == 0)
+            if(needsFacts.Count == 0 && lent.Count == 0)
             {
                 return;
             }
@@ -84,8 +95,18 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
+            foreach(var target in targets.Where(lent.Contains))
+            {
+                if(!calls.TryGetValue(target, out var lending))
+                {
+                    calls[target] = lending = [];
+                }
+
+                lending.Add(flow.Lending(state, target));
+            }
+
             var entry = ImmutableEntry(state);
-            foreach(var target in targets)
+            foreach(var target in targets.Where(needsFacts.Contains))
             {
                 entries[target] = entries.TryGetValue(target, out var previous) ? flow.Join(previous, entry) : entry;
             }
@@ -113,7 +134,7 @@ internal sealed partial class RefinementAnalyzer
                 }
             }
 
-            return seen.Where(needsFacts.Contains).ToList();
+            return seen.Where(node => needsFacts.Contains(node) || lent.Contains(node)).ToList();
         }
 
         private (object Node, FlowGraph Body)? LaunchOf(FlowGraph body, object node)
@@ -123,7 +144,7 @@ internal sealed partial class RefinementAnalyzer
                 return (node, nested);
             }
 
-            if(needsFacts.Count != 0 && LocalFunctionReads.Entered(node) is { } method)
+            if((needsFacts.Count != 0 || lent.Count != 0) && LocalFunctionReads.Entered(node) is { } method)
             {
                 functions ??= LocalFunctionReads.Functions(graph).ToDictionary(pair => pair.Function.Function);
                 if(functions.TryGetValue(method, out var function))

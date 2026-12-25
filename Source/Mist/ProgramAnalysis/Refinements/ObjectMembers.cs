@@ -138,7 +138,7 @@ internal static class ObjectMembers
         return !field.Modifiers.IsStatic && !field.Modifiers.IsRef;
     }
 
-    private static bool Suspends(object member)
+    public static bool Suspends(object member)
     {
         var entered = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<object>([member]);

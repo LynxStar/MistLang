@@ -19,26 +19,28 @@ internal static class ResultTransfers
             ResultIdentityExpression identity => identity.Operand,
             ResultConstructionExpression construction => construction.Payload,
             ResultPropagationExpression propagation => propagation.Operand,
-            NewExpression { Arguments: [var payload] } created when ResultTypes.Projection(created.Type) is not null => payload,
             MemberAccessExpression { MemberName: "Payload", Receiver: var receiver } when ResultTypes.Projection(receiver.Type) is not null => receiver,
             MemberAccessExpression { MemberName: "Value", Receiver: var result } when ResultTypes.Of(result.Type) is not null => result,
             InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: { } declaring } } when ResultTypes.IsResult(declaring) => payload,
-            InvocationExpression call when Projected(call) is { } payload => payload,
+            _ when Projected(expression) is { } payload => payload,
             _ => null,
         };
     }
 
     public static Expression? Projected(Expression expression)
     {
-        return expression is InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } call
-            && ResultTypes.Projection(call.Type) is not null && IsProjection(method) ? access.Receiver : null;
+        return ResultTypes.Projection(expression.Type) is null ? null : expression switch
+        {
+            NewExpression { Arguments: [var payload] } => payload,
+            InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } when IsProjection(method) => access.Receiver,
+            _ => null,
+        };
     }
 
     /// <summary>
-    /// The parameter may stand for an owned payload because the projection call never runs on one: converted to a
-    /// Result, <see cref="ResultTypes.Construct(Expression, ResultCase, TypeInterner, ValueTuple{Scope, BuilderContext}?)"/>
-    /// builds from the receiver, and left unconverted, the call still hands an owned receiver to an ordinary parameter,
-    /// which ownership refuses.
+    /// The parameter may stand for an owned payload because the projection call never runs on one:
+    /// <see cref="ResultTypes.Formed"/> constructs an owning projection from the receiver instead. A projection with no
+    /// owning form still hands an owned receiver to an ordinary parameter, which ownership refuses.
     /// </summary>
     public static bool Projects(TypeParameter parameter)
     {

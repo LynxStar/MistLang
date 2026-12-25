@@ -39,7 +39,7 @@ public sealed class InheritedPackedStorageTests
         var diagnostics = built.Analyze(new PackedStorageAnalyzer(), types: [ancestor, owner]);
 
         var finding = Assert.Single(diagnostics);
-        Assert.Equal("MIST0730", finding.Number.ToString());
+        Assert.Equal("MIST0732", finding.Number.ToString());
         Assert.Equal(entry.Node.Span.Start, Assert.IsType<SourceRange>(finding.Location).Offset);
         Assert.Contains(entry.Name, finding.Message, StringComparison.Ordinal);
         Assert.Same(member, entry.Member);

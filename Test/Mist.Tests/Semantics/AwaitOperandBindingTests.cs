@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,6 +33,52 @@ public sealed class AwaitOperandBindingTests
         Assert.Same(drop, call.Method);
         Assert.Same(f.Built.Type("Int32"), call.Type);
         Assert.Same(syntax, call.Node);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("Task", "method")]
+    [InlineData("Task", "property")]
+    [InlineData("ValueTask", "method")]
+    [InlineData("ValueTask", "property")]
+    public void AwaitOfAClrMemberTypedAsTheTaskAliasDropsThatMemberOnceAndYieldsVoid(string name, string member)
+    {
+        var f = new BindingFragments();
+        var (task, drop) = TaskDefinition(f, "Standard", $"{name}<>");
+        var voidType = f.Built.Type("Void");
+        var projected = new TypeAlias(name, "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = f.Built.Interner.GetOrCreateConstructedType(task, [voidType]),
+        };
+        var source = HandBuiltModel.Class("Source");
+        _ = f.Local("source", source);
+        PostfixSuffixNode suffix;
+        if(member == "method")
+        {
+            _ = BindingFragments.Member(source, "Pending", projected);
+            var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
+            call.Name = BindingFragments.Token("Pending");
+            suffix = call;
+        }
+        else
+        {
+            source.PropertiesList.Add(new Property("Pending", projected, DeclarationFragments.Public) { DeclaringType = source, Getter = new PropertyAccessor() });
+            var access = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
+            access.Name = BindingFragments.Token("Pending");
+            suffix = access;
+        }
+
+        f.Binding.IsAsyncContext = true;
+        var awaited = Assert.IsType<InvocationExpression>(Bind(f, Await("source", suffix)));
+
+        Assert.Same(drop, awaited.Method);
+        Assert.Same(voidType, awaited.Type);
+        Assert.Empty(awaited.Arguments);
+        var operand = TaskResult.Dropped(awaited);
+        Assert.NotNull(operand);
+        Assert.Same(projected, operand.Type);
+        var read = Assert.IsType<MemberAccessExpression>(operand is InvocationExpression started ? started.Receiver : operand);
+        _ = Assert.IsType<LocalReferenceExpression>(read.Receiver);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

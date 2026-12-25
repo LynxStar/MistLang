@@ -37,7 +37,8 @@ internal static partial class ConstructorWitnesses
     internal static IEnumerable<ConstructorInput> CreationInputs(IMistType type)
     {
         var product = ClosedProduct(type);
-        return Defaultability.DeclarationOf(product) is { } declaration
+        return Defaultability.SpreadShape(product) is not null ? DefaultInputs(product)
+            : Defaultability.DeclarationOf(product) is { } declaration
             ? ProductInputs(product, DefaultWitnesses.ConstructionOf(declaration), [])
             : [];
     }
@@ -80,10 +81,10 @@ internal static partial class ConstructorWitnesses
 
     internal static IEnumerable<object> StaticStorage(ConcreteType declaration)
     {
-        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => field.Initializer)
+        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => StaticDefaults.Initializer(field))
             .Concat(declaration.PropertiesList.Where(property => property.Modifiers.IsStatic).SelectMany(property => new object?[]
             {
-                property.Initializer, property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
+                StaticDefaults.Initializer(property), property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
             }))
             .Concat(declaration.ConstructorsList.Where(constructor => constructor.Modifiers.IsStatic).Select(constructor => constructor.Body))
             .OfType<object>();
@@ -123,6 +124,16 @@ internal static partial class ConstructorWitnesses
             yield break;
         }
 
+        if(PackedElements(type) is { } elements)
+        {
+            foreach(var input in elements.SelectMany(element => DefaultInputs(ClosedProduct(element), visiting, nested || type is ITupleType)))
+            {
+                yield return input;
+            }
+
+            yield break;
+        }
+
         var key = $"default({type.FullyQualifiedName})";
         if(DefaultSynthesis.DeclarationWithDefault(type) is not { } declaration || !visiting.Add(key))
         {
@@ -137,12 +148,23 @@ internal static partial class ConstructorWitnesses
         _ = visiting.Remove(key);
     }
 
+    private static IReadOnlyList<IMistType>? PackedElements(IMistType type)
+    {
+        return type switch
+        {
+            SpreadType spread => [spread.Operand],
+            LiftedType { Value: TypePackValue pack } => TypeNameEmitter.Expand(pack.Elements),
+            ITupleType tuple => TypeNameEmitter.Expand(tuple.ElementTypes),
+            _ => Defaultability.SpreadShape(type) is { } shape ? TypeNameEmitter.Expand(shape.ElementTypes) : null,
+        };
+    }
+
     private static IEnumerable<ConstructorInput> ProductInputs(
         IMistType product, IReadOnlyList<TypeParameter> defaults, HashSet<string> visiting, bool nested = false)
     {
         var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
-        return Inputs(RequiredBy(product), closing, visiting, nested).Concat(defaults
-            .Select(parameter => ClosedProduct(closing.Apply(parameter, interner: null)))
+        return Inputs(RequiredBy(product), closing, visiting, nested).Concat(DefaultWitnesses.Filled(defaults, closing)
+            .Select(pair => ClosedProduct(pair.Product))
             .SelectMany(argument => DefaultInputs(argument, visiting, nested || argument is not TypeParameter)));
     }
 }

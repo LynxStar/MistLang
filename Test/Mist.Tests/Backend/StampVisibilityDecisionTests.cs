@@ -29,7 +29,7 @@ public sealed class StampVisibilityDecisionTests
         var inner = Nested("Inner", Top("Outer"), link);
 
         Assert.Equal(nameable, StampVisibility.Nameable(inner));
-        Assert.Equal<ConcreteType>(nameable ? [] : [inner], StampVisibility.Hidden(inner));
+        Assert.Equal<DeclaredType>(nameable ? [] : [inner], StampVisibility.Hidden(inner));
     }
 
     [Theory]
@@ -42,7 +42,35 @@ public sealed class StampVisibilityDecisionTests
         var inner = Nested("Inner", Nested("Between", middle, Accessibility.Public), Accessibility.Public);
 
         Assert.False(StampVisibility.Nameable(inner));
-        Assert.Equal<ConcreteType>([inner], StampVisibility.Hidden(inner));
+        Assert.Equal<DeclaredType>([inner], StampVisibility.Hidden(inner));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("itself")]
+    [InlineData("argument")]
+    [InlineData("tuple")]
+    [InlineData("union")]
+    [InlineData("function")]
+    [InlineData("refinement")]
+    public void HiddenEnum_HidesEveryTypeSpelledWithIt(string shape)
+    {
+        foreach(var link in new[] { Accessibility.Public, Accessibility.Private, Accessibility.Protected })
+        {
+            var mode = new EnumType("Mode", "Probe", new Scope(null), Top("Outer"), null) { Modifiers = new MemberModifiers { Accessibility = link } };
+            IMistType spelled = shape switch
+            {
+                "argument" => Construct(shapes.Box(isStruct: true), mode),
+                "tuple" => new TupleType([shapes.Integer, mode]),
+                "union" => new UnionType([shapes.Integer, mode]),
+                "function" => new FunctionType([mode], shapes.Integer),
+                "refinement" => HandBuiltModel.Refined(mode, "Some"),
+                _ => mode,
+            };
+
+            Assert.Equal<DeclaredType>(link == Accessibility.Public ? [] : [mode], StampVisibility.Hidden(spelled));
+            Assert.Equal(link != Accessibility.Private, StampVisibility.Reaches(new ClassType("Derived", "Probe", new Scope(null), null, null) { BaseType = mode.DeclaringType }, mode));
+        }
     }
 
     [Fact]
@@ -53,7 +81,7 @@ public sealed class StampVisibilityDecisionTests
         var box = shapes.Box(isStruct: true);
 
         Assert.True(StampVisibility.Nameable(Construct(box, Top("Seven"))));
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Hidden(Construct(box, Construct(box, hidden))));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Hidden(Construct(box, Construct(box, hidden))));
     }
 
     [Fact]
@@ -63,7 +91,7 @@ public sealed class StampVisibilityDecisionTests
         var cell = Nested("Cell", Top("Program"), Accessibility.Private);
         _ = Parameter(cell);
 
-        Assert.Equal<ConcreteType>([cell], StampVisibility.Hidden(Construct(cell, Top("Seven"))));
+        Assert.Equal<DeclaredType>([cell], StampVisibility.Hidden(Construct(cell, Top("Seven"))));
     }
 
     [Fact]
@@ -73,7 +101,7 @@ public sealed class StampVisibilityDecisionTests
         var hidden = Nested("Hidden", Top("Program"), Accessibility.Private);
 
         Assert.True(StampVisibility.Nameable(new TupleType([shapes.Integer, Top("Seven")])));
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Hidden(new TupleType([shapes.Integer, hidden])));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Hidden(new TupleType([shapes.Integer, hidden])));
     }
 
     [Fact]
@@ -142,7 +170,7 @@ public sealed class StampVisibilityDecisionTests
         _ = Parameter(generic);
         var open = Nested("Open", generic, Accessibility.Public);
 
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Hidden(new ConstructedType(open, [], Construct(generic, hidden))));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Hidden(new ConstructedType(open, [], Construct(generic, hidden))));
         Assert.True(StampVisibility.Nameable(new ConstructedType(open, [], Construct(generic, shapes.Integer))));
     }
 
@@ -158,9 +186,9 @@ public sealed class StampVisibilityDecisionTests
         var derived = Top("Derived");
         var carried = Parameter(derived, "U");
 
-        Assert.Equal<ConcreteType>([bare], StampVisibility.Hidden(bare));
-        Assert.Equal<ConcreteType>([coin], StampVisibility.Hidden(Construct(coin, shapes.Integer)));
-        Assert.Equal<ConcreteType>([bare], StampVisibility.Hidden(new ConstructedType(bare, [], Construct(generic, carried))));
+        Assert.Equal<DeclaredType>([bare], StampVisibility.Hidden(bare));
+        Assert.Equal<DeclaredType>([coin], StampVisibility.Hidden(Construct(coin, shapes.Integer)));
+        Assert.Equal<DeclaredType>([bare], StampVisibility.Hidden(new ConstructedType(bare, [], Construct(generic, carried))));
     }
 
     [Fact]
@@ -184,6 +212,27 @@ public sealed class StampVisibilityDecisionTests
         }
 
         Assert.DoesNotContain("Disc", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private)]
+    [InlineData(Accessibility.Protected)]
+    [Trait("Tier", "2")]
+    public void GetterRegistersTheOpenNestedTypeWithoutNamingAnotherOwnersHiddenArgument(Accessibility access)
+    {
+        var cell = Top("Cell");
+        _ = Parameter(cell);
+        var inner = Nested("Inner", cell, Accessibility.Private);
+        var leaf = Nested("Leaf", inner, Accessibility.Private);
+        var hidden = new EnumType("Mode", "Probe", new Scope(null), Top("Other"), null) { Modifiers = new MemberModifiers { Accessibility = access } };
+        var closed = new ConstructedType(leaf, [], new ConstructedType(inner, [], Construct(cell, hidden)));
+        var getter = new PropertyAccessor { Body = Body(Reference(Generic("Blank"), [leaf])) };
+
+        using var holding = FieldReceiver.Holding(inner, "Inner", []);
+        var mentioned = StampVisibility.Mentioned(getter.Body);
+
+        Assert.True(StampVisibility.Registers(getter.Body, mentioned, null, leaf));
+        Assert.False(StampVisibility.Registers(getter.Body, mentioned, null, closed));
     }
 
     [Fact]
@@ -317,7 +366,7 @@ public sealed class StampVisibilityDecisionTests
             HandBuiltModel.Node(), Reference(Generic("Take"), []), [new DefaultExpression(HandBuiltModel.Node(), Construct(shapes.Box(isStruct: true), hidden))],
             shapes.Integer, null, null);
 
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Mentioned(Body(call)));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Mentioned(Body(call)));
     }
 
     [Fact]
@@ -326,7 +375,7 @@ public sealed class StampVisibilityDecisionTests
     {
         var hidden = Nested("Hidden", Top("Program"), Accessibility.Private);
 
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Mentioned(Body(Reference(Generic("Blank"), [hidden]))));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Mentioned(Body(Reference(Generic("Blank"), [hidden]))));
     }
 
     [Fact]
@@ -337,7 +386,7 @@ public sealed class StampVisibilityDecisionTests
         var access = new MemberAccessExpression(
             HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), Top("Program")), "Blank", shapes.Integer, [hidden]);
 
-        Assert.Equal<ConcreteType>([hidden], StampVisibility.Mentioned(Body(access)));
+        Assert.Equal<DeclaredType>([hidden], StampVisibility.Mentioned(Body(access)));
     }
 
     [Fact]
@@ -362,6 +411,31 @@ public sealed class StampVisibilityDecisionTests
 
         Assert.Contains("if(type == typeof(Seven))", runtime.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Hidden", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RefStructDefaultsAreNeverRegisteredEvenInsideAnOpenGeneric(bool structOwner, bool isRef)
+    {
+        var model = new ProgramModelClass();
+        var owner = shapes.Type("Owner", isStruct: structOwner);
+        var parameter = Parameter(owner);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = Nested("Cell", owner, Accessibility.Private);
+        nested.Modifiers = nested.Modifiers with { IsRef = isRef };
+        _ = Slot(nested, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 9L));
+        var own = new ConstructedType(nested, [], Construct(owner, parameter));
+        var blank = Generic("Blank");
+        model.GenericCalls.Record(blank, [own]);
+
+        using var stamping = StorageStamping.Enter(model);
+        var registrations = StorageStamping.Registrations(Body(Reference(blank, [own])), owner).ToList();
+
+        Assert.Equal(isRef ? 0 : 1, registrations.Count);
     }
 
     private static StructType Top(string name)

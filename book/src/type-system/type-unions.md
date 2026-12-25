@@ -74,7 +74,7 @@ A union type is a type expression, so you can bind it to a name with a type alia
 {{#endtab }}
 {{#endtabs }}
 
-`Result` is just a name for `int | string` — the alias is erased at compile time. This is especially useful when the same union appears in multiple method signatures or across files. See [Type Aliases](./type-aliases.md) for more on how aliases work.
+`Parsed` is just a name for `int | string` — the alias is erased at compile time. This is especially useful when the same union appears in multiple method signatures or across files. See [Type Aliases](./type-aliases.md) for more on how aliases work.
 
 ## Narrowing via Pattern Matching
 
@@ -150,7 +150,7 @@ A union type can be passed as a type argument to a generic type, and type parame
 {{#endtab }}
 {{#endtabs }}
 
-`Box<int | string>` uses a union as a type argument — the box holds a union value. `Result<TError>` uses a type parameter as a union constituent — each instantiation produces a different union type. `Result<string>` is `int | string`, `Result<bool>` would be `int | bool`, and so on.
+`Box<int | string>` uses a union as a type argument — the box holds a union value. `IntOr<TOther>` uses a type parameter as a union constituent — each instantiation produces a different union type. `IntOr<string>` is `int | string`, `IntOr<bool>` would be `int | bool`, and so on. A union says only which type a value has. When a method needs to say whether it succeeded, return a [`Result<T, E>`](../standard-library/results.md), which records the case even when both types are the same.
 
 An element of a variadic pack, such as `TArgs[0] | string`, is a constituent in the same way; see [Pack Elements in Optionals and Unions](./variadics.md#pack-elements-in-optionals-and-unions).
 

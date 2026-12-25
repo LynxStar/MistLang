@@ -396,6 +396,64 @@ public sealed class ConstructedStampabilityTests
         Assert.False(Stampability.IsStampable(new ConstructedType(box, [Primitive()])));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RepeatedClosingReachedThroughArgumentStorageIsNotACycle(int depth)
+    {
+        var box = Box();
+        IMistType argument = new ConstructedType(box, [Primitive()]);
+        for(var i = 0; i < depth; i++)
+        {
+            var middle = Struct($"Middle{i}");
+            AddField(middle, "Value", argument);
+            argument = middle;
+        }
+
+        Assert.True(Stampability.IsStampable(new ConstructedType(box, [argument])));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVariadicTupleNewtypeIsStampableExactlyWhenItsElementsAre(bool stampable)
+    {
+        var row = new TupleNewtype("Row<>", "Probe", null, null);
+        var pack = new TypeParameter("Ts", 0, row.Scope, row) { PackKind = TypePackKind.Unbracketed };
+        row.TypeParametersList.Add(pack);
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        IMistType second = stampable ? Primitive() : new ClassType("Reference", "Probe", null, null, null);
+        var closed = new ConstructedType(row, [new LiftedType(Primitive(), new TypePackValue([Primitive(), second]))]);
+        if(stampable)
+        {
+            pack.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        }
+
+        Assert.Equal(stampable, Stampability.IsStampable(closed));
+        Assert.Equal(stampable, Stampability.IsStampable(row));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecursiveArgumentStorageDoesNotProveARepeatedClosing(bool growing)
+    {
+        var box = Box();
+        var middle = Generic("Middle<>");
+        IMistType argument = middle.TypeParametersList[0];
+        if(growing)
+        {
+            argument = new ConstructedType(Box(), [argument]);
+        }
+
+        AddField(middle, "Next", new ConstructedType(box, [new ConstructedType(middle, [argument])]));
+
+        Assert.False(Stampability.IsStampable(new ConstructedType(box, [new ConstructedType(middle, [Primitive()])])));
+    }
+
     private static StructType Struct(string name)
     {
         return new StructType(name, "Probe", null, null, null);

@@ -42,5 +42,6 @@ public class Program
         Cases.RunDemo();
         Resources.RunDemo();
         Payloads.RunDemo();
+        Composition.RunDemo();
     }
 }

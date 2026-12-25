@@ -1,0 +1,20 @@
+using Standard;
+using System.Collections.Generic;
+
+namespace Aliases;
+
+type AccountId = int;
+type ByAccount<T> = Dictionary<AccountId, T>;
+
+public class Program
+{
+    public static void Main()
+    {
+        int raw = 42;
+        AccountId account = raw;
+        ByAccount<string> names = new();
+        names.Add(account, "Ada");
+        Dictionary<int, string> lookup = names;
+        Console.WriteLine(lookup[account]); // Ada
+    }
+}

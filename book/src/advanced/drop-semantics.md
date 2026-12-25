@@ -157,7 +157,7 @@ Each of these releases sits in a `finally`, so it also runs when an exception le
 {{#endtab }}
 {{#endtabs }}
 
-After calling `Drop()`, the variable is consumed — any subsequent access is a compile-time error. When the compiler auto-inserts `Drop()` at scope exit, non-void return values are discarded.
+After calling `Drop()`, the variable is consumed — any subsequent access is a compile-time error. When the compiler auto-inserts `Drop()` at scope exit, a returned value that owes a cleanup of its own is dropped in turn, however many such values follow each other. Any other returned value is discarded.
 
 ## Relevant Types
 

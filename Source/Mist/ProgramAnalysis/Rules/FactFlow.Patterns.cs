@@ -33,6 +33,7 @@ internal sealed partial class FactFlow
             current = Shared(binding.Type, scrutinee, evaluated) is { } same
                 ? current with { Bindings = current.Bindings.Set(binding, same) }
                 : current with { Bag = current.Bag.Add(new Fact(new Term(current.Bindings.Values[binding]).Subtract(evaluated), Relation.Equal)) };
+            current = RememberPayload(current, binding, PayloadTag(state, scrutinee));
         }
 
         return current;

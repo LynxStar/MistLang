@@ -8,7 +8,7 @@ This makes `void` a first-class citizen. You can store it in variables, pass it 
 
 ## Why This Matters
 
-The traditional split between "void methods" and "value-returning methods" forces duplication in generic code. If you want a `Result<T>` type, you need a separate `Result` (no type parameter) for operations that don't produce a value. With Mist's approach, `Result<void>` works naturally — no special-casing required.
+The traditional split between "void methods" and "value-returning methods" forces duplication in generic code. A library with a `Result<T>` type usually needs a second, non-generic `Result` for operations that don't produce a value. In Mist, Standard's [`Result<T, E>`](../standard-library/results.md) takes `void` like any other type, so `Result<void, E>` describes an operation that can fail and has nothing to return on success.
 
 ## The Void Value
 
@@ -82,7 +82,7 @@ The real power of first-class void shows up in generic code. You can instantiate
 {{#endtab }}
 {{#endtabs }}
 
-A `Result<void>` is just as valid as a `Result<int>` — no separate non-generic overload needed.
+`return void;` selects the success case, and `Result<void, string>` needs no overload of its own.
 
 ## Void Methods
 

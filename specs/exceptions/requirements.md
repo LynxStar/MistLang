@@ -5,7 +5,8 @@
 Specification for the owner decision MIST-1048. The owner decisions establish
 the requirements below.
 Selected APIs and implementation considerations are in [design.md](design.md).
-This is a language contract, not a claim that the current compiler implements it.
+This is a language contract. The standard pipeline implements it; the
+[implementation surface](design.md#foundation-implementation-surface) records how.
 
 Mist code is panic free. FFI lowers that guarantee. Mist-defined operations make
 their ordinary failure cases explicit through types and refinements; foreign
@@ -255,8 +256,7 @@ the existing optional operators.
 The integer division contract explicitly amends narrow integers' wrapping
 division rule. Decimal remainder does not require a representable quotient.
 
-Examples below describe the new typing rule; they are not runnable acceptance
-samples yet. `x` and `y` have no refinements beyond their declared type.
+The example below shows the typing rule; `samples/ProofArithmetic` runs it. `x` and `y` have no refinements beyond their declared type.
 
 ```mist
 int x = SomeCall();

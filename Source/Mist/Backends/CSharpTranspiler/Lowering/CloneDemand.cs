@@ -106,7 +106,7 @@ internal sealed class CloneDemand
 
         var openlyTested = new List<TypeParameter>();
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in StaticDefaults.Bodies(model))
         {
             if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
                 && root.Root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is var index

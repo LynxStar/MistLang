@@ -32,11 +32,11 @@ public sealed @discipline class Result<@discipline T, E>
     }
 }
 
-public sealed class ResultSuccess<T>
+public sealed @discipline class ResultSuccess<@discipline T>
 {
     public readonly T Payload;
 
-    public ResultSuccess(T payload)
+    public ResultSuccess(T payload) with @discipline(payload)
     {
         Payload = payload;
     }

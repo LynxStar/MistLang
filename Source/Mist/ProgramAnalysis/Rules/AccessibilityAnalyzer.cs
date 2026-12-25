@@ -340,7 +340,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         if(AccessDomains.Reaches(context, creation, declaring)
             && AccessDomains.CreationRefusal(context.OwnerOf(creation), context.AssemblyOf(creation), accessibility, declaring) is { } scope)
         {
-            ReportMember(context, creation.Node, [creation], constructor.Name, accessibility, scope);
+            ReportMember(context, creation.Node, [creation], TypeDisplay.Mist(declaring), accessibility, scope);
         }
     }
 

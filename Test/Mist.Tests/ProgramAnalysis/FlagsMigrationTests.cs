@@ -34,7 +34,7 @@ public sealed class FlagsMigrationTests
             [HandBuiltModel.Literal(f.Access, 1)], []));
 
         var finding = Assert.Single(f.Built.Analyze(new FlagReadAnalyzer(), types: [owner]));
-        Assert.Equal("MIST0730", finding.Number.Value);
+        Assert.Equal("MIST0732", finding.Number.Value);
         Assert.Contains("C# attribute arguments", finding.Message, StringComparison.Ordinal);
     }
 

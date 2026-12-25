@@ -218,10 +218,19 @@ internal static class DefaultEmitter
                 continue;
             }
 
-            if(PackedStorage.Region(slot.Member) is null || DeclaredZero.Declares(slot.Type))
+            if(PackedStorage.Region(slot.Member) is not null && !DeclaredZero.Declares(slot.Type))
             {
-                writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+                continue;
             }
+
+            var zero = DefaultSynthesis.StorageZero(slot.Type);
+            if(zero is null)
+            {
+                EmissionDiagnostics.Report(diagnostics, "storage default", TypeDisplay.Mist(slot.Type), slot.DeclarationNode);
+                zero = "default";
+            }
+
+            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {zero};");
         }
     }
 

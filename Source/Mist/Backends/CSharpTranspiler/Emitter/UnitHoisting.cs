@@ -160,7 +160,7 @@ internal static partial class UnitHoisting
     private static bool YieldsNothing(InvocationExpression call)
     {
         return TaskResult.Dropped(call) is { } task
-            ? TaskResult.Of(task is InvocationExpression { Method: { } started } ? started.ReturnType : OptionalUnion.InnerType(task.Type) ?? task.Type) is { } awaited && OptionalUnion.IsVoid(awaited)
+            ? TaskResult.Of(TaskResult.Unaliased(task is InvocationExpression { Method: { } started } ? started.ReturnType : OptionalUnion.InnerType(task.Type) ?? task.Type)) is { } awaited && OptionalUnion.IsVoid(awaited)
             : OptionalUnion.IsVoid(call.Method?.ReturnType ?? call.Type);
     }
 
@@ -195,7 +195,8 @@ internal static partial class UnitHoisting
 
     private static bool StoresPresentLate(Expression expression)
     {
-        return expression is AssignmentExpression { IsCoalescing: true } && BodyEmitter.ReplaysLentReceiver(expression);
+        return expression is AssignmentExpression { IsCoalescing: true }
+            && (BodyEmitter.ReplaysLentReceiver(expression) || LifetimeLowering.MarksStore(expression));
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
@@ -780,7 +781,8 @@ internal static partial class UnitHoisting
                 ThisExpression => operand.Reading == Reading.Value && Receiver(expression).Reading == Reading.Receiver,
                 _ => false,
             };
-            var stable = expression is ResultPropagationExpression || (IsStable(expression) && !captureLocalRead);
+            var stable = expression is ResultPropagationExpression
+                || (IsStable(expression) && !captureLocalRead && !LifetimeLowering.Active.HoldsOperand(expression));
 
             if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression)
                 || (acrossAwait && (ReplaysPatternLocation(operand)

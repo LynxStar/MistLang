@@ -286,7 +286,7 @@ internal static partial class PostfixBinder
 
         var (returnType, catchAdapter) = ClrCatch.Adapt(selected, declaredReturn, context.Resolver.ConstructTask, interner);
 
-        var yieldsTask = TaskResult.IsTask(returnType);
+        var yieldsTask = TaskResult.IsTask(TaskResult.Unaliased(returnType));
         if(group.IsConditional)
         {
             returnType = OptionalLifting.Lift(
@@ -341,7 +341,7 @@ internal static partial class PostfixBinder
             InAsyncContext = ctx.IsAsyncContext,
         };
 
-        return TaskResult.IsDrop(selected) || !yieldsTask ? invocation : AutoDrop(invocation, ctx, context);
+        return TaskResult.IsDrop(selected) || !yieldsTask ? ResultTypes.Formed(invocation, interner) : AutoDrop(invocation, ctx, context);
     }
 
     /// <summary>
@@ -364,7 +364,7 @@ internal static partial class PostfixBinder
         var wanted = isConditional && ctx.TargetType is { } optional
             ? OptionalUnion.InnerType(optional) ?? optional
             : ctx.TargetType;
-        if(ctx.IsAsyncContext || (isConditional && ctx is { IsOutsideBody: true, InLambda: false }) || (wanted is not null && TaskResult.IsTask(wanted)))
+        if(ctx.IsAsyncContext || (isConditional && ctx is { IsOutsideBody: true, InLambda: false }) || (wanted is not null && TaskResult.IsTask(TaskResult.Unaliased(wanted))))
         {
             return invocation;
         }
@@ -385,7 +385,7 @@ internal static partial class PostfixBinder
     {
         var present = OptionalUnion.InnerType(task.Type);
         var (found, constructed, _) = MemberResolution.Resolve(
-            present ?? task.Type, "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
+            TaskResult.Unaliased(present ?? task.Type), "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
 
         if(found is not MethodGroupResult { Methods.Count: > 0 } group)
         {

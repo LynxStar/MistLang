@@ -1,4 +1,8 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -27,6 +31,46 @@ internal static class HandedThroughout
         }
 
         return false;
+    }
+
+    public static bool HandsOn(Block body, Property property)
+    {
+        var endsOnEveryPath = LocalLifetimes.IsTracked(property.Type) || TaskResult.Awaits(property.Type)
+            || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+
+        return ReadsStorage(property.Getter, onEveryPath: endsOnEveryPath) && (endsOnEveryPath ? Holds(body, moves) : body.Statements.Any(moves));
+
+        bool moves(Statement statement)
+        {
+            return Unnested(statement).Any(node => PurityJudge.Moves(node, named));
+        }
+
+        bool named(Expression candidate)
+        {
+            return candidate switch
+            {
+                PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
+                MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
+                _ => false,
+            };
+        }
+    }
+
+    private static bool ReadsStorage(PropertyAccessor? getter, bool onEveryPath)
+    {
+        if(getter is null or { IsAuto: true })
+        {
+            return true;
+        }
+
+        if(!onEveryPath)
+        {
+            return new object?[] { getter.Body, getter.ExpressionBody }.OfType<object>().SelectMany(Unnested).Any(node => node is BackingFieldReferenceExpression);
+        }
+
+        return getter.Body is { } body
+            ? Unnested(body).OfType<ReturnStatement>().ToList() is { Count: > 0 } returns && returns.TrueForAll(returned => returned.Value is BackingFieldReferenceExpression)
+            : getter.ExpressionBody is BackingFieldReferenceExpression;
     }
 
     private static bool Chooses(object node)

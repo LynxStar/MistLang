@@ -201,11 +201,13 @@ internal static class ConstructorEmitter
                     .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
             captured = ChainOperands.Of(constructor).FindAll(operand => inline?.DelayedClones.Contains(operand.Argument) != true);
+            var arguments = hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+            captured = [.. arguments.SelectMany(argument => ChainOperands.Receivers(argument, constructor)).Concat(captured).OrderBy(operand => operand.Index)];
             var held = ChainLifetimes.Of(constructor);
             var leavingAt = ChainGuards.LeavingArgument(constructor);
             (Expression Value, string Text, bool Entered)? leaving = null;
             var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
-            foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
+            foreach(var argument in arguments)
             {
                 var operand = captured.Find(kept => kept.Flag is null && ReferenceEquals(kept.Argument, argument));
                 var leaves = captured.FindAll(kept => kept.Flag is not null && ReferenceEquals(kept.Argument, argument));
@@ -291,16 +293,16 @@ internal static class ConstructorEmitter
                 writer.WriteLine($"{ChainGuards.Ends}.Arrived();");
             }
 
-            ChainOperands.EmitAbandoned([], [], writer, emitConstructor, guarded);
+            ChainOperands.EmitAbandoned([], [], writer, () => ChainOperands.EmitScoped(captured.FindAll(operand => operand.IsScoped), writer, emitConstructor), guarded);
         }
 
         void emitConstructor()
         {
-            ChainOperands.EmitEnds(captured.FindAll(operand => operand.Lent), [], writer);
+            ChainOperands.EmitEnds(captured.FindAll(operand => operand is { Lent: true, IsScoped: false }), [], writer);
             if(trackedReceiver)
             {
                 var initial = chainConstruction is not null ? $"{chainConstruction}.ReturnConstructed"
-                    : concrete!.BaseType is not null || constructor.ChainKind == ConstructorChainKind.This ? "true"
+                    : (!loweredToCall && concrete!.BaseType is not null) || constructor.ChainKind == ConstructorChainKind.This ? "true"
                     : $"{ConstructionLowering.Runtime()}.State.NewValue()";
                 BodyEmitter.EmitConstructionReceiver(concrete!, construction!, initial,
                     initializeFields: constructor.ChainKind != ConstructorChainKind.This && !deferInstanceInitializers,
@@ -331,16 +333,20 @@ internal static class ConstructorEmitter
                 });
             }
 
-            if(loweredToCall)
+            var receivers = loweredToCall ? ChainOperands.DeclareReceivers(constructor, writer) : [];
+            ChainOperands.EmitScoped(receivers, writer, () =>
             {
-                StructInitEmitter.EmitChainCall(
-                    constructor, (StructType)declaringType, structInitNames!, writer, diagnostics, construction);
-            }
+                if(loweredToCall)
+                {
+                    StructInitEmitter.EmitChainCall(
+                        constructor, (StructType)declaringType, structInitNames!, writer, diagnostics, construction, receivers);
+                }
 
-            if(constructor.Body is not null)
-            {
-                BodyEmitter.EmitConstructorBody(constructor, declaringType, writer, diagnostics, construction);
-            }
+                if(constructor.Body is not null)
+                {
+                    BodyEmitter.EmitConstructorBody(constructor, declaringType, writer, diagnostics, construction);
+                }
+            });
         }
 
         StatementHost.EmitMethods(hosted, writer, diagnostics);

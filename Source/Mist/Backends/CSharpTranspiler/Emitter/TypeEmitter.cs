@@ -27,7 +27,7 @@ internal static partial class TypeEmitter
     {
         if(type is TupleNewtype tupleNewtype)
         {
-            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer, diagnostics);
             if(tupleNewtype.DeclaringType is null)
             {
                 AccessorHolder.WritePending(home: null, writer);
@@ -249,7 +249,7 @@ internal static partial class TypeEmitter
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
-                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(StaticDefaults.Initializer(property)));
                 SeparateMember(writer, ref anyEmitted);
                 if(ClosingProperties.IsKeyed(property))
                 {
@@ -410,6 +410,12 @@ internal static partial class TypeEmitter
             if(concrete is not null && DropInsertion.SynthesizesDrop(concrete))
             {
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
+            }
+
+            if(DropInsertion.EmitsReturnStep(type))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                DropEmitter.EmitReturnStep(type, writer);
             }
 
             if(ConstructionLowering.NeedsTrackedRelease && concrete is StructType && ConstructionLowering.Tracks(concrete))

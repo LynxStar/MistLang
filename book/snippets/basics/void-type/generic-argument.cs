@@ -1,32 +1,12 @@
 using Standard;
 
-using Snippet;
-
-static Result<Void> SuccessResult()
+static ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String Save(string name)
 {
-    return new Result<Void>(Void.Instance, true);
-}
-Result<Void> success = SuccessResult();
-System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
-
-namespace Snippet
-{
-    public class Result<T>
+    if (name == "")
     {
-        [System.Diagnostics.CodeAnalysis.AllowNull]
-        private T value;
-        private bool success;
-
-        public Result(T value, bool success)
-        {
-            this.success = default(bool);
-            MistǀReceiver<T>.Rebind(ref this.value, value);
-            this.success = success;
-        }
-
-        public bool IsSuccess()
-        {
-            return this.success;
-        }
+        return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Failure("a document needs a name");
     }
+    return ResultʹOwnedʹUnrestricted__Standard_Void__Standard_String.Success(Void.Instance);
 }
+System.Console.WriteLine($"named: {Save("notes").IsSuccess}");
+System.Console.WriteLine($"unnamed: {Save("").IsSuccess}");

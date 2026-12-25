@@ -39,6 +39,7 @@ internal static class DeclaredZero
             _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
                 && (!NativeEnum.Holds(declared) || NativeEnum.Number(declared, chosen) == 0),
             _ when PackedStorage.IsPacked(type) && !Declares(type) => true,
+            UnionType union => OptionalUnion.IsOptional(union),
             StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),

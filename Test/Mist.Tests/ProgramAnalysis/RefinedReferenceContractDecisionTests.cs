@@ -12,7 +12,7 @@ public sealed class RefinedReferenceContractDecisionTests
 
     [Theory]
     [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private Positive held = 1; public ref Positive Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public ref T Make() { return ref held; } } public class Factory : Base<Positive>, IFactory<Positive> { }")]
+    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public Base(T value) { held = value; } public ref T Make() { return ref held; } } public class Factory : Base<Positive>, IFactory<Positive> { public Factory() : base(1) { } }")]
     [InlineData("public abstract IWriter { void Fill(ref Positive value); } public class Writer : IWriter { public void Fill(ref Positive value) { value = 1; } }")]
     [InlineData("public abstract IWriter<T> { void Fill(ref T value); } public class Base<T> { public void Fill(ref T value) { } } public class Writer : Base<Positive>, IWriter<Positive> { }")]
     public void AReferenceContractWithTheSameDeclaredRefinement_IsAdmitted(string declarations)
@@ -24,7 +24,7 @@ public sealed class RefinedReferenceContractDecisionTests
     [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private Strong held = 2; public ref Strong Make() { return ref held; } }")]
     [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private NonNegative held = 0; public ref NonNegative Make() { return ref held; } }")]
     [InlineData("public abstract IFactory { ref Positive Make(); } public class Factory : IFactory { private int held = 1; public ref int Make() { return ref held; } }")]
-    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public ref T Make() { return ref held; } } public class Factory : Base<Strong>, IFactory<Positive> { }")]
+    [InlineData("public abstract IFactory<T> { ref T Make(); } public class Base<T> { protected T held; public Base(T value) { held = value; } public ref T Make() { return ref held; } } public class Factory : Base<Strong>, IFactory<Positive> { public Factory() : base(2) { } }")]
     public void AReferenceReturnWithADifferentStorageRefinement_IsRefused(string declarations)
     {
         Assert.Equal("MIST0284", Assert.Single(RefinedReturnContractDecisionTests.Analyse(Types + declarations)).Number.Value);

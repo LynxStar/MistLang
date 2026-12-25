@@ -76,7 +76,7 @@ public class DatabaseConnection
 - **Field_Override**: A Default_Block entry `fieldName = Expression`.
 - **Type_Binding**: A Default_Block entry `fieldName : ConcreteType`, optionally followed by `{ nestedField = Expression ... }`, giving an interface-, trait- or abstract-typed field the default of a concrete type.
 - **Field_Initializer**: An expression assigned to a field at its declaration (`int y = 7;`).
-- **Zero_Initialization**: The value a defaultable field with no Field_Initializer takes: `0` for integer types, `0.0` for floating-point types, `false` for `bool`, `'\0'` for `char`, `""` for `string`, the designated default variant for an enum, absence (`void`) for a union containing `void`, and the default value for a defaultable class or struct.
+- **Zero_Initialization**: The value a defaultable field with no Field_Initializer takes: `0` for integer types, `0.0` for floating-point types, `false` for `bool`, `'\0'` for `char`, `""` for `string`, the designated default variant for an enum, absence (`void`) for a union containing `void`, the default value for a defaultable class or struct, and for a tuple the tuple that holds the default of each element.
 - **Inferred_Default**: The default of a type with no Default_Block, computed from its Field_Initializers and Zero_Initialization.
 - **Explicit_Default**: The default of a type with a Default_Block: its Inferred_Default with the block's entries applied.
 - **Defaultable_Type**: A type that has a default value and supports `default(T)`.
@@ -128,6 +128,10 @@ public class DatabaseConnection
 9. THE Compiler SHALL classify a union type containing `void` (including the optional `T?`, which is `T | void`) as defaultable with `void` as its default, and a union type not containing `void` as a Non_Defaultable_Type.
 10. THE Compiler SHALL treat a type parameter as defaultable exactly when it carries a Default_Constraint.
 11. WHEN a class or struct declares more than one Default_Block, THE Compiler SHALL report an error naming the type.
+12. WHEN every element type of a tuple is a Defaultable_Type, THE Compiler SHALL give the tuple the default that holds each element's default. WHEN any element type is a Non_Defaultable_Type, THE Compiler SHALL treat the tuple as having no default.
+
+> `Standard.Result<T, E>` has no default ([exceptions](../exceptions/requirements.md) Requirement 1.6): its
+> constructors are private and it declares no default, so these rules refuse `default(Result<T, E>)`.
 
 ### Requirement 4: Construction and the Implicit Constructor
 

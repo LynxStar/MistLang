@@ -225,12 +225,20 @@ internal static partial class OperatorBinder
                     var target = ctx.TargetType;
                     var operand = Suppressed(asyncExpression.Operand, ctx, context);
 
-                    if(TaskResult.IsTask(operand.Type))
+                    var task = TaskResult.Unaliased(operand.Type);
+
+                    if(TaskResult.IsTask(task))
                     {
-                        return new AsyncExpression(node, operand, operand.Type, isLift: false);
+                        return new AsyncExpression(node, operand, task, isLift: false);
                     }
 
-                    var lifted = context.Resolver.ConstructTask(operand.Type);
+                    var held = operand.Type;
+                    if(OptionalUnion.InnerType(held) is TypeAlias alias && TaskResult.Unaliased(alias) is ConstructedType inner && TaskResult.IsTask(inner))
+                    {
+                        held = OptionalLifting.Lift(inner, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+                    }
+
+                    var lifted = context.Resolver.ConstructTask(held);
                     return new AsyncExpression(node, operand, lifted, isLift: true) { IsTargetTyped = Gives(target, lifted) };
                 }
 
@@ -238,7 +246,7 @@ internal static partial class OperatorBinder
                 {
                     var operand = Suppressed(await.Operand, ctx, context);
 
-                    if(!TaskResult.IsTask(operand.Type))
+                    if(!TaskResult.IsTask(TaskResult.Unaliased(operand.Type)))
                     {
                         if(PriorFailure.Of(operand))
                         {

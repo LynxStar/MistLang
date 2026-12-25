@@ -20,7 +20,7 @@ internal sealed partial class SlotSensitivity
 
     public static void Report(ProgramModelClass model, DiagnosticBag diagnostics)
     {
-        Discover(model).Report(SourceBodies.Of(model), SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
+        Discover(model).Report(StaticDefaults.Bodies(model), SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
     }
 
     public void Report(IEnumerable<SourceRoot> bodies, IEnumerable<MemberType> types, IEnumerable<ExtensionBlock> blocks, DiagnosticBag diagnostics)

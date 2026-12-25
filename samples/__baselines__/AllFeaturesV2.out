@@ -1789,6 +1789,21 @@ voidCall=Void voidBlock=Void
   DropChainBox dropped, inner handle captured
   ResourceHandle(captured).Drop() called
   explicit capture completed
+--- 8. Chain that ends only where a Drop returns nothing ---
+  Countdown created
+  Countdown(11).Drop() called
+  Countdown(10).Drop() called
+  Countdown(9).Drop() called
+  Countdown(8).Drop() called
+  Countdown(7).Drop() called
+  Countdown(6).Drop() called
+  Countdown(5).Drop() called
+  Countdown(4).Drop() called
+  Countdown(3).Drop() called
+  Countdown(2).Drop() called
+  Countdown(1).Drop() called
+  Countdown(0).Drop() called
+  long chain completed
 === AsyncDropChaining Done ===
 === Structured Context Sample ===
 --- 1. with var x = expr ---
@@ -2620,6 +2635,14 @@ drop=6
 projected=6
 drop=7
 projected named=7
+stored moved=8
+drop=8
+stored moved out
+stored held=True
+drop=9
+stored unconverted=10
+drop=10
+stored done
 after propagation
 drop=1
 success=42
@@ -2662,6 +2685,51 @@ verdict whole success=True
 verdict error=lost
 qualified whole success=True
 drop=8
+sharing
+share computed
+drop=20
+value=6
+sharing
+drop=20
+error=Attempted to divide by zero.
+sharing
+drop=20
+clr=FormatException
+outside
+operand=left
+operand=right
+operand=scale
+value=9
+operand=left
+operand=right
+operand=scale
+error=Attempted to divide by zero.
+operand=left
+operand=right
+error=Attempted to divide by zero.
+value=8
+value=0
+error=unknown person
+drop=31
+value=31
+drop=32
+error=Attempted to divide by zero.
+clr=FormatException
+drop=40
+clr=TaskCanceledException
+save=-1
+save=-2
+save=-4
+save=-5
+save=-6
+save=7
+replaced=True,stored=False
+drop=30
+discarded token released
+task still owed
+finished=at scope exit
+finished=at await
+outcome discarded
 === CLR Catch ===
 value=7
 error=InvalidOperationException

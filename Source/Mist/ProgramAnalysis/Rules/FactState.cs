@@ -25,6 +25,8 @@ internal sealed record Knowledge(Admitted Values, ImmutableHashSet<Bound> Bounds
 
     public ImmutableHashSet<int> MemberResultSlots { get; init; } = [];
 
+    public MemberHolder? PayloadTag { get; init; }
+
     public ImmutableHashSet<RefinedType> StampedRefinements { get; init; } = [];
 }
 

@@ -82,7 +82,7 @@ internal sealed partial class UnionSpecialization
             return !plan.methods.Keys.Any(IsCopied)
                 && !ClosingWitnesses.Declared(model).SelectMany(parameter => parameter.ConstraintsList).OfType<TypeConstraint>().Any(constraint => MentionsCopy(constraint.ConstraintType))
                 && copied.Keys.SelectMany(AndNested).All(HoldsNothingByParameter)
-                && SourceBodies.Of(model).All(root => BodyWalker.DescendantsAndSelf(root.Root)
+                && StaticDefaults.Bodies(model).All(root => BodyWalker.DescendantsAndSelf(root.Root)
                     .All(node => !TestsCopy(node) && (!IsCopied(root.Owner) || !AsksParameter(node))));
         }
 

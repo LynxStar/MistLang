@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
@@ -50,23 +51,32 @@ internal static class DropEmitter
         }
     }
 
+    public static void EmitReturnStep(MemberType type, CSharpWriter writer)
+    {
+        var modifier = type is AbstractType ? "internal sealed" : "internal";
+        var awaits = DropInsertion.AwaitsReturnStep(type);
+        writer.WriteLine($"{modifier} {(awaits ? $"async {TypeNames.Of("System.Threading.Tasks.Task")}" : "void")} {DropInsertion.ReturnStep}()");
+        using(writer.Block())
+        {
+            writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, awaits: awaits)};");
+        }
+
+        if(ConstructionLowering.TracksDeclaredDrop(type))
+        {
+            const string state = "ǀconstruction";
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal void {ConstructionLowering.DropName(DropInsertion.ReturnStep)}({ConstructionLowering.Runtime()}.State {state})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, construction: state)};");
+            }
+        }
+    }
+
     private static IEnumerable<string> Released(ConcreteType type, string? state, bool awaits)
     {
-        var own = DropInsertion.DroppableStorage(type).Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
-        if(type is not StructType)
-        {
-            return own;
-        }
-
-        var chain = new List<ConcreteType>();
-        for(var current = ((type.BaseType as ConstructedType)?.Definition ?? type.BaseType) as StructType;
-            current is not null && !ReferenceEquals(current, type) && !chain.Contains(current);
-            current = ((current.BaseType as ConstructedType)?.Definition ?? current.BaseType) as StructType)
-        {
-            chain.Insert(0, current);
-        }
-
-        return chain.SelectMany(DropInsertion.DroppableStorage).Select(slot => DropInsertion.StorageDrop(slot, state)).Concat(own);
+        return InstanceStorage.Layout(type).SelectMany(DropInsertion.DroppableStorage)
+            .Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
     }
 
     public static void ReportUnshared(ConcreteType type, DiagnosticBag diagnostics)

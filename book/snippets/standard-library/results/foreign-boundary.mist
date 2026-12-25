@@ -1,0 +1,45 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading;
+
+namespace ForeignBoundaryExample;
+
+public class Program
+{
+    public static string PathFor(string name)
+    {
+        return Path.GetFullPath(name);
+    }
+
+    // PathFor runs inside the boundary, because the lambda defers it.
+    public static Result<string> Read(string name)
+    {
+        return Exception.Catch(() => File.ReadAllText(PathFor(name)))!;
+    }
+
+    // The boundary covers the call and the completion of its task.
+    public static Result<string> ReadUnless(string path, CancellationToken cancelled)
+    {
+        return Exception.Catch(File.ReadAllTextAsync, path, cancelled)!;
+    }
+
+    public static string Describe(Result<string> result)
+    {
+        return result switch
+        {
+            string text => text,
+            Error error when error.GetOriginalException() is Exception original => original.GetType().Name,
+            Error error => error.Message
+        };
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Describe(Read("")));
+
+        var source = new CancellationTokenSource();
+        source.Cancel();
+        Console.WriteLine(Describe(ReadUnless("notes.txt", source.Token)));
+    }
+}

@@ -78,7 +78,7 @@ internal sealed partial class SlotSensitivity
 
     public static SlotSensitivity Discover(ProgramModelClass model)
     {
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = StaticDefaults.Bodies(model).Select(root => root.Root).ToList();
 
         return Discover(roots, SourceDeclared(model), Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
     }

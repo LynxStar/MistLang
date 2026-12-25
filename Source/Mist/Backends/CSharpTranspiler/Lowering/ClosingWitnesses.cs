@@ -126,8 +126,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics, ConstraintClosureMap? constructors = null)
     {
         var sensitivity = SlotSensitivity.Discover(model);
-        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        sensitivity.Report(StaticDefaults.Bodies(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
+        var roots = StaticDefaults.Bodies(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var copied = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter))
@@ -435,8 +435,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     private static List<IMistType> StartedFromZero(ProgramModelClass model)
     {
         var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
-        return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field is { Modifiers.IsStatic: true, Initializer: null }).Select(field => field.Type)
-            .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, Initializer: null, HasBackingStorage: true }).Select(property => property.Type))
+        return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field.Modifiers.IsStatic && StaticDefaults.Initializer(field) is null).Select(field => field.Type)
+            .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, HasBackingStorage: true } && StaticDefaults.Initializer(property) is null).Select(property => property.Type))
             .Where(type => BodyEmitter.Unaliased(type) is not UnionType)];
     }
 

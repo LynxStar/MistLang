@@ -24,4 +24,4 @@ Mist has been taking shape in my head since 2015. Its features grew out of progr
 
 C# is the strongest influence, followed by TypeScript and a sprinkling of Haskell. Many other languages have related features, but Mist's versions grew out of those practical needs and may take different forms.
 
-To see the ideas in code, return to [A Slice of Mist](introduction.md#a-slice-of-mist), or [get started with the toolchain](getting-started/installation.md).
+To see the ideas in code, return to [A glimpse of Mist](introduction.md#a-glimpse-of-mist), or [get started with the toolchain](getting-started/installation.md).

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -123,6 +124,42 @@ public sealed class AsyncConstructorEmissionDecisionTests
         var code = Admitted(constructor, owner);
 
         Assert.Equal(initializesFields, code.Contains("this.Value = ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStructStartsWithOnlyItsInitializedRelevantStorageConstructed(bool initialized, bool property)
+    {
+        var counted = f.RelevantStruct("Counted");
+        var owner = f.RelevantStruct("Meter");
+        f.AddSourceTypes(owner, counted);
+        var initializer = initialized ? LifetimeFragments.Made(counted) : null;
+        var slot = new Field("Slot", counted, default, default) { DeclaringType = owner, Initializer = property ? null : initializer };
+        owner.FieldsList.Add(slot);
+        var stored = new Property("Stored", counted, default)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+            Initializer = initializer,
+        };
+        if(property)
+        {
+            owner.PropertiesList.Add(stored);
+        }
+
+        var constructor = Constructor(owner);
+        constructor.Body!.Statements = [LifetimeFragments.Run(LifetimeFragments.Store(slot, LifetimeFragments.Made(counted)))];
+
+        var code = Admitted(constructor, owner);
+
+        var state = Regex.Match(code, @"MistConstruction\.State (\w+) = MistConstruction\.State\.NewValue\(\);").Groups[1].Value;
+        var key = property ? ConstructionLowering.PropertyKey(stored) : ConstructionLowering.FieldKey(slot);
+        Assert.NotEmpty(state);
+        Assert.Equal(initialized, code.Contains($"MistConstruction.State.Field(ref {state}, {key}) = true;", StringComparison.Ordinal));
+        Assert.Contains($"Slot, ref MistConstruction.State.Field(ref {state}, {ConstructionLowering.FieldKey(slot)}))", code);
     }
 
     [Theory]

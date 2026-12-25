@@ -184,9 +184,9 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     internal void HoldTask(object owner, HeldTask held)
     {
         tasks[owner] = held;
-        if(owner is Parameter)
+        if(owner is Parameter parameter)
         {
-            Enter(owner, Holding.Unowned);
+            Enter(owner, TaskHolders.EntryOf(parameter));
         }
     }
 
@@ -289,6 +289,19 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         if(isReached)
         {
             _ = reached.Add(owner);
+        }
+    }
+
+    internal void MarkTupleSelection(LocalVariable target, Expression element)
+    {
+        // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
+        var leaves = HeldOperands.ElementLeaves(element).ToList();
+        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(leaf)))
+        {
+            foreach(var leaf in leaves)
+            {
+                Mark(leaf, target, HeldOperands.IsFreshElement(leaf));
+            }
         }
     }
 

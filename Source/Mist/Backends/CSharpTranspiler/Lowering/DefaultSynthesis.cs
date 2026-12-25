@@ -39,7 +39,14 @@ internal static class DefaultSynthesis
     /// </summary>
     public static string? Expression(IMistType type, string? construction = null)
     {
-        type = DefaultWitnesses.Unfilled(TypeNameEmitter.Closed(type));
+        type = TypeNameEmitter.Closed(type);
+
+        if(type is ITupleType tuple)
+        {
+            return TupleDefault(tuple);
+        }
+
+        type = DefaultWitnesses.Unfilled(type);
 
         if(DefaultWitnesses.RestatedSource(type) is { } passed)
         {
@@ -62,6 +69,11 @@ internal static class DefaultSynthesis
             return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
+        if(IsUnwritten(type))
+        {
+            return UnwrittenDefault(type);
+        }
+
         if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);
@@ -80,6 +92,21 @@ internal static class DefaultSynthesis
         }
 
         return DefaultWitnesses.CopiedDefault(type);
+    }
+
+    // A newtype that spreads a pack has a factory for no width, so its default enters through its cast.
+    public static bool IsUnwritten(IMistType type)
+    {
+        return Defaultability.SpreadShape(type) is not null;
+    }
+
+    public static string? UnwrittenDefault(IMistType type)
+    {
+        type = TypeNameEmitter.Closed(type);
+        return IsUnwritten(type) && Defaultability.DeclarationOf(type) is { CloneSourceType: { } source }
+            && StorageZero(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(source, interner: null)) is { } value
+            ? $"(({TypeNameEmitter.EmitNamed(type)}){value})"
+            : null;
     }
 
     public static ConcreteType? DeclarationWithDefault(IMistType type)
@@ -103,6 +130,18 @@ internal static class DefaultSynthesis
         }
 
         return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
+    }
+
+    private static string? TupleDefault(ITupleType tuple)
+    {
+        var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToArray();
+        if(parts.Any(part => part is null))
+        {
+            return null;
+        }
+
+        var values = string.Join(", ", parts);
+        return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(tuple)}({values})" : $"({values})";
     }
 
     public static bool IsDefaultable(MemberType type)

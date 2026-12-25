@@ -1,0 +1,57 @@
+using Standard;
+
+namespace Printing;
+
+public owned class Page
+{
+    public int Number;
+    public Page(int n) { Number = n; }
+}
+
+public owned class Printer
+{
+    private Page? pending;
+    public Printer(owned Page first)
+    {
+        pending = first;
+    }
+
+    public void Swap(borrowed ref Page? other)
+    {
+        pending :=: other;
+    }
+
+    public owned Page? Replace(owned Page next)
+    {
+        return pending =: next;
+    }
+
+    public owned Page? Take()
+    {
+        owned Page? page := pending;
+        return page;
+    }
+}
+
+public class Program
+{
+    public static void Edit(borrowed Page page) { page.Number = 8; }
+    public static void Inspect(frozen Page page) { Console.WriteLine(page.Number); }
+    public static void Print(owned Page page) { Console.WriteLine(page.Number); }
+
+    public static void Main()
+    {
+        var page = new Page(7);
+        Edit(page);
+        Inspect(page);
+        Print(page);
+
+        var printer = new Printer(new Page(1));
+        var old = printer.Replace(new Page(2));
+        if (old is Page first) { Print(first); }
+        owned Page? spare = new Page(3);
+        printer.Swap(ref spare);
+        var current = printer.Take();
+        if (current is Page last) { Print(last); }
+    }
+}

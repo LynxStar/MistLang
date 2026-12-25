@@ -131,6 +131,7 @@ internal static class TypeDisplay
                 $"{MistType.StripArity(refined.Name)}<{string.Join(", ", written.Select(argument => Slot(argument, mist)))}>",
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
             MethodGroupType => "method group",
+            ClassType { ProjectionSource: { } source } => mist(source),
             DeclaredType declared when qualified && Keyword(declared) == declared.Name => Qualify(declared, MistType.StripArity(declared.Name), mist),
             _ => MistType.StripArity(Keyword(type)),
         };

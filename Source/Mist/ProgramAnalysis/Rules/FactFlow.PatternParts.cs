@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -171,7 +172,8 @@ internal sealed partial class FactFlow
 
         foreach(var member in (pattern as PropertyPattern)?.Subpatterns ?? [])
         {
-            var stable = unchanged && member is { IsMemberFailed: false, Member: FieldResult or PropertyResult } && StableMembers.IsStable(member.Member);
+            var stable = unchanged && member is { IsMemberFailed: false, Member: FieldResult or PropertyResult }
+                && (ResultTypes.IsTag(member.Member) || StableMembers.IsStable(member.Member));
             var read = new MemberAccessExpression(member.Node, subject.Read, member.MemberName, member.MemberType, member: member.Member);
             parts.Add((stable ? new Subject(read, reading.Read(ref state, read)) : null, member.Pattern));
         }

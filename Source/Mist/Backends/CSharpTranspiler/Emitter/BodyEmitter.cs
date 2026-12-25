@@ -130,8 +130,9 @@ internal static partial class BodyEmitter
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []), method);
             using var capturedReceivers = CapturedReceivers.Enter(body);
-            var holder = owner is ConcreteType concrete && (concrete.MethodsList.Contains(method)
-                || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
+            var holder = owner is not ConcreteType concrete ? null
+                : method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember) ? concrete
+                : DropInsertion.StorageOwner(method, concrete);
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             var absorbed = method is Constructor { DeclaringType: StructType ancestor } && EnclosingType is StructType absorber
@@ -240,10 +241,10 @@ internal static partial class BodyEmitter
 
         if(owner is not null)
         {
-            foreach(var (field, release) in Enumerable.Reverse(DropInsertion.ReleasedFields(method, owner, LifetimeLowering.Active)))
+            foreach(var (storage, release) in Enumerable.Reverse(DropInsertion.ReleasedStorage(method, owner, LifetimeLowering.Active)))
             {
-                var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(field, owned: true, writer) : null;
-                held.Add((flag, DropInsertion.FieldDrop(field, constructionReceiver, AwaitsReleases)));
+                var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(storage.Member, owned: true, writer) : null;
+                held.Add((flag, DropInsertion.StorageDrop(storage, constructionReceiver, AwaitsReleases)));
             }
         }
 
@@ -328,6 +329,25 @@ internal static partial class BodyEmitter
                 ForStatement { Initializer: LocalDeclarationStatement lease } loop => AwaitFollows(loop, lease, LifetimeLowering.Active.Tiers),
                 _ => false,
             };
+            if(LifetimeLowering.LendToScope(statements[i], writer) is { Count: > 0 } receivers)
+            {
+                if(statements[i] is ForStatement)
+                {
+                    EmitWrapped(released(), 0, () => EmitStatements([statements[i]], 0, writer, diagnostics), writer);
+                    EmitSettled(writer);
+                    continue;
+                }
+
+                hoistFunctions(i);
+                EmitWrapped(atExit(released), 0, () => emitFrom(i), writer);
+                return;
+
+                List<(string?, string)> released()
+                {
+                    return ScopeReleases(receivers);
+                }
+            }
+
             if(LifetimeLowering.Lend(statements[i], writer, awaitFollows) is { Count: > 0 } lent)
             {
                 if(statements[i] is IfStatement or WhileStatement or ForStatement or ForEachStatement || EndsWithItsExpression(statements[i]))
@@ -343,7 +363,7 @@ internal static partial class BodyEmitter
 
                 List<(string?, string)> ending()
                 {
-                    return [.. lent.Select(value => ((string?)value.Flag, ReleasedAtScope(value.Temp, value.Type)))];
+                    return ScopeReleases(lent);
                 }
             }
 
@@ -395,17 +415,17 @@ internal static partial class BodyEmitter
             if(statements[i] is TupleDeconstructionStatement deconstruction)
             {
                 var held = atExit(() => DeclareReplacedTargets(deconstruction, Remainder(statements, i + 1), writer));
+                foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                {
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
+                }
+
                 EmitStatement(deconstruction, writer, diagnostics);
-                if(held.Count == 0 && !deconstruction.Targets.Any(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                if(held.Count == 0)
                 {
                     EndReadonlyArguments(deconstruction.Initializer, writer);
                     EmitSettled(writer);
                     continue;
-                }
-
-                foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
-                {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
                 }
 
                 hoistFunctions(i);
@@ -516,12 +536,24 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type)
     {
-        return DropInsertion.EndChain(name, type, blockingAwaits, awaitsDrop: AwaitsHeldDrop(type));
+        return Released(name, type, AwaitsHeldDrop(type));
     }
 
     private static string ReleasedAtScope(string name, IMistType type)
     {
-        return DropInsertion.EndChain(name, type, blockingAwaits, awaitsDrop: AwaitsReleases);
+        return Released(name, type, AwaitsReleases);
+    }
+
+    private static string Released(string name, IMistType type, bool awaitsDrop)
+    {
+        if(LifetimeLowering.StartedAs(name) is var (held, owesResult))
+        {
+            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult);
+        }
+
+        var state = LifetimeLowering.ConstructionOf(name);
+        var release = DropInsertion.EndChain(name, type, blockingAwaits, state, awaitsDrop: awaitsDrop);
+        return state is null ? release : $"if ({state}) {{ {release} }}";
     }
 
     private static IReadOnlyList<Statement> Remainder(IReadOnlyList<Statement> statements, int from)
@@ -610,6 +642,10 @@ internal static partial class BodyEmitter
 
                         writer.Append(";");
                         writer.AppendLine();
+                        if(exprStmt.Expression is SwapExpression swap)
+                        {
+                            LifetimeLowering.EmitSwappedFlags(swap, writer);
+                        }
                     }, writer);
                     break;
                 }
@@ -796,7 +832,7 @@ internal static partial class BodyEmitter
 
     private static void EmitWhile(WhileStatement whileStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && GuardChain.Split(whileStmt.Condition).Count == 1
+        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && !FreshReceivers.Within(whileStmt.Condition).Any() && GuardChain.Split(whileStmt.Condition).Count == 1
             && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
         {
             writer.Write("while (");
@@ -815,8 +851,11 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            EmitLoopTest(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
-            EmitBlock(whileStmt.Body, writer, diagnostics);
+            EmitRound(whileStmt.Condition, whileStmt.Body, () =>
+            {
+                EmitLoopTest(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
+                EmitBlock(whileStmt.Body, writer, diagnostics);
+            }, writer);
         }
     }
 
@@ -959,6 +998,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitConstructorStorage(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
@@ -983,7 +1027,7 @@ internal static partial class BodyEmitter
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
             writer.Append($"{TypeNames.Of("MistOwnership")}.Taken({temp} = ");
-            EmitMarked(expression, writer, diagnostics);
+            EmitHeldValue(expression, temp, writer, diagnostics);
             writer.Append($", ref {flag})");
             return;
         }
@@ -1205,7 +1249,10 @@ internal static partial class BodyEmitter
                 {
                     using(Emitting(lift.Operand))
                     {
-                        EmitExpression(lift.Operand, writer, diagnostics);
+                        if(!EmitScopedLift(lift, constructs: false, writer, diagnostics))
+                        {
+                            EmitExpression(lift.Operand, writer, diagnostics);
+                        }
                     }
                 }
                 finally
@@ -3176,6 +3223,14 @@ internal static partial class BodyEmitter
         newExpression = ConstructorWitnesses.WithFilledInputs(newExpression);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
+        if((newExpression.Initializer.Count > 0 ? TupleNewtypeInitialization.Seed(product) : DefaultSynthesis.UnwrittenDefault(product)) is { } unwritten)
+        {
+            writer.Append(initialize && newExpression.Initializer.Count > 0
+                ? ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics), unwritten)
+                : unwritten);
+            return;
+        }
+
         var restated = ConstructorWitnesses.Restated(newExpression);
         var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
         var declaration = constructionFactory is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;

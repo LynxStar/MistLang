@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -128,6 +129,64 @@ public sealed class ResultProjectionTransferSourceTests
         {
             Assert.Equal("Payload", Assert.IsType<MemberAccessExpression>(constructed.Payload).MemberName);
         }
+    }
+
+    [Theory]
+    [InlineData("AsSuccess", SubstructuralDiscipline.Linear, true)]
+    [InlineData("AsSuccess", SubstructuralDiscipline.Affine, true)]
+    [InlineData("AsSuccess", SubstructuralDiscipline.None, false)]
+    [InlineData("AsFailure", SubstructuralDiscipline.None, false)]
+    public void OnlyAnOwningProjectionIsConstructedFromItsReceiver(string name, SubstructuralDiscipline discipline, bool constructed)
+    {
+        var shapes = new ResultModel();
+        var (call, receiver) = Projecting(shapes, name, discipline);
+
+        var formed = ResultTypes.Formed(call, shapes.Built.Interner);
+
+        Assert.Equal(constructed, formed is NewExpression);
+        Assert.Same(call.Type, formed.Type);
+        Assert.Same(receiver, ResultTransfers.Source(formed));
+        if(formed is NewExpression creation)
+        {
+            Assert.Same(receiver, Assert.Single(creation.Arguments));
+            Assert.Same(receiver.Type, Assert.Single(creation.ParameterTypes!));
+        }
+        else
+        {
+            Assert.Same(call, formed);
+        }
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear, true)]
+    [InlineData(SubstructuralDiscipline.None, false)]
+    public void ConvertingAStoredProjectionMovesItOnlyWhenItOwnsItsPayload(SubstructuralDiscipline discipline, bool moves)
+    {
+        var shapes = new ResultModel();
+        var (call, receiver) = Projecting(shapes, "AsSuccess", discipline);
+        var stored = new LocalReferenceExpression(Node(), new LocalVariable("p", call.Type));
+        var target = shapes.Result(receiver.Type, shapes.Text);
+
+        var converted = Assert.IsType<ResultConstructionExpression>(ImplicitConversions.At(stored, target, shapes.Built.Interner));
+        var direct = Assert.IsType<ResultConstructionExpression>(ImplicitConversions.At(ResultTypes.Formed(call, shapes.Built.Interner), target, shapes.Built.Interner));
+
+        var read = Assert.IsType<MemberAccessExpression>(converted.Payload);
+        Assert.Same(stored, read.Receiver);
+        Assert.Equal(moves, read.MovesReceiver);
+        Assert.Same(receiver, direct.Payload);
+    }
+
+    private (InvocationExpression Call, LocalReferenceExpression Receiver) Projecting(ResultModel shapes, string name, SubstructuralDiscipline discipline)
+    {
+        var payload = new ClassType("Resource", "Probe", null, null, null) { Modifiers = new MemberModifiers { Discipline = discipline } };
+        var (_, block) = Projection(standard, name);
+        var method = new Method(name, shapes.Projection(payload, name == "AsSuccess", discipline), [], default)
+        {
+            DeclaringBlock = block,
+            Scope = block.MethodsList[0].Scope,
+        };
+        var receiver = new LocalReferenceExpression(Node(), new LocalVariable("resource", payload));
+        return (Call(receiver, method), receiver);
     }
 
     private (TypeParameter Parameter, ExtensionBlock Block) Projection(MistAssembly assembly, string name)

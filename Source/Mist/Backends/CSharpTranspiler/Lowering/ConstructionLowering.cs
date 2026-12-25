@@ -99,7 +99,7 @@ internal static partial class ConstructionLowering
 
         var methodGroups = new HashSet<Method>(ReferenceEqualityComparer.Instance);
         localFunctionValues = new HashSet<Method>(ReferenceEqualityComparer.Instance);
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in StaticDefaults.Bodies(model))
         {
             var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
             var direct = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
@@ -189,6 +189,16 @@ internal static partial class ConstructionLowering
     {
         return field is { Modifiers: { IsStatic: false, IsIntrinsic: false }, DeclaringType: ClassType { IsIntrinsic: false } }
             && Carries(type);
+    }
+
+    public static bool TracksStructField(Field field, IMistType type)
+    {
+        return field is
+        {
+            Modifiers: { IsStatic: false, IsIntrinsic: false },
+            DeclaringType: StructType { IsIntrinsic: false, IsRef: false, Assembly.HasMistSource: true } owner,
+        }
+            && Tracks(owner) && Carries(type);
     }
 
     public static string? InstanceInitializerState(InstanceStorage slot)
@@ -353,7 +363,6 @@ internal static partial class ConstructionLowering
     public static bool TracksDeclaredDrop(IMistType type)
     {
         return DropInsertion.StructDrop(type) is { TypeParametersList.Count: 0 } drop
-            && ReferenceEquals((type as ConstructedType)?.Definition ?? type, drop.DeclaringType)
             && TracksCall(drop) && TracksReceiver(drop);
     }
 

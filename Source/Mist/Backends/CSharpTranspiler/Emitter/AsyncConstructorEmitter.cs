@@ -78,6 +78,7 @@ internal static class AsyncConstructorEmitter
             {
                 EmitAllocation(owed, AsyncLentLocations.CellType(type), $"new {AsyncLentLocations.CellType(type)}({allocation})", writer);
                 using var carried = ReceiverSpelling.Enter(RespelledGroups.OpenOwner(owner), qualifiesEveryMember: true, hasCell: true);
+                using var receiver = DeclareReceiver(owner, writer);
                 BodyEmitter.EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner);
                 writer.WriteLine($"return {ReceiverSpelling.This};");
             }
@@ -127,6 +128,7 @@ internal static class AsyncConstructorEmitter
 
             if(constructor.Body is { } body)
             {
+                using var receiver = DeclareReceiver(owner, writer);
                 BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: owner);
             }
 
@@ -135,6 +137,12 @@ internal static class AsyncConstructorEmitter
                 writer.WriteLine("return this;");
             }
         }
+    }
+
+    private static IDisposable? DeclareReceiver(ConcreteType owner, CSharpWriter writer)
+    {
+        return owner is StructType && ConstructionLowering.TracksStructFields(owner)
+            ? BodyEmitter.DeclareConstructionReceiver(owner, $"{ConstructionLowering.Runtime()}.State.NewValue()", initializeFields: true, writer) : null;
     }
 
     private static string ImplicitChain(ConcreteType owner, DiagnosticBag diagnostics)

@@ -57,10 +57,15 @@ public sealed class ReadonlyEmissionDecisionTests
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         });
-        var drop = new Method("Drop", f.Void, [], Public) { DeclaringType = keeper, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        var drop = new Method("Drop", f.Void, [], Public with { IsReadonly = true }) { DeclaringType = keeper, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
         keeper.MethodsList.Add(drop);
 
+        var derived = HandBuiltModel.Struct("Derived");
+        derived.Modifiers = keeper.Modifiers;
+        derived.BaseType = keeper;
+
         Assert.Equal(isReadonly, ReadonlyEmission.For(keeper).OnMethod(drop));
+        Assert.Equal(isReadonly, ReadonlyEmission.For(derived).OnMethod(drop));
     }
 
     [Theory]

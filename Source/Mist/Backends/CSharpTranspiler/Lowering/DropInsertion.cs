@@ -110,17 +110,7 @@ internal static partial class DropInsertion
             : OwedDrop(value, closed, construction) ?? $"{ScopeExitChain(value, type, construction)};";
     }
 
-    /// <summary>
-    /// The full release of a value: its own drop, and then the drop of whatever that returned, for as
-    /// long as the results keep being droppable. A drop may HAND BACK what it was holding -- a box's
-    /// gives up its contents -- and the obligation travels with the value, so stopping at the first
-    /// call would leak exactly what the box was protecting.
-    /// <para>
-    /// Depth-limited because a type whose drop returns itself would otherwise chain forever. Nothing
-    /// declares one, and a limit is cheaper than proving none can.
-    /// </para>
-    /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null, bool awaits = false)
+    public static string DropChain(string receiver, IMistType type, bool absentable = false, string? construction = null, bool awaits = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -129,7 +119,7 @@ internal static partial class DropInsertion
 
         if(Collapsed(type) is { } one)
         {
-            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one), construction);
+            return DropChain(receiver, one, absentable || !OwnedTypes.IsValue(one), construction);
         }
 
         type = TypeNameEmitter.Closed(type);
@@ -140,7 +130,7 @@ internal static partial class DropInsertion
 
         if(Optional(type) is { } inner)
         {
-            return DropChain(receiver, inner, depth, absentable: true, construction);
+            return DropChain(receiver, inner, absentable: true, construction);
         }
 
         if(ArrayPayload(type) is { } element && Droppable(element))
@@ -162,6 +152,11 @@ internal static partial class DropInsertion
             return receiver;
         }
 
+        if(EndsThroughStep(type))
+        {
+            return StepCall(receiver, type, absentable, awaits && !absentable);
+        }
+
         var arguments = construction is not null && PassesConstructionToDrop(type) ? construction : "";
         if(arguments.Length > 0)
         {
@@ -177,10 +172,7 @@ internal static partial class DropInsertion
         var call = $"{receiver}{access}{action}({arguments})";
         var returned = TaskOfDrop(type) is { } task ? CompleteTask(ref call, task, type, awaits && !absentable) : DropReturns(type);
 
-        return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
-            ? DropChain($"({call})", returned, depth + 1, absentable)
-            : call
-            ;
+        return returned is not null && Owes(returned) ? EndReturned(call, type, returned, absentable) : call;
     }
 
     private static bool HidesDispose(IMistType type)
@@ -231,8 +223,6 @@ internal static partial class DropInsertion
         return UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union ? OptionalUnion.InnerType(union) : null;
     }
 
-    private const int ChainLimit = 8;
-
     internal static Method? StructDrop(IMistType type)
     {
         for(var definition = Definition(type) as StructType; definition is not null;)
@@ -248,43 +238,22 @@ internal static partial class DropInsertion
         return null;
     }
 
-    private static IMistType? DropReturns(IMistType type)
+    public static ConcreteType? StorageOwner(Method method, ConcreteType emitting)
     {
-        for(var current = type; current is not null && Definition(current) is MemberType member;)
+        if(emitting.MethodsList.Contains(method))
         {
-            if(member.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop)
-            {
-                return current is ConstructedType constructed
-                    ? Substituted(drop.ReturnType, member, constructed)
-                    : drop.ReturnType
-                    ;
-            }
-
-            current = !SynthesizesDrop(current) && member is ConcreteType { BaseType: { } parent }
-                ? TypeSubstitution.ForReceiver(current as ConstructedType).Apply(parent, interner: null)
-                : null;
+            return emitting;
         }
 
-        return null;
-    }
-
-    private static IMistType Substituted(
-        IMistType declared, MemberType definition, ConstructedType constructed)
-    {
-        var index = definition.TypeParametersList.FindIndex(
-            parameter => ReferenceEquals(parameter, declared));
-
-        return index >= 0 && index < constructed.TypeArguments.Count
-            ? constructed.TypeArguments[index]
-            : declared
-            ;
+        return emitting is StructType && method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: StructType declaring }
+            && UnsafeReach.DerivesFrom(emitting, declaring) ? emitting : null;
     }
 
     /// <summary>
     /// The fields a DECLARED drop still owes, which is every droppable one its body does not hand on.
     /// A container's obligation does not end because the author wrote a Drop of their own -- what they
     /// wrote is what happens IN ADDITION to releasing what it holds. A field returned out is moved, so
-    /// `Drop()` returning its own value releases nothing. A linear field is released on exactly the paths
+    /// `Drop()` returning its own value releases nothing. A tracked field is released on exactly the paths
     /// that leave it held, as the plan says; any other droppable one keeps the whole-body approximation.
     /// </summary>
     public static List<(Field Field, LifetimeRelease Release)> ReleasedFields(Method drop, ConcreteType type, LifetimePlan lifetimes)
@@ -298,7 +267,7 @@ internal static partial class DropInsertion
 
         foreach(var field in DroppableFields(type))
         {
-            var release = LocalLifetimes.IsTracked(field.Type)
+            var release = lifetimes.Covers(field) || LocalLifetimes.IsTracked(field.Type)
                 ? lifetimes.ReleaseOf(field)
                 : body.Statements.Any(statement => Moves(statement, Field(field))) ? LifetimeRelease.None : LifetimeRelease.AtExit;
 
@@ -311,32 +280,48 @@ internal static partial class DropInsertion
         return released;
     }
 
-    public static List<Field> FieldsOwedBy(Method drop, ConcreteType type)
+    public static List<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
-        return drop.Body is { } body
-            ? [.. ReleasedFields(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Field)]
-            : [];
-    }
-
-    /// <summary>
-    /// The automatic properties a DECLARED drop still owes, read as <see cref="ReleasedFields"/> reads a field except that a
-    /// lifetime plan follows no property: a linear, awaited or relevant one is owed unless every path hands it on.
-    /// </summary>
-    public static List<InstanceStorage> PropertiesOwedBy(Method drop, ConcreteType type)
-    {
-        if(drop is not { Name: "Drop", ParametersList.Count: 0 } || drop.Body is not { } body)
+        if(drop is not { Name: "Drop", ParametersList.Count: 0, Body: not null })
         {
             return [];
         }
 
-        return [.. DroppableStorage(type).Where(slot => slot.Property is { } property && !HandsOn(body, slot.Type, Property(property)))];
+        return [.. InstanceStorage.Layout(type).SelectMany(owner => ReleasedDeclaredStorage(drop, owner, lifetimes))];
     }
 
-    private static bool HandsOn(Block body, IMistType type, Func<Expression, bool> named)
+    private static IEnumerable<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedDeclaredStorage(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
-        return LocalLifetimes.IsTracked(type) || TaskResult.Awaits(type) || OwnedTypes.DisciplineOf(type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
-            ? HandedThroughout.Holds(body, statement => Moves(statement, named))
-            : body.Statements.Any(statement => Moves(statement, named));
+        var fields = ReleasedFields(drop, type, lifetimes);
+        var released = InstanceStorage.Of(type).Where(slot => slot.Field is not null)
+            .SelectMany(slot => fields.Where(owed => ReferenceEquals(owed.Field, slot.Field)).Select(owed => (Slot: slot, owed.Release)))
+            .Concat(ReleasedProperties(drop, type, lifetimes));
+        return InDeclarationOrder(released, owed => owed.Slot);
+    }
+
+    public static List<InstanceStorage> StorageOwedBy(Method drop, ConcreteType type)
+    {
+        return drop is { Name: "Drop", ParametersList.Count: 0, Body: { } body }
+            ? [.. ReleasedStorage(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Slot)]
+            : [];
+    }
+
+    private static IEnumerable<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedProperties(Method drop, ConcreteType type, LifetimePlan lifetimes)
+    {
+        if(drop is not { Name: "Drop", ParametersList.Count: 0 } || drop.Body is not { } body)
+        {
+            yield break;
+        }
+
+        foreach(var slot in DroppableStorage(type).Where(slot => slot.Property is not null))
+        {
+            var release = lifetimes.Covers(slot.Member) ? lifetimes.ReleaseOf(slot.Member)
+                : HandedThroughout.HandsOn(body, slot.Property!) ? LifetimeRelease.None : LifetimeRelease.AtExit;
+            if(release is not LifetimeRelease.None)
+            {
+                yield return (slot, release);
+            }
+        }
     }
 
     /// <summary>
@@ -558,16 +543,6 @@ internal static partial class DropInsertion
         };
     }
 
-    private static Func<Expression, bool> Property(Property property)
-    {
-        return candidate => candidate switch
-        {
-            PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
-            _ => false,
-        };
-    }
-
     private static Func<Expression, bool> Passing(Parameter parameter)
     {
         return candidate => candidate is LocalReferenceExpression { Local.Parameter: { } passed } && ReferenceEquals(passed, parameter);
@@ -622,7 +597,7 @@ internal static partial class DropInsertion
             {
                 ReturnStatement { Value: { } returned } => IsReference(returned, isTarget),
                 InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Any(argument => IsReference(argument, isTarget)),
+                NewExpression creation => creation.Arguments.Where((argument, i) => IsReference(argument, isTarget) && !PassedTasks.Keeps(creation, i)).Any(),
                 _ => false,
             };
 
@@ -655,7 +630,7 @@ internal static partial class DropInsertion
 
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
-            if(!IsReference(invocation.Arguments[i], isTarget))
+            if(!IsReference(invocation.Arguments[i], isTarget) || PassedTasks.Keeps(invocation, i))
             {
                 continue;
             }

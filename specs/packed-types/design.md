@@ -203,12 +203,12 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     source's existing sign bit. Converting out still requires a number at least as wide as that length.
     A refinement of a number counts with the bits of the number it narrows, so `(S)n` reads all of `n`.
     Converting out to a refinement is accepted only when it holds every number of that length. Otherwise the
-    program casts to the plain number and narrows it with a pattern, as `MIST0730` says at the cast.
+    program casts to the plain number and narrows it with a pattern, as `MIST0732` says at the cast.
 21. **Generic layout includes enclosing parameters.** A nested packed type also specializes the generic
     declarations enclosing it. Numeric casts in generic bodies are judged at each reached callable or type
     closing; an open parameter is never measured as a zero-width field to decide a cast.
 22. **The language layout is unbounded; contiguous C# storage is not.** Lengths and offsets remain arbitrary
-    integers in the layout model. The C# backend reports `MIST0730` at a length or region when its byte count
+    integers in the layout model. The C# backend reports `MIST0732` at a length or region when its byte count
     exceeds `Int32.MaxValue`, before emitting it. `StructLayoutAttribute.Size` is an `int`; C# rejects
     `Size = 3000000000` with CS0266, and dividing such a value between fields does not make a loadable CLR
     value type. A .NET 10 probe with two 1,500,000,000-byte fields throws `TypeLoadException` (0x80131522).
@@ -256,7 +256,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     Inside a generic body the helper names the closing being written, not the open declaration.
 29. **A ref struct can hold packed groups but cannot be packed itself.** Every packed type is stampable (Requirement
     2.3), and a ref struct never is: it cannot be a type argument, an optional or an array element. So `packed` on one
-    is `MIST0730` at `packed`. A ref struct with a group cannot be boxed either, so the helpers get a reference to
+    is `MIST0732` at `packed`. A ref struct with a group cannot be boxed either, so the helpers get a reference to
     the first byte of the region, with the component's offset and shape. That reference is made and used inside
     one call and never outlives it.
 30. **One routine finds the installed .NET runtime.** `InstalledRuntime` answers for the C# references and for the
@@ -338,7 +338,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 39. **The wide enum tables obey the CLR's array element limit.** A .NET 10 Reflection.Emit probe
     permits arrays of explicit-size structs at 65,535 bytes and throws `TypeLoadException` at
     65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
-    so this backend refuses larger declarations with `MIST0730` at the member, skip or length.
+    so this backend refuses larger declarations with `MIST0732` at the member, skip or length.
     The ambient provider supplies the number and its reason with the enum, as it does for native enums.
     The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
     avoiding a full byte initializer for every single flag.
@@ -358,7 +358,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 43. **Attribute arguments require a native enum representation.** Members joined by `|` are C#
     constants for every representable packed enum. Wider sets, explicit nonprimitive byte lengths
     and a member named `value__` require a struct. C# rejects an attribute parameter of a struct
-    type with CS0181 at its use; Stage 5 reports `MIST0730` at the packed argument instead.
+    type with CS0181 at its use; Stage 5 reports `MIST0732` at the packed argument instead.
 44. **Flag comparisons select a union entry before testing its bits.** The comparison itself
     remains a value test and establishes no binding or equality fact. Optional and unrelated
     entries fail the enum type test; combinations keep the ordinary short-circuit rules.
@@ -372,11 +372,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     layouts. Cloning occurs before signatures bind, just as class and struct newtypes do.
     A generic newtype retains its parameters and uses the byte struct: C# cannot declare a generic enum.
 46. **A member's value cannot decide what its own `~` means.** In `A, B = 2 ^ ~A`, the flag 2 is on in `B`
-    only while the enum does not have it. No value satisfies that, so `MIST0730` at the member says to write
+    only while the enum does not have it. No value satisfies that, so `MIST0732` at the member says to write
     the flag as a number. The same holds for `A, B = ~0 << 1`, whose value would add a flag no number names.
     A complemented shift count can also contradict the allocation of following implicit flags. In
     `A, B = 1 << (2 & ~A), C`, owning flag 2 moves `C` above it and removes its only owner; not owning it
-    puts `C` back at 2. A repeated allocation state is `MIST0730` at the changing member and asks for
+    puts `C` back at 2. A repeated allocation state is `MIST0732` at the changing member and asks for
     explicit numeric values for the dependent members.
 47. **Nothing in a packed enum member's value is a cast.** The parser reads `(R | W) ^ X` as a cast of `^X`
     to `R | W`. In a member's value the parentheses always hold a value, even when a type has the same name,

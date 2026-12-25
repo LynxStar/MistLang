@@ -70,11 +70,34 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 2. IF a variable is accessed after `Drop()` has been called on it (and the type is affine or linear), THEN THE Compiler SHALL report a compile-time error (use-after-drop).
 3. WHEN `Drop()` is called on a relevant type, THE Compiler SHALL NOT treat it as consuming — the variable remains accessible (idempotent semantics).
 4. WHEN `Drop()` returns a value on an owned type (affine/linear), THE Compiler SHALL allow the return value to be captured by the caller: `T result = value.Drop();`.
-5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value.
+5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value. A return with its own cleanup obligation is cleaned up in turn, as [exceptions](../exceptions/requirements.md) Requirement 6 amends this rule; an ordinary Result MAY be left unread.
 
 ### Requirement 4: Auto-Drop Insertion at Scope Exit
 
 **User Story:** As a Mist developer, I want the compiler to automatically insert `Drop()` calls for linear and relevant types when they fall out of scope, so that I get deterministic cleanup without manual calls.
+
+#### Fresh relevant receivers (MIST-4417)
+
+When a receiver expression produces a fresh relevant value for a member access or call, the compiler SHALL account for that value like a local of its original type in the enclosing scope. Evaluate the receiver once, in its original place in the evaluation order, and establish the cleanup obligation when construction succeeds. A path that skips construction or leaves before construction succeeds acquires no obligation.
+
+Each evaluation of a loop condition or increment SHALL have its own cleanup scope for fresh relevant receivers. That scope ends when the evaluation completes or exits early, before control enters the body, starts the next evaluation, or leaves the loop. Fresh receivers evaluated in a loop body use that iteration's scope.
+
+The enclosing scope SHALL discharge that obligation once on every exit, including `!` propagation and exceptional exits, unless an existing cleanup contract proves that another scope has taken over that obligation. Apply ordinary local cleanup ordering. A method that was never entered cannot take over cleanup.
+
+Returning or storing an ordinary alias SHALL preserve the original scope's obligation and cleanup point. This includes aliases carried by an interface, array, tuple, optional, union, or Result. A relevant receiver remains aliasable, and any independent cleanup obligations follow the ordinary rules. The compiler SHALL decide this receiver's cleanup from the construction site, the enclosing scope, and any locally proven handoff. It SHALL NOT require a borrow or track where the receiver's aliases escape.
+
+In the following example, `View()` returns an ordinary alias to the fresh receiver. Its receiver has the same cleanup lifetime as `receiver` in the expanded form.
+
+```mist
+var view = new R().View();
+view.Show();
+```
+
+```mist
+var receiver = new R();
+var view = receiver.View();
+view.Show();
+```
 
 #### Acceptance Criteria
 
@@ -118,6 +141,9 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 2. WHEN a local variable of a linear type reaches scope exit, THE Compiler SHALL guarantee that exactly one of: the value was moved, the value was returned, `Drop()` was explicitly called, or `Drop()` was auto-inserted.
 3. A local of relevant type SHALL retain the cleanup obligation established by Requirement 4 even if its value was passed on or aliased.
 4. IF a linear or relevant value is assigned to a field, THE containing type SHALL inherit the drop obligation (see Requirement 10: Synthetic Drop).
+5. Passing a plain read of a relevant field by value SHALL leave the field's cleanup obligation with its container, including during `Drop()`. For a reference payload the argument is an alias. Passing that alias alone creates no cleanup obligation for the receiving parameter. A value payload follows the ordinary rules for a by-value copy. Selecting the field through an expression such as `switch` or `??` SHALL preserve these rules. The compiler SHALL determine this from the operation and declared signature without inspecting the callee's body.
+6. An explicit replacement (`field =: value`) SHALL transfer the field's previous contents, construction state, and any cleanup obligation to the expression result. The field SHALL receive the replacement with its own state and obligation. For an optional field, `field =: void` leaves the field empty. When the result is passed by value, the receiving parameter takes over the transferred obligation on call entry. Until then the caller SHALL discharge it if argument evaluation exits early. Existing aliases to a relevant reference remain valid.
+7. A plain read through an automatic getter SHALL follow criterion 5 for the backing slot. Replacement of an auto-property under [ownership-v3 Requirement 8](../ownership-v3/requirements.md#requirement-8-the-exchange-operators) SHALL follow criterion 6. For example, `Take(this.Kept =: void)` empties an eligible optional auto-property and transfers its pending cleanup with the displaced value.
 
 ### Requirement 7: Task<T> as Relevant Type
 
@@ -188,6 +214,8 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 6. IF a type explicitly defines its own `Drop()` method, THE Compiler SHALL NOT generate a synthetic implementation — the manual implementation takes precedence.
 7. WHEN a programmer provides a manual `Drop()` on a type with droppable fields, THE Compiler SHALL track which droppable fields have been explicitly dropped within the `Drop()` body. At the end of the `Drop()` body, THE Compiler SHALL insert `Drop()` calls for any droppable fields that were not explicitly dropped by the programmer.
 8. THE drop order for auto-inserted field drops in a manual `Drop()` SHALL be: declaration order for remaining un-dropped fields, inserted at the end of the method body.
+9. A struct that declares or inherits `Drop()`, or has droppable instance storage, SHALL have one effective `Drop()` for the complete struct. Use its declared or inherited `Drop()` body once on the same struct value. A struct without such a body uses synthesized cleanup. The ordinary restriction on redeclaring inherited members applies. A declared or inherited body supplies the effective method's return type.
+10. After the body exits, or immediately if there is no body, the effective `Drop()` SHALL discharge the remaining cleanup obligations for fields and auto-property backing slots. Visit the oldest ancestor first, then each successive derived type, in declaration order within each type. Use each slot's current construction state and outstanding obligation. A slot whose value was explicitly taken owes no cleanup until a new value is installed. An early return, including `!` propagation, SHALL run this cleanup before delivering the return value.
 
 ### Requirement 11: Owned Fields Require Owned Containers
 

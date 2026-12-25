@@ -22,7 +22,7 @@ internal sealed partial class NestedUnionDependencies
         IReadOnlyCollection<ConstructedType> moving)
     {
         this.moving = [.. moving.Select(Key)];
-        var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
+        var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => StaticDefaults.Bodies(model).ToLookup(root => root.Owner));
         PlaceInherited(model, instances, methods, bodies);
         var relocated = Relocate(instances, bodies);
         var widened = new Queue<IMistType>(moving.Count == 0 ? [] : instances.Where(instance => !MovesFurther(instance) && CanMoveFurther(instance)));

@@ -529,6 +529,27 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Fact]
+    public void StaticDefaultsOfATypeWrittenInsideAnotherGeneric_AreThoseOfTheEnclosingClosings()
+    {
+        var outer = SelfDefaulting("Outer");
+        var outside = (ConcreteType)outer.DeclaringType!;
+        var nested = new ClassType("Nested", "Probe", new Scope(null), outside, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        outside.NestedTypes.Add(nested);
+        shapes.Types.Add(nested);
+        nested.FieldsList.Add(new Field("Shared", outer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = new DefaultExpression(HandBuiltModel.Node(), outer),
+        });
+        _ = Close(Parameter(nested, "U", defaultConstrained: true), shapes.Integer);
+        _ = Close(outer, shapes.String);
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), outer));
+
+        Assert.Contains("typeof(System.Func<string>)", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(System.Func<T>)", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void StaticDefaultsOfTwoTypesThatShareADelegate_AreKeyedByTheTypeHoldingThem()
     {
         var first = SelfDefaulting("Registry");
@@ -789,6 +810,43 @@ public sealed class ZeroedFactoryEmissionTests
     private ArrayCreationExpression Array(IMistType element)
     {
         return new ArrayCreationExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(shapes.Integer, 2L), element);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleNewtypeHoldsNoWitnessForAZeroedValueToLack(bool isNewtype)
+    {
+        var outer = shapes.Type("Outer<>");
+        _ = Parameter(outer, defaultConstrained: true);
+        var nested = isNewtype
+            ? new TupleNewtype("Row", "Probe", null, outer) { Shape = new TupleType([shapes.Integer]) }
+            : new StructType("Row", "Probe", null, outer, null);
+        shapes.Types.Add(nested);
+
+        using var entered = Entered();
+
+        Assert.Equal(!isNewtype, ZeroedFactories.DefaultsPossible);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultsOfAStructNamedInsideItsGenericOwner_AreRegisteredAsTheProgramClosesTheOwner(bool namesTheOwner)
+    {
+        var outer = shapes.Type("Outer<>");
+        var around = Parameter(outer, "Z", defaultConstrained: true);
+        var nested = new StructType("Cell<>", "Probe", new Scope(null), outer, null);
+        var own = Parameter(nested, "T", defaultConstrained: true);
+        shapes.Types.Add(nested);
+        var closed = Close(around, shapes.String);
+        _ = model.TypeInterner.GetOrCreateConstructedType(nested, [shapes.Integer], namesTheOwner ? closed : null);
+        _ = model.TypeInterner.GetOrCreateConstructedType(nested, [], closed);
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), own));
+
+        Assert.Equal(["int", "string"], runtime.Split('\n').Where(line => line.Contains("if(type == typeof(System.Func<", StringComparison.Ordinal))
+            .Select(line => line.Split("Func<")[1].Split('>')[0]).Order(StringComparer.Ordinal));
     }
 
     private IDisposable? Entered()

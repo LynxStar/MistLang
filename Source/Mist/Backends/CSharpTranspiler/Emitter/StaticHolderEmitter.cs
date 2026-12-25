@@ -17,7 +17,7 @@ internal static class StaticHolderEmitter
 {
     public static bool HasNativeStorage(Property property)
     {
-        return property.Modifiers.IsStatic && (property.Initializer is not null || property.HasBackingStorage);
+        return property.Modifiers.IsStatic && (StaticDefaults.Initializer(property) is not null || property.HasBackingStorage);
     }
 
     public static void EmitNativeStructStorage(
@@ -48,7 +48,7 @@ internal static class StaticHolderEmitter
             {
                 using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, property));
                 using var copy = BodyEmitter.CopyingStatics(type, property.DeclaringType);
-                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(StaticDefaults.Initializer(property)));
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 PropertyEmitter.Emit(property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, deferInitializer: initializeInConstructor);
@@ -194,7 +194,7 @@ internal static class StaticHolderEmitter
                     {
                         var fieldPath = StaticHolders.InheritedPath(flattened, field);
                         using var copy = BodyEmitter.CopyingStatics(type, field.DeclaringType);
-                        using var reached = UnsafeReach.Within(field.DeclaringType, field.Initializer);
+                        using var reached = UnsafeReach.Within(field.DeclaringType, StaticDefaults.Initializer(field));
                         string? flag;
                         using(TypeEmitter.Substituting(fieldPath))
                         {
@@ -202,7 +202,7 @@ internal static class StaticHolderEmitter
                                 ? receiver + ConstructionLowering.FieldName(field) : null;
                         }
 
-                        Initialize(receiver + IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, fieldPath, field.DeclaringType, hosted, writer, diagnostics, flag);
+                        Initialize(receiver + IdentifierSpelling.Of(field.Name), field.Name, StaticDefaults.Initializer(field), field.Type, fieldPath, field.DeclaringType, hosted, writer, diagnostics, flag);
                         break;
                     }
                 case Property property:
@@ -211,9 +211,9 @@ internal static class StaticHolderEmitter
                         var target = BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name);
                         using var copy = BodyEmitter.CopyingStatics(type, property.DeclaringType);
                         using var substitution = TypeEmitter.Substituting(propertyPath);
-                        using var reached = UnsafeReach.Within(property.DeclaringType, property.Initializer);
+                        using var reached = UnsafeReach.Within(property.DeclaringType, StaticDefaults.Initializer(property));
                         var state = ConstructionLowering.TracksPropertyStorage(property) ? receiver + ConstructionLowering.PropertyState(property) : null;
-                        Initialize(receiver + target, property.Name, property.Initializer, property.Type, propertyPath, property.DeclaringType, hosted, writer, diagnostics, state);
+                        Initialize(receiver + target, property.Name, StaticDefaults.Initializer(property), property.Type, propertyPath, property.DeclaringType, hosted, writer, diagnostics, state);
                         break;
                     }
                 case Constructor { Body: { } body } constructor:
@@ -268,7 +268,7 @@ internal static class StaticHolderEmitter
 
         AttributeEmitter.EmitLines(field.DeclaredAttributesList, writer, diagnostics);
 
-        if(field.Initializer is null && field.DeclaringType is ClassType
+        if(StaticDefaults.Initializer(field) is null && field.DeclaringType is ClassType
             && !TypeNameEmitter.IsValueKind(field.Type)
             && Defaultability.IsUndecided(TypeNameEmitter.Closed(field.Type)))
         {
@@ -301,7 +301,7 @@ internal static class StaticHolderEmitter
             writer.WriteLine($"internal {typeName} {storage};");
         }
 
-        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && !TrackedPropertyEmitter.Replaces(property) && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             var accessors = new List<string>(2);
 
@@ -342,7 +342,7 @@ internal static class StaticHolderEmitter
 
             if(property.Setter is { } setter)
             {
-                if(tracked && setter.IsAuto)
+                if(setter.IsAuto && (tracked || TrackedPropertyEmitter.Replaces(property)))
                 {
                     var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, access.Setter);
                     TrackedPropertyEmitter.EmitSetter(header, property, storage ?? "field", writer);

@@ -1,0 +1,209 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ResultFoundation;
+
+public readonly struct SaveError : IError
+{
+    public string Message { get; }
+    public int Code { get; }
+
+    public SaveError(string message, int code)
+    {
+        Message = message;
+        Code = code;
+    }
+}
+
+public class Ledger
+{
+    public Result<int, SaveError> Last = 0;
+
+    public Result<int, SaveError> Save(int amount)
+    {
+        Console.WriteLine($"save={amount}");
+        if (amount < 0)
+        {
+            return new SaveError("refused", amount);
+        }
+
+        return amount;
+    }
+}
+
+public class Composition
+{
+    public static int Trace(string name, int value)
+    {
+        Console.WriteLine($"operand={name}");
+        return value;
+    }
+
+    public static Result<int> Parse(string text)
+    {
+        return Exception.Catch(Convert.ToInt32, text)!;
+    }
+
+    public static Result<int> Share(string total, string people)
+    {
+        var held = new Token(20);
+        with string scope = "sharing";
+        Console.WriteLine(Cases.Current());
+        var amount = Parse(total)!;
+        var count = Parse(people)!;
+        var share = (amount / count * 2)!;
+        Console.WriteLine("share computed");
+        return share;
+    }
+
+    public static Result<int> LateExit(int divisor)
+    {
+        return (Trace("left", 12) / Trace("right", divisor) * Trace("scale", 3))!;
+    }
+
+    public static Result<int> EarlyExit(int divisor)
+    {
+        return (Trace("left", 12) / Trace("right", divisor))! * Trace("scale", 3);
+    }
+
+    public static Result<string?> Nickname(int id)
+    {
+        if (id < 0)
+        {
+            return new Error("unknown person");
+        }
+
+        if (id == 0)
+        {
+            return void;
+        }
+
+        return "Countess";
+    }
+
+    public static Result<int> NicknameLength(int id)
+    {
+        return Nickname(id)!?.Length ?? 0;
+    }
+
+    public static owned Result<Token> Open(string id)
+    {
+        return new Token(Parse(id)!);
+    }
+
+    public static Result<int> UseOpened(string id, int divisor)
+    {
+        var token = Open(id)!;
+        return (token.Id / divisor)!;
+    }
+
+    public static async Result<string> CancelledRead()
+    {
+        var held = new Token(40);
+        var source = new CancellationTokenSource();
+        source.Cancel();
+        var text = (await Exception.Catch(File.ReadAllTextAsync, "unread", source.Token))!;
+        Console.WriteLine("read finished");
+        return text;
+    }
+
+    public static async Result<int, string> Later(string name, TaskCompletionSource<int> gate)
+    {
+        await gate.Task;
+        Console.WriteLine($"finished={name}");
+        return "late failure";
+    }
+
+    public static async void DiscardedTask()
+    {
+        var gate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Later("at scope exit", gate);
+        _ = pending;
+        Console.WriteLine("task still owed");
+        gate.SetResult(0);
+    }
+
+    public static async void DiscardedOutcome()
+    {
+        var gate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = Later("at await", gate);
+        gate.SetResult(0);
+        _ = await pending;
+        Console.WriteLine("outcome discarded");
+    }
+
+    public static Ledger? Find(bool present)
+    {
+        if (present)
+        {
+            return new Ledger();
+        }
+
+        return void;
+    }
+
+    public static void Disposition()
+    {
+        var ledger = new Ledger();
+        _ = ledger.Save(-1);
+        _ = Find(true)?.Save(-2);
+        _ = Find(false)?.Save(-3);
+        var unread = ledger.Save(-4);
+        ledger.Last = ledger.Save(-5);
+        var replaced = ledger.Save(-6);
+        replaced =: ledger.Save(7);
+        Console.WriteLine($"replaced={replaced.IsSuccess},stored={ledger.Last.IsSuccess}");
+        _ = Open("30");
+        Console.WriteLine("discarded token released");
+        _ = Open("none");
+        DiscardedTask();
+        DiscardedOutcome();
+    }
+
+    public static string Describe<T>(Result<T> result)
+    {
+        if (result.IsSuccess)
+        {
+            return "success";
+        }
+
+        return result switch
+        {
+            Error error when error.GetOriginalException() is Exception original => $"clr={original.GetType().Name}",
+            Error error => $"error={error.Message}",
+            _ => "unreachable"
+        };
+    }
+
+    public static string Number(Result<int> result)
+    {
+        return result switch
+        {
+            int value => $"value={value}",
+            Error error => Describe(result)
+        };
+    }
+
+    public static void RunDemo()
+    {
+        with string outer = "outside";
+        Console.WriteLine(Number(Share("12", "4")));
+        Console.WriteLine(Number(Share("12", "0")));
+        Console.WriteLine(Number(Share("twelve", "4")));
+        Console.WriteLine(Cases.Current());
+        Console.WriteLine(Number(LateExit(4)));
+        Console.WriteLine(Number(LateExit(0)));
+        Console.WriteLine(Number(EarlyExit(0)));
+        Console.WriteLine(Number(NicknameLength(1)));
+        Console.WriteLine(Number(NicknameLength(0)));
+        Console.WriteLine(Number(NicknameLength(-1)));
+        Console.WriteLine(Number(UseOpened("31", 1)));
+        Console.WriteLine(Number(UseOpened("32", 0)));
+        Console.WriteLine(Number(UseOpened("none", 1)));
+        Console.WriteLine(Describe(CancelledRead()));
+        Disposition();
+    }
+}

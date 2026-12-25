@@ -1,0 +1,33 @@
+using Standard;
+
+namespace ResultDispositionExample;
+
+public class Program
+{
+    public static Result<void, string> Save(string name)
+    {
+        if (name == "")
+        {
+            return "a document needs a name";
+        }
+
+        Console.WriteLine($"saved {name}");
+        return void;
+    }
+
+    public static Result<void, string> SaveBoth(string first, string second)
+    {
+        Save(first)!;
+        return Save(second);
+    }
+
+    public static void Main()
+    {
+        _ = Save("");
+        var outcome = SaveBoth("draft", "");
+        if (outcome is string reason)
+        {
+            Console.WriteLine($"not saved: {reason}");
+        }
+    }
+}

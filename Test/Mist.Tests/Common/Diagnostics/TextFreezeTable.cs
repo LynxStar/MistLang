@@ -546,6 +546,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.StaticThroughRefinement"] = "'arg0' is reached through 'arg1', which names no single value of 'arg2', and arg3 'arg4'arg5.",
         ["ProgramAnalysisDiagnostics.StaticThroughRefinement|absent:through"] = "'arg0' is reached through 'arg1', which names no single value of 'arg2', and arg3 'arg4'.",
         ["ProgramAnalysisDiagnostics.AbstractValueWidens"] = "A value held as 'arg0' cannot widen to 'arg1'. Write the method over the slot, as 'arg2'.",
+        ["ProgramAnalysisDiagnostics.DiscardedResult"] = "This statement discards a possible Result error. Use the Result or explicitly discard it with '_ ='.",
         ["ProgramAnalysisDiagnostics.ResultPropagationDestination"] = "Error propagation requires a compatible error return destination in this callable.",
         ["ProgramAnalysisDiagnostics.ResultPropagationError"] = "The propagated error is not assignable to this callable's error return destination. Map it explicitly.",
         ["ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity"] = "A proven error alternative is not a successful plain value. Return it explicitly as a failure or map it.",

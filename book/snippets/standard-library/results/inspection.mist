@@ -1,0 +1,59 @@
+using Standard;
+
+namespace ResultInspectionExample;
+
+public readonly struct ParseError : IError
+{
+    public string Message { get; }
+    public int Line { get; }
+
+    public ParseError(string message, int line)
+    {
+        Message = message;
+        Line = line;
+    }
+}
+
+public class Program
+{
+    public static Result<string, ParseError> ReadTitle(string line)
+    {
+        if (line == "")
+        {
+            return new ParseError("missing title", 1);
+        }
+
+        return line;
+    }
+
+    // Both alternatives are strings, so the return selects a case.
+    public static Result<string, string> Label(string line)
+    {
+        return ReadTitle(line) switch
+        {
+            string title => $"Title: {title}".AsSuccess(),
+            ParseError error => $"line {error.Line}: {error.Message}".AsFailure()
+        };
+    }
+
+    public static void Show(Result<string, string> label)
+    {
+        if (label is string text)
+        {
+            if (label.IsSuccess)
+            {
+                Console.WriteLine(text);
+            }
+            else
+            {
+                Console.WriteLine($"failed at {text}");
+            }
+        }
+    }
+
+    public static void Main()
+    {
+        Show(Label("Mist"));
+        Show(Label(""));
+    }
+}

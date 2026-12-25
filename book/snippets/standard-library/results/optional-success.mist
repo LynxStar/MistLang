@@ -1,0 +1,49 @@
+using Standard;
+
+namespace OptionalSuccessExample;
+
+public class Person
+{
+    public string Name;
+
+    public Person(string name)
+    {
+        Name = name;
+    }
+}
+
+public class Program
+{
+    public static Result<Person?> Find(int id)
+    {
+        if (id < 0)
+        {
+            return new Error("invalid id");
+        }
+
+        if (id == 0)
+        {
+            return void;
+        }
+
+        return new Person("Ada");
+    }
+
+    public static Result<string> Greeting(int id)
+    {
+        var name = Find(id)!?.Name ?? "nobody";
+        return $"Hello, {name}";
+    }
+
+    public static void Main()
+    {
+        for (int id = 1; id >= -1; id = id - 1)
+        {
+            Console.WriteLine(Greeting(id) switch
+            {
+                string text => text,
+                Error error => error.Message
+            });
+        }
+    }
+}

@@ -1,0 +1,27 @@
+using Standard;
+
+namespace Variadic;
+
+public pure class Row<params T>
+{
+    (T...) fields { get; }
+    public Row(params T values) { fields = values; }
+
+    public R Map<R>(pure func<T..., R> f)
+    { return f(fields...); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var seat = new Row<string, int>("A", 7);
+        var code = seat.Map((r, n) => $"{r}{n}");
+
+        var rgb = new Row<int, int, int>(2, 3, 4);
+        var sum = rgb.Map((r, g, b) => r + g + b);
+
+        Console.WriteLine(code);
+        Console.WriteLine(sum);
+    }
+}

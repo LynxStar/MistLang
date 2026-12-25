@@ -1,0 +1,30 @@
+using Standard;
+
+namespace Predicates;
+
+type Positive = int > 0;
+type Port = Positive <= 65535;
+type NonZero = int not 0;
+type Outside = int (< 0 or > 100);
+type Enabled = bool true;
+type Ratio = double >= 0.0 and <= 1.0;
+type Price = decimal >= 0.0m;
+type Gain = float > 0.0f;
+type Digit = char >= '0' and <= '9';
+
+public class Program
+{
+    public static void Main()
+    {
+        Port port = 443;
+        NonZero offset = -1;
+        Outside outside = 101;
+        Price price = 0.99m;
+        Gain gain = 1.5f;
+        Enabled flag = true;
+        Ratio ratio = 0.5;
+        Digit digit = '7';
+        Console.WriteLine($"{port} {offset} {outside} {flag}");
+        Console.WriteLine($"{ratio} {price} {gain} {digit}");
+    }
+}

@@ -76,8 +76,7 @@ container's ordinary ownership rules.
 
 The owner selects safe implicit construction, explicit AsSuccess()/AsFailure()
 projections, and closed Result<T, E> factories as a fallback. Normal returns
-do not require repeating the closed Result type. These are selected contracts;
-current compiler support remains implementation work.
+do not require repeating the closed Result type.
 
 Explicit factory examples, with method names illustrative:
 
@@ -134,14 +133,20 @@ until its target supplies the other payload type. Projections preserve ordinary
 ownership and cleanup obligations. Their internal representation is an
 implementation choice, not an unresolved construction policy.
 
+`ResultSuccess<T>` declares `T` as its discipline slot. A projection of an owned
+payload is therefore an owned value: forming it consumes the payload, and
+leaving its scope unconverted drops the payload under the payload's discipline.
+Converting it moves the whole projection into the Result, so a second conversion
+is a use after a move. Every other payload yields an ordinary projection, which
+can be converted repeatedly. An owned `E` has no such form because Result
+does not project its error slot.
+
 Current generic method inference learns type arguments from arguments and
 callable signatures, not from an enclosing return type. A naive
 AsSuccess<T, E>(T value) returning Result<T, E> cannot infer E from the receiver
 alone. Typed projection values avoid assuming a new target-return inference
-feature. Implementing the selected API requires verifying conversion behavior
-against Mist's operator lookup and generic rules and extending those mechanisms
-where needed. No current-compiler execution probe has established support for
-this API; that verification does not reopen the selected construction design.
+feature. The binder converts the projection at the
+Result destination.
 
 ### Direct inspection
 
@@ -176,8 +181,7 @@ For example, `result is System.Object value` uses the ambient CLR type
 and follows the same matching and ownership rules as that pattern applied
 to a union holding the active payload.
 
-The target API omits `Inspect()`. The implementation must migrate callers
-that use its tuple snapshot to direct matching. Inspection that moves an
+The API omits `Inspect()`. Inspection that moves an
 owned payload consumes the Result and transfers the payload and its cleanup
 obligation. The same transfer applies on the success path of postfix `!`.
 A failure propagates without creating a success payload.
@@ -227,11 +231,9 @@ storage requirement in the public generic contract, use it when checking
 each projected declaration, and enforce it at type formation. The shorthand
 must also forward the existing projection.
 
-Main currently rejects a plain independent `E` at the declaration of a
-projected carrier. It also selects an owned projection for bare `int` in
-a plain `@discipline` class, because that selection sees the primitive's
-`owned` declaration. The Result projection must account for its Copyable_Value
-standing so existing numeric Results continue to accept shared errors.
+A bare `int` selects the unrestricted projection despite the primitive's `owned`
+declaration, because of its Copyable_Value standing. Numeric Results therefore
+accept shared errors.
 
 ### Owned inspection
 
@@ -377,10 +379,8 @@ Result<Token> ReadToken(string path)
 }
 ```
 
-The declaration and FFI lookup were probed on main with an owned field and
-`Result<int, Error>`. Recovering the exception after `!` returned the same
-object by `Object.ReferenceEquals`. The owned Result example requires the
-projected storage and shorthand support above.
+Recovering the exception after `!` returns the same object by
+`Object.ReferenceEquals`, which `samples/ClrCatch` observes.
 
 ## Propagation spelling
 
@@ -934,59 +934,53 @@ full-suite orchestrator is justified by this feature.
 The owned Result implementation follows the
 [error storage](#error-storage) and [owned inspection](#owned-inspection)
 contracts.
-Requirement 7 can be implemented independently using the type and destination
-of a bound expression. Replacing the bounded cleanup chain in Requirement 6
-is general Drop and task work. Each cleanup operation must satisfy its
+Requirement 7 is a Stage 5 decision over the type of a bound expression
+statement. Requirement 6's return chain is general Drop and task work. Each cleanup operation must satisfy its
 declared contract at its own boundary.
 
 
 ## Foundation implementation surface
 
-The foundation on main declares `Standard.Result<T, E>` as a sealed class in
-`Source/Standard/Result.mist` with plain type parameters. The one-argument
-`Result<T>` is an alias for `Result<T, Error>`. The class's private readonly
-state is the tagged tuple union `(True, T) | (False, E)`. A class avoids CLR
-zero construction through a generic `struct` constraint.
-A private constructor accepts that
-state; the public `Success` and `Failure` factories establish the literal tag.
-Private construction prevents Mist default construction, and Result assignment
-is invariant even at `unknown` generic arguments. The current `Inspect()`
-method returns the correlated representation. The revised API uses the
-`T | E` property and separate success tag, with direct patterns bound
-through that property.
-
-Migrate the existing `Inspect()` uses in propagation, Result cleanup and
-intrinsic clone arithmetic along with the source callers. Propagation and
-cleanup must use the selected case and the Result's ownership contract
-when transferring the payload. The same integer payload with opposite
-tags must retain distinct propagation behavior after this migration.
+`Source/Standard/Result.mist` declares `Standard.Result<T, E>` as a sealed
+`@discipline` class whose success parameter is the projected slot. The
+one-argument `Result<T>` is an alias for `Result<T, Error>`. `Value` and
+`IsSuccess` have private setters and are established together by private
+constructors, which the public `Success` and `Failure` factories call. A class
+avoids CLR zero construction through a generic `struct` constraint, private
+construction prevents Mist default construction, and Result assignment is
+invariant even at `unknown` generic arguments.
 
 `ResultSuccess<T>` and `ResultFailure<E>` are typed construction projections,
 produced by generic extension methods `AsSuccess` and `AsFailure`. Target-directed
 binding selects and records a `ResultConstructionExpression`. Existing Result
 values use identity assignment; projections or closed factories express nesting.
-The revised binder uses the Result's case and payload types when binding
-direct patterns and judging exhaustiveness.
+Type patterns bind through `Value`, and exhaustiveness is judged over the Result's
+cases and payload types.
 
-`ResultPropagationExpression` records its operand, success and failure tuple
-constituents, error slot, and the nearest callable's failure return. Stage 5
-validates that return's error destination. The flow graph gives failure its
-ordinary return and scope-leave path. Emission sequences propagation through the
-same statement-hoisting and lifetime machinery as other early returns.
-The shipped compiler still contains Result-specific discipline and cleanup
-paths. Ownership v3 refuses a linear payload in the existing plain `T` slot.
-Restoring G2 requires the projected declaration and its public transfers to
-work through the current ownership checks.
+`ResultPropagationExpression` records its operand, the Result's payload types,
+error slot, and the nearest callable's failure return. Stage 5 validates that
+return's error destination. The flow graph gives failure its ordinary return and
+scope-leave path. Emission sequences propagation through the same
+statement-hoisting and lifetime machinery as other early returns.
 
-Main names the abstract domain-error contract `Error` and uses
-`MessageError` for message values. The revised API names the abstract
-contract `IError` and uses `Error` for its concrete default implementation.
-Migrate message-only callers to `new Error(message)` and CLR-adapter callers
-to `Error.GetOriginalException()`. Standard
-operations that already propagate a native failure into the default channel,
-including integer division, must supply the ordinary conversion to the
-concrete `Error`. Typed errors such as `DivisionError` retain their own
-structured fields in explicit error channels.
+`ResultTagFlow` carries what a test of `IsSuccess` proved, through the shared fact
+flow, to payloads read from the same Result. `ResultErrorFlow` uses it to refuse a
+proven failure as propagation identity.
+
+`ResultAnalyzer.JudgeDiscard` refuses an expression statement whose type is a
+Result, a union that may hold one, such as the `Result<T, E> | void` of a
+conditional call, or a type parameter whose bounds establish one. `_ =` marks the
+statement as an explicit discard. Assignments and replacements store their
+Result, so they are acknowledgements. A task type is not a Result: an unawaited
+async call follows Requirement 6's automatic wait.
+
+A type whose `Drop` returns a value that owes cleanup carries a generated step that
+calls the `Drop` and ends its immediate return, so a chain has no fixed length.
+
+`IError` is the abstract domain-error contract and `Error` its concrete default
+implementation, which declares implicit conversions from `System.Exception` and
+`DivisionError`. Typed errors such as `DivisionError` retain their own structured
+fields in explicit error channels.
 
 ## Arithmetic implementation surface
 
@@ -1037,8 +1031,8 @@ decimal native errors remain `System.Exception`. Generic overloads are the ordin
 exactly, or the union of two domains, and add the underlying operation's native failure only when the
 operation can fail. The only concrete overloads keep `Result<T, Error>` operands in the shared `Error`
 channel where the operation itself can fail (integer `/` and `%`, every decimal operator).
-The revised API uses Standard's conversions from `DivisionError` and
-`System.Exception` to construct that channel's error value.
+Standard's conversions from `DivisionError` and
+`System.Exception` construct that channel's error value.
 Emitted C# defines a composition helper only for a declaration and specialization that emitted code calls. Assigning that
 union to a different error contract requires explicit inspection/mapping. A final postfix `!`
 propagates one layer after composition. Each overload propagates only from its
@@ -1060,11 +1054,9 @@ agree at parameters, returns and calls.
 ## CLR boundary implementation surface
 
 `Standard/Exception.mist` supplies the static extension intrinsic on
-`System.Exception`. On main, `StandardErrorAdaptation` exposes the implicit
-conversion to `ExceptionError` to ordinary cast selection from the foreign
-source and its derived types. Under the revised API, a default error return
-selects the direct conversion to the concrete `Error` and uses
-`GetOriginalException()` to recover the captured reference.
+`System.Exception`. A default error return selects the implicit conversion that
+the concrete `Error` declares, and `GetOriginalException()` recovers the captured
+reference.
 
 `ClrCatch` identifies the intrinsic and adapts a task payload before PostfixBinder
 inserts an ordinary task Drop. Variadic inference closes the argument pack before

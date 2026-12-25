@@ -73,7 +73,7 @@ internal static class LentValues
         var (receiver, method) = node switch
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
-            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            MemberAccessExpression { MovesReceiver: false, Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
             IndexExpression element => (element.Receiver, null),
             CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
             _ => (null, null),
@@ -95,8 +95,9 @@ internal static class LentValues
 
     private static bool IsHeldTemporary(Expression value)
     {
-        return PatternBindings.Temporary(value)
-            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null);
+        return (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(value.Type))
+            || (PatternBindings.Temporary(value)
+                && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null));
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)
@@ -284,7 +285,7 @@ internal static class LentValues
 
     private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
-        return Operands.Selected(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
+        return Operands.SelectedPayloads(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
             : yieldedOwners ? PatternBindings.YieldedOwners(value, leaf) : []);
 
         bool fresh(Expression leaf)
@@ -293,7 +294,7 @@ internal static class LentValues
             {
                 InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
-                NewExpression or CloneExpression or InvocationExpression => true,
+                NewExpression or CloneExpression or InvocationExpression or ArrayLiteralExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
                 _ => IsConversionCall(leaf),

@@ -101,6 +101,7 @@ int Pick(int bits, int n)
 2. `^1` in an index or a range SHALL stay "from the end".
 3. `List<List<int>>` SHALL keep closing both types. `>>` SHALL be a shift only when nothing stands between the two.
 4. Every program that compiles today SHALL compile and print the same.
+5. After parentheses that can name either a type or a value, `^` and `-` SHALL begin a cast operand if the contents resolve as a type and otherwise act as binary operators with their usual precedence.
 
 ### Requirement 7: Sample and Book
 

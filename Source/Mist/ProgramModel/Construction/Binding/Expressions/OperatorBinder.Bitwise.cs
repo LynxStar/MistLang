@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -19,45 +20,145 @@ internal static partial class OperatorBinder
 
     internal static Expression BindBitwiseXor(BitwiseXorNode node, BindingContext ctx, BuilderContext context)
     {
-        var left = BindBitwiseAnd(node.Left, ctx, context);
+        var chain = new BinaryChain(ctx, context);
+        chain.Read(node.Left);
         foreach(var right in node.BitwiseAnds)
         {
-            left = MakeBinary(node, left, BinaryOperatorKind.ExclusiveOr, BindBitwiseAnd(right, ctx, context), ctx, context);
+            chain.Operator(node, BinaryOperatorKind.ExclusiveOr);
+            chain.Read(right);
         }
 
-        return left;
+        return chain.Finish();
     }
 
-    private static Expression BindBitwiseAnd(BitwiseAndNode node, BindingContext ctx, BuilderContext context)
+    private static int Precedence(BinaryOperatorKind kind)
     {
-        var left = BindShift(node.Left, ctx, context);
-        foreach(var right in node.Shifts)
+        return kind switch
         {
-            left = MakeBinary(node, left, BinaryOperatorKind.BitwiseAnd, BindShift(right, ctx, context), ctx, context);
+            BinaryOperatorKind.ExclusiveOr => 1,
+            BinaryOperatorKind.BitwiseAnd => 2,
+            BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift => 3,
+            BinaryOperatorKind.Add or BinaryOperatorKind.Subtract => 4,
+            BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo => 5,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+    }
+
+    // A cast can hide a binary operator on either side of any tighter operator, so reduce only
+    // once the next operator (including one recovered from a cast) is known.
+    private struct BinaryChain(BindingContext ctx, BuilderContext context)
+    {
+        private Stack<(SyntaxNode Node, Expression Left, BinaryOperatorKind Kind)>? pending;
+        private Expression current = null!;
+
+        public Expression Finish()
+        {
+            Reduce(0);
+            return current;
         }
 
-        return left;
-    }
-
-    private static Expression BindShift(ShiftNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindAdditive(node.Left, ctx, context);
-        foreach(var group in node.Group0)
+        public void Operator(SyntaxNode node, BinaryOperatorKind kind)
         {
-            var (first, second, kind) = group.Operator switch
+            Reduce(Precedence(kind));
+            (pending ??= new()).Push((node, current, kind));
+        }
+
+        private void Reduce(int minimum)
+        {
+            while(pending is not null && pending.TryPeek(out var top) && Precedence(top.Kind) >= minimum)
             {
-                LeftShiftShiftOperatorNode shift => (shift.First, shift.Second, BinaryOperatorKind.LeftShift),
-                RightShiftShiftOperatorNode shift => (shift.First, shift.Second, BinaryOperatorKind.RightShift),
-                _ => throw new InvalidOperationException(),
-            };
-            if(first.Span.End != second.Span.Start)
+                _ = pending.Pop();
+                current = MakeBinary(top.Node, top.Left, top.Kind, current, ctx, context);
+            }
+        }
+
+        public void Read(BitwiseAndNode node)
+        {
+            Read(node.Left);
+            foreach(var right in node.Shifts)
             {
-                context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, group.Operator, null, new TextValue($"Write '{first.Lexeme}{second.Lexeme}' with nothing between the two brackets."));
+                Operator(node, BinaryOperatorKind.BitwiseAnd);
+                Read(right);
+            }
+        }
+
+        private void Read(ShiftNode node)
+        {
+            Read(node.Left);
+            foreach(var group in node.Group0)
+            {
+                var (first, second, kind) = group.Operator switch
+                {
+                    LeftShiftShiftOperatorNode shift => (shift.First, shift.Second, BinaryOperatorKind.LeftShift),
+                    RightShiftShiftOperatorNode shift => (shift.First, shift.Second, BinaryOperatorKind.RightShift),
+                    _ => throw new InvalidOperationException(),
+                };
+                if(first.Span.End != second.Span.Start)
+                {
+                    context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, group.Operator, null, new TextValue($"Write '{first.Lexeme}{second.Lexeme}' with nothing between the two brackets."));
+                }
+
+                Operator(node, kind);
+                Read(group.Right);
+            }
+        }
+
+        private void Read(AdditiveNode node)
+        {
+            Read(node.Left);
+            foreach(var group in node.Group0)
+            {
+                Operator(node, MapOperator(group.Operator.Lexeme));
+                Read(group.Right);
+            }
+        }
+
+        private void Read(MultiplicativeNode node)
+        {
+            Read(node.Left);
+            foreach(var group in node.Group0)
+            {
+                Operator(node, MapOperator(group.Operator.Lexeme));
+                Read(group.Right);
+            }
+        }
+
+        private void Read(RangeNode node)
+        {
+            if(node is NonRangeRangeNode operand)
+            {
+                Read(operand.Operand);
+                return;
             }
 
-            left = MakeBinary(node, left, kind, BindAdditive(group.Right, ctx, context), ctx, context);
+            var range = (RangeExpressionRangeNode)node;
+            Expression? start = null;
+            if(range.Start is { } first)
+            {
+                Read(first);
+                start = current;
+            }
+
+            var split = range.End is { } last ? ParenthesizedValue.Split(last, ctx, context) : null;
+            var end = (split?.Left ?? range.End) is { } endNode ? BindUnary(endNode, ctx, context) : null;
+            current = new RangeExpression(range, start, end, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
+            if(split is { } tail)
+            {
+                Operator(node, tail.Kind);
+                Read(tail.Right);
+            }
         }
 
-        return left;
+        private void Read(UnaryNode unary)
+        {
+            while(ParenthesizedValue.Split(unary, ctx, context) is { } split)
+            {
+                current = BindUnary(split.Left, ctx, context);
+                Operator(unary, split.Kind);
+                unary = split.Right;
+            }
+
+            current = BindUnary(unary, ctx, context);
+        }
     }
 }

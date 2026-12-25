@@ -53,12 +53,20 @@ internal static class FreshReceivers
             return;
         }
 
+        var made = node is IndexExpression element ? element.Receiver : null;
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
             Collect(child, found);
+            if(ReferenceEquals(child, made))
+            {
+                found.AddRange(At(node));
+            }
         }
 
-        found.AddRange(At(node));
+        if(made is null)
+        {
+            found.AddRange(At(node));
+        }
     }
 
     private static bool ReadsPattern(MemberAccessExpression access)

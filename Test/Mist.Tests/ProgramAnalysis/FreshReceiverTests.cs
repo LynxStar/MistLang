@@ -68,6 +68,45 @@ public sealed class FreshReceiverTests
     }
 
     [Fact]
+    public void AnIndexersReceiverIsOwedBeforeWhatItsIndexMakes()
+    {
+        var inner = f.New(1, f.Shared);
+        var argument = f.New(2, f.Shared);
+        var receiver = Call(inner, new Method("Self", f.Shared, [], default) { DeclaringType = f.Shared });
+        var outer = f.New(3, f.Shared);
+        var last = f.New(4, f.Shared);
+
+        Assert.Equal([inner, receiver, argument], FreshReceivers.In(Run(At(receiver, Count(argument)))));
+        Assert.Equal([outer, inner, last], FreshReceivers.In(Run(At(outer, At(inner, Count(last))))));
+    }
+
+    [Theory]
+    [InlineData("scope")]
+    [InlineData("while")]
+    [InlineData("for")]
+    public void AnIndexersReceiverIsReleasedAfterWhatItsIndexMade(string kind)
+    {
+        var read = At(f.New(1, f.Shared), Count(f.New(2, f.Shared)));
+        var condition = new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.LessThan, HandBuiltModel.Literal(f.Int32, 3), f.Boolean);
+        var body = HandBuiltModel.Block(Run(f.Call(f.Risky)));
+        Statement statement = kind switch
+        {
+            "while" => new WhileStatement(condition, body),
+            "for" => new ForStatement(null, condition, null, body),
+            _ => Declare(f.Local("x", f.Int32), read),
+        };
+
+        var emitted = Emitted(HandBuiltModel.Block(statement));
+
+        var outer = Assert.Single(Regex.Matches(emitted, @"(?<temp>__e\d+) = new Shared\(1\)"));
+        var inner = Assert.Single(Regex.Matches(emitted, @"(?<temp>__e\d+) = new Shared\(2\)"));
+        Assert.True(outer.Index < inner.Index, emitted);
+        string[] released = [inner.Groups["temp"].Value, outer.Groups["temp"].Value];
+        var drops = Regex.Matches(emitted, @"(?<temp>__e\d+)\.Drop\(\)").Select(drop => drop.Groups["temp"].Value);
+        Assert.Equal(kind == "scope" ? released : [.. released, .. released], drops);
+    }
+
+    [Fact]
     public void ThePayloadAPatternReadsIsNoReceiverButAWrittenValueIs()
     {
         var shapes = new ResultModel();
@@ -231,6 +270,12 @@ public sealed class FreshReceiverTests
     {
         var count = new Method("Count", f.Int32, [.. arguments.Select((_, index) => new Parameter($"n{index}", f.Int32))], default) { DeclaringType = f.Shared };
         return Call(receiver, count, arguments);
+    }
+
+    private IndexExpression At(Expression receiver, Expression index)
+    {
+        var indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], default) { DeclaringType = f.Shared, Getter = new PropertyAccessor() };
+        return new IndexExpression(HandBuiltModel.Node(), receiver, index, f.Int32) { Indexer = indexer };
     }
 
     private static InvocationExpression Call(Expression receiver, Method method, params Expression[] arguments)

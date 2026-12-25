@@ -46,10 +46,12 @@ public sealed class ReadonlyInferenceReachTests
     [InlineData(true, "method", "another box", true)]
     [InlineData(true, "constructor", "plain name", true)]
     [InlineData(true, "constructor", "property", true)]
-    [InlineData(false, "method", "plain name", true)]
-    [InlineData(false, "method", "property", true)]
+    [InlineData(false, "method", "plain name", false)]
+    [InlineData(false, "method", "property", false)]
+    [InlineData(false, "method", "another box", false)]
     [InlineData(false, "constructor", "this", true)]
-    public void ASpreadIsAWriteWhereCSharpRefusesItInAReadonlyMember(bool isStruct, string memberKind, string through, bool expected)
+    [InlineData(false, "constructor", "another box", false)]
+    public void ASpreadIsAWriteToThePackExceptWhereAConstructorFillsItsOwn(bool isStruct, string memberKind, string through, bool expected)
     {
         MemberType holder = isStruct ? HandBuiltModel.Struct("Bag") : HandBuiltModel.Class("Bag");
         var field = new Field("Pack", integer, default, default) { DeclaringType = holder };
@@ -74,6 +76,30 @@ public sealed class ReadonlyInferenceReachTests
         var member = memberKind == "constructor"
             ? new Constructor("Bag", holder, [other], default) { Body = body, DeclaringType = holder }
             : new Method("Set", integer, [other], default) { Body = body, DeclaringType = holder };
+
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(member));
+    }
+
+    [Theory]
+    [InlineData("constructor", true, true)]
+    [InlineData("constructor", false, false)]
+    [InlineData("static-constructor", true, false)]
+    [InlineData("method", true, false)]
+    public void OnlyAConstructorMayCallALocalMemberOfTheInstanceItBuilds(string caller, bool isLocal, bool expected)
+    {
+        var holder = HandBuiltModel.Class("Bag");
+        var field = new Field("Pack", integer, default, default) { DeclaringType = holder };
+        var fill = new Method("Fill", integer, [], new MemberModifiers { IsLocal = isLocal })
+        {
+            Body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(
+                HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), One(), integer))),
+            DeclaringType = holder,
+        };
+        var body = HandBuiltModel.Block(new ExpressionStatement(new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), fill), [], integer, fill, [])));
+        var member = caller == "method"
+            ? new Method("Refill", integer, [], default) { Body = body, DeclaringType = holder }
+            : new Constructor("Bag", holder, [], new MemberModifiers { IsStatic = caller == "static-constructor" }) { Body = body, DeclaringType = holder };
 
         Assert.Equal(expected, new ReadonlyInference().IsReadonly(member));
     }

@@ -24,6 +24,7 @@ public sealed class ReadonlyValueUseTests
     [InlineData("passed to a function value", "MIST0711")]
     [InlineData("second name", "MIST0710")]
     [InlineData("second name, field written", "MIST0710")]
+    [InlineData("second name, pack filled", "MIST0710")]
     [InlineData("returned by a method", "MIST0710")]
     [InlineData("array", "MIST0710")]
     [InlineData("tuple", "MIST0710")]
@@ -53,6 +54,7 @@ public sealed class ReadonlyValueUseTests
     [InlineData("passed to a function value")]
     [InlineData("second name")]
     [InlineData("second name, field written")]
+    [InlineData("second name, pack filled")]
     [InlineData("returned by a method")]
     [InlineData("array")]
     [InlineData("tuple")]
@@ -686,6 +688,7 @@ public sealed class ReadonlyValueUseTests
             "passed to a function value" => [Do(new InvocationExpression(Node(), Use(Named("change", new FunctionType([f.Box], f.Void))), [box], f.Void, null, [f.Box]))],
             "second name" => [Let(other, box), Do(f.Clearing(Use(other)))],
             "second name, field written" => [Let(other, box), Set(Field(Use(other), f.Items), f.Number(0))],
+            "second name, pack filled" => [Let(other, box), Set(new SpreadExpression(Node(), Field(Use(other), f.Items), f.Int32), f.Number(0))],
             "returned by a method" => [Do(f.Clearing(Calling(f.Same, box)))],
             "array" => [Let(boxes, new ArrayLiteralExpression(Node(), f.Box, [box], array)), Do(f.Clearing(new IndexExpression(Node(), Use(boxes), f.Number(0), f.Box)))],
             "tuple" => [Let(pair, new TupleLiteralExpression(Node(), [box, f.Number(1)], [null, null], tuple)), Do(f.Clearing(Field(Use(pair), tuple.PositionalFields[0])))],

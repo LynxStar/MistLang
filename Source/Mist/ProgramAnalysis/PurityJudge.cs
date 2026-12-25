@@ -158,7 +158,7 @@ internal static partial class PurityJudge
 
         private void MarkWritten(AssignmentExpression assignment)
         {
-            foreach(var (target, _) in Deconstructions.Pairs(assignment))
+            foreach(var (target, _) in Deconstructions.Stores(assignment))
             {
                 MarkWritten(target, assignment.IsCoalescing);
             }
@@ -346,7 +346,7 @@ internal static partial class PurityJudge
 
         private void JudgeAssignment(AssignmentExpression assignment)
         {
-            foreach(var (target, value) in Deconstructions.Pairs(assignment))
+            foreach(var (target, value) in Deconstructions.Stores(assignment))
             {
                 JudgeAssignment(target, value);
             }

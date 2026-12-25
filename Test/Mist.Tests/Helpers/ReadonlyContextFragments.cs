@@ -93,6 +93,7 @@ internal sealed class ReadonlyContextFragments
             "readonly-method-writes-and-locally-calls-an-owned-parameter" => ReadonlyMethodWritesAndLocallyCallsAnOwnedParameter(),
             "readonly-method-writes-a-field-of-an-unrestricted-parameter" => ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind.Unrestricted),
             "readonly-method-writes-a-field-of-a-frozen-parameter" => ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind.Frozen),
+            "readonly-method-spreads-into-a-field-of-an-unrestricted-parameter" => ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind.Unrestricted, spreads: true),
             "readonly-method-calls-an-unmarked-member-on-a-fresh-local" => ReadonlyMethodCallsAnUnmarkedMemberOnAFreshLocal(),
             "readonly-method-calls-a-local-member-on-an-unrestricted-parameter" => ReadonlyMethodCallsOnAnUnrestrictedParameter(add, Lit(1)),
             "readonly-method-calls-an-unmarked-member-on-an-unrestricted-parameter" => ReadonlyMethodCallsOnAnUnrestrictedParameter(poke),
@@ -305,10 +306,11 @@ internal sealed class ReadonlyContextFragments
         return Judge(build);
     }
 
-    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind ownership)
+    private IReadOnlyList<Diagnostic> ReadonlyMethodWritesAFieldOfAParameter(OwnershipKind ownership, bool spreads = false)
     {
         var x = Input("x", bag, ownership);
-        var poking = Method(host, "Poke", integer, Readonly, HandBuiltModel.Block(Set(Access(Ref(x), count), Lit(1)), Return(Lit(1))), x);
+        Expression target = spreads ? new SpreadExpression(HandBuiltModel.Node(), Access(Ref(x), count), integer) : Access(Ref(x), count);
+        var poking = Method(host, "Poke", integer, Readonly, HandBuiltModel.Block(Set(target, Lit(1)), Return(Lit(1))), x);
         return Judge(poking);
     }
 

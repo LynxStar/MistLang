@@ -255,7 +255,7 @@ internal sealed partial class ReadonlyInference(
         return target switch
         {
             _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,
-            SpreadExpression { Operand: var pack } => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own && StoresInThisStruct(pack),
+            SpreadExpression { Operand: var pack } => !(Builds(member) && StoresInThis(pack)) && Writes(pack, origins, member),
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
             LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
@@ -372,8 +372,7 @@ internal sealed partial class ReadonlyInference(
     private bool OwnLocalCallee(InvocationExpression invocation, Origins origins)
     {
         return invocation.Method is { Modifiers: { IsStatic: false } modifiers } callee
-            && Operands.ReceiverOf(invocation) is { } receiver
-            && origins.Of(receiver) is Origin.Own
+            && (Operands.ReceiverOf(invocation) is { } receiver and not ThisExpression ? origins.Of(receiver) is Origin.Own : Builds(origins.Member) || origins.This is Origin.Own)
             && IsLocalMember(callee, modifiers);
     }
 
@@ -403,17 +402,21 @@ internal sealed partial class ReadonlyInference(
     }
 
     /// <summary>
-    /// C# refuses a spread into a pack only where the member is marked <c>readonly</c> and the pack is stored in the struct
-    /// <c>this</c> itself. A spread anywhere else leaves the inferred promise alone, so the programs relying on it still compile.
+    /// The constructing expression owns the instance under construction (purity Requirement 6.1), so its constructor may
+    /// store into any pack that instance holds, an inherited one included, and call any <c>local</c> member of it.
     /// </summary>
-    private static bool StoresInThisStruct(Expression pack)
+    private static bool Builds(object? member)
+    {
+        return member is ConcreteType or Constructor { Modifiers.IsStatic: false };
+    }
+
+    private static bool StoresInThis(Expression pack)
     {
         return pack switch
         {
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
-            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false } => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false }, Receiver: var receiver } =>
-                OwnedTypes.IsValue(receiver.Type) && (receiver is ThisExpression || StoresInThisStruct(receiver)),
+                receiver is ThisExpression || (OwnedTypes.IsValue(receiver.Type) && StoresInThis(receiver)),
             _ => false,
         };
     }

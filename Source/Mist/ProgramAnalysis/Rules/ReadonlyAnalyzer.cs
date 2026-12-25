@@ -165,7 +165,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 break;
 
             case AssignmentExpression assignment:
-                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                foreach(var (target, value) in Deconstructions.Stores(assignment))
                 {
                     JudgeAssignment(target, value, frame, context, inference);
                 }

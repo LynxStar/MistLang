@@ -98,6 +98,7 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("c.Bump()", "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Count = 1", "Cannot assign to field 'Count' of readonly parameter 'c'.")]
+    [InlineData("c.Count... = 1", "Cannot assign to field 'Count' of readonly parameter 'c'.")]
     [InlineData("c.Level = 1", "Cannot set 'Level' on readonly parameter 'c': a readonly parameter admits no setter.")]
     public void AMutationDirectlyOnAReadonlyParameterKeepsItsMessage(string shape, string message)
     {
@@ -498,6 +499,7 @@ public sealed class ReadonlyParameterReceiverTests
             "c.View.Bump()" => new ExpressionStatement(Call(PropertyOf(c, view), bump)),
             "c.Inner.Peek()" => new ExpressionStatement(Call(FieldOf(c, inner), peek)),
             "c.Count = 1" => new ExpressionStatement(Write(FieldOf(c, count, 37))),
+            "c.Count... = 1" => new ExpressionStatement(Write(new SpreadExpression(HandBuiltModel.Node(), FieldOf(c, count, 37), integer))),
             "c.Inner.Count = 1" => new ExpressionStatement(Write(FieldOf(FieldOf(c, inner), count, 37))),
             "c.Inner.Inner.Count = 1" => new ExpressionStatement(Write(FieldOf(FieldOf(FieldOf(c, inner), inner), count, 37))),
             "c.Level = 1" => new ExpressionStatement(Write(PropertyOf(c, level, 37))),

@@ -27,6 +27,7 @@ public sealed class ReadonlyOwnedWritesTests
     [Theory]
     [InlineData("readonly-method-writes-a-field-of-an-unrestricted-parameter", FieldAssigned)]
     [InlineData("readonly-method-writes-a-field-of-a-frozen-parameter", FieldAssigned)]
+    [InlineData("readonly-method-spreads-into-a-field-of-an-unrestricted-parameter", FieldAssigned)]
     public void AReadonlyMember_StillMayNotWriteWhatItDoesNotOwn(string fragment, string expected)
     {
         var finding = Assert.Single(new ReadonlyContextFragments().Analyze(fragment));

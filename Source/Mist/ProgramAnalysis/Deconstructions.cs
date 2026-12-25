@@ -15,6 +15,14 @@ internal static class Deconstructions
         return Pairs(assignment.Target, assignment.Value);
     }
 
+    /// <summary>
+    /// The writes a rule about who may write judges: a spread into a pack writes the pack's own storage.
+    /// </summary>
+    public static IEnumerable<(Expression Target, Expression Value)> Stores(AssignmentExpression assignment)
+    {
+        return Pairs(assignment).Select(pair => (pair.Target is SpreadExpression { Operand: var pack } ? pack : pair.Target, pair.Value));
+    }
+
     private static IEnumerable<(Expression Target, Expression Value)> Pairs(Expression target, Expression value)
     {
         if(target is not TupleLiteralExpression tuple)

@@ -166,7 +166,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
     {
         return node switch
         {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment),
+            AssignmentExpression assignment => Deconstructions.Stores(assignment),
             SwapExpression or ReplaceExpression => Exchanges.Stores(node),
             CompoundAssignmentExpression compound => [(compound.Target, compound)],
             _ => [],

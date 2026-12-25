@@ -88,8 +88,9 @@ internal sealed class ReadonlyFragments
             case "readonly-method-allocates-mutable":
                 var allocating = new Constructor("Counter", owner, [], default)
                 {
-                    Body = HandBuiltModel.Block(new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(),
-                        HandBuiltModel.Literal(integer), [], integer, mutable, []))),
+                    Body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(),
+                        new FieldReferenceExpression(HandBuiltModel.Node(), new Field("Built", integer, default, new MemberModifiers { IsStatic = true }) { DeclaringType = owner }),
+                        HandBuiltModel.Literal(integer, 1L), integer))),
                     DeclaringType = owner,
                 };
                 root = new NewExpression(HandBuiltModel.Node(37), owner, [], allocating, [], []);

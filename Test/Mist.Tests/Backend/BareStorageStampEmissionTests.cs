@@ -93,6 +93,17 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void GenericStructClosedOverARange_KeepsTheDefaultsOfItsOtherFields()
+    {
+        var pair = shapes.Box(isStruct: true, name: "Pair");
+        _ = Slot(pair, "Declared", Seven());
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Pair<Count>[2], Probe.Pair<Count>.__CreateDefault(() => default(Count)))",
+            Emit(Creation(Construct(pair, HandBuiltModel.Refined(shapes.Type("Count", isStruct: true, isIntrinsic: true), "Level")))));
+    }
+
+    [Fact]
     public void NestedGenericStructOfAZeroDefault_KeepsThePlainAllocation()
     {
         var box = Construct(shapes.Box(isStruct: true), Zero());

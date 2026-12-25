@@ -220,7 +220,7 @@ internal static class DefaultEmitter
 
             if(PackedStorage.Region(slot.Member) is null || DeclaredZero.Declares(slot.Type))
             {
-                writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+                writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type) ?? StorageStamping.Declared(slot.Type)!};");
             }
         }
     }

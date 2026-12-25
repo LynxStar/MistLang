@@ -341,7 +341,7 @@ internal static class StorageStamping
 
     internal static string? Declared(IMistType type)
     {
-        return BodyEmitter.Unaliased(type) is ITupleType ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
+        return BodyEmitter.Unaliased(type) is ITupleType ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type) ?? StructStamp.DefaultWithParts(type);
     }
 
     private static bool HoldsRouted(IMistType type)

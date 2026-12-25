@@ -100,6 +100,7 @@ internal static class StampInstantiations
         edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
         var read = new Dictionary<(TypeParameter, IMistType), int>();
+        var copied = new CopiedArguments(ClosingFills.Of(model));
 
         for(var round = 0; round < Rounds; round++)
         {
@@ -127,7 +128,7 @@ internal static class StampInstantiations
                     }
 
                     grew |= bound.Count < Limit && bound.TryAdd(
-                        (parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
+                        (parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths || copied.Reach(parameter) ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
                 }
             }
 

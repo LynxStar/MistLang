@@ -188,6 +188,11 @@ internal sealed partial class UnionSpecialization
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
     }
 
+    public static bool CopiesTypes()
+    {
+        return active is { types.Count: > 0 };
+    }
+
     public static bool IsSharedBase(MistType? type)
     {
         return active?.shared?.Declares(type) == true;

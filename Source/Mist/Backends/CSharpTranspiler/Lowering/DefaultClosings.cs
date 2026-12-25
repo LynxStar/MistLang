@@ -50,9 +50,10 @@ internal sealed class DefaultClosings
     private readonly Dictionary<IMistType, int> depths = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IMistType, int> sizes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(IMistType, TypeSubstitution), string?> read = [];
-    private readonly Dictionary<(IMistType, bool), string> names = [];
+    private readonly Dictionary<(IMistType, bool, bool), string> names = [];
     private readonly TypeInterner interner = new();
     private readonly CloneDerivation clones;
+    private readonly CopiedArguments copied;
     private int nesting = Nesting;
     private int paired;
     private int nested;
@@ -63,6 +64,7 @@ internal sealed class DefaultClosings
     private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
     {
         this.clones = clones;
+        copied = new CopiedArguments(fills.SelectMany(fill => fill));
         var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => (entry.Fill, entry.Declarations), (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
         var recursive = Recursive(open);
 
@@ -340,10 +342,12 @@ internal sealed class DefaultClosings
 
     private string Name(TypeParameter parameter, IMistType argument)
     {
-        if(!names.TryGetValue((argument, parameter.IsDependent), out var name))
+        var isCopied = copied.Reach(parameter);
+
+        if(!names.TryGetValue((argument, parameter.IsDependent, isCopied), out var name))
         {
-            name = parameter.IsDependent ? argument.FullyQualifiedName : TypeNameEmitter.Emit(argument);
-            names[(argument, parameter.IsDependent)] = name;
+            name = parameter.IsDependent ? argument.FullyQualifiedName : TypeNameEmitter.Emit(argument) + (isCopied ? $"|{argument.FullyQualifiedName}" : "");
+            names[(argument, parameter.IsDependent, isCopied)] = name;
         }
 
         return name;

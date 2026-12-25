@@ -47,6 +47,33 @@ public sealed class SpecializedStampReachTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARangeAndItsBaseCloseSeparateCopies(bool rangeFirst)
+    {
+        var source = new DeclarationFragments();
+        var built = source.Built;
+        IMistType integer = built.Type("Int32");
+        IMistType level = HandBuiltModel.Refined(integer, "Level");
+        var boolean = built.Type("Boolean");
+        var bank = Declare(source, "Bank<>");
+        Store(source, bank, "T");
+        var cell = Declare(source, "Cell<>", bank);
+        cell.TypeParametersList.Add(new TypeParameter("U", 0, cell.Scope, cell));
+        var unit = new CompilationUnit { SourcePath = "bank.mist" };
+        unit.Types.Add(bank);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var cells = (rangeFirst ? new[] { level, integer } : [integer, level])
+            .Select(argument => built.Interner.GetOrCreateConstructedType(cell, [boolean], built.Interner.GetOrCreateConstructedType(bank, [argument])))
+            .ToList();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        var closings = new JointClosings(built.Model);
+
+        Assert.All(cells, closing => Assert.True(closings.Has(closing)));
+    }
+
+    [Theory]
     [InlineData(Accessibility.Private, false)]
     [InlineData(Accessibility.Protected, true)]
     public void ACopyRegistersOnlyTheNestedTypesItCanName(Accessibility access, bool derivedReaches)

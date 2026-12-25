@@ -34,7 +34,7 @@ internal sealed partial class NestedUnionDependencies
     private IEnumerable<IMistType> AbsorbedNames(ProgramModelClass model, Lazy<ILookup<MistType?, SourceRoot>> bodies)
     {
         var restricted = new Dictionary<MemberType, List<(object? Member, IMistType Type)>>(ReferenceEqualityComparer.Instance);
-        foreach(var type in SourceTypes.Of(model).OfType<StructType>().Where(type => type.BaseType is not null))
+        foreach(var type in EmittedSources.Types(model).OfType<StructType>().Where(type => type.BaseType is not null))
         {
             var named = ConformanceAnalyzer.ReceiverChain(type).Skip(1).SelectMany(link => written(link.Type)
                 .Select(each => (Ancestor: link.Type, each.Member, Type: link.Substitution.Apply(each.Type, interner: null)))).ToList();

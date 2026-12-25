@@ -161,7 +161,7 @@ internal static partial class UnknownLocationRelays
     private static UnknownLocationRelay? Lending(InvocationExpression call, bool isRivalled = false)
     {
         if(call is not { Receiver: MemberAccessExpression access, Method: { DeclaringType: { } declaring } method }
-            || method is { Modifiers: { IsStatic: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
+            || method is { IsSupplied: true } or { Modifiers: { IsStatic: true } or { IsClrProjected: true } }
             || DefaultSlots.ConcreteReceiver(access.Receiver.Type) is not ConstructedType { Definition: ClassType viewed } view
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner

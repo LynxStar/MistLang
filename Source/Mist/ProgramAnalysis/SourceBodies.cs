@@ -18,6 +18,15 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class SourceBodies
 {
+    /// <summary>
+    /// Whether the member is trusted to keep what it declares, as a bodiless intrinsic is. A Standard body beside
+    /// <c>intrinsic</c> is judged by every ownership and refinement rule, but never for its effect promise.
+    /// </summary>
+    public static bool IsTrusted(object? member)
+    {
+        return member is Method { Modifiers.IsIntrinsic: true } or Property { Modifiers.IsIntrinsic: true } or Indexer { Modifiers.IsIntrinsic: true };
+    }
+
     public static IEnumerable<SourceRoot> Of(ProgramModelClass model)
     {
         foreach(var (assembly, unit) in SourceTypes.UnitsOf(model))

@@ -50,8 +50,15 @@ internal static class Defaultability
 
         var baseDefinition = (concrete.BaseType as ConstructedType)?.Definition ?? concrete.BaseType;
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
-        return baseDefinition is ConcreteType { IsIntrinsic: true } or ConcreteType { Assembly.Kind: MistAssemblyKind.Ambient }
+        return (baseDefinition is ConcreteType { IsIntrinsic: true } or ConcreteType { Assembly.Kind: MistAssemblyKind.Ambient } || BuildsStandardBase(baseDefinition))
             && InstanceStorage.Of(concrete).All(slot => CanDefault(concrete, slot, substitution, assumed: false));
+    }
+
+    // No Standard class with a parameterless constructor asks its deriving class to state one.
+    private static bool BuildsStandardBase(IMistType? definition)
+    {
+        return definition is ClassType { Assembly.Kind: MistAssemblyKind.Standard } standard
+            && standard.ConstructorsList.Exists(constructor => constructor is { ParametersList.Count: 0, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } });
     }
 
     public static bool IsDefaultable(MemberType type)
@@ -128,7 +135,7 @@ internal static class Defaultability
     public static IMistType? BaseWithoutDefault(ConcreteType type)
     {
         return type.BaseType is { } baseType
-            && DeclarationOf(baseType) is { Assembly.Kind: not MistAssemblyKind.Ambient }
+            && DeclarationOf(baseType) is { Assembly.Kind: not MistAssemblyKind.Ambient } declared && !BuildsStandardBase(declared)
             && !BaseHasDefault(type, TypeSubstitution.Empty, assumed: true)
             ? baseType
             : null;

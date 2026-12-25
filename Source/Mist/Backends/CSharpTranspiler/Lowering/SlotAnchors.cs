@@ -159,7 +159,7 @@ internal sealed class SlotAnchors : IDisposable
 
         var flattened = new StructFlattener(diagnostics).Flatten(definition);
 
-        foreach(var property in flattened.Properties.Where(property => !property.Modifiers.IsIntrinsic && StructAncestorFactory.HoldsState(property)))
+        foreach(var property in flattened.Properties.Where(property => !property.IsSupplied && StructAncestorFactory.HoldsState(property)))
         {
             var stored = TypeSubstitution.ForPath(receiver: null, flattened.PropertyPaths.GetValueOrDefault(property) ?? [], interner: null)
                 .Apply(property.Type, interner: null);

@@ -51,7 +51,7 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in apart.Count == 0 && mixed.Count == 0 && hidden.Count == 0 ? [] : SourceTypes.Of(model).OfType<MemberType>())
+        foreach(var type in apart.Count == 0 && mixed.Count == 0 && hidden.Count == 0 ? [] : EmittedSources.Types(model).OfType<MemberType>())
         {
             foreach(var (places, receiver) in Sites(type))
             {

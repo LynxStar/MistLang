@@ -116,7 +116,7 @@ internal static partial class DefaultWitnesses
             arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed, typed: typed));
         }
 
-        if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
+        if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.IsSupplied)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed).Extend(defaultClosing ?? TypeSubstitution.Empty)));
         }

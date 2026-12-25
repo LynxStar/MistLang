@@ -153,7 +153,7 @@ internal static class StorageStamping
     {
         return depth < 16 && type switch
         {
-            ClassType { IsIntrinsic: false } or ConstructedType { Definition: ClassType { IsIntrinsic: false } } or IFunctionType => true,
+            ClassType { IsSupplied: false } or ConstructedType { Definition: ClassType { IsSupplied: false } } or IFunctionType => true,
             ITupleType or StructType or ConstructedType { Definition: StructType }
                 => ValueStorage.Describe(type).Fields.Any(field => HoldsReference(field.Type, depth + 1)),
             _ => false,

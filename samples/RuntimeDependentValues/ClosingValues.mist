@@ -105,7 +105,7 @@ public class GridValues
         cells.Add(new GridListCell<15>());
         rings.Add(ring);
         sizes.Add(sized);
-        if (rings[0] is GridRing<15> listedRing && sizes[0] is GridSized<15> listedSize)
+        if (cells.Count > 0 && rings.Count > 0 && sizes.Count > 0 && rings[0] is GridRing<15> listedRing && sizes[0] is GridSized<15> listedSize)
         {
             Console.WriteLine($"literal lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
         }
@@ -164,7 +164,7 @@ public class GridValues
         cells.Add(new GridListCell<x>());
         rings.Add(ring);
         sizes.Add(sized);
-        if (rings[0] is GridRing<x> listedRing && sizes[0] is GridSized<x> listedSize)
+        if (cells.Count > 0 && rings.Count > 0 && sizes.Count > 0 && rings[0] is GridRing<x> listedRing && sizes[0] is GridSized<x> listedSize)
         {
             Console.WriteLine($"captured lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
         }
@@ -226,7 +226,7 @@ public class GridValues
         cells.Add(new GridListCell<x>());
         rings.Add(ring);
         sizes.Add(sized);
-        if (rings[0] is GridRing<Range> listedRing && sizes[0] is GridSized<Range> listedSize)
+        if (cells.Count > 0 && rings.Count > 0 && sizes.Count > 0 && rings[0] is GridRing<Range> listedRing && sizes[0] is GridSized<Range> listedSize)
         {
             Console.WriteLine($"refined lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
         }
@@ -288,7 +288,7 @@ public class GridBox<N:int> where N >= 0
         cells.Add(new GridListCell<N>());
         rings.Add(ring);
         sizes.Add(sized);
-        if (cells[0] is GridListCell<N> listedCell && rings[0] is GridRing<N> listedRing && sizes[0] is GridSized<N> listedSize)
+        if (cells.Count > 0 && rings.Count > 0 && sizes.Count > 0 && cells[0] is GridListCell<N> listedCell && rings[0] is GridRing<N> listedRing && sizes[0] is GridSized<N> listedSize)
         {
             Console.WriteLine($"{source} lists: {listedCell.Size()}, {listedRing.Size()}, {listedSize.Size()}");
         }

@@ -18,7 +18,7 @@ internal static class ErasedSlots
 {
     public static bool Rechosen(Method method)
     {
-        if(method is not { DeclarationNode: not null, Modifiers.IsIntrinsic: false } || method.DeclaringType is MemberType { Modifiers.IsIntrinsic: true })
+        if(method is not { DeclarationNode: not null, IsSupplied: false } || method.DeclaringType is MemberType { IsSupplied: true })
         {
             return false;
         }

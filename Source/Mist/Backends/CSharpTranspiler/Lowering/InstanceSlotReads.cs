@@ -47,7 +47,7 @@ internal static class InstanceSlotReads
         var present = isConditional && OptionalUnion.InnerType(unaliased) is { } inner ? inner : unaliased;
         var receiver = (present is RefinedType refined ? refined.BaseType : present) as ConstructedType;
 
-        return InstanceSlotRead.Closing(found, receiver, interner: null) is { Definition: MemberType { Modifiers.IsIntrinsic: false } } closing
+        return InstanceSlotRead.Closing(found, receiver, interner: null) is { Definition: MemberType { IsSupplied: false } } closing
             && !LengthErasure.IsLengthIndexed(closing)
                 ? (closing, slot)
                 : null;

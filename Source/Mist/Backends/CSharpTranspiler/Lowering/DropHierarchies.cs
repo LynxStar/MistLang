@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -17,7 +16,7 @@ internal sealed class DropHierarchies
 
     public DropHierarchies(Model model)
     {
-        hierarchies = [.. SourceTypes.Of(model).OfType<ClassType>().Where(DropInsertion.OwnsDrop)
+        hierarchies = [.. EmittedSources.Types(model).OfType<ClassType>().Where(DropInsertion.OwnsDrop)
             .GroupBy(Topmost, ReferenceEqualityComparer.Instance)
             .Select(hierarchy => hierarchy.ToList<ConcreteType>())
             .Where(hierarchy => hierarchy.Count > 1)];

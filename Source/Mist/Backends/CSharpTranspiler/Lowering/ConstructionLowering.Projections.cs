@@ -39,10 +39,10 @@ internal static partial class ConstructionLowering
         var aliases = new List<(LocalVariable Local, Expression Source)>();
         var arguments = new List<(Parameter Parameter, Expression Source)>();
         var returns = new List<(object Member, Expression Source)>();
-        var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
+        var types = EmittedSources.Types(model).OfType<ConcreteType>().ToList();
         var dispatch = types
             .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
-            .Where(answer => answer.Abstract.Assembly.HasMistSource && !answer.Slot.Modifiers.IsIntrinsic)
+            .Where(answer => answer.Abstract.Assembly.HasMistSource && !answer.Slot.IsSupplied)
             .Select(answer => (Slot: AsyncPromotion.Declaration(answer.Slot), Body: AsyncPromotion.Declaration(answer.Answer.Member)))
             .Distinct().ToList();
         var returnedDispatch = dispatch.Select(answer => (Slot: (object)answer.Slot, Body: (object)answer.Body))
@@ -51,7 +51,7 @@ internal static partial class ConstructionLowering
                 .Select(answer => (Slot: answer.Slot.Member, Body: answer.Member.Member)))
             .Where(answer => CanReturnProjection(answer.Slot) && CanReturnProjection(answer.Body))
             .Distinct().ToList();
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             if(source.Member is { } member && Getter(member)?.ExpressionBody is { } expression
                 && ReferenceEquals(source.Root, expression) && CanReturnProjection(member))
@@ -127,7 +127,7 @@ internal static partial class ConstructionLowering
                     break;
                 case InvocationExpression { Method: { } called } call when AsyncPromotion.Declaration(called) is var declaration
                     && (declaration.Body is not null
-                        || declaration is { DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers: { IsStatic: false, IsIntrinsic: false } }):
+                        || declaration is { DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers.IsStatic: false, IsSupplied: false }):
                     collectArguments(declaration, call.Arguments);
                     break;
                 case NewExpression { Constructor: { } selected } creation when AsyncPromotion.Declaration(selected) is Constructor { Body: not null } constructor:

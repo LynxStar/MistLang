@@ -71,6 +71,6 @@ internal static class AbsorbedOverloads
 
     private static bool IsOverload(Method method)
     {
-        return method is { ImplementedClosing: null, Modifiers.IsIntrinsic: false } and not Constructor;
+        return method is { ImplementedClosing: null, IsSupplied: false } and not Constructor;
     }
 }

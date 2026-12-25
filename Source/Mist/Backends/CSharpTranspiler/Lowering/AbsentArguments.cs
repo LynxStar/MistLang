@@ -36,7 +36,7 @@ internal sealed class AbsentArguments
             return;
         }
 
-        foreach(var node in SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)))
+        foreach(var node in EmittedSources.Bodies(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)))
         {
             switch(node)
             {

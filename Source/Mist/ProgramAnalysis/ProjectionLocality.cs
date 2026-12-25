@@ -7,7 +7,7 @@ internal static class ProjectionLocality
 {
     public static MemberModifiers Declared(MemberModifiers modifiers, MemberType? owner)
     {
-        return IsProven(owner)
+        return IsProven(owner) && !modifiers.IsIntrinsic
             ? modifiers with { IsLocal = false }
             : modifiers;
     }

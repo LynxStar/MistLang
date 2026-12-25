@@ -14,7 +14,7 @@ internal static class ArgumentKeywords
 {
     public static string For(Parameter parameter, Method? callee = null)
     {
-        if(AsyncLentLocations.TakesCell(callee, parameter))
+        if(StoredLists.IsMember(callee) || AsyncLentLocations.TakesCell(callee, parameter))
         {
             return "";
         }
@@ -42,6 +42,6 @@ internal static class ArgumentKeywords
     public static bool BorrowsByRef(Parameter parameter, Method? method)
     {
         return (LendingConvention.ByLocation(parameter) || LendingConvention.BorrowsGenericUnion(parameter))
-            && (method is null || !AsyncPromotion.EmitsAsync(method));
+            && !StoredLists.IsMember(method) && (method is null || !AsyncPromotion.EmitsAsync(method));
     }
 }

@@ -115,3 +115,4 @@ LendableComposites = { path = "../LendableComposites" }
 RuntimeDependentValues = { path = "../RuntimeDependentValues" }
 ClrFlags = { path = "../ClrFlags" }
 SourceList = { path = "../SourceList" }
+StandardList = { path = "../StandardList" }

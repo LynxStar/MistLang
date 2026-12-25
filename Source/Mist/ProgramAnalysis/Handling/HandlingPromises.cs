@@ -32,7 +32,7 @@ internal sealed class HandlingPromises
         this.purity = purity;
         this.program = program;
         slots = [.. program.Types.OfType<AbstractType>().SelectMany(SlotsOf)];
-        promising.UnionWith(program.Bodies.Where(HasReadonlyVariable).Select(root => root.Root));
+        promising.UnionWith(program.Bodies.Where(root => !SourceBodies.IsTrusted(root.Member) && HasReadonlyVariable(root)).Select(root => root.Root));
 
         foreach(var root in program.Bodies.Where(HoldsReadonlyVariable))
         {

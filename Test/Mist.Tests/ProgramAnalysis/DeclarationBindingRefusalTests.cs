@@ -23,6 +23,7 @@ public sealed class DeclarationBindingRefusalTests
     [InlineData("static-property-with-an-init-accessor", "MIST0315")]
     [InlineData("operator-on-abstract", "MIST0335")]
     [InlineData("newtype-over-an-enum", "MIST0419")]
+    [InlineData("newtype-over-a-class-with-a-target-supplied-member", "MIST0419")]
     [InlineData("enum-variant-omitted-over-an-inferred-union", "MIST0398")]
     [InlineData("conformance-mapping-signature-mismatch", "MIST0402")]
     [InlineData("newtype-clone-passes-itself-as-its-source", "MIST0418")]
@@ -76,6 +77,17 @@ public sealed class DeclarationBindingRefusalTests
                 declaration.Name = BindingFragments.Token("Tint");
                 declaration.SourceType = BindingFragments.TypeName("Color");
                 new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(new Newtype("Tint", "Probe", f.Types, null, declaration));
+                break;
+            case "newtype-over-a-class-with-a-target-supplied-member":
+                var supplied = BindingFragments.At<MethodDeclarationNode>();
+                supplied.Modifiers = [new IntrinsicModifierModifierNode()];
+                var written = Body();
+                written.Members = [new MethodMemberMemberDeclarationNode { Method = supplied }];
+                f.Register(new ClassType("Crate", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = written }));
+                var wrapper = BindingFragments.At<NewtypeDeclarationNode>();
+                wrapper.Name = BindingFragments.Token("Wrapped");
+                wrapper.SourceType = BindingFragments.TypeName("Crate");
+                new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(new Newtype("Wrapped", "Probe", f.Types, null, wrapper));
                 break;
             case "enum-variant-omitted-over-an-inferred-union":
                 var mixed = new EnumType("Mixed", "Probe", f.Types, null, null);

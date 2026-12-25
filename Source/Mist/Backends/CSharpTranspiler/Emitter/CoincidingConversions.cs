@@ -70,7 +70,7 @@ internal static class CoincidingConversions
 
     private static bool IsPlain(CastOperator cast)
     {
-        return cast is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
+        return cast is { IsSupplied: false, CopiesClone: false, ClonesThrough: null }
             && !OperatorMethods.Applies(cast) && !CastLowering.ByLocation(cast) && !AsyncOperators.Applies(cast);
     }
 

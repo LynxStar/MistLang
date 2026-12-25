@@ -13,7 +13,7 @@ internal static partial class DropInsertion
 {
     public static bool SynthesizesDrop(IMistType type)
     {
-        return !Declares(type) && Definition(type) is ConcreteType concrete && DropSynthesis.Synthesizes(concrete);
+        return !Declares(type) && Definition(type) is ConcreteType { IsTargetStored: false } concrete && DropSynthesis.Synthesizes(concrete);
     }
 
     /// <summary>

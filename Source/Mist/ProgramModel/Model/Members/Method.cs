@@ -26,6 +26,8 @@ internal class Method(
 
     public MemberModifiers Modifiers { get; } = modifiers;
 
+    public bool IsSupplied => (Modifiers.IsIntrinsic && Body is null) || DeclaringType is ConcreteType { IsTargetStored: true };
+
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 
     public bool IsProjectedRangeSlice { get; init; }

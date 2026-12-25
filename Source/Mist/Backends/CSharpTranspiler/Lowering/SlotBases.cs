@@ -374,7 +374,7 @@ internal sealed partial class SlotBases : IDisposable
     public static bool Eligible(MemberType definition)
     {
         return definition is ClassType or AbstractType or StructType { IsRef: false }
-            && definition is { DeclaringType: null, Modifiers.IsIntrinsic: false }
+            && definition is { DeclaringType: null, IsSupplied: false }
             && !ClrProjection.Projects(definition)
             && !LengthErasure.IsLengthIndexed(new ConstructedType(definition, definition.TypeParametersList))
             && SlotLift.Lifted(definition).Count == 0

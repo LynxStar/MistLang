@@ -21,7 +21,7 @@ internal static class NewtypeEmitter
     {
         switch(type.SourceType)
         {
-            case ConcreteType { IsIntrinsic: true } intrinsicSource:
+            case ConcreteType { IsSupplied: true } intrinsicSource:
                 EmitIntrinsicWrapper(type, intrinsicSource, writer);
                 break;
 

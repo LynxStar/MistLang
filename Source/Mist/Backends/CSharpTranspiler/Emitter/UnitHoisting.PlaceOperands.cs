@@ -89,10 +89,10 @@ internal static partial class UnitHoisting
         return Substitution(expression) is null
             && (expression is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression
                 or AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression
-                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsIntrinsic: false } }
-                or IndexExpression { Indexer.Modifiers.IsIntrinsic: false }
-                or BinaryExpression { Operator.Modifiers.IsIntrinsic: false } or UnaryExpression { Operator.Modifiers.IsIntrinsic: false }
-                or CastExpression { Operator.Modifiers.IsIntrinsic: false } or ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: false }
+                or MemberAccessExpression { Member: PropertyResult { Property.IsSupplied: false } }
+                or IndexExpression { Indexer.IsSupplied: false }
+                or BinaryExpression { Operator.IsSupplied: false } or UnaryExpression { Operator.IsSupplied: false }
+                or CastExpression { Operator.IsSupplied: false } or ImplicitConversionExpression { Operator.IsSupplied: false }
                 || Operands(expression).Exists(operand => MayStore(operand.Expression)));
     }
 

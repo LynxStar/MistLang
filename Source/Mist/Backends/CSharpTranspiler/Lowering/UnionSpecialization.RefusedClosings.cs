@@ -65,7 +65,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        foreach(var named in SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).Select(NamedByCopy).OfType<IMistType>().Select(BodyEmitter.Unaliased).OfType<ConstructedType>())
+        foreach(var named in EmittedSources.Bodies(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).Select(NamedByCopy).OfType<IMistType>().Select(BodyEmitter.Unaliased).OfType<ConstructedType>())
         {
             foreach(var (closing, (argument, bound, isOptional)) in closings.SelectMany(closing => Refused(named.Definition is MemberType definition ? definition.TypeParametersList : [], named.TypeArguments, closing), (closing, refused) => (closing, refused)))
             {
@@ -101,7 +101,7 @@ internal sealed partial class UnionSpecialization
 
     private static bool IsCopiable(Method method)
     {
-        return method is { Modifiers.IsIntrinsic: false, DeclarationNode: not null } && (method.DeclaringType is { Assembly.Kind: not MistAssemblyKind.Ambient } || method.DeclaringBlock is not null);
+        return method is { IsSupplied: false, DeclarationNode: not null } && (method.DeclaringType is { Assembly.Kind: not MistAssemblyKind.Ambient } || method.DeclaringBlock is not null);
     }
 
     private static void Require(IMistType closed, HashSet<MemberType> requested)

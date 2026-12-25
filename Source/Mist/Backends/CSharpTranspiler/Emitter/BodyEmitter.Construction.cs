@@ -165,7 +165,7 @@ internal static partial class BodyEmitter
 
     private static bool IsStructField(Field field)
     {
-        return field is { Modifiers.IsStatic: false, DeclaringType: StructType { IsIntrinsic: false, IsRef: false } };
+        return field is { Modifiers.IsStatic: false, DeclaringType: StructType { IsSupplied: false, IsRef: false } };
     }
 
     private static Field? ConstructionField(Expression place)

@@ -88,6 +88,7 @@ internal sealed class PropertyBuilder
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
         var isAbstract = host.IsAbstract;
         var isExtension = host is ExtensionBlock;
+        var admitsBody = IntrinsicMemberValidation.AdmitsBody(host) && blockProp.Accessors.All(accessor => !IsAuto(accessor));
 
         MemberNameValidation.Validate(name, host, blockProp, context.Diagnostics);
         StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", blockProp, context);
@@ -99,7 +100,7 @@ internal sealed class PropertyBuilder
 
         if(modifiers.IsIntrinsic)
         {
-            IntrinsicMemberValidation.Validate(host.IsIntrinsic, host.Name, modifiers.Accessibility == Accessibility.Public, blockProp, context.Diagnostics);
+            IntrinsicMemberValidation.Validate(host.IsIntrinsic || admitsBody, host.Name, modifiers.Accessibility == Accessibility.Public, blockProp, context.Diagnostics);
         }
 
         var site = new AccessorSite(name, modifiers, host as MemberType, isAbstract, isExtension, closing is not null);
@@ -115,10 +116,7 @@ internal sealed class PropertyBuilder
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ExtensionPropertyCannotHaveAutoAccessor, accessor, null, new NameValue(name));
             }
 
-            if(modifiers.IsIntrinsic && accessor is not (
-                AutoGetAccessorAccessorDeclarationNode or
-                AutoSetAccessorAccessorDeclarationNode or
-                AutoInitAccessorAccessorDeclarationNode))
+            if(modifiers.IsIntrinsic && !admitsBody && !IsAuto(accessor))
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, accessor, null, new NameValue(name));
             }
@@ -163,5 +161,10 @@ internal sealed class PropertyBuilder
 
         context.Attributes.Build(blockProp.Attributes, property.DeclaredAttributesList, host.Scope);
         host.PropertiesList.Add(property);
+    }
+
+    private static bool IsAuto(AccessorDeclarationNode accessor)
+    {
+        return accessor is AutoGetAccessorAccessorDeclarationNode or AutoSetAccessorAccessorDeclarationNode or AutoInitAccessorAccessorDeclarationNode;
     }
 }

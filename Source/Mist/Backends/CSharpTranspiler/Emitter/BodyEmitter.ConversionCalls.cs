@@ -71,7 +71,7 @@ internal static partial class BodyEmitter
     private static (string Operand, bool Entered) Converted(
         CastOperator? called, Expression operand, IMistType? parameter, Func<string> render, DiagnosticBag diagnostics)
     {
-        if(called is not { Modifiers.IsIntrinsic: false } || parameter is null || !EntersParameter(operand, parameter)
+        if(called is not { IsSupplied: false } || parameter is null || !EntersParameter(operand, parameter)
             || (CloneDemand.Clones is { } clones && LentCopies.ClonesOperand(called.SourceParameter, operand, clones)))
         {
             return (render(), false);
@@ -84,7 +84,7 @@ internal static partial class BodyEmitter
 
     private static string ConvertedRead(ImplicitConversionExpression conversion, string read, DiagnosticBag diagnostics)
     {
-        var entering = conversion is { Operator.Modifiers.IsIntrinsic: false, ParameterType: UnionType or ITupleType }
+        var entering = conversion is { Operator.IsSupplied: false, ParameterType: UnionType or ITupleType }
             ? EnteringRead(conversion.Operand, conversion.Operand.Type, conversion.ParameterType, read)
             : null;
         return CastLowering.Implicit(conversion, entering ?? read, diagnostics, entered: entering is not null);

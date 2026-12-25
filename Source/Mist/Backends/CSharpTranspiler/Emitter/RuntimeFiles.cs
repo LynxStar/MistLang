@@ -31,6 +31,7 @@ internal static class RuntimeFiles
         Write(ClrExceptionKeys.Used(), "__ClrExceptions.g.cs", ClrExceptionKeys.Emit, outputDir, files);
         Write(ConstructionLowering.Used, "__Construction.g.cs", ConstructionLowering.Emit, outputDir, files);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
+        Write(StoredLists.Used, "__List.g.cs", StoredLists.Emit, outputDir, files);
         Write(UnknownClosings.Used, "__UnknownClosings.g.cs", UnknownClosings.Emit, outputDir, files);
         Write(UnknownReturns.Used, "__UnknownReturns.g.cs", UnknownReturns.Emit, outputDir, files);
         Write(UnknownPlaceRelays.Used, "__UnknownPlaces.g.cs", UnknownPlaceRelays.Emit, outputDir, files);

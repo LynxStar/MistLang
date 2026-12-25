@@ -115,7 +115,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         var i = 0;
         while (i < this.count)
         {
-            if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(this.At(i), item))
+            if (Target.AreEqual<T>(this.At(i), item))
             {
                 return i;
             }
@@ -162,7 +162,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         this.Changed();
     }
 
-    // System.Index refuses a negative distance with the exception the intrinsic List raises for these positions.
+    // System.Index refuses a negative distance with the exception the CLR raises for these positions.
     private static pure void RequireRange(int before, int after)
     {
         _ = new Standard.Index(before, false);
@@ -200,7 +200,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
     {
         var version = this.version;
         var sorted = this.ToArray();
-        System.MemoryExtensions.Sort<T>(new Span<T>(sorted));
+        Target.SortElements<T>(sorted);
         if (this.version != version)
         {
             return;
@@ -270,7 +270,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
             return element;
         }
 
-        return System.Linq.Enumerable.First<T>(System.Linq.Enumerable.Empty<T>());
+        return Target.Unset<T>();
     }
 
     private local void Changed()
@@ -290,8 +290,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
     {
         if (!unchanged)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(
-                new System.InvalidOperationException("Collection was modified; enumeration operation may not execute."));
+            Target.FailEnumeration();
         }
     }
 
@@ -312,14 +311,14 @@ public @discipline class List<@discipline T> : IEnumerable<T>
         private int count;
         private int index;
         private Array<(T | void)[] | void, 1> enumerationToken;
-        private System.Collections.Generic.KeyValuePair<int, T> current;
+        private Array<T | void, 1> current;
 
         internal Enumerator((T | void)[] stored, int count, Array<(T | void)[] | void, 1> enumerationToken)
         {
             this.stored = stored;
             this.count = count;
             this.enumerationToken = enumerationToken;
-            this.current = new System.Collections.Generic.KeyValuePair<int, T>(0, DefaultCurrent());
+            this.current = [void];
         }
 
         public bool MoveNext()
@@ -329,7 +328,7 @@ public @discipline class List<@discipline T> : IEnumerable<T>
             {
                 if (this.index >= 0 && this.index < this.stored.Length && this.stored[this.index] is T element)
                 {
-                    this.current = new System.Collections.Generic.KeyValuePair<int, T>(0, element);
+                    this.current = [element];
                     this.index += 1;
                     return true;
                 }
@@ -337,15 +336,21 @@ public @discipline class List<@discipline T> : IEnumerable<T>
                 CheckVersion(false);
             }
 
-            this.current = new System.Collections.Generic.KeyValuePair<int, T>(0, DefaultCurrent());
+            this.current = [void];
             return false;
         }
 
-        public T Current { get { return this.current.Value; } }
-
-        private static T DefaultCurrent()
-        {
-            return System.Linq.Enumerable.FirstOrDefault<T>(System.Linq.Enumerable.Empty<T>());
-        }
+        public T Current { get { if (this.current[0] is T element) { return element; } return Target.Unset<T>(); } }
     }
+}
+
+public static class Target
+{
+    internal static bool AreEqual<E>(E left, E right) { return System.Collections.Generic.EqualityComparer<E>.Default.Equals(left, right); }
+
+    internal static void SortElements<E>(E[] items) { System.MemoryExtensions.Sort<E>(new Span<E>(items)); }
+
+    internal static void FailEnumeration() { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(new System.InvalidOperationException("Collection was modified; enumeration operation may not execute.")); }
+
+    internal static E Unset<E>() { return System.Linq.Enumerable.FirstOrDefault<E>(System.Linq.Enumerable.Empty<E>()); }
 }

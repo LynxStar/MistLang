@@ -74,7 +74,7 @@ internal static partial class ConstructionLowering
 
     public static void DiscoverCalls(ProgramModel.Model.ProgramModel model)
     {
-        if(!SourceTypes.Of(model).OfType<StructType>().Any(Tracks))
+        if(!EmittedSources.Types(model).OfType<StructType>().Any(Tracks))
         {
             return;
         }
@@ -83,7 +83,7 @@ internal static partial class ConstructionLowering
         foreach(var closing in model.TypeInterner.ConstructedTypes)
         {
             if(closing.Definition is not MemberType { Assembly.HasMistSource: true } declaration
-                || declaration is ConcreteType { IsIntrinsic: true })
+                || declaration is ConcreteType { IsSupplied: true })
             {
                 continue;
             }
@@ -99,7 +99,7 @@ internal static partial class ConstructionLowering
 
         var methodGroups = new HashSet<Method>(ReferenceEqualityComparer.Instance);
         localFunctionValues = new HashSet<Method>(ReferenceEqualityComparer.Instance);
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
             var direct = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
@@ -158,12 +158,12 @@ internal static partial class ConstructionLowering
         while(carriedParameters.Count != previous);
 
         DiscoverProjections(model);
-        boxedContracts = new HashSet<AbstractType>(SourceTypes.Of(model).OfType<StructType>()
+        boxedContracts = new HashSet<AbstractType>(EmittedSources.Types(model).OfType<StructType>()
             .Where(Tracks).SelectMany(AbstractClosingEmitter.Reached), ReferenceEqualityComparer.Instance);
         // The delegate can flow through any function-typed storage before invocation.
         TracksReceiverDelegateCalls = methodGroups.Any(TracksDelegateReceiver);
 
-        NeedsTrackedRelease = SourceTypes.Of(model).OfType<ConcreteType>().Any(type => type.FieldsList.Exists(field =>
+        NeedsTrackedRelease = EmittedSources.Types(model).OfType<ConcreteType>().Any(type => type.FieldsList.Exists(field =>
             field.Type is TypeParameter parameter && Tracks(field, parameter) && !DropInsertion.ReleasesInstalled(parameter)));
     }
 
@@ -181,13 +181,13 @@ internal static partial class ConstructionLowering
 
     public static bool Tracks(Field field, IMistType type)
     {
-        return field is { Modifiers: { IsStatic: true, IsIntrinsic: false }, DeclaringType: ConcreteType { IsIntrinsic: false } }
+        return field is { Modifiers: { IsStatic: true, IsIntrinsic: false }, DeclaringType: ConcreteType { IsSupplied: false } }
             && Carries(type);
     }
 
     public static bool TracksInstance(Field field, IMistType type)
     {
-        return field is { Modifiers: { IsStatic: false, IsIntrinsic: false }, DeclaringType: ClassType { IsIntrinsic: false } }
+        return field is { Modifiers: { IsStatic: false, IsIntrinsic: false }, DeclaringType: ClassType { IsSupplied: false } }
             && Carries(type);
     }
 
@@ -336,7 +336,7 @@ internal static partial class ConstructionLowering
 
     private static bool CanTrackConstructor(Constructor constructor)
     {
-        return constructor is { Body: not null, Modifiers: { IsStatic: false, IsIntrinsic: false }, DeclaringType: ConcreteType owner }
+        return constructor is { Body: not null, Modifiers.IsStatic: false, IsSupplied: false, DeclaringType: ConcreteType owner }
             && !AsyncConstruction.Applies(constructor)
             && SlotRoutes.Carried(owner).Count == 0
             && DefaultWitnesses.Stored(owner).Count == 0
@@ -359,8 +359,8 @@ internal static partial class ConstructionLowering
 
     public static bool TracksCall(Method method)
     {
-        return method is { Body: not null, DeclaringBlock: null, Modifiers.IsIntrinsic: false }
-            && (method.DeclaringType is ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true }
+        return method is { Body: not null, DeclaringBlock: null, IsSupplied: false }
+            && (method.DeclaringType is ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }
                 || TracksLocalFunction(method))
             && (!AsyncPromotion.EmitsAsync(method) || method.ParametersList.All(parameter => RefParameter(parameter) is null))
             && !NativeSlotFills.Fills(method)
@@ -370,7 +370,7 @@ internal static partial class ConstructionLowering
 
     public static bool TracksAbstractDispatch(Method method)
     {
-        return method is { DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers: { IsStatic: false, IsIntrinsic: false } }
+        return method is { DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers.IsStatic: false, IsSupplied: false }
             && (TracksAbstractReceiver(method) || TracksReturn(method) || TracksRefReturn(method) || TracksParameters(method));
     }
 

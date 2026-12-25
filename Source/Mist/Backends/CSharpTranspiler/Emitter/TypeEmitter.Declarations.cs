@@ -27,7 +27,7 @@ internal static partial class TypeEmitter
     /// </summary>
     private static bool SuppliedByBackend(DeclaredType type)
     {
-        return type is ConcreteType { IsIntrinsic: true, CloneSource: null }
+        return type is ConcreteType { IsSupplied: true, CloneSource: null }
             || OptionalUnion.IsVoid(type)
             || (type is AbstractType && ClrProjection.Projects(type));
     }

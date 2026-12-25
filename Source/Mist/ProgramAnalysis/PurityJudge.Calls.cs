@@ -319,10 +319,11 @@ internal static partial class PurityJudge
 
             var receiver = origins.Of(collection);
             var dispose = ClrCallbacks.DisposeOf(loop);
+            var isTrusted = SourceBodies.IsTrusted(getEnumerator);
 
             foreach(var (callee, operation) in new (object?, string)[] { (getEnumerator, "call 'GetEnumerator'"), (loop.MoveNext, "call 'MoveNext'"), (loop.Current?.Getter, "read 'Current'"), (dispose, "call 'Dispose'") })
             {
-                if(callee is null || silenced.Contains(collection))
+                if(callee is null || silenced.Contains(collection) || (isTrusted && !ReferenceEquals(callee, getEnumerator)))
                 {
                     continue;
                 }

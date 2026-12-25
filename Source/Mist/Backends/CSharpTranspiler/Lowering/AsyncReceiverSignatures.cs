@@ -69,7 +69,7 @@ internal static class AsyncReceiverSignatures
         var restating = new HashSet<StructType>();
         var blocking = new HashSet<StructType>();
         var copying = new List<(object Member, StructType Receiver, MemberModifiers Modifiers, object? Body)>();
-        foreach(var receiver in SourceTypes.Of(model).OfType<StructType>())
+        foreach(var receiver in EmittedSources.Types(model).OfType<StructType>())
         {
             var answered = Answers(receiver);
             foreach(var owner in Declarations(receiver, model))

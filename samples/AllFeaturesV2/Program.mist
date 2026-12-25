@@ -133,5 +133,6 @@ public class Program
         RuntimeDependentValues.Program.RunDemo();
         ClrFlags.Program.RunDemo();
         SourceList.Program.RunDemo();
+        StandardList.Program.RunDemo();
     }
 }

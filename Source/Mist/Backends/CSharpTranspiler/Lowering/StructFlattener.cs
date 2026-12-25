@@ -292,8 +292,8 @@ internal sealed class StructFlattener
         // struct rather than once per flatten.
         return baseType switch
         {
-            StructType { IsIntrinsic: true } => (null, null),
-            ConstructedType { Definition: StructType { IsIntrinsic: true } } => (null, null),
+            StructType { IsSupplied: true } => (null, null),
+            ConstructedType { Definition: StructType { IsSupplied: true } } => (null, null),
             StructType direct => (direct, null),
             ConstructedType constructed when constructed.Definition is StructType definition
                 => (definition, constructed),
@@ -315,7 +315,7 @@ internal sealed class StructFlattener
             _ => null,
         };
 
-        if(declared is not { IsIntrinsic: true } || structType.DeclarationNode is not { } node)
+        if(declared is not { IsSupplied: true } || structType.DeclarationNode is not { } node)
         {
             return;
         }

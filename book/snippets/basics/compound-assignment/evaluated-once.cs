@@ -10,10 +10,17 @@ public class Picker
     public int Next()
     {
         this.Calls++;
-        return this.Calls - 1;
+        int next = this.Calls - 1;
+        {
+            if (next is int and >= 0 and < 3 and var slot)
+            {
+                return slot;
+            }
+        }
+        return 0;
     }
 
-    public int Logged(string step, int result)
+    public T Logged<T>(string step, T result)
     {
         this.Log += step + " ";
         return result;
@@ -34,16 +41,13 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Collections.Generic.List<int> items = new System.Collections.Generic.List<int>();
-        items.Add(10);
-        items.Add(20);
-        items.Add(30);
+        int[] items = new int[] { 10, 20, 30 };
         Picker picker = new Picker();
         items[picker.Next()] += 5;
         items[picker.Next()] *= 3;
         System.Console.WriteLine(System.FormattableString.Invariant($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times"));
         Picker order = new Picker();
-        items[order.Logged("index", 2)] += order.Logged("value", 100);
+        items[order.Logged<int>("index", 2)] += order.Logged<int>("value", 100);
         System.Console.WriteLine(System.FormattableString.Invariant($"{order.Log}-> items[2] is {items[2]}"));
     }
 

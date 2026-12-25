@@ -209,6 +209,11 @@ internal sealed class DelegateResolver
             return;
         }
 
+        if(IntrinsicMemberValidation.AdmitsBody(host))
+        {
+            return;
+        }
+
         if(body is not null)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, locationNode, null, new NameValue(memberName));

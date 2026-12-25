@@ -99,7 +99,7 @@ internal static class NewtypeCloner
                 context.ProgramModel),
             ConcreteType { CloneSource: { } root } => Replace(newtype, CreateClone(newtype, root), context.ProgramModel),
             ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } concrete
-                when Cloneable(body.TypeBody.Modifiers) => Replace(newtype, CreateClone(newtype, concrete), context.ProgramModel),
+                when Cloneable(body) => Replace(newtype, CreateClone(newtype, concrete), context.ProgramModel),
             _ => null,
         };
 
@@ -111,12 +111,21 @@ internal static class NewtypeCloner
     /// <summary>
     /// An intrinsic source is cloned only when it is readonly, so that its clone is a copyable wrapper
     /// around one backing value (newtypes spec Requirement 5.2); an intrinsic with state of its own to
-    /// share, Console or a Task, is left for the newtype builder to refuse.
+    /// share, Console or a Task, is left for the newtype builder to refuse. So is a source with a member its
+    /// target supplies (standard-library Requirement 5.16), which a clone could not be given.
     /// </summary>
-    internal static bool Cloneable(IEnumerable<ModifierNode> modifiers)
+    internal static bool Cloneable(BodyTypeTypeDeclarationNode source)
     {
-        return !modifiers.Any(modifier => modifier is IntrinsicModifierModifierNode)
-            || modifiers.Any(modifier => modifier is ReadonlyModifierModifierNode or PureModifierModifierNode);
+        var modifiers = source.TypeBody.Modifiers;
+
+        return IsIntrinsic(modifiers)
+            ? modifiers.Any(modifier => modifier is ReadonlyModifierModifierNode or PureModifierModifierNode)
+            : !source.TypeBody.Members.OfType<MethodMemberMemberDeclarationNode>().Any(member => IsIntrinsic(member.Method.Modifiers));
+    }
+
+    private static bool IsIntrinsic(IEnumerable<ModifierNode> modifiers)
+    {
+        return modifiers.Any(modifier => modifier is IntrinsicModifierModifierNode);
     }
 
     /// <summary>

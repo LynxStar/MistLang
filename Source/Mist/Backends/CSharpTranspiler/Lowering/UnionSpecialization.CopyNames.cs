@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -21,7 +20,7 @@ internal sealed partial class UnionSpecialization
         /// </summary>
         private bool NamesCopy()
         {
-            return SourceTypes.Of(model).OfType<MemberType>().Any(type => MakesCopyUnasked(type) || Extended(type).Any(HoldsCopy) || Fillers(type).Any(MentionsCopy))
+            return EmittedSources.Types(model).OfType<MemberType>().Any(type => MakesCopyUnasked(type) || Extended(type).Any(HoldsCopy) || Fillers(type).Any(MentionsCopy))
                 || model.GenericCalls.All().Any(call => call.TypeArguments.Any(MentionsCopy));
         }
 

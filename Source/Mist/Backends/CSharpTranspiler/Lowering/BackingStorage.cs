@@ -17,7 +17,7 @@ internal static class BackingStorage
 {
     public static string? DeclaredField(Property property)
     {
-        return property is { Modifiers.IsIntrinsic: false, HasBackingStorage: true }
+        return property is { IsSupplied: false, HasBackingStorage: true }
             && (IsSetOnly(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
             ? $"__{MemberName(property)}_field"
             : null;

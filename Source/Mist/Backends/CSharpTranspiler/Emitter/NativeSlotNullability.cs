@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
@@ -26,7 +27,7 @@ internal sealed class NativeSlotNullability
 
     public static IDisposable Enter(ProgramModelClass programModel)
     {
-        return Enter(SourceTypes.Of(programModel).OfType<ConcreteType>(), programModel.TypeInterner);
+        return Enter(EmittedSources.Types(programModel).OfType<ConcreteType>(), programModel.TypeInterner);
     }
 
     public static IDisposable Enter(IEnumerable<ConcreteType> types, TypeInterner interner)

@@ -71,7 +71,7 @@ internal sealed partial class NestedUnionDependencies
 
         var holders = closedBy.Keys.ToDictionary(key => key, _ => new HashSet<ClassType?>(ReferenceEqualityComparer.Instance));
         var uses = closedBy.Keys.ToDictionary(key => key, _ => new HashSet<(object Definition, string Name)>());
-        foreach(var type in SourceTypes.Of(model).OfType<MemberType>())
+        foreach(var type in EmittedSources.Types(model).OfType<MemberType>())
         {
             var written = DeclaredHere(type).Select(each => (each.Method, new WrittenParts(each.Types, [])))
                 .Concat(bodies.Value[type].Select(root => (root.Member as Method, WrittenIn([root])))).ToList();

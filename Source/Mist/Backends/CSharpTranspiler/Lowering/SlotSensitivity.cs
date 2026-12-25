@@ -78,7 +78,7 @@ internal sealed partial class SlotSensitivity
 
     public static SlotSensitivity Discover(ProgramModelClass model)
     {
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = EmittedSources.Bodies(model).Select(root => root.Root).ToList();
 
         return Discover(roots, SourceDeclared(model), Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
     }
@@ -219,7 +219,7 @@ internal sealed partial class SlotSensitivity
         return definition switch
         {
             Method method => (method.TypeParametersList.Count > 0 || method.DeclaringBlock?.TypeParametersList.Count > 0)
-                && (method.Modifiers.IsIntrinsic || ClrBodied(method.DeclaringType) || method.DeclaringBlock is { DeclarationNode: null }),
+                && (method.IsSupplied || ClrBodied(method.DeclaringType) || method.DeclaringBlock is { DeclarationNode: null }),
             ClassType or StructType => definition is MemberType { TypeParametersList.Count: > 0 } type
                 && ClrBodied(type)
                 && !LengthErasure.IsLengthIndexed(new ConstructedType(type, type.TypeParametersList)),
@@ -229,7 +229,7 @@ internal sealed partial class SlotSensitivity
 
     private static bool ClrBodied(IMistType? type)
     {
-        return type is MemberType { Assembly.Kind: MistAssemblyKind.Ambient } or ConcreteType { IsIntrinsic: true, CloneSource: null };
+        return type is MemberType { Assembly.Kind: MistAssemblyKind.Ambient } or ConcreteType { IsSupplied: true, CloneSource: null };
     }
 
     private bool Add(Reason reason)
@@ -486,7 +486,7 @@ internal sealed partial class SlotSensitivity
         {
             return concrete.FieldsList.Exists(field => field.Modifiers is { IsStatic: true, IsIntrinsic: false })
                 || concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic)
-                || concrete.PropertiesList.Exists(property => property is { Modifiers: { IsStatic: true, IsIntrinsic: false }, ProjectedParameter: null });
+                || concrete.PropertiesList.Exists(property => property is { Modifiers.IsStatic: true, IsSupplied: false, ProjectedParameter: null });
         }
 
         return type.PropertiesList.Exists(property => property.Modifiers is { IsStatic: true, IsIntrinsic: false }

@@ -23,7 +23,7 @@ internal static class MadeClosings
     public static IDisposable Enter(ProgramModelClass model)
     {
         var enclosing = tested;
-        tested = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).Select(node => node switch
+        tested = EmittedSources.Bodies(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).Select(node => node switch
         {
             TypeTestPattern or PropertyPattern => ((Pattern)node).NarrowedType,
             AsExpression conversion => conversion.TargetType,

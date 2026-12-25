@@ -14,8 +14,11 @@ public class Program
         queue.Add(10);
         queue.Add(20);
         int k = 0;
-        int read = queue[k++];
-        System.Console.WriteLine(System.FormattableString.Invariant($"queue[k++] read {read}, k is {k}"));
+        if (queue.Count > 1)
+        {
+            int read = queue[k++];
+            System.Console.WriteLine(System.FormattableString.Invariant($"queue[k++] read {read}, k is {k}"));
+        }
         int countdown = 3;
         while (countdown-- > 0)
         {

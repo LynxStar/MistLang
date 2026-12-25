@@ -150,11 +150,11 @@ internal static class IntrinsicMemberEmitter
 
     private static IEnumerable<Method> Methods(ConcreteType type)
     {
-        return type.MethodsList.Where(method => !method.Modifiers.IsIntrinsic);
+        return type.MethodsList.Where(method => !method.IsSupplied);
     }
 
     private static IEnumerable<Property> Properties(ConcreteType type)
     {
-        return type.PropertiesList.Where(property => !property.Modifiers.IsIntrinsic);
+        return type.PropertiesList.Where(property => !property.IsSupplied);
     }
 }

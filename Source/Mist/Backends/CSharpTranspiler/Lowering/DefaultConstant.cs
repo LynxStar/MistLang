@@ -35,7 +35,7 @@ internal static class DefaultConstant
             DefaultExpression { Type: var type } => Zero(type),
             UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary),
             BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary),
-            CastExpression { IsConditional: false, Type: StructType { IsIntrinsic: true } } cast when IsBuiltIn(cast.Operator)
+            CastExpression { IsConditional: false, Type: StructType { IsSupplied: true } } cast when IsBuiltIn(cast.Operator)
                 => Evaluate(cast.Operand) is { } operand ? Convert(operand, cast.Type) : null,
             ImplicitConversionExpression conversion when IsBuiltIn(conversion.Operator)
                 => Evaluate(conversion.Operand) is { } operand ? Convert(operand, conversion.Type) : null,
@@ -52,7 +52,7 @@ internal static class DefaultConstant
 
     private static object? Zero(IMistType type)
     {
-        return type is StructType { IsIntrinsic: true } ? Convert(Int128.Zero, type) ?? Convert(false, type) ?? Convert('\0', type) : null;
+        return type is StructType { IsSupplied: true } ? Convert(Int128.Zero, type) ?? Convert(false, type) ?? Convert('\0', type) : null;
     }
 
     private static object? Unary(UnaryExpression unary)
@@ -230,6 +230,6 @@ internal static class DefaultConstant
 
     private static bool IsBuiltIn(Method? declared)
     {
-        return declared is null or { Modifiers.IsIntrinsic: true };
+        return declared is null or { IsSupplied: true };
     }
 }

@@ -22,7 +22,10 @@ public class Program
         Console.WriteLine($"Count={list.Count}");
 
         // PROOF: Indexer access on CLR type works
-        Console.WriteLine($"Item0={list[0]}");
+        if (list.Count > 0)
+        {
+            Console.WriteLine($"Item0={list[0]}");
+        }
 
         // PROOF: CLR reference type return is T | void, requires narrowing
         // PROOF: Static method on CLR type works

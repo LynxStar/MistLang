@@ -33,7 +33,7 @@ internal sealed class AsyncCallGraph
             }
         }
 
-        var bodies = SourceBodies.Of(model).ToList();
+        var bodies = EmittedSources.Bodies(model).ToList();
         foreach(var source in bodies.Where(source => source.Member is Method))
         {
             var method = (Method)source.Member!;
@@ -94,7 +94,7 @@ internal sealed class AsyncCallGraph
         Close(ThroughSpecial);
         if(Promoted.Any(member => member is PropertyAccessor))
         {
-            foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>())
+            foreach(var type in EmittedSources.Types(model).OfType<ConcreteType>())
             {
                 AccessorContracts.UnionWith(ContextCalls.PropertyAnswers(type, model.TypeInterner).Select(answer => answer.Member.Member));
             }

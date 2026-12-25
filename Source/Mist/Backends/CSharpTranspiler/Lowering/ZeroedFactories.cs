@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -51,7 +50,7 @@ internal sealed class ZeroedFactories : IDisposable
 
     public static IDisposable? Enter(ProgramModelClass model)
     {
-        var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
+        var types = EmittedSources.Types(model).OfType<ConcreteType>().ToList();
         var structs = types.OfType<StructType>().ToList();
         var factories = structs.Exists(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
             ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType && ConstructorWitnesses.RequiredBy(type).Count > 0, ClosingWitnesses.HoldsLengths), close: close) : null;

@@ -144,7 +144,7 @@ internal sealed class CapturedReceivers : IDisposable
     private static bool CanSupplyConcreteStorage(IMistType type)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
-        return SlotLift.Definition(closed) is StructType { IsIntrinsic: false } && HasValueStorage(closed);
+        return SlotLift.Definition(closed) is StructType { IsSupplied: false } && HasValueStorage(closed);
     }
 
     public static bool NeedsSharedStorage(Parameter parameter, IMistType? argumentType = null, bool returnsRef = false)

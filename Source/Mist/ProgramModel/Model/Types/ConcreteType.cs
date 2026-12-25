@@ -43,6 +43,14 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
+    /// <summary>
+    /// Whether the target stores values of this Mist-bodied type in a runtime type of its own. Only a backend and its
+    /// type provider may read it: every language rule judges the declaration and its bodies as written.
+    /// </summary>
+    public virtual bool IsTargetStored => DeclaringType is ConcreteType { IsTargetStored: true };
+
+    public override bool IsSupplied => IsIntrinsic || IsTargetStored;
+
     internal bool HasRequiredMembers
     {
         get

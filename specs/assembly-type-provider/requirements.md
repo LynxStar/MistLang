@@ -117,7 +117,7 @@ The Assembly Type Provider replaces the manually coded ambient type system with 
 4. THE Assembly_Type_Provider SHALL derive its CLR-to-Mist type substitutions by reversing the existing Backing_Type_Map (the same map that powers emission from Mist types to C# types). There SHALL be a single source of truth for the intrinsic type relationships; the Assembly_Type_Provider SHALL NOT maintain a separate mapping table. This applies to all positions where a CLR type appears in a projected signature — parameters, return types, generic type arguments, field types, and property types.
 5. WHEN a CLR generic type is constructed with a primitive type argument (e.g., `List<int>`), THE Assembly_Type_Provider SHALL recursively substitute the corresponding Standard Library type in each type argument position (e.g., `List<Standard.Int32>`). This recursive substitution SHALL apply at all nesting levels (e.g., `Dictionary<string, List<int>>` becomes `Dictionary<Standard.String, List<Standard.Int32>>`).
 6. WHEN a CLR type does not appear in the reversed Backing_Type_Map, THE Assembly_Type_Provider SHALL project it as a normal Mist type (no substitution) using the rules in Requirement 4.
-7. WHEN a Standard intrinsic's backing CLR type is also projected from metadata rather than substituted (for example `Standard.List<T>` and `System.Collections.Generic.List<T>`, or `Standard.Type` and `System.Type`), THE Semantic_Model SHALL treat the two as one type for identity and conversion, as the emitted C# does, while each keeps its own members. Tuple element names SHALL NOT take part in a type's identity at any depth, so `List<(string, int)>` and `List<(string Name, int Score)>` are one type.
+7. WHEN the CLR type behind a Standard type is also projected from metadata rather than substituted (for example `Standard.List<T>` and `System.Collections.Generic.List<T>`, or `Standard.Type` and `System.Type`), THE Semantic_Model SHALL treat the two as one type for identity and conversion, as the emitted C# does, while each keeps its own members. Tuple element names SHALL NOT take part in a type's identity at any depth, so `List<(string, int)>` and `List<(string Name, int Score)>` are one type.
 
 ### Requirement 8: CLR Namespace Resolution
 
@@ -263,7 +263,10 @@ public class Program
         Console.WriteLine($"Count={list.Count}");
 
         // PROOF: Indexer access on CLR type works
-        Console.WriteLine($"Item0={list[0]}");
+        if (list.Count > 0)
+        {
+            Console.WriteLine($"Item0={list[0]}");
+        }
 
         // PROOF: CLR reference type return is T | void, requires narrowing
         // PROOF: Static method on CLR type works

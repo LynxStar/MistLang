@@ -40,7 +40,7 @@ internal static class OperatorMethods
             return IsConfined(op);
         }
 
-        if(op is not { Modifiers.IsIntrinsic: false, DeclaringType: MemberType declaring } || declaring is ConcreteType { IsIntrinsic: true })
+        if(op is not { IsSupplied: false, DeclaringType: MemberType declaring } || declaring is ConcreteType { IsSupplied: true })
         {
             return false;
         }

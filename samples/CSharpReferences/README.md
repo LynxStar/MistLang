@@ -4,6 +4,10 @@ A Mist program that references a C# project, where the C# project's public metho
 declared in a Mist library. The call crosses the language boundary in both directions: Mist
 constructs a `Widget`, C# reads it, and the result comes back as a string.
 
+It also passes one list across the boundary. `Standard.List<int>` is the CLR `List<int>`, so
+`Gateway.Mark` adds to the list Mist made and returns that same list. `Gateway.Score` hands the
+list a `Widget` owns to `Widget.Counted`, a Mist method, and C# sees what Mist added.
+
 This sample is not in `AllFeaturesV2`, because building it runs MSBuild. One Tier 5 test,
 `CSharpReferences_RunsFromACleanTree` in `Test/Mist.Tests/Integration/`, runs it from a clean tree.
 
@@ -11,8 +15,8 @@ This sample is not in `AllFeaturesV2`, because building it runs MSBuild. One Tie
 
 | Project | Folder | Kind | Depends on |
 | --- | --- | --- | --- |
-| `Lib` | `Lib/` | Mist library: `Lib.Widget` with a `Name` property | nothing |
-| `Bridge` | `Bridge/` | C# class library, no packages: `Bridge.Gateway.Describe(Widget)`, plus fake native files | `Lib`, through the bridge targets |
+| `Lib` | `Lib/` | Mist library: `Lib.Widget` with a `Name`, a `Marks` list and a static `Counted(List<int>)` | nothing |
+| `Bridge` | `Bridge/` | C# class library, no packages: `Bridge.Gateway` with `Describe(Widget)`, `Mark(List<int>)` and `Score(Widget)`, plus fake native files | `Lib`, through the bridge targets |
 | `App` | `App/` | Mist executable | `Lib` and `Bridge`, both in its `mist.toml` |
 
 `App/mist.toml` names both:
@@ -78,6 +82,8 @@ Expected output:
 
 ```
 bridge:widget-1
+list:True:2
+owner:True 3,99,2
 ```
 
 Do not build `Bridge` by hand. The compiler builds it as part of compiling `App`, reads its output

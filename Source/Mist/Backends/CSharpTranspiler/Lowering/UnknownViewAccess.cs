@@ -30,9 +30,9 @@ internal static class UnknownViewAccess
 
     internal static bool Needed(ProgramModelClass model)
     {
-        return SourceTypes.Of(model).Any(IsRestricted)
+        return EmittedSources.Types(model).Any(IsRestricted)
             && model.TypeInterner.ConstructedTypes.Any(type => type.Definition is ClassType && UnknownViews.IsClosedWithUnknown(type))
-            && SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(body => body.Root)]).Any(closing => closing.Arguments.Any(IsRestricted));
+            && SlotSensitivity.Closings(model, [.. EmittedSources.Bodies(model).Select(body => body.Root)]).Any(closing => closing.Arguments.Any(IsRestricted));
     }
 
     private static bool IsRestricted(IMistType type)

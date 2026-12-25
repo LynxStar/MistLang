@@ -26,7 +26,7 @@ internal static class AsyncReceiverLoans
         var roots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         var owners = new Dictionary<object, MemberType?>(ReferenceEqualityComparer.Instance);
         var wanted = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             object? member = source.Member switch
             {

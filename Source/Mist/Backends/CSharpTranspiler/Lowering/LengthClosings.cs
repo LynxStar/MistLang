@@ -94,7 +94,7 @@ internal sealed class LengthClosings
 
     private static bool IsList(IMistType definition)
     {
-        return definition is ClassType { IsIntrinsic: true, FullyQualifiedName: "Standard.List<>" };
+        return definition is ClassType { IsSupplied: true } list && ClassType.Unprojected(list)?.FullyQualifiedName == "Standard.List<>";
     }
 
     public static IEnumerable<IMistType> Enumerated(IEnumerable<object> nodes)
@@ -230,7 +230,7 @@ internal sealed class LengthClosings
             });
 
             for(var declaration = Defaultability.DeclarationOf(next);
-                declaration is { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient } && declared.Add(declaration);
+                declaration is { IsSupplied: false, Assembly.Kind: not MistAssemblyKind.Ambient } && declared.Add(declaration);
                 declaration = declaration.BaseType is { } parent ? Defaultability.DeclarationOf(parent) : null)
             {
                 held.AddRange(declaration.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type));

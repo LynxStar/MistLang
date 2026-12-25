@@ -195,7 +195,7 @@ internal sealed class DelegateCeiling
     {
         var reported = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach(var type in SourceTypes.Of(model))
+        foreach(var type in EmittedSources.Types(model))
         {
             foreach(var (member, node, signature) in Signatures(type))
             {
@@ -216,7 +216,7 @@ internal sealed class DelegateCeiling
             }
         }
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             var member = root switch
             {

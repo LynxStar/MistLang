@@ -147,7 +147,7 @@ Index-from-end access requires a countable, indexable receiver, and range slicin
 
 An explicit range indexer receives the range whole. Its body can call `range.GetOffsetAndLength(length)` to validate and decode it. `Range.Start` and `Range.End` give the individual `Index` endpoints. A list pattern that captures a slice uses the same slicing member and needs the receiver's count for matching.
 
-For arrays, spans, and strings, Mist requires proof of `0 <= start <= end <= Length`. A guard can establish those bounds. For an opaque range, a successful `range.GetOffsetAndLength(receiver.Length)` call establishes the proof for that range and length. The call throws if the range is invalid.
+For arrays, spans, and strings, Mist requires proof of `0 <= start <= end <= Length`. A guard can establish those bounds. A `List<T>` index is proven the same way, from a check on `Count`: after `if (items.Count > 1)`, both `items[1]` and `items[^2]` are accepted. The proof lasts while only this body can reach the list, and a call that changes the list ends it. A list received as a parameter may be changed by other code, so a check on its `Count` proves nothing; read it with `foreach`, or take `ToArray()`. For an opaque range, a successful `range.GetOffsetAndLength(receiver.Length)` call establishes the proof for that range and length. The call throws if the range is invalid.
 
 {{#tabs }}
 {{#tab name="Mist" }}

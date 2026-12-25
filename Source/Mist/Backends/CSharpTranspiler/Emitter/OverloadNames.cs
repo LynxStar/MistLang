@@ -52,7 +52,7 @@ internal sealed class OverloadNames : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
+        var types = EmittedSources.Types(model).OfType<MemberType>().ToList();
 
         return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types, ErasedConstraints.Rechosen(model, types), CopyReach.Members().OfType<Method>().Where(CopyReach.IsRenamed));
     }

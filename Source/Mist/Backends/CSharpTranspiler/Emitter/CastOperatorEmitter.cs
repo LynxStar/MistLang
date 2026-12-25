@@ -29,7 +29,7 @@ internal static class CastOperatorEmitter
         }
 
         if(IntrinsicCloneEmitter.Wraps(castOperator.DeclaringType)
-            && (castOperator.CopiesClone || castOperator.Modifiers.IsIntrinsic))
+            && (castOperator.CopiesClone || castOperator.IsSupplied))
         {
             IntrinsicCloneEmitter.EmitCastOperator(castOperator, writer, diagnostics);
             return;

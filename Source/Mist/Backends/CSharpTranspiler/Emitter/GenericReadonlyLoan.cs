@@ -45,7 +45,7 @@ internal static class GenericReadonlyLoan
 
     private static bool CanUseLoanSignature(Method method)
     {
-        return method.Modifiers is { IsClrProjected: false, IsIntrinsic: false } && !NativeSlotFills.Fills(method);
+        return method is { Modifiers.IsClrProjected: false, IsSupplied: false } && !NativeSlotFills.Fills(method);
     }
 
     public static string RefPrefix(Method method)

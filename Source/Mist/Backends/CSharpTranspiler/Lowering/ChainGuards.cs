@@ -166,7 +166,7 @@ internal sealed partial class ChainGuards : IDisposable
 
     private static bool OwnsAheadOfInitializers(Constructor constructor)
     {
-        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } type }
+        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsSupplied: false } type }
             && RunsInitializers(constructor) && !AsyncConstruction.Applies(constructor) && !StructFieldInitializers.Deferred(type)
             && ThrowingInitializers(type).Count > 0 && ChainOperands.OwedAtEntry(constructor).Any();
     }
@@ -207,7 +207,7 @@ internal sealed partial class ChainGuards : IDisposable
 
     private static bool CanGuard(Constructor constructor)
     {
-        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true } }
+        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsSupplied: false, Assembly.HasMistSource: true } }
             && !AsyncConstruction.Applies(constructor)
             && (constructor.DeclaringType is ClassType || !ConstructionLowering.TracksConstructor(constructor));
     }

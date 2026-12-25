@@ -216,7 +216,7 @@ internal static partial class UnionCarrierEmitter
         }
 
         return ConversionRelation.IsWithinAsItself(from, to)
-            && !(Definition(from) is ConcreteType { IsIntrinsic: true } && Definition(to) is AbstractType held
+            && !(Definition(from) is ConcreteType { IsSupplied: true } && Definition(to) is AbstractType held
                 && (cast || held.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName));
     }
 

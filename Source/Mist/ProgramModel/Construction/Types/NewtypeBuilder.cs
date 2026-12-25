@@ -61,7 +61,7 @@ internal sealed class NewtypeBuilder
         {
             null or ErrorType or Newtype or ITupleType => false,
             TypeAlias { AliasedType: { } aliased } => IsUnsupported(aliased),
-            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } => !NewtypeCloner.Cloneable(body.TypeBody.Modifiers),
+            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } => !NewtypeCloner.Cloneable(body),
             ConstructedType constructed => IsUnsupported(constructed.Definition),
             _ => true,
         };

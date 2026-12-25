@@ -150,16 +150,25 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
     private static void NameIntrinsicRuntimeTypes(ProgramModelType programModel)
     {
+        foreach(var stored in ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<ClassType>())
+        {
+            stored.StoredByTarget = stored is { IsIntrinsic: false, Assembly.Kind: MistAssemblyKind.Standard };
+        }
+
         foreach(var (clrName, type) in NamedIntrinsics(programModel))
         {
             ((DeclaredType)type).ClrMetadataName = clrName;
+            if(type is ClassType stored && stored.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
+            {
+                ordinary.ClrMetadataName = clrName;
+            }
         }
     }
 
     private static IEnumerable<KeyValuePair<string, IMistType>> NamedIntrinsics(ProgramModelType programModel)
     {
         return ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<DeclaredType>()
-            .Where(declared => declared is AbstractType or ConcreteType { IsIntrinsic: true })
+            .Where(declared => declared is AbstractType or ConcreteType { IsSupplied: true })
             .Select(declared => KeyValuePair.Create(ClrSpelling.MetadataName(declared)!, (IMistType)declared));
     }
 

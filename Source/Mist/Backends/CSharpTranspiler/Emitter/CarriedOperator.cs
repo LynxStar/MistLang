@@ -29,8 +29,8 @@ internal static class CarriedOperator
 
     public static bool Applies(Operator? op)
     {
-        return OperatorMethods.Applies(op) || (op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op)));
+        return OperatorMethods.Applies(op) || (op is { IsSupplied: false }
+            && (op.DeclaringType is ConcreteType { IsSupplied: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op)));
     }
 
     public static bool BorrowsAtLocation(Operator op)
@@ -40,7 +40,7 @@ internal static class CarriedOperator
 
     public static string Name(Operator op)
     {
-        var prefix = op.DeclaringType is ConcreteType { IsIntrinsic: true } ? op.DeclaringType.Name + "_" : "";
+        var prefix = op.DeclaringType is ConcreteType { IsSupplied: true } ? op.DeclaringType.Name + "_" : "";
         var instance = UnionSpecialization.CurrentMethod();
         return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op, instance.Arguments) : op.Name);
     }
@@ -96,14 +96,14 @@ internal static class CarriedOperator
 
         var name = arguments.Length > 0 ? UnionSpecialization.Name(op, arguments) : op.Name;
         var declaring = op.DeclaringType!;
-        if(declaring is ConcreteType { IsIntrinsic: true })
+        if(declaring is ConcreteType { IsSupplied: true })
         {
             CarriedOperatorUses.Record(op, arguments);
         }
 
         var hidden = OperatorMethods.HiddenArguments(op, OperatorMethods.Owner(op, converted: null, closing));
         operands = string.Join(", ", hidden.Append(operands));
-        var owner = declaring is ConcreteType { IsIntrinsic: true }
+        var owner = declaring is ConcreteType { IsSupplied: true }
             ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
         return $"{owner}{name}({operands})";

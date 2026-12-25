@@ -12,8 +12,8 @@ internal static partial class ConstructionLowering
     {
         return member switch
         {
-            Property { DeclaringType.Assembly.HasMistSource: true, Modifiers.IsIntrinsic: false } property => property.Getter,
-            Indexer { DeclaringType.Assembly.HasMistSource: true, Modifiers.IsIntrinsic: false } indexer => indexer.Getter,
+            Property { DeclaringType.Assembly.HasMistSource: true, IsSupplied: false } property => property.Getter,
+            Indexer { DeclaringType.Assembly.HasMistSource: true, IsSupplied: false } indexer => indexer.Getter,
             _ => null,
         };
     }
@@ -53,8 +53,8 @@ internal static partial class ConstructionLowering
     {
         return property is
         {
-            DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true },
-            Modifiers: { IsIntrinsic: false, IsRef: false },
+            DeclaringType: ConcreteType { IsSupplied: false, Assembly.HasMistSource: true },
+            Modifiers.IsRef: false, IsSupplied: false,
             ProjectedParameter: null,
         }
             && (property.Modifiers.IsStatic || property.DeclaringType is ClassType
@@ -74,13 +74,13 @@ internal static partial class ConstructionLowering
         {
             Property
             {
-                DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true },
-                Modifiers: { IsIntrinsic: false, IsRef: false }
+                DeclaringType: ConcreteType { IsSupplied: false, Assembly.HasMistSource: true },
+                Modifiers.IsRef: false, IsSupplied: false
             } property => property.Setter,
             Indexer
             {
-                DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true },
-                Modifiers: { IsIntrinsic: false, IsRef: false }
+                DeclaringType: ConcreteType { IsSupplied: false, Assembly.HasMistSource: true },
+                Modifiers.IsRef: false, IsSupplied: false
             } indexer => indexer.Setter,
             _ => null,
         };
@@ -104,12 +104,12 @@ internal static partial class ConstructionLowering
         {
             Property
             {
-                DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers: { IsIntrinsic: false, IsRef: false },
+                DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers.IsRef: false, IsSupplied: false,
                 Setter: not null
             } property => Carries(TypeNameEmitter.Closed(property.Type)),
             Indexer
             {
-                DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers: { IsIntrinsic: false, IsRef: false },
+                DeclaringType: AbstractType { Assembly.HasMistSource: true }, Modifiers.IsRef: false, IsSupplied: false,
                 Setter: not null
             } indexer => Carries(TypeNameEmitter.Closed(indexer.Type)),
             _ => false,

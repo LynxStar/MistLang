@@ -15,7 +15,7 @@ internal static class BorrowedCarrier
 
     public static bool PassesLoan(Parameter parameter, Method? method, IMistType? target = null)
     {
-        return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { Modifiers.IsIntrinsic: true })
+        return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { IsSupplied: true })
             && (ArgumentKeywords.BorrowsByRef(parameter, method) || (IsReadonly(parameter) && !AsyncPromotion.EmitsAsync(method)))
             && (GenericReadonlyLoan.Applies(parameter, method) || Supports(target ?? parameter.Type));
     }

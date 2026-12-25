@@ -161,11 +161,14 @@ public class S
     {
         var cells = new List<Cell<x>>();
         cells.Add(new Cell<x>());
-        Cell<x> first = cells[0];
-        Console.WriteLine($"cell from a List: {first.Size()}");
+        if (cells.Count > 0)
+        {
+            Cell<x> first = cells[0];
+            Console.WriteLine($"cell from a List: {first.Size()}");
+        }
         var rings = new List<Ring<x>>();
         rings.Add(new Ring<x>());
-        if (rings[0] is Ring<x> r)
+        if (rings.Count > 0 && rings[0] is Ring<x> r)
         {
             Console.WriteLine($"ring from a List: {r.Capacity}");
         }

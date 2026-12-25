@@ -59,7 +59,7 @@ internal sealed class CloneDemand
         clonable = model.TypesByFQN.GetValueOrDefault(WellKnownTypes.IClonable.FullyQualifiedName) as AbstractType;
         var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
         derivable = types.Where(type => type.DerivedClone is not null && type is not StructType { IsRef: true }).ToList();
-        unchangeableIntrinsics = types.Where(type => type is ClassType { IsIntrinsic: true, CloneSource: null }
+        unchangeableIntrinsics = types.Where(type => type is ClassType { IsSupplied: true, CloneSource: null }
             && clones.Judge(type).Kind == CloneKind.Unchangeable).ToList();
 
         foreach(var type in types)
@@ -86,7 +86,7 @@ internal sealed class CloneDemand
             }
         }
 
-        foreach(var type in SourceTypes.Of(model))
+        foreach(var type in EmittedSources.Types(model))
         {
             NeedAll(DerivedConformances.ConvertedBy(type, model.TypeInterner));
         }
@@ -106,7 +106,7 @@ internal sealed class CloneDemand
 
         var openlyTested = new List<TypeParameter>();
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
                 && root.Root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is var index

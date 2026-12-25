@@ -76,6 +76,19 @@ public sealed class MemberBodyConstructionTests
         Assert.Null(method.Body);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIntrinsicMemberOfAnOrdinaryStandardTypeIsAdmittedWithOrWithoutABody(bool withBody)
+    {
+        var host = new ClassType("Holder", "Standard", OwnedBy(MistAssemblyKind.Standard), null, null);
+
+        var method = Build(host, Method(intrinsic: true, withBody));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal((true, withBody, !withBody), (method.Modifiers.IsIntrinsic, method.Body is not null, method.IsSupplied));
+    }
+
     [Fact]
     public void AnIntrinsicMemberWithoutABodyInAnIntrinsicTypeIsAdmitted()
     {
@@ -229,13 +242,18 @@ public sealed class MemberBodyConstructionTests
 
     private ExtensionBlock ExceptionExtension(MistAssemblyKind kind)
     {
-        var assembly = new AssemblyScope(new ProgramScope(f.Built.Model), new MistAssembly("Owner", kind), f.Built.Model, new DiagnosticBag());
-        var file = new FileScope(assembly, f.Built.Model, new DiagnosticBag());
-        file.DeclareTopLevelType("Int32", f.Built.Type("Int32"));
-        return new ExtensionBlock("self", "Standard", new ExtensionScope(file), null)
+        return new ExtensionBlock("self", "Standard", new ExtensionScope(OwnedBy(kind)), null)
         {
             ResolvedReceiverType = new ClassType("Exception", "System", null, null, null),
         };
+    }
+
+    private FileScope OwnedBy(MistAssemblyKind kind)
+    {
+        var assembly = new AssemblyScope(new ProgramScope(f.Built.Model), new MistAssembly("Owner", kind), f.Built.Model, new DiagnosticBag());
+        var file = new FileScope(assembly, f.Built.Model, new DiagnosticBag());
+        file.DeclareTopLevelType("Int32", f.Built.Type("Int32"));
+        return file;
     }
 
     private static MethodDeclarationNode Method(bool intrinsic, bool withBody, string name = "Compute")

@@ -37,6 +37,8 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     public MemberModifiers Modifiers { get; internal set; }
 
+    public virtual bool IsSupplied => Modifiers.IsIntrinsic;
+
     public bool IsReadonly => Modifiers.IsReadonly;
 
     public List<AttributeData> AttributesList

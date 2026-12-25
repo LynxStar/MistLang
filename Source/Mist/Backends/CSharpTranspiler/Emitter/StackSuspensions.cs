@@ -20,7 +20,7 @@ internal static class StackSuspensions
     public static bool Refused(Model model, DiagnosticBag diagnostics)
     {
         var refused = false;
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             var bodies = new List<object>();
             foreach(var (root, callable, suspends) in Asynchronous(source))
@@ -47,7 +47,7 @@ internal static class StackSuspensions
             }
         }
 
-        foreach(var type in SourceTypes.Of(model).OfType<StructType>().Where(type => type.IsRef))
+        foreach(var type in EmittedSources.Types(model).OfType<StructType>().Where(type => type.IsRef))
         {
             refused |= DefaultRefused(type, diagnostics) | InheritedRefused(type, diagnostics);
         }

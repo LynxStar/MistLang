@@ -247,8 +247,15 @@ public class Program
 
         var listed = new List<FileAttributes>();
         listed.Add([FileAttributes.Hidden]);
-        listed[0][FileAttributes.System] = true;
-        Console.WriteLine($"a list element: {listed[0]}");
+        if (listed.Count > 0)
+        {
+            listed[0][FileAttributes.System] = true;
+        }
+
+        if (listed.Count > 0)
+        {
+            Console.WriteLine($"a list element: {listed[0]}");
+        }
 
         bool given = now[FileAttributes.Directory] = true;
         Console.WriteLine($"the assignment is {given}, now {now}");

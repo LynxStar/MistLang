@@ -20,7 +20,7 @@ internal sealed class StaticCopyReach : IDisposable
     private StaticCopyReach(ProgramModelClass model)
     {
         previous = current;
-        var receivers = SourceTypes.Of(model).OfType<StructType>()
+        var receivers = EmittedSources.Types(model).OfType<StructType>()
             .SelectMany(owner => StructFlattener.CollectAncestors(owner).Select(ancestor => (Owner: owner, Ancestor: ancestor)))
             .ToLookup(pair => pair.Ancestor.Definition);
         if(receivers.Count == 0)
@@ -28,7 +28,7 @@ internal sealed class StaticCopyReach : IDisposable
             return;
         }
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             if(root.Owner is not StructType source || !receivers.Contains(source) || !IsStatic(root.Member))
             {

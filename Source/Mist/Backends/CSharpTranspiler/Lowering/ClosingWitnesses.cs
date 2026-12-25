@@ -126,8 +126,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics, ConstraintClosureMap? constructors = null)
     {
         var sensitivity = SlotSensitivity.Discover(model);
-        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        sensitivity.Report(EmittedSources.Bodies(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
+        var roots = EmittedSources.Bodies(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var copied = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter))
@@ -142,7 +142,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var unanswered = new HashSet<TypeParameter>((constructors?.Unanswered() ?? []).Concat(fills.Where(fill => ConstraintClosureRegistry.Parameterized(fill.Slot)
             .Exists(signature => AppliedSlotConstraints.ReachesSeveral(fill.Filler, signature, fill.Close))).Select(fill => fill.Slot)), ReferenceEqualityComparer.Instance);
         var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings, fills, unanswered);
-        var confined = Declared(model).Concat(SourceTypes.Of(model).OfType<AbstractType>().SelectMany(type => type.TypeSlotsList)).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
+        var confined = Declared(model).Concat(EmittedSources.Types(model).OfType<AbstractType>().SelectMany(type => type.TypeSlotsList)).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
         var built = Factored(closings, answers, valued, confined, fills);
 
         var constructedByClr = ClrConstruction.ByTypeValue(nodes).ToList();
@@ -434,7 +434,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private static List<IMistType> StartedFromZero(ProgramModelClass model)
     {
-        var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
+        var types = EmittedSources.Types(model).OfType<MemberType>().ToList();
         return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field is { Modifiers.IsStatic: true, Initializer: null }).Select(field => field.Type)
             .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, Initializer: null, HasBackingStorage: true }).Select(property => property.Type))
             .Where(type => BodyEmitter.Unaliased(type) is not UnionType)];
@@ -442,7 +442,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     internal static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
     {
-        var hosts = SourceTypes.Of(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
+        var hosts = EmittedSources.Types(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
         return hosts.Concat(hosts.OfType<IMethodHost>().SelectMany(host => host.MethodsList))
             .SelectMany(generic => generic.TypeParametersList);
     }

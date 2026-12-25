@@ -75,7 +75,7 @@ internal static partial class TypeNameEmitter
             return filing ? "object" : Unspelled;
         }
 
-        if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
+        if(constructed.Definition is ConcreteType { IsSupplied: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
         {
             return $"{substituted}<{string.Join(", ", constructed.TypeArguments.Select(Emit))}>";
         }

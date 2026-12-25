@@ -143,12 +143,13 @@ internal sealed partial class CSharpEmitterV2
         InvariantCulture.Reset();
         ClrExceptionKeys.Reset();
         ExchangeLowering.Reset();
+        StoredLists.Reset();
         FlagChanges.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
         UnknownClosings.Reset();
         BodyEmitter.ResetTemporaries();
-        using var namedDefaults = NamedDefaults.Enter(SourceBodies.Of((ProgramModel.Model.ProgramModel)programModel));
+        using var namedDefaults = NamedDefaults.Enter(EmittedSources.Bodies((ProgramModel.Model.ProgramModel)programModel));
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
@@ -202,9 +203,9 @@ internal sealed partial class CSharpEmitterV2
         using var anchors = SlotAnchors.Enter([]);
         var unions = ClosedUnions().ToList();
         using var unionNames = UnionCarrierNames.Disambiguating(unions);
-        using var unionCarriers = UnionCarriers.Enter(unions, SourceTypes.Of(model).OfType<ClassType>());
+        using var unionCarriers = UnionCarriers.Enter(unions, EmittedSources.Types(model).OfType<ClassType>());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var chainGuards = ChainGuards.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
+        using var chainGuards = ChainGuards.Enter(EmittedSources.Types(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var overtaken = OvertakenDefaults.Enter(model);
@@ -388,8 +389,9 @@ internal sealed partial class CSharpEmitterV2
 
     private IEnumerable<UnionType> ClosedUnions()
     {
-        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union) && UnionSpecialization.NamesOnlyCopies(union));
+        var model = (ProgramModel.Model.ProgramModel)programModel;
+        var stored = new StoredUnions(model);
+        return model.TypeInterner.UnionTypes.Where(union => !stored.Holds(union) && !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union) && UnionSpecialization.NamesOnlyCopies(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)

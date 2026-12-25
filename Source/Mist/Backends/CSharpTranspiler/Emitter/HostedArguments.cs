@@ -55,7 +55,7 @@ internal static class HostedArguments
     private static IEnumerable<Expression> WrittenReceivers(object node)
     {
         return node is InvocationExpression { Method: { Modifiers.IsStatic: false } method } call && Operands.ReceiverOf(call) is { } receiver
-            && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: false, IsIntrinsic: false } structure
+            && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: false, IsSupplied: false } structure
             && !ReadonlyEmission.For(structure).OnMethod(method.SourceDeclaration ?? method) ? [receiver] : [];
     }
 

@@ -366,7 +366,7 @@ internal static class InvariantCulture
 
         switch(Present(type))
         {
-            case ConstructedType { TypeArguments: [var element] } list when list.Definition.FullyQualifiedName == ListName:
+            case ConstructedType { TypeArguments: [var element] } list when ClassType.Unprojected(list.Definition as MistType)?.FullyQualifiedName == ListName:
                 return substitution.Apply(element, interner: null);
 
             case ConstructedType { Definition: ConcreteType { BaseType: { } baseType } definition } constructed:
@@ -490,7 +490,7 @@ internal static class InvariantCulture
             return StringOrder;
         }
 
-        if(compared is ConcreteType { CloneSource: { IsIntrinsic: true } source } && Ordered(source))
+        if(compared is ConcreteType { CloneSource: { IsSupplied: true } source } && Ordered(source))
         {
             used = true;
             var absent = OptionalUnion.InnerType(Unwrap(TypeNameEmitter.Closed(element))) is null ? "" : "?";
@@ -561,9 +561,9 @@ internal static class InvariantCulture
             TupleType tuple => Elements(tuple.ElementTypes),
             IFunctionType or Newtype or StructType { IsRef: true } => Kind.Fixed,
             _ when EnumClosings.Declared(unwrapped) is not null => Kind.Fixed,
-            DeclaredType { Assembly.HasMistSource: false } and not ConcreteType { IsIntrinsic: true } => Kind.Composite,
-            ConcreteType { IsIntrinsic: true } => Kind.Fixed,
-            ConcreteType { CloneSource.IsIntrinsic: true } => Kind.Fixed,
+            DeclaredType { Assembly.HasMistSource: false } and not ConcreteType { IsSupplied: true } => Kind.Composite,
+            ConcreteType { IsSupplied: true } => Kind.Fixed,
+            ConcreteType { CloneSource.IsSupplied: true } => Kind.Fixed,
             ConcreteType declared => ClrCallbacks.Implements(declared, "System.IFormattable") ? Kind.Composite : Kind.Fixed,
             ConstructedType { Definition: ConcreteType definition } => ClassifyClosed(definition),
             _ => Kind.Composite,

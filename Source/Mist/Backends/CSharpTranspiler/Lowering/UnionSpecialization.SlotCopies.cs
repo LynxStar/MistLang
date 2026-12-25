@@ -62,7 +62,7 @@ internal sealed partial class UnionSpecialization
         public SlotCopies(ProgramModelClass model)
         {
             this.model = model;
-            foreach(var conformer in SourceTypes.Of(model).OfType<ConcreteType>())
+            foreach(var conformer in EmittedSources.Types(model).OfType<ConcreteType>())
             {
                 var reached = AbstractInheritance.Reached(SlotLift.Reached(conformer), interner: null).ToList();
                 if(reached.Exists(each => each.Definition.TypeSlotsList.Count > 0))

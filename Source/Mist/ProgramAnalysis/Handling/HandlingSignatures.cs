@@ -74,7 +74,7 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
 
         HandlingSignature? signatureOf(CalledMember called)
         {
-            if(called.IsForeign || called.IsAbstract || called.Member is not (Method { Body: not null } or PropertyAccessor { Body: not null } or PropertyAccessor { ExpressionBody: not null }))
+            if(called.IsForeign || called.IsAbstract || SourceBodies.IsTrusted(called.Member) || called.Member is not (Method { Body: not null } or PropertyAccessor { Body: not null } or PropertyAccessor { ExpressionBody: not null }))
             {
                 return null;
             }

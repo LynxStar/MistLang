@@ -211,6 +211,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         {
             return modifiers switch
             {
+                { IsIntrinsic: true } => null,
                 { IsPure: true } => ScopeKind.Pure,
                 { IsLocal: true, IsReadonly: true } => ScopeKind.LocalReadonly,
                 { IsLocal: true } => ScopeKind.Local,

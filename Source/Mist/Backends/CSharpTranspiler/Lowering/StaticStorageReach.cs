@@ -24,7 +24,7 @@ internal sealed class StaticStorageReach
     {
         var written = new List<IMistType>();
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {

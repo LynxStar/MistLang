@@ -18,8 +18,9 @@ internal static class ElementComparisons
     {
         element = null;
 
-        if(invocation.Method is not { DeclaringType: ConcreteType { IsIntrinsic: true } list } method
-            || MistType.StripArity(list.FullyQualifiedName) != "Standard.List"
+        if(invocation.Method is not { DeclaringType: ConcreteType { IsIntrinsic: true } or ConcreteType { Assembly.Kind: MistAssemblyKind.Standard } } method
+            || method.DeclaringType is not { } list
+            || MistType.StripArity(ClassType.Unprojected(list)!.FullyQualifiedName) != "Standard.List"
             || Operands.ReceiverOf(invocation)?.Type is not ConstructedType { TypeArguments: [var held] })
         {
             return [];

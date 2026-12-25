@@ -174,7 +174,7 @@ public sealed class SamplesCompileAndMatchBaselineTest : IDisposable
         Assert.True(
             exitCode == 0,
             $"CSharpReferences failed to compile/run (exit code {exitCode}).\nStdout:\n{stdout}\nStderr:\n{stderr}");
-        Assert.Contains("bridge:widget-1", NormalizeLineEndings(stdout), StringComparison.Ordinal);
+        Assert.Contains("bridge:widget-1\nlist:True:2\nowner:True 3,99,2\n", NormalizeLineEndings(stdout), StringComparison.Ordinal);
         Assert.True(
             File.Exists(Path.Combine(appDir, "bin", "Lib.dll")),
             $"The Lib facade was not written to App/bin.\nStdout:\n{stdout}");

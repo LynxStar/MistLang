@@ -18,7 +18,7 @@ internal sealed partial class NestedUnionDependencies
     /// </summary>
     private static IEnumerable<IMistType> RespelledExposures(ProgramModelClass model)
     {
-        foreach(var type in SourceTypes.Of(model).OfType<StructType>())
+        foreach(var type in EmittedSources.Types(model).OfType<StructType>())
         {
             foreach(var named in Receivers(type).SelectMany(receiver => Respelled(type, receiver)).SelectMany(Named))
             {

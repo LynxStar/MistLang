@@ -90,7 +90,7 @@ internal sealed partial class UnionSpecialization
         plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
         forViews.UnionWith(plan.opened);
         plan.copiedForViews = forViews;
-        plan.boundViews = new BoundViews(plan.IsCopiedForView, forViews.Count == 0 ? [] : SourceBodies.Of(model).Select(root => root.Root));
+        plan.boundViews = new BoundViews(plan.IsCopiedForView, forViews.Count == 0 ? [] : EmittedSources.Bodies(model).Select(root => root.Root));
         return (plan, reported);
     }
 
@@ -260,7 +260,7 @@ internal sealed partial class UnionSpecialization
 
         private IEnumerable<(MistType? Owner, Handing Handing)> InheritedMembers()
         {
-            return SourceBodies.Of(model)
+            return EmittedSources.Bodies(model)
                 .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root).SelectMany(Handings).Select(handing => (root.Owner, Handing: handing)))
                 .Where(entry => entry.Handing.Declaring is ClassType { TypeParametersList.Count: > 0, Assembly.Kind: not MistAssemblyKind.Ambient });
         }

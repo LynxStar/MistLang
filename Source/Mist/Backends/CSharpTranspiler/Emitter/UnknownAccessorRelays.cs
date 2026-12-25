@@ -154,14 +154,14 @@ internal static class UnknownAccessorRelays
     {
         return access switch
         {
-            IndexExpression { Indexer: { ParametersList: [var key], Modifiers: { IsIntrinsic: false, IsClrProjected: false } } indexer, ParameterType: not null } index
+            IndexExpression { Indexer: { ParametersList: [var key], Modifiers.IsClrProjected: false, IsSupplied: false } indexer, ParameterType: not null } index
                 when !RefStructs.Is(TypeNameEmitter.Closed(indexer.Type)) && (suspending is null || ConstructionLowering.ConstructionSetter(indexer) != suspending) =>
                 Lending(index.Receiver.Type, indexer.DeclaringType, indexer, UnknownReturns.Of(indexer.Modifiers, index.Type, isConditional: false), (key, index.Index), Written(access, indexer.Type))
                     is { } lending ? lending with { Suspending = suspending } : null,
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsRef: true, IsStatic: false, IsIntrinsic: false, IsClrProjected: false } } property } } read
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsRef: true, IsStatic: false, IsClrProjected: false }, IsSupplied: false } property } } read
                 when !AsyncPromotion.IsPromoted(property.Getter) =>
                 Lending(read.Receiver.Type, property.DeclaringType, property, UnknownReturns.Of(property.Modifiers, read.Type, read.IsConditional), null),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsRef: false, IsStatic: false, IsIntrinsic: false, IsClrProjected: false } } property } } written
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsRef: false, IsStatic: false, IsClrProjected: false }, IsSupplied: false } property } } written
                 when Written(access, property.Type) is { } assigned && (suspending is null || ConstructionLowering.ConstructionSetter(property) != suspending) =>
                 Lending(written.Receiver.Type, property.DeclaringType, property, UnknownReturn.Declared, null, assigned) is { } lending ? lending with { Suspending = suspending } : null,
             _ => null,

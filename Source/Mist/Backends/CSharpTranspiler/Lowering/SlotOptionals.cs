@@ -61,7 +61,7 @@ internal sealed class SlotOptionals : IDisposable
 
         if(named.Count > 0)
         {
-            filled.AddRange(SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(Filled).Where(pair => named.Contains(pair.Slot)));
+            filled.AddRange(EmittedSources.Types(model).OfType<ConcreteType>().SelectMany(Filled).Where(pair => named.Contains(pair.Slot)));
             valued.UnionWith(filled.Where(pair => !TypeNameEmitter.IsHeldByReference(pair.Filler)).Select(pair => pair.Slot));
         }
     }

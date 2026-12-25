@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -43,7 +42,7 @@ internal static class SlotConstructorClosures
 
     private static IEnumerable<SlotFill> Fills(ProgramModel.Model.ProgramModel model, Func<TypeSlot, bool> isRead)
     {
-        var types = SourceTypes.Of(model).ToList();
+        var types = EmittedSources.Types(model).ToList();
         var slots = types.OfType<AbstractType>()
             .SelectMany(type => type.TypeSlotsList)
             .Where(slot => !slot.HasInvalidConstraints && isRead(slot))

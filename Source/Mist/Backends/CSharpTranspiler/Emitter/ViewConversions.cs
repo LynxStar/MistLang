@@ -89,7 +89,7 @@ internal static class ViewConversions
 
     private static bool IsOwn(CastOperator cast)
     {
-        return cast is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null, DeclaringType: ConcreteType { TypeParametersList.Count: > 0, OwesDeclarations: false } }
+        return cast is { IsSupplied: false, CopiesClone: false, ClonesThrough: null, DeclaringType: ConcreteType { TypeParametersList.Count: > 0, OwesDeclarations: false } }
             && !OperatorMethods.Applies(cast) && !CastLowering.ByLocation(cast) && !AsyncOperators.Applies(cast);
     }
 

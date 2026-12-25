@@ -189,7 +189,8 @@ internal static class OperatorAdmissibility
             return false;
         }
 
-        return leftDefinition is ConcreteType { IsIntrinsic: true } or DeclaredType { Assembly.HasMistSource: false };
+        return leftDefinition is ConcreteType { IsIntrinsic: true } or ClassType { Assembly.Kind: MistAssemblyKind.Standard }
+            or DeclaredType { Assembly.HasMistSource: false };
     }
 
     private static IMistType Definition(IMistType type)

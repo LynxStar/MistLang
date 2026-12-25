@@ -101,7 +101,7 @@ When the operand types declare the operator, the compound form calls it.
 {{#endtab }}
 {{#endtabs }}
 
-An increment inside a larger expression yields a value the compiler knows only by its type. That is enough to index a `List`, but an array or span index must be proven in bounds, so `items[k++]` on an array is refused:
+An increment inside a larger expression yields a value the compiler knows only by its type. An index must be proven in bounds, so `queue[k++]` needs the check on `queue.Count` above it, and `items[k++]` on an array with no check is refused:
 
 ```text
 error MIST0275: Index 'k++' is not proven within the bounds of 'items', which needs >= 0 and <= 2 (fails when k++ <= -1).

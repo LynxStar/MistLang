@@ -29,7 +29,7 @@ internal static class DeclaredZero
             TypeAlias { AliasedType: { } aliased } => Holds(aliased, visiting),
             ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), visiting),
-            StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
+            StructType { IsSupplied: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),
             StructType declaration => !Declares(declaration) && StorageHolds(type, visiting),
@@ -57,7 +57,7 @@ internal static class DeclaredZero
             DefaultExpression { Type: var type } when ReferenceEquals(type, storage) => true,
             TupleLiteralExpression tuple when storage is ITupleType { ElementTypes: var elements } && elements.Count == tuple.Elements.Count
                 => elements.Zip(tuple.Elements).All(element => WritesZero(element.First, element.Second)),
-            _ when storage is not StructType { IsIntrinsic: true } => false,
+            _ when storage is not StructType { IsSupplied: true } => false,
             _ => DefaultConstant.Evaluate(value) is { } constant && DefaultConstant.IsZero(constant),
         };
     }

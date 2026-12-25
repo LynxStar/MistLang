@@ -25,7 +25,7 @@ internal sealed class BareSlotOptionals(ProgramModelClass model, HashSet<TypeSlo
 {
     public bool Fail()
     {
-        return SourceTypes.Of(model).OfType<ConcreteType>().Any(IsMisstated) || SourceBodies.Of(model).Any(Fails);
+        return EmittedSources.Types(model).OfType<ConcreteType>().Any(IsMisstated) || EmittedSources.Bodies(model).Any(Fails);
     }
 
     private bool IsMisstated(ConcreteType conformer)

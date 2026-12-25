@@ -369,7 +369,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
+        if(callee?.IsSupplied == true || callee?.Modifiers.IsClrProjected == true)
         {
             if(EmitClrDelegate(argument, closedTarget ?? parameter?.Type, writer, diagnostics))
             {

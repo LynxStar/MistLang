@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -19,7 +18,7 @@ internal sealed partial class NestedUnionDependencies
 {
     private IEnumerable<IMistType> FactoryExposures(ProgramModelClass model)
     {
-        foreach(var type in SourceTypes.Of(model).OfType<StructType>())
+        foreach(var type in EmittedSources.Types(model).OfType<StructType>())
         {
             var state = ConformanceAnalyzer.ReceiverChain(type).SelectMany(link => StructAncestorFactory.OwnState(link.Type)
                 .Select(held => link.Substitution.Apply(held, interner: null))).Where(NamesRestricted).ToList();
@@ -35,7 +34,7 @@ internal sealed partial class NestedUnionDependencies
 
     private IEnumerable<IMistType> RestatedExposures(ProgramModelClass model)
     {
-        foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0))
+        foreach(var type in EmittedSources.Types(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0))
         {
             var signatures = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type), interner: null)
                 .SelectMany(reached => reached.Definition.MethodsList.Where(method => method is { Body: not null, Modifiers.IsStatic: false })
@@ -59,7 +58,7 @@ internal sealed partial class NestedUnionDependencies
 
     private IEnumerable<IMistType> QualifiedExposures(ProgramModelClass model)
     {
-        foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>())
+        foreach(var type in EmittedSources.Types(model).OfType<ConcreteType>())
         {
             var signatures = type.MethodsList.Where(method => method.ImplementedClosing is not null).Concat<object>(type.PropertiesList.Where(property => property.ImplementedClosing is not null))
                 .SelectMany(Written).Where(NamesRestricted).ToList();

@@ -676,7 +676,7 @@ internal static partial class BodyEmitter
     {
         var operand = operands[position];
         var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
-        var pinned = declared is { Modifiers.IsIntrinsic: false }
+        var pinned = declared is { IsSupplied: false }
             ? RespelledOperands.Conversion(operands, position, declared, closed)
             : null;
 
@@ -689,7 +689,7 @@ internal static partial class BodyEmitter
         }
 
         pinned ??= DynamicOperands.TypeInGeneric(operand);
-        if(pinned is null && (declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count))
+        if(pinned is null && (declared is not { IsSupplied: false } || position >= declared.ParametersList.Count))
         {
             EmitSubExpression(operand, precedence, writer, diagnostics);
             return;
@@ -1255,7 +1255,7 @@ internal static partial class BodyEmitter
                     break;
                 }
 
-            case InvocationExpression { Method: { Modifiers.IsIntrinsic: true } unsupplied } missing
+            case InvocationExpression { Method: { IsSupplied: true } unsupplied } missing
                 when !IntrinsicSupply.Supplies(unsupplied):
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
@@ -1378,7 +1378,7 @@ internal static partial class BodyEmitter
                     + Concatenated(concatenation.Right, GetPrecedence(concatenation.OperatorKind) + 1, diagnostics));
                 break;
 
-            case BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } comparison
+            case BinaryExpression { Operator: null or { IsSupplied: true } } comparison
                 when EmitNumberComparison(comparison, writer, diagnostics):
                 break;
 
@@ -1398,7 +1398,7 @@ internal static partial class BodyEmitter
                 writer.Append($"(({spelling})({RenderOperation(binary, diagnostics)}))");
                 break;
 
-            case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { Modifiers.IsIntrinsic: true } } chain
+            case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { IsSupplied: true } } chain
                 when DynamicOperands.Is(chain.Left) || DynamicOperands.Is(chain.Right):
                 EmitCondition(chain.Left, GetPrecedence(chain.OperatorKind), writer, diagnostics);
                 writer.Append($" {MapBinaryOperator(chain.OperatorKind)} ");
@@ -1588,6 +1588,11 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics) || EmitConfinedStore(assignment, writer, diagnostics):
+                break;
+
+            case AssignmentExpression { IsCoalescing: false, Target: IndexExpression { Indexer: { } element } stored } assignment
+                when element.DeclaringType is ConcreteType { IsTargetStored: true } && StoredLists.OwnedElement(stored.Receiver.Type) is not null:
+                EmitListStore(assignment, stored, writer, diagnostics);
                 break;
 
             case AssignmentExpression assignment:
@@ -1974,7 +1979,7 @@ internal static partial class BodyEmitter
             return SlotOptionals.Empty(TypeNameEmitter.Closed(type));
         }
 
-        if(type is not ConcreteType { IsIntrinsic: true })
+        if(type is not ConcreteType { IsSupplied: true })
         {
             return null;
         }
@@ -2145,6 +2150,11 @@ internal static partial class BodyEmitter
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null || constrained);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
             relay: relay, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
+        if(StoredLists.Ending(invocation.Method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type) is { } ending)
+        {
+            writer.Append(invocation.Arguments.Count == 0 ? ending : $", {ending}");
+        }
+
         writer.Append(capturesResult ? "))" : ")");
         writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }
@@ -3107,7 +3117,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(newExpression.Constructor is { Modifiers.IsIntrinsic: true } constructor
+        if(newExpression.Constructor is { IsSupplied: true } constructor
             && !IntrinsicSupply.Supplies(constructor))
         {
             ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(constructor, IntrinsicSupply.Describe(constructor)), newExpression.Node, writer, diagnostics);
@@ -3328,7 +3338,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(memberAccess.Member is PropertyResult { Property: { Modifiers.IsIntrinsic: true } property }
+        if(memberAccess.Member is PropertyResult { Property: { IsSupplied: true } property }
             && !IntrinsicSupply.Supplies(property))
         {
             ReportMissingIntrinsic(BackendFacts.Symbol(property.DeclaringType, property.Name, IntrinsicSupply.Describe(property)), memberAccess.Node, writer, diagnostics);

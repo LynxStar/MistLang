@@ -197,8 +197,8 @@ internal static partial class AbstractDispatch
         return argument switch
         {
             TypeParameter parameter => !SlotRoutes.IsValueRouted(parameter),
-            ConstructedType constructed => constructed.Definition is AbstractType or ClassType { IsSealed: false, IsIntrinsic: false },
-            AbstractType or ClassType { IsSealed: false, IsIntrinsic: false } => true,
+            ConstructedType constructed => constructed.Definition is AbstractType or ClassType { IsSealed: false, IsSupplied: false },
+            AbstractType or ClassType { IsSealed: false, IsSupplied: false } => true,
             _ => false,
         };
     }

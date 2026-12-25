@@ -10,8 +10,8 @@ public class Program
         System.Action<int> @record = (int value) => readings.Add(value);
         int Widest()
         {
-            int lo = readings[0];
-            int hi = readings[0];
+            int lo = 1000;
+            int hi = 0;
             foreach (int r in readings)
             {
                 if (r < lo)

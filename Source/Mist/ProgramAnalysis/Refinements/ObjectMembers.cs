@@ -74,13 +74,26 @@ internal static class ObjectMembers
             ConstructedType { Definition: ClassType generic } => generic,
             var plain => plain as ClassType,
         };
-        if(definition is null || creation.Initializer.Count > 0)
+        if(definition is null || !creation.Initializer.All(KeepsPrivate))
         {
             return false;
         }
 
         var built = creation.Constructor is { } constructor ? ConstructorSignatures.DeclarationOf(constructor) : definition;
         return !Suspends(built) && !ThisEscapes.Leaks(built);
+    }
+
+    private static bool KeepsPrivate(ObjectInitializerAssignment entry)
+    {
+        return entry switch
+        {
+            { IsTargetFailed: true } => false,
+            { Add: { DeclaringBlock: null } add } => KeepsPrivate(add),
+            { Member: FieldResult } => true,
+            { Member: PropertyResult { Property: { DeclaringBlock: null } property } } =>
+                KeepsPrivate(null, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
+            _ => false,
+        };
     }
 
     private static bool LendsRefStruct(Parameter parameter)

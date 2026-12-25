@@ -56,7 +56,7 @@ internal static class SlotWriters
 
     public static Uses Of(Model model)
     {
-        var answers = SourceTypes.Of(model).OfType<StructType>().SelectMany(AsyncSlotReceiver.Answers).ToList();
+        var answers = EmittedSources.Types(model).OfType<StructType>().SelectMany(AsyncSlotReceiver.Answers).ToList();
         var uses = new Uses(answers, new(ReferenceEqualityComparer.Instance), new(ReferenceEqualityComparer.Instance));
         if(answers.Count == 0)
         {
@@ -67,7 +67,7 @@ internal static class SlotWriters
         var called = new HashSet<Method>(ReferenceEqualityComparer.Instance);
         var constrained = new HashSet<Method>(ReferenceEqualityComparer.Instance);
         var held = new HashSet<AbstractType>(ReferenceEqualityComparer.Instance);
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             foreach(var expression in BodyWalker.DescendantsAndSelf(source.Root).OfType<Expression>())
             {

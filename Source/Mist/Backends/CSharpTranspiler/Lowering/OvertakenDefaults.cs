@@ -22,7 +22,7 @@ internal static class OvertakenDefaults
     public static IDisposable Enter(ProgramModelClass model)
     {
         var enclosing = overtaken;
-        overtaken = new(SourceTypes.Of(model).OfType<ClassType>().SelectMany(OvertakenBy), ReferenceEqualityComparer.Instance);
+        overtaken = new(EmittedSources.Types(model).OfType<ClassType>().SelectMany(OvertakenBy), ReferenceEqualityComparer.Instance);
         return new OvertakenScope(enclosing);
     }
 

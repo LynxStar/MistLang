@@ -25,7 +25,7 @@ internal static class CastLowering
 {
     public static bool ByLocation(CastOperator? operation)
     {
-        return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
+        return operation is { IsSupplied: false, CopiesClone: false, ClonesThrough: null }
             && ArgumentKeywords.BorrowsByRef(AsyncPromotion.Declaration(operation).ParametersList[0], operation);
     }
 
@@ -118,7 +118,7 @@ internal static class CastLowering
 
     public static bool ReadsPattern(CastOperator called, IMistType? parameter)
     {
-        return called.Modifiers.IsIntrinsic && RegexLowering.Is(parameter);
+        return called.IsSupplied && RegexLowering.Is(parameter);
     }
 
     public static string Pattern(string regex)
@@ -143,7 +143,7 @@ internal static class CastLowering
             return $"(object)({Step(value.Type, parameter, operand)})";
         }
 
-        return called is { Modifiers.IsIntrinsic: false } && (OverloadPinning.CastFor(value, parameter, overloaded: true)
+        return called is { IsSupplied: false } && (OverloadPinning.CastFor(value, parameter, overloaded: true)
                 ?? (value is ThisExpression ? InheritedStructOperands.Conversion(value, parameter) : null)) is { } pinned
             ? $"({pinned})({operand})"
             : Step(value.Type, parameter, operand);

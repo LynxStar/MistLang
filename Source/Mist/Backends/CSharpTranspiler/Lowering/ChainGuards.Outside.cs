@@ -121,7 +121,7 @@ internal sealed partial class ChainGuards
     private static int? LeavingAt(Constructor constructor)
     {
         if(constructor is not { ChainKind: not ConstructorChainKind.This, DeclaringType: ClassType { BaseType: { } written } }
-            || PurityJudge.DefinitionOf(written) is not ClassType outside || outside is { IsIntrinsic: false, Assembly.HasMistSource: true }
+            || PurityJudge.DefinitionOf(written) is not ClassType outside || outside is { IsSupplied: false, Assembly.HasMistSource: true }
             || outside.FullyQualifiedName == "System.Object" || RequiresMembers(outside))
         {
             return null;

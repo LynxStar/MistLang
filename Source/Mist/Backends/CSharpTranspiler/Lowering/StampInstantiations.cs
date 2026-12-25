@@ -202,7 +202,7 @@ internal static class StampInstantiations
 
     private static IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)> Fills(ProgramModelClass model)
     {
-        return SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+        return SlotSensitivity.Closings(model, [.. EmittedSources.Bodies(model).Select(root => root.Root)])
             .Select(closing => ((IReadOnlyList<TypeParameter>)closing.Definition.TypeParametersList, closing.Arguments))
             .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
                 .Select(answer => ((IReadOnlyList<TypeParameter>)answer.Answer.TypeParametersList, (IReadOnlyList<IMistType>)answer.Slot.TypeParametersList)));
@@ -216,7 +216,7 @@ internal static class StampInstantiations
 
     private static IEnumerable<(TypeParameter, IMistType)> Answers(ProgramModelClass model)
     {
-        var types = SourceTypes.Of(model).ToList();
+        var types = EmittedSources.Types(model).ToList();
         var slotted = types.OfType<AbstractType>()
             .Where(abstractType => abstractType.MethodsList.Exists(slot => Stamped(slot.TypeParametersList, slot.TypeParametersList).Any()))
             .ToHashSet(ReferenceEqualityComparer.Instance);

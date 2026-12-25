@@ -54,7 +54,7 @@ internal static class StaticHolders
 
     public static bool IsHeld(Property property, MemberType? owner)
     {
-        return property is { Modifiers: { IsStatic: true, IsIntrinsic: false }, ProjectedParameter: null } && Keeps(owner);
+        return property is { Modifiers.IsStatic: true, IsSupplied: false, ProjectedParameter: null } && Keeps(owner);
     }
 
     public static bool IsHeld(Constructor constructor)

@@ -73,7 +73,7 @@ internal static class OverloadPinning
     {
         var slots = callee.ParametersList;
 
-        return callee.Modifiers.IsIntrinsic && slots.Count > 1 && slots.Count == arguments.Count
+        return callee.IsSupplied && slots.Count > 1 && slots.Count == arguments.Count
             && isIntegral(index) && !HasSlotType(arguments[index], slots[index].Type)
             && arguments.Where((argument, i) => i != index && isIntegral(i) && HasSlotType(argument, slots[i].Type)).Any()
                 ? TypeNameEmitter.Emit(slots[index].Type)

@@ -59,12 +59,17 @@ internal static class ClrSpelling
 
     public static string? Spelling(IMistType definition)
     {
-        return Written(ByMistName.GetValueOrDefault(definition.FullyQualifiedName).Spelling);
+        return Written(ByMistName.GetValueOrDefault(MistName(definition)).Spelling);
     }
 
     public static string? Spelling(WellKnownType type)
     {
         return Written(ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling);
+    }
+
+    private static string MistName(IMistType definition)
+    {
+        return (definition is ClassType { IsTargetStored: true, ProjectionSource: { } source } ? source : definition).FullyQualifiedName;
     }
 
     private static string? Written(string? spelling)
@@ -74,7 +79,7 @@ internal static class ClrSpelling
 
     public static string? MetadataName(IMistType definition)
     {
-        return ByMistName.TryGetValue(definition.FullyQualifiedName, out var entry) ? entry.MetadataName : null;
+        return ByMistName.TryGetValue(MistName(definition), out var entry) ? entry.MetadataName : null;
     }
 
     public static bool IsCovariant(IMistType definition, TypeParameter parameter)
@@ -91,6 +96,6 @@ internal static class ClrSpelling
 
     public static bool IsListed(MistType definition)
     {
-        return ByMistName.ContainsKey(definition.FullyQualifiedName);
+        return ByMistName.ContainsKey(MistName(definition));
     }
 }

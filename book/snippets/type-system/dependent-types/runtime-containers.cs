@@ -83,12 +83,15 @@ public class Program
         __c1 = x;
         List<Cell<Anchor_Integral_11_29>> cells = new List<Cell<Anchor_Integral_11_29>>();
         cells.Add(new Cell<Anchor_Integral_11_29>(x));
-        Cell<Anchor_Integral_11_29> first = cells[0];
-        System.Console.WriteLine(System.FormattableString.Invariant($"cell from a List: {first.Size()}"));
+        if (cells.Count > 0)
+        {
+            Cell<Anchor_Integral_11_29> first = cells[0];
+            System.Console.WriteLine(System.FormattableString.Invariant($"cell from a List: {first.Size()}"));
+        }
         List<Ring> rings = new List<Ring>();
         rings.Add(new Ring(x));
         {
-            if ((rings[0] is Ring r && r.__Capacity >= 11 && r.__Capacity <= 29))
+            if (rings.Count > 0 && (rings[0] is Ring r && r.__Capacity >= 11 && r.__Capacity <= 29))
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"ring from a List: {r.__Capacity}"));
             }

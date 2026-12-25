@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -78,23 +79,28 @@ internal sealed class IntrinsicSupply
 
         foreach(var type in IntrinsicTypes(programModel))
         {
-            foreach(var method in type.EnumerateDelegates().Where(method => method.Modifiers.IsIntrinsic))
+            foreach(var method in type.EnumerateDelegates().Where(method => method.IsSupplied && IsOffered(method.Modifiers, type)))
             {
                 entries.Add(new Entry(method, Describe(method), Classify(method, clrType)));
             }
 
-            foreach(var property in type.PropertiesList.Where(property => property.Modifiers.IsIntrinsic))
+            foreach(var property in type.PropertiesList.Where(property => property.IsSupplied && IsOffered(property.Modifiers, type)))
             {
                 entries.Add(new Entry(property, Describe(property), Classify(property, clrType)));
             }
 
-            foreach(var indexer in type.IndexersList.Where(indexer => indexer.Modifiers.IsIntrinsic))
+            foreach(var indexer in type.IndexersList.Where(indexer => indexer.IsSupplied && IsOffered(indexer.Modifiers, type)))
             {
                 entries.Add(new Entry(indexer, $"{Declaring(indexer.DeclaringType)}.this[]", Kind.Structural));
             }
         }
 
         return entries;
+    }
+
+    private static bool IsOffered(MemberModifiers modifiers, ConcreteType type)
+    {
+        return !type.IsTargetStored || modifiers.Accessibility == Accessibility.Public;
     }
 
     public static string Describe(Method method)
@@ -157,7 +163,7 @@ internal sealed class IntrinsicSupply
                 pending.Push(nested);
             }
 
-            if(type is ConcreteType { IsIntrinsic: true } intrinsic)
+            if(type is ConcreteType { IsSupplied: true } intrinsic)
             {
                 yield return intrinsic;
             }

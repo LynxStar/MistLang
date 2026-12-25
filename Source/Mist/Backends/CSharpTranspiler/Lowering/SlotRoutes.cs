@@ -417,7 +417,7 @@ internal sealed partial class SlotRoutes : IDisposable
         var reads = model.TypesByFQN.Values.OfType<AbstractType>().SelectMany(InheritedUnknown).Concat(unspelledInCopies ?? []).ToList();
         var inferred = new List<(IHasTypeParameters Definition, int Ordinal)>();
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
@@ -682,9 +682,9 @@ internal sealed partial class SlotRoutes : IDisposable
 
         return definition switch
         {
-            MemberType member => !member.Modifiers.IsIntrinsic && !ClrProjection.Projects(member)
+            MemberType member => !member.IsSupplied && !ClrProjection.Projects(member)
                 && !LengthErasure.IsLengthIndexed(new ConstructedType(member, member.TypeParametersList)),
-            Method method => method.Modifiers is { IsIntrinsic: false, IsClrProjected: false },
+            Method method => method is { IsSupplied: false, Modifiers.IsClrProjected: false },
             _ => true,
         };
     }

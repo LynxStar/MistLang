@@ -49,6 +49,15 @@ internal sealed class ClassType(
 
     public ClassType? ProjectionSource { get; init; }
 
+    public static MistType? Unprojected(MistType? type)
+    {
+        return type is ClassType { ProjectionSource: { } source } ? source : type;
+    }
+
+    internal bool StoredByTarget { get; set; }
+
+    public override bool IsTargetStored => (ProjectionSource ?? this).StoredByTarget || base.IsTargetStored;
+
     internal static bool IsSharedRelevant(IMistType type)
     {
         var definition = type is ConstructedType closed ? closed.Definition : type;

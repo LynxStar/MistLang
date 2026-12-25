@@ -51,15 +51,15 @@ internal static partial class BodyEmitter
         return expression switch
         {
             LiteralExpression { Value: null or bool or char or string or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal } => true,
-            UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } unary => IsCSharpConstant(unary.Operand),
-            BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } binary =>
+            UnaryExpression { Operator: null or { IsSupplied: true } } unary => IsCSharpConstant(unary.Operand),
+            BinaryExpression { Operator: null or { IsSupplied: true } } binary =>
                 IsCSharpConstant(binary.Left) && IsCSharpConstant(binary.Right)
                 && !InvariantCulture.Concatenates(binary) && !ConstantArithmetic.DividesByZero(binary),
-            DefaultExpression value => TypeNameEmitter.Closed(value.Type) is ConcreteType { IsIntrinsic: true } type
+            DefaultExpression value => TypeNameEmitter.Closed(value.Type) is ConcreteType { IsSupplied: true } type
                 && IsScalarConstantType(type),
-            CastExpression { IsConditional: false, Operator: null or { Modifiers.IsIntrinsic: true } } cast =>
+            CastExpression { IsConditional: false, Operator: null or { IsSupplied: true } } cast =>
                 IsScalarConstantType(cast.Type) && IsCSharpConstant(cast.Operand),
-            ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } conversion =>
+            ImplicitConversionExpression { Operator: null or { IsSupplied: true } } conversion =>
                 IsScalarConstantType(conversion.Type) && IsCSharpConstant(conversion.Operand),
             _ => ClrConstant.Of(expression) is not null,
         };

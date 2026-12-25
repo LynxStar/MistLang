@@ -19,6 +19,8 @@ internal sealed class Property(
 
     public MemberModifiers Modifiers { get; } = modifiers;
 
+    public bool IsSupplied => (Modifiers.IsIntrinsic && Getter is not { Body: not null }) || DeclaringType is ConcreteType { IsTargetStored: true };
+
     public Scope? Scope { get; init; }
 
     public MemberType? DeclaringType { get; init; }

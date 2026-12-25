@@ -28,7 +28,7 @@ internal static partial class UnknownLocationRelays
         if(call is not { Method: { } called } || AsyncPromotion.Declaration(called) is not { } method
             || Closing(call, called) is not { Declared: { Count: > 0 } declared, Arguments: var arguments }
             || arguments.Count != declared.Count || !arguments.Any(TypeParameterOccurrences.BearsUnknown)
-            || method.Modifiers is { IsIntrinsic: true } or { IsClrProjected: true } or { IsRef: true }
+            || method is { IsSupplied: true } or { Modifiers: { IsClrProjected: true } or { IsRef: true } }
             || Declaring(call, method) is not var (owner, closing) || (owner is StructType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method))
             || (method.DeclaringBlock is not null && declared.Any(parameter => parameter.IsDependent))
             || (method.DeclaringType is AbstractType && MethodEmitter.HidesParameters(method))

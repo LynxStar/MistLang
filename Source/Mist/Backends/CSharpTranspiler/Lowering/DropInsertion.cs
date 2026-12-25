@@ -45,6 +45,11 @@ internal static partial class DropInsertion
             return "Drop";
         }
 
+        if(StoredLists.Is(type) && Optional(type) is null)
+        {
+            return StoredLists.OwnedElement(type) is { } stored && Droppable(stored) ? "Drop" : null;
+        }
+
         if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
@@ -144,6 +149,14 @@ internal static partial class DropInsertion
         if(ExitAction(type) is not { } action)
         {
             return receiver;
+        }
+
+        if(StoredLists.OwnedElement(type) is { } stored)
+        {
+            var item = BodyEmitter.TemporaryName();
+            var release = TaskResult.Awaits(stored) ? TaskReleases.Completion(item, stored, blocking: true) : $"{HeldChain(item, stored, null)};";
+            var items = absentable ? $"({receiver}?.ToArray() ?? [])" : $"{receiver}.ToArray()";
+            return $"System.Array.ForEach({items}, {item} => {{ {release} }})";
         }
 
         if(StructDrop(type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
@@ -306,7 +319,7 @@ internal static partial class DropInsertion
     private static bool Declares(IMistType type)
     {
         return Definition(type) is MemberType member
-            && member is not ConcreteType { IsIntrinsic: true }
+            && member is not ConcreteType { IsSupplied: true }
             && member.MethodsList.Exists(
                 method => method.Name == "Drop" && method.ParametersList.Count == 0)
             ;

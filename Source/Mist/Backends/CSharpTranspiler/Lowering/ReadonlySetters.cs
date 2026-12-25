@@ -25,7 +25,7 @@ internal static class ReadonlySetters
 
     public static IDisposable Enter(ProgramModel.Model.ProgramModel programModel)
     {
-        return Enter(SourceTypes.Of(programModel).OfType<ConcreteType>(), programModel.TypeInterner);
+        return Enter(EmittedSources.Types(programModel).OfType<ConcreteType>(), programModel.TypeInterner);
     }
 
     internal static IDisposable Enter(IEnumerable<ConcreteType> types, TypeInterner interner)
@@ -84,9 +84,9 @@ internal static class ReadonlySetters
 
     private static bool SetOnlyInConstructors(Property property, ConcreteType type)
     {
-        return property is { Setter: { IsInit: false } setter, Modifiers: { IsReadonly: true, IsStatic: false, IsIntrinsic: false } }
+        return property is { Setter: { IsInit: false } setter, Modifiers: { IsReadonly: true, IsStatic: false }, IsSupplied: false }
             && ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
-            && !type.IsIntrinsic
+            && !type.IsSupplied
             && !type.ConstructorsList.Exists(AsyncConstruction.Applies);
     }
 

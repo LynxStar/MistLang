@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -27,7 +26,7 @@ internal sealed partial class NestedUnionDependencies
         }
 
         var moved = new List<ConstructedType>();
-        var roots = SourceTypes.Of(model).OfType<MemberType>()
+        var roots = EmittedSources.Types(model).OfType<MemberType>()
             .Where(type => type.DeclaringType is null && !UnionSpecialization.Specializes(type)).Cast<IMistType>().Concat(instances).ToList();
         while(true)
         {

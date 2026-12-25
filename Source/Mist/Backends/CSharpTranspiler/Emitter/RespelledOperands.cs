@@ -31,7 +31,7 @@ internal static class RespelledOperands
 
     public static string? Target(CompoundAssignmentExpression compound)
     {
-        return compound is { Operator: { Modifiers.IsIntrinsic: false, DeclaringType: ClassType } declared, ParameterTypes: { } parameters }
+        return compound is { Operator: { IsSupplied: false, DeclaringType: ClassType } declared, ParameterTypes: { } parameters }
             && Respelled([compound.Target, compound.Value], declared, parameters) is (0, var spelling)
             ? TypeNameEmitter.Emit(spelling)
             : null;
@@ -39,7 +39,7 @@ internal static class RespelledOperands
 
     public static string? Result(BinaryExpression binary)
     {
-        if(binary is not { Operator: { Modifiers.IsIntrinsic: false } declared, ParameterTypes: { } parameters }
+        if(binary is not { Operator: { IsSupplied: false } declared, ParameterTypes: { } parameters }
             || Respelled([binary.Left, binary.Right], declared, parameters) is not (0, var spelling))
         {
             return null;

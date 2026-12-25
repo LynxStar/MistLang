@@ -36,7 +36,7 @@ internal static class ErasedConstraints
             return rivals;
         }
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {

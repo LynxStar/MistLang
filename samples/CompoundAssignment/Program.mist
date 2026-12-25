@@ -2,6 +2,8 @@ using Standard;
 
 namespace CompoundAssignment;
 
+type Slot = int >= 0 and < 3;
+
 public class Counter
 {
     public int Calls;
@@ -9,13 +11,19 @@ public class Counter
 
     public string Log = "";
 
-    public int Next()
+    public Slot Next()
     {
+        var next = Calls;
         Calls++;
-        return Calls - 1;
+        if (next is Slot slot)
+        {
+            return slot;
+        }
+
+        return 0;
     }
 
-    public int Logged(string step, int result)
+    public T Logged<T>(string step, T result)
     {
         Log += step;
         Log += " ";
@@ -44,13 +52,31 @@ public class Program
         items.Add(20);
         items.Add(30);
         var counter = new Counter();
-        items[counter.Next()] += 5;
-        items[counter.Next()] *= 3;
-        Console.WriteLine($"items = {items[0]}, {items[1]}, {items[2]}; Next() ran {counter.Calls} times");
+        if (items.Count > 2)
+        {
+            items[counter.Next()] += 5;
+        }
+
+        if (items.Count > 2)
+        {
+            items[counter.Next()] *= 3;
+        }
+
+        if (items.Count > 2)
+        {
+            Console.WriteLine($"items = {items[0]}, {items[1]}, {items[2]}; Next() ran {counter.Calls} times");
+        }
 
         var order = new Counter();
-        items[order.Logged("index", 2)] += order.Logged("value", 100);
-        Console.WriteLine($"order: {order.Log}-> items[2] = {items[2]}");
+        if (items.Count > 2)
+        {
+            items[order.Logged<Slot>("index", 2)] += order.Logged("value", 100);
+        }
+
+        if (items.Count > 2)
+        {
+            Console.WriteLine($"order: {order.Log}-> items[2] = {items[2]}");
+        }
 
         int i = 5;
         int before = i++;
@@ -63,8 +89,11 @@ public class Program
         Console.WriteLine($"j-- gave {down}, --j gave {downAgain}, j = {j}");
 
         int k = 0;
-        int read = items[k++];
-        Console.WriteLine($"items[k++] read {read}, k = {k}");
+        if (items.Count > k)
+        {
+            int read = items[k++];
+            Console.WriteLine($"items[k++] read {read}, k = {k}");
+        }
 
         var text = "a";
         text += "b";

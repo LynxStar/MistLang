@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -16,7 +15,7 @@ internal static class AsyncMemberUses
 {
     public static bool Refused(Model model, DiagnosticBag diagnostics)
     {
-        foreach(var field in SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(type => type.FieldsList))
+        foreach(var field in EmittedSources.Types(model).OfType<ConcreteType>().SelectMany(type => type.FieldsList))
         {
             if(!field.Modifiers.IsStatic && field.Initializer is { } initializer && AsyncLifts.NeedsAwait(initializer))
             {
@@ -30,7 +29,7 @@ internal static class AsyncMemberUses
             return false;
         }
 
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in EmittedSources.Bodies(model))
         {
             if(source.Member is Method method
                 && method is { Name: "Drop", Modifiers.IsStatic: false, ParametersList.Count: 0, DeclaringType: ConcreteType } and not Constructor

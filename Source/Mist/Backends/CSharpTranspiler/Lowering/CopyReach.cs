@@ -103,13 +103,13 @@ internal sealed class CopyReach : IDisposable
     {
         var found = new Dictionary<object, MemberType>(ReferenceEqualityComparer.Instance);
 
-        var absorbing = SourceTypes.Of(model).OfType<StructType>().Where(home => home.BaseType is not null && IsCopied(home))
+        var absorbing = EmittedSources.Types(model).OfType<StructType>().Where(home => home.BaseType is not null && IsCopied(home))
             .SelectMany(home => StructFlattener.CollectAncestors(home).Select(ancestor => (Home: home, Ancestor: ancestor)))
             .ToLookup(pair => pair.Ancestor.Definition, (IEqualityComparer<MistType>)ReferenceEqualityComparer.Instance);
 
         var restated = new Dictionary<ConcreteType, HashSet<Method>>(ReferenceEqualityComparer.Instance);
 
-        foreach(var root in SourceBodies.Of(model).Where(root => root.Owner is not null))
+        foreach(var root in EmittedSources.Bodies(model).Where(root => root.Owner is not null))
         {
             var absorbed = absorbing[root.Owner!].ToList();
             var isRestated = root is { Owner: AbstractType { DeclaringType: not null }, Member: Method { Modifiers.IsStatic: false } };
@@ -120,7 +120,7 @@ internal sealed class CopyReach : IDisposable
                 {
                     if(!found.ContainsKey(member) && ((IsCopied(declaring)
                         && (IsAnotherCopy(root.Owner!, declaring, receiver) || absorbed.Exists(pair => IsAnotherCopy(pair.Home, declaring, Closed(receiver, pair.Ancestor)))))
-                        || (isRestated && SourceTypes.Of(model).OfType<ConcreteType>().Any(type => !IsWithin(type, declaring) && Restates(type, (Method)root.Member!, restated)))))
+                        || (isRestated && EmittedSources.Types(model).OfType<ConcreteType>().Any(type => !IsWithin(type, declaring) && Restates(type, (Method)root.Member!, restated)))))
                     {
                         found[member] = declaring;
                     }

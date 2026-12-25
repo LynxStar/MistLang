@@ -204,7 +204,7 @@ internal static partial class BodyEmitter
         var stored = factories.Count > 0 && method.DeclaringType is { } owner
             ? ConstructorWitnesses.ArgumentInputs(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
             : [];
-        return method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method.Modifiers.IsIntrinsic
+        return method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method.IsSupplied
             ? stored : stored.Concat(ConstructorWitnesses.ArgumentInputs(parameters, arguments));
     }
 

@@ -11,7 +11,10 @@ public class Program
         list.Add(30);
 
         Console.WriteLine($"Count={list.Count}");
-        Console.WriteLine($"First={list[0]}");
+        if (list.Count > 0)
+        {
+            Console.WriteLine($"First={list[0]}");
+        }
 
         foreach (int item in list)
         {

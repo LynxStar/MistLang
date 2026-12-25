@@ -151,7 +151,7 @@ internal sealed partial class UnionSpecialization
         var closings = model.TypeInterner.ConstructedTypes.ToList();
         var opened = closings.Where(closing => Specializes(closing.Definition))
             .SelectMany(closing => ((MemberType)closing.Definition).TypeParametersList.Where((_, ordinal) => ordinal < closing.TypeArguments.Count && closing.TypeArguments[ordinal] is UnknownType))
-            .Concat(SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).OfType<ProgramModel.Model.Expressions.InvocationExpression>()
+            .Concat(EmittedSources.Bodies(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).OfType<ProgramModel.Model.Expressions.InvocationExpression>()
                 .Where(call => call.Method is { } method && Specializes(method))
                 .SelectMany(call => call.Method!.TypeParametersList.Where((_, ordinal) => TypeArguments(call) is { } stated && ordinal < stated.Count && stated[ordinal] is UnknownType)))
             .ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
@@ -650,9 +650,9 @@ internal sealed partial class UnionSpecialization
         var requiredMethods = new HashSet<Method>(refused);
 
         // A projected type nothing has read declares no method a body calls, so it has none to specialize.
-        var read = model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations).ToList();
+        var read = model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations && !EmittedSources.IsStored(type)).ToList();
 
-        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
+        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>().Where(type => !EmittedSources.IsStored(type)))
         {
             foreach(var parameter in type.TypeParametersList)
             {
@@ -741,9 +741,10 @@ internal sealed partial class UnionSpecialization
             }
         }
 
+        var stored = new StoredUnions(model);
         foreach(var union in interner.UnionTypes.ToList())
         {
-            if(NeedsSpecialization(union))
+            if(NeedsSpecialization(union) && !stored.Holds(union))
             {
                 require(union, unspelled: OptionalUnion.InnerType(union) is null);
             }

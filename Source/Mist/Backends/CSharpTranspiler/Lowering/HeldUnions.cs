@@ -69,7 +69,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = EmittedSources.Bodies(model).Select(root => root.Root).ToList();
         var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
         fills.AddRange(ClosingWitnesses.Viewed.Select(each => (each.Taken, (IMistType)each.Stored)));
         var filled = Reached(fills, HoldsCarrier);
@@ -83,7 +83,7 @@ internal sealed class HeldUnions : IDisposable
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var targets = nodes.SelectMany(node => ValueTargets.Of(node, model.TypeInterner))
-            .Concat(SourceTypes.Of(model).SelectMany(type => ValueTargets.Declared(type, model.TypeInterner)))
+            .Concat(EmittedSources.Types(model).SelectMany(type => ValueTargets.Declared(type, model.TypeInterner)))
             .Concat(SourceTypes.ExtensionsOf(model).SelectMany(ValueTargets.Getters))
             .Select(target => (target.From, target.To));
         var boxed = nodes.SelectMany(Subjects).Select(Parameter)

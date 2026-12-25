@@ -34,7 +34,7 @@ internal static partial class BodyEmitter
     /// </summary>
     private static bool JoinsText(Operator? declared, IMistType? slot)
     {
-        return declared is { Modifiers.IsIntrinsic: true, Kind: OperatorKind.Plus } && slot?.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
+        return declared is { IsSupplied: true, Kind: OperatorKind.Plus } && slot?.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
     }
 
     private static string? SteppedVariantTest(string value, ComparisonPattern comparison, Expression variant, DiagnosticBag diagnostics)

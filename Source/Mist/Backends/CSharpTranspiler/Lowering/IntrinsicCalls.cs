@@ -48,6 +48,8 @@ internal static class IntrinsicCalls
         InvariantOrder,
 
         ClrExceptionKey,
+
+        StoredDrop,
     }
 
     public static bool Respells(Method? callee)
@@ -84,6 +86,9 @@ internal static class IntrinsicCalls
             Respelling.InvariantCase => $"{Receiver(callee, receiver)}{access}{callee.Name}Invariant()",
             Respelling.InvariantConversion => $"{TypeNames.Of("System.Convert")}.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
             Respelling.InvariantOrder => $"{Receiver(callee, receiver)}{access}Sort({InvariantCulture.Order(receiverType)})",
+            Respelling.StoredDrop => DropInsertion.ExitAction(receiverType!) is null
+                ? $"{TypeNames.Of("System.GC")}.KeepAlive({Receiver(callee, receiver)})"
+                : DropInsertion.DropChain(Receiver(callee, receiver), receiverType!, absentable: conditional),
             Respelling.ClrExceptionKey => ClrExceptionKeys.Rewrite(callee.Name, arguments),
             _ => throw new InvalidOperationException(
                 $"ICE: '{callee.Name}' is not an invocation the backend respells."),
@@ -92,7 +97,7 @@ internal static class IntrinsicCalls
 
     public static bool ClonesAsItself(IMistType? type)
     {
-        return type is not null && SlotLift.Definition(type) is ConcreteType { IsIntrinsic: true };
+        return type is not null && SlotLift.Definition(type) is ConcreteType { IsSupplied: true };
     }
 
     public static Expression? ClonedAsItself(InvocationExpression call)
@@ -108,7 +113,7 @@ internal static class IntrinsicCalls
 
     private static Respelling Classify(Method? callee)
     {
-        if(callee is not { Modifiers.IsIntrinsic: true })
+        if(callee is not { IsSupplied: true })
         {
             return Respelling.None;
         }
@@ -127,6 +132,7 @@ internal static class IntrinsicCalls
                 => Respelling.InvariantCase,
             { Modifiers.IsStatic: true } when Declares(declaring, "Standard.Convert") && ConvertsText(callee) => Respelling.InvariantConversion,
             { Name: "Sort", ParametersList.Count: 0 } when Declares(declaring, "Standard.List<>") => Respelling.InvariantOrder,
+            { Name: "Drop", ParametersList.Count: 0 } when StoredLists.IsMember(callee) => Respelling.StoredDrop,
             _ when TaskCombinators.Combines(callee) => Respelling.TaskCombinator,
             _ when ClrCatch.IsKeyTable(callee) => Respelling.ClrExceptionKey,
             _ => Respelling.None,
@@ -135,7 +141,7 @@ internal static class IntrinsicCalls
 
     private static bool Declares(MemberType? declaring, string fullyQualifiedName)
     {
-        return declaring?.FullyQualifiedName == fullyQualifiedName;
+        return ClassType.Unprojected(declaring)?.FullyQualifiedName == fullyQualifiedName;
     }
 
     private static bool ConvertsText(Method callee)

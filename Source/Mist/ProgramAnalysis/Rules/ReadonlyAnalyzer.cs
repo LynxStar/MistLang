@@ -30,7 +30,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         inference.Prepare();
         var promises = new FormatPromises();
 
-        foreach(var root in context.Bodies)
+        foreach(var root in context.Bodies.Where(root => !SourceBodies.IsTrusted(root.Member)))
         {
             var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);

@@ -154,7 +154,7 @@ internal static partial class BodyEmitter
             return ($"(({conversion})", ")");
         }
 
-        if(compound is not { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var parameter, ..] } || TypeNameEmitter.TupleSlots(compound.Target.Type) is null)
+        if(compound is not { Operator.IsSupplied: false, ParameterTypes: [var parameter, ..] } || TypeNameEmitter.TupleSlots(compound.Target.Type) is null)
         {
             return null;
         }

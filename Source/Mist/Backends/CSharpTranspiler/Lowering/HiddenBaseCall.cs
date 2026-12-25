@@ -37,7 +37,7 @@ internal static class HiddenBaseCall
         var closingClass = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound =>
             (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType);
 
-        if(selected is null || (selected.Modifiers.IsIntrinsic && selected.DeclaringType is not ClassType))
+        if(selected is null || (selected.IsSupplied && selected.DeclaringType is not ClassType))
         {
             return null;
         }
@@ -52,7 +52,7 @@ internal static class HiddenBaseCall
         }
 
         var checkDeclarations = closingClass is not null || ReferenceEquals(concrete, start);
-        var foreign = selected.Modifiers.IsClrProjected || selected.Modifiers.IsIntrinsic;
+        var foreign = selected.Modifiers.IsClrProjected || selected.IsSupplied;
         var hiddenByDeclaration = false;
         var hiddenByDefault = false;
 

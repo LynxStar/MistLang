@@ -56,7 +56,9 @@ public sealed class CultureInvariantEmissionTests : IDisposable
                 words.Add("I");
                 words.Add("i");
                 words.Sort();
-                return words[0] + words[1] + words[2] + words[3] + words[4];
+                var sorted = "";
+                foreach (var word in words) { sorted += word; }
+                return sorted;
             }
 
             public static pure bool Insensitive(string s)
@@ -72,7 +74,8 @@ public sealed class CultureInvariantEmissionTests : IDisposable
             public static T Least<T>(List<T> items)
             {
                 items.Sort();
-                return items[0];
+                foreach (var least in items) { return least; }
+                return Least(items);
             }
 
             public static string Grouped(string s)
@@ -100,7 +103,7 @@ public sealed class CultureInvariantEmissionTests : IDisposable
                 pairs.Add(("I", 1));
                 pairs.Add(("i", 2));
                 pairs.Sort();
-                Console.WriteLine($"{pairs[0]}");
+                if (pairs.Count > 0) { Console.WriteLine($"{pairs[0]}"); }
                 Console.WriteLine(Grouped("i"));
                 double? maybe = 2.5;
                 Console.WriteLine(maybe?.ToString());

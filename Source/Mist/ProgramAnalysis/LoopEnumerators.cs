@@ -31,7 +31,7 @@ internal static class LoopEnumerators
 
     private static bool WritesOnlyTheLoopsEnumerator(ForEachStatement loop, MemberModifiers called)
     {
-        return called.WritesOnlyItsInstance
+        return called is { WritesOnlyItsInstance: true } or { IsIntrinsic: true, IsLocal: true }
             && loop.GetEnumerator is { Modifiers.IsRef: false, ReturnType: var enumerator }
             && PurityJudge.DefinitionOf(enumerator) is StructType;
     }

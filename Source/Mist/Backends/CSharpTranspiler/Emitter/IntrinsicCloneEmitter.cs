@@ -25,7 +25,7 @@ internal static class IntrinsicCloneEmitter
 
     public static bool Wraps(MemberType? type)
     {
-        return type is ConcreteType { CloneSource.IsIntrinsic: true };
+        return type is ConcreteType { CloneSource.IsSupplied: true };
     }
 
     public static void EmitWrapper(ConcreteType clone, CSharpWriter writer)

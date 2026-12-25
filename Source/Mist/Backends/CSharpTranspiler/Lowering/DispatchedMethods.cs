@@ -24,7 +24,7 @@ internal sealed class DispatchedMethods
     public DispatchedMethods(ProgramModelClass model, IReadOnlyDictionary<TypeParameter, Method> owners)
     {
         this.owners = owners;
-        concretes = [.. SourceTypes.Of(model).OfType<ConcreteType>()];
+        concretes = [.. EmittedSources.Types(model).OfType<ConcreteType>()];
         answers = concretes
             .SelectMany(type => SlotFillers.Answers(type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method))
                 .Select(pair => (pair.Slot, Filler: Source(pair.Filler), Type: type)))

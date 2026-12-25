@@ -40,7 +40,7 @@ internal static class ConstantArithmetic
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negation when IsBuiltIn(negation.Operator)
                 => Fold(negation.Operand) is { } operand ? Checked(-operand.Value, operand.Overflowed, negation) : null,
             BinaryExpression binary when IsBuiltIn(binary.Operator) => Arithmetic(binary),
-            CastExpression cast when cast.Operator is null or { Modifiers.IsIntrinsic: true } && IntegralConstant.IsIntegral(cast.Type)
+            CastExpression cast when cast.Operator is null or { IsSupplied: true } && IntegralConstant.IsIntegral(cast.Type)
                 => Fold(cast.Operand) is { } operand ? Checked(operand.Value, operand.Overflowed, cast) : null,
             ImplicitConversionExpression conversion when IntegralConstant.IsIntegral(conversion.Type) => Fold(conversion.Operand),
             _ => ClrConstant.Of(expression) is { } stored && IntegralConstant.Of(stored.Value) is { } value ? (value, false) : null,
@@ -75,6 +75,6 @@ internal static class ConstantArithmetic
 
     private static bool IsBuiltIn(Operator? declared)
     {
-        return declared is null or { Modifiers.IsIntrinsic: true };
+        return declared is null or { IsSupplied: true };
     }
 }

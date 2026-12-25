@@ -86,8 +86,8 @@ internal static partial class UnitHoisting
     private static bool RunsCode(object node)
     {
         return node is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer: not null }
-            or MemberAccessExpression { Member: PropertyResult } or BinaryExpression { Operator.Modifiers.IsIntrinsic: false }
-            or UnaryExpression { Operator.Modifiers.IsIntrinsic: false } or PropertySubpattern { Member: PropertyResult { Property.Getter.IsAuto: false } };
+            or MemberAccessExpression { Member: PropertyResult } or BinaryExpression { Operator.IsSupplied: false }
+            or UnaryExpression { Operator.IsSupplied: false } or PropertySubpattern { Member: PropertyResult { Property.Getter.IsAuto: false } };
     }
 
     private static bool MayBeWrittenElsewhere(LocalVariable local)

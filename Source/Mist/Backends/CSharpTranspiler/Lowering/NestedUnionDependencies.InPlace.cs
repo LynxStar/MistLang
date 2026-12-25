@@ -98,7 +98,7 @@ internal sealed partial class NestedUnionDependencies
     {
         var defaults = methods.Where(method => method.Body is not null && SlotFillers.IsDispatched(method)
             && UnionSpecialization.InstancesOf(method).Any(arguments => arguments.Any(NamesRestricted))).ToLookup(method => method.DeclaringType);
-        foreach(var type in defaults.Count == 0 ? [] : SourceTypes.Of(model).OfType<ConcreteType>())
+        foreach(var type in defaults.Count == 0 ? [] : EmittedSources.Types(model).OfType<ConcreteType>())
         {
             var reached = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null);
             var written = reached.SelectMany(entry => defaults[entry.Definition].SelectMany(method => bodies.Value[method.DeclaringType]
@@ -109,12 +109,12 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        var plain = SourceTypes.Of(model).OfType<AbstractType>().Where(type => type.DeclaringType is not null)
+        var plain = EmittedSources.Types(model).OfType<AbstractType>().Where(type => type.DeclaringType is not null)
             .SelectMany(type => type.MethodsList.Where(method => method is { Body: not null, Modifiers.IsStatic: false } && !UnionSpecialization.Specializes(method)))
             .Select(method => (Method: method, Types: bodies.Value[method.DeclaringType].Where(root => ReferenceEquals(root.Member, method))
                 .SelectMany(root => BodyTypes(root, TypeSubstitution.Empty)).Where(NamesRestricted).ToList()))
             .Where(entry => entry.Types.Count > 0).ToDictionary(entry => entry.Method, entry => entry.Types);
-        foreach(var type in plain.Count == 0 ? [] : SourceTypes.Of(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0 || type is StructType { BaseType: not null }))
+        foreach(var type in plain.Count == 0 ? [] : EmittedSources.Types(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0 || type is StructType { BaseType: not null }))
         {
             if(!AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null)
                 .Any(entry => entry.Definition.MethodsList.Exists(plain.ContainsKey)))

@@ -202,7 +202,7 @@ public class ClosingOverloads
     private static string SameName(Ring<4> value) { return "ring four"; }
     private static string TupleChoice(Object value, (int[3], int) row) { return $"tuple three {row.Item2}"; }
     private static string TupleChoice(string value, (int[4], int) row) { return $"tuple four {row.Item2}"; }
-    private static string ListChoice(Object value, List<int[3]> rows) { return $"list three {rows[0].Length}"; }
+    private static string ListChoice(Object value, List<int[3]> rows) { var held = rows.ToArray(); if (held.Length > 0) { return $"list three {held[0].Length}"; } return "list three empty"; }
     private static string ListChoice(string value, List<int[4]> rows) { return "list four"; }
     private static string FunctionChoice(Object value, func<int[3], int> read) { return $"function three {read(new int[3])}"; }
     private static string FunctionChoice(string value, func<int[4], int> read) { return "function four"; }

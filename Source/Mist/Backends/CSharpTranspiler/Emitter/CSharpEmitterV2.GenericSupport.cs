@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -18,7 +17,7 @@ internal sealed partial class CSharpEmitterV2
     {
         var specialization = SpecializeSlotOptionals(model);
 
-        while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(SourceBodies.Of(model))))
+        while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(EmittedSources.Bodies(model))))
         {
             specialization.Dispose();
             _ = ClosingProperties.Enter(model);

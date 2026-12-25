@@ -288,7 +288,11 @@ public class ReadonlyDemo
     {
         var ruler = new Ruler(5);
         var evens = ruler.Evens();
-        Console.WriteLine($"[readonly] Evens()={evens[0]},{evens[1]},{evens[2]} Count={evens.Count}");
+        var held = evens.ToArray();
+        if (held.Length > 2)
+        {
+            Console.WriteLine($"[readonly] Evens()={held[0]},{held[1]},{held[2]} Count={evens.Count}");
+        }
         Console.WriteLine($"[readonly] Scaled().X={ruler.Scaled().X}");
     }
 }

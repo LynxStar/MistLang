@@ -24,7 +24,7 @@ internal sealed class SharedBases : IDisposable
         var known = generated.Count;
         var entries = sharing.Where(classes => classes.Select(entry => entry.BaseType!.FullyQualifiedName).Distinct(StringComparer.Ordinal).Count() == 1)
             .SelectMany(classes => classes).ToHashSet();
-        var written = entries.Count == 0 ? [] : SourceTypes.Of(model).OfType<ClassType>().Where(entries.Contains).ToList();
+        var written = entries.Count == 0 ? [] : EmittedSources.Types(model).OfType<ClassType>().Where(entries.Contains).ToList();
         foreach(var group in written.GroupBy(entry => entry.BaseType!.FullyQualifiedName, StringComparer.Ordinal).ToList())
         {
             Declare(model, [.. group]);

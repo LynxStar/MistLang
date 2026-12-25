@@ -40,6 +40,7 @@ internal static class RespelledGroups
             || (reference.Receiver is { } extended && (ConvertedReceivers.Of(reference.Method, extended.Type) is not null || TakesValue(reference.Method)))
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
+            || StoredLists.Ending(reference.Method, reference.Receiver?.Type) is not null
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
     }
 
@@ -157,6 +158,11 @@ internal static class RespelledGroups
             && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is StructType absorber && !ReferenceEquals(absorber, absorbed) && UnsafeReach.DerivesFrom(absorber, absorbed))
         {
             target = null;
+        }
+
+        if(StoredLists.Ending(method, receiverType) is { } ending)
+        {
+            callArguments = callArguments.Append(ending);
         }
 
         var carrier = ExtensionCalls.Carrier(method);

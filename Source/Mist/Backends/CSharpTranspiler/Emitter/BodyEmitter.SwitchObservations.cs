@@ -215,7 +215,7 @@ internal static partial class BodyEmitter
             }
 
             if(member.Member is TypeResult { Type: TypeParameter { Name: "Length", IsDependent: true } } or
-                PropertyResult { Property: { Name: "Length", Modifiers.IsIntrinsic: true } } &&
+                PropertyResult { Property: { Name: "Length", IsSupplied: true } } &&
                 HasIntrinsicListLength(property.NarrowedType))
             {
                 return IntrinsicLength(receiver);

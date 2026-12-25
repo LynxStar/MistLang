@@ -110,7 +110,7 @@ internal sealed class PassedClosings : IDisposable
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var answering = answers.ToLookup(answer => answer.Slot, answer => answer.Answer, (IEqualityComparer<Method>)ReferenceEqualityComparer.Instance);
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             OriginSurvey? survey = null;
 

@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -25,7 +24,7 @@ internal sealed partial class NestedUnionDependencies
     public void CoverExposures(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances)
     {
         var restricted = instances.Where(NamesRestricted).ToList();
-        var heirs = restricted.Count == 0 ? [] : SourceTypes.Of(model).OfType<MemberType>().Where(MemberAccessibility.IsWithinProtected).ToList();
+        var heirs = restricted.Count == 0 ? [] : EmittedSources.Types(model).OfType<MemberType>().Where(MemberAccessibility.IsWithinProtected).ToList();
         var widened = new Queue<IMistType>();
         bool isConfining;
         do

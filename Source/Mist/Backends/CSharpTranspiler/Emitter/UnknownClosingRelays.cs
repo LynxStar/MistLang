@@ -40,7 +40,7 @@ internal static class UnknownClosingRelays
     {
         var enclosing = called;
         var (bodies, adopters) = (new List<object>(), new Dictionary<object, ClassType>(ReferenceEqualityComparer.Instance));
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
             var first = bodies.Count;
             bodies.AddRange(BodyWalker.DescendantsAndSelf(root.Root));

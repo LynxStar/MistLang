@@ -39,13 +39,13 @@ internal static partial class BodyEmitter
 
         var (receiver, declaring) = expression switch
         {
-            InvocationExpression { Method: { Modifiers: { IsStatic: true, IsIntrinsic: false } } method, Receiver: MemberAccessExpression access }
+            InvocationExpression { Method: { Modifiers.IsStatic: true, IsSupplied: false } method, Receiver: MemberAccessExpression access }
                 => (access.Receiver, method.DeclaringType),
-            FunctionReferenceExpression { Method: { Modifiers: { IsStatic: true, IsIntrinsic: false } } method } group
+            FunctionReferenceExpression { Method: { Modifiers.IsStatic: true, IsSupplied: false } method } group
                 => (group.Receiver, method.DeclaringType),
             MemberAccessExpression { Member: FieldResult { Field: { Modifiers: { IsStatic: true, IsIntrinsic: false } } field } } access
                 => (access.Receiver, field.DeclaringType ?? field.StorageSource?.DeclaringType),
-            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers: { IsStatic: true, IsIntrinsic: false }, ProjectedParameter: null } property } } access
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: true, IsSupplied: false, ProjectedParameter: null } property } } access
                 => (access.Receiver, property.DeclaringType),
             _ => (null, null),
         };

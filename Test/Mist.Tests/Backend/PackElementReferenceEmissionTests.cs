@@ -87,6 +87,24 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Equal(refused, ExchangeDecision.NotAnOperand(Access(receiver, projected)) is not null);
     }
 
+    [Fact]
+    public void AnEmptyForwardedPackLeavesTheFollowingElementAvailable()
+    {
+        var (open, element) = OpenPack();
+        var parameter = open.TypeParametersList[0];
+        var projection = new PackElementType(parameter, 0) { Projection = new TupleType([new SpreadType(parameter), number]) };
+        var field = new Field("Item1", projection, default, default) { StorageSource = element.StorageSource, StorageElementIndex = 0 };
+        var diagnostics = new DiagnosticBag();
+
+        using(Monomorph.For(open.TypeParametersList, [0])!.Enter())
+        {
+            _ = BodyEmitter.Render(Access(Local("a"), field), diagnostics);
+            Assert.Equal(TypeNameEmitter.Emit(number), TypeNameEmitter.Emit(projection));
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private static (StructType Open, Field Element) OpenPack()
     {
         var open = HandBuiltModel.Struct("Open");

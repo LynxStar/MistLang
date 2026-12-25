@@ -327,8 +327,11 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     of it is `MIST0516`. Inside a type or a method whose pack is still open, `this.Item1` has the type of the
     pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
     type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
-    emitted, because the closings that do hold it are valid programs. An element after a pack of unknown length,
-    `Item2` of `Bag<Ts..., bool>`, has no known position and is no operand of an exchange (`MIST0516`).
+    emitted, because the closings that do hold it are valid programs. A projection at the start of a spread
+    retains the types that follow it. For `Bag<Ts..., bool>`, `Item1` is the first element of `Ts` when present
+    and `bool` when `Ts` is empty. The identity of this projection includes those following types.
+    An element after a pack of unknown length, such as `Item2` of that bag, has no known position. An exchange
+    that names it directly or through a longer field or index path is refused with `MIST0516`.
     C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
     it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,
     its own or inherited, directly or through a method of its class, stays usable in a default and in a pure scope.

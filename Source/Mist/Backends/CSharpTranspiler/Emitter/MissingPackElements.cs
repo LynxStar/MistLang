@@ -52,6 +52,6 @@ internal static class MissingPackElements
 
     private static bool IsMissing(PackElementType element)
     {
-        return SpreadProjectionEmitter.Elements(new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
+        return SpreadProjectionEmitter.Elements(element.Projection ?? new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
     }
 }

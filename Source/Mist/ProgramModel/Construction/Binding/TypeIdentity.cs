@@ -75,7 +75,8 @@ internal static class TypeIdentity
             (IQualifiedType, _) or (_, IQualifiedType) => false,
             (INamedTupleType named, _) => Same(named.Underlying, right),
             (_, INamedTupleType named) => Same(left, named.Underlying),
-            (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index,
+            (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index
+                && SameAll(first.Projection?.ElementTypes ?? [], second.Projection?.ElementTypes ?? []),
             (TypeParameter first, TypeParameter second) => first.IsSameParameter(second),
             (TypeParameter, _) or (_, TypeParameter) => false,
             (UnknownType, UnknownType) => true,

@@ -21,15 +21,13 @@ internal static class ExchangeDecision
 {
     public static string? NotAnOperand(Expression operand)
     {
-        if(Conditional(operand))
+        if(InvalidPath(operand) is { } reason)
         {
-            return "a conditional access";
+            return reason;
         }
 
         return operand switch
         {
-            MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } element }, Receiver.Type: var holder }
-                when FollowsOpenPack(holder, pack, position) => $"element '{element.Name}', whose position follows a pack of unknown length",
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
@@ -128,7 +126,7 @@ internal static class ExchangeDecision
             && held.ElementTypes.Take(position).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } });
     }
 
-    private static bool Conditional(Expression operand)
+    private static string? InvalidPath(Expression operand)
     {
         var current = Normalized(operand);
 
@@ -137,7 +135,10 @@ internal static class ExchangeDecision
             switch(current)
             {
                 case MemberAccessExpression { IsConditional: true }:
-                    return true;
+                    return "a conditional access";
+                case MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } element }, Receiver.Type: var holder }
+                    when FollowsOpenPack(holder, pack, position):
+                    return $"element '{element.Name}', whose position follows a pack of unknown length";
                 case MemberAccessExpression access:
                     current = Normalized(access.Receiver);
                     continue;
@@ -145,7 +146,7 @@ internal static class ExchangeDecision
                     current = Normalized(index.Receiver);
                     continue;
                 default:
-                    return false;
+                    return null;
             }
         }
     }

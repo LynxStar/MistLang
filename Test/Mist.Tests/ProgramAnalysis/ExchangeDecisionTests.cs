@@ -30,6 +30,22 @@ public sealed class ExchangeDecisionTests
         Assert.Null(ExchangeDecision.NotAnOperand(h.At(items, h.Literal(0L))));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, false)]
+    public void AFieldPathRequiresAKnownPackPosition(int? width, bool refused)
+    {
+        var pack = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed };
+        owner.TypeParametersList.Add(pack);
+        var forwarded = new TypeParameter("Us", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed, PackLength = width };
+        var aggregate = new Field("Item", new TupleType([new SpreadType(pack)]), default, default) { DeclaringType = owner };
+        var part = new Field("Item2", HandBuiltModel.Struct("Part"), default, default) { StorageSource = aggregate, StorageElementIndex = 1 };
+        var holder = new ConstructedType(owner, [new LiftedType(h.Built.Type("Type"), new TypePackValue([new SpreadType(forwarded), part.Type]))]);
+        var access = FieldOf(HandBuiltRefinements.Local(holder, "a"), part);
+
+        Assert.Equal(refused, ExchangeDecision.NotAnOperand(FieldOf(access, Field("X"))) is not null);
+    }
+
     [Fact]
     public void ARefLocalIsAnOperand()
     {

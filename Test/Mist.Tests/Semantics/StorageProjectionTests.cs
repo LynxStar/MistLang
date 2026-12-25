@@ -95,6 +95,27 @@ public sealed class StorageProjectionTests
         Assert.Same(counted ? pack.ElementAt(1) : inherited.ElementAt(1), closing.Apply(inherited.ElementAt(1), interner: null));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFirstProjectionUsesTheFollowingTypeOnlyForAnEmptySpread(bool empty)
+    {
+        var (bundle, _, _) = Bundle();
+        var (_, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var first = model.Type("Int32");
+        var next = model.Type("Boolean");
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([new SpreadType(pack), next]))]);
+        var field = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item1", context)).Field;
+        var closing = TypeSubstitution.Empty.With(pack, new LiftedType(model.Type("Type"), new TypePackValue(empty ? [] : [first])));
+
+        Assert.Same(field.Type, Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item1", context)).Field.Type);
+        Assert.False(TypeIdentity.Same(field.Type, pack.ElementAt(0)));
+        Assert.Same(empty ? next : first, closing.Apply(field.Type, interner: null));
+    }
+
     [Fact]
     public void ClosedPackProjectionDoesNotAnswerToALeadingZero()
     {

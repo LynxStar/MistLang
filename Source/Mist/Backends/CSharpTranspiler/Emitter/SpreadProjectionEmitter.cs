@@ -28,10 +28,11 @@ internal static class SpreadProjectionEmitter
 
         foreach(var (field, held, modifiers) in fields.Where(field => StaticHolders.IsHeld(field.Item1, type) == inHolder))
         {
+            var target = SetterTarget(field.Name, type, modifiers.IsStatic && !inHolder);
             Func<string, string>? write = FieldEmitter.IsReadonly(field, type.IsReadonly)
                 ? null
-                : PackedEmitter.Stores(field) ? item => WriteBack(field.Name, "set", item)
-                : item => $"set => {IdentifierSpelling.Of(field.Name)}.{item} = value;";
+                : PackedEmitter.Stores(field) ? item => WriteBack(target, "set", item)
+                : item => $"set => {target}.{item} = value;";
             EmitFamily(field.Name, field.Type, held, Placed(modifiers, inHolder), write, writer, ref anyEmitted);
         }
 
@@ -40,7 +41,7 @@ internal static class SpreadProjectionEmitter
             using var inherited = TypeEmitter.Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
             var access = AccessorAccess.Of(property, inHolder, type as StructType);
             EmitFamily(
-                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, type, access.Setter), writer, ref anyEmitted, access);
+                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, type, access.Setter, inHolder), writer, ref anyEmitted, access);
         }
     }
 
@@ -55,7 +56,7 @@ internal static class SpreadProjectionEmitter
     /// setter's own accessibility -- private for the setter a flattened struct gives an inherited
     /// get-only property.
     /// </summary>
-    private static Func<string, string>? WriteBack(Property property, MemberType type, string access)
+    private static Func<string, string>? WriteBack(Property property, MemberType type, string access, bool inHolder)
     {
         if(property.Setter is null)
         {
@@ -63,12 +64,24 @@ internal static class SpreadProjectionEmitter
         }
 
         var keyword = ReadonlySetters.EmitsInit(property, type) ? "init" : "set";
-        return item => WriteBack(property.Name, $"{access}{keyword}", item);
+        var target = SetterTarget(property.Name, type, property.Modifiers.IsStatic && !inHolder);
+        return item => WriteBack(target, $"{access}{keyword}", item);
+    }
+
+    private static string SetterTarget(string name, MemberType owner, bool isStatic)
+    {
+        if(name != "value")
+        {
+            return IdentifierSpelling.Of(name);
+        }
+
+        return isStatic ? $"{TypeEmitter.EmitTypeName(owner)}.value" : "this.value";
     }
 
     private static string WriteBack(string aggregate, string accessor, string item)
     {
-        return $"{accessor} {{ var aggregate = {IdentifierSpelling.Of(aggregate)}; aggregate.{item} = value; {IdentifierSpelling.Of(aggregate)} = aggregate; }}";
+        var copy = IdentifierSpelling.Generated("aggregate", "");
+        return $"{accessor} {{ var {copy} = {aggregate}; {copy}.{item} = value; {aggregate} = {copy}; }}";
     }
 
     private static void EmitFamily(

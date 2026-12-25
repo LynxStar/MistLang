@@ -303,6 +303,11 @@ internal static partial class TypeNameEmitter
     {
         var monomorph = Monomorph.InScope();
 
+        if(element.Projection is { } projection && SpreadProjectionEmitter.Elements(projection) is [var first, ..])
+        {
+            return first;
+        }
+
         return monomorph?.Element(element.Pack, element.Index)
             ?? (monomorph?.Binds(element.Pack) == true ? UnknownType.Instance : element.Pack);
     }

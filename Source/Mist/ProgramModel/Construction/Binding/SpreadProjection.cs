@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -102,13 +103,24 @@ internal static class SpreadProjection
         return closed is TupleType tuple
             && index <= tuple.ElementTypes.Count
             && !(inherited && tuple.ElementTypes.Take(index).Any(element => element is SpreadType))
-                ? (OneOf(tuple.ElementTypes[elementIndex]), elementIndex)
+                ? (OneOf(tuple, elementIndex, context.ProgramModel.TypeInterner), elementIndex)
                 : null;
     }
 
-    private static IMistType OneOf(IMistType written)
+    internal static IMistType OneOf(TupleType tuple, int index, TypeInterner? interner)
     {
-        return written is SpreadType { Operand: TypeParameter { IsPack: true } pack } ? pack.ElementAt(0) : written;
+        if(tuple.ElementTypes[index] is not SpreadType { Operand: TypeParameter { IsPack: true } pack })
+        {
+            return tuple.ElementTypes[index];
+        }
+
+        if(index + 1 == tuple.ElementTypes.Count || pack.PackLength is > 0)
+        {
+            return pack.ElementAt(0);
+        }
+
+        var projection = index == 0 ? tuple : new TupleType([.. tuple.ElementTypes.Skip(index)]);
+        return interner?.GetOrCreateProjection(pack, projection) ?? new PackElementType(pack, 0) { Projection = projection };
     }
 
     /// <summary>

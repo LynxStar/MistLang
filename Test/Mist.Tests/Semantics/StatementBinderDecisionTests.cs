@@ -20,6 +20,20 @@ public sealed class StatementBinderDecisionTests
 
     private IMistType Optional => f.Built.Interner.GetOrCreateUnionType([Int, f.Built.Type("Void")]);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAnExplicitDiscardMarksTheBoundStatement(bool discard)
+    {
+        var value = Local("value", Int);
+        var syntax = new ExpressionStatementNode { Expression = Read("value"), Discard = discard ? new DiscardPrefixNode() : null };
+
+        var statement = Assert.IsType<ExpressionStatement>(Bind(new ExpressionStatementStatementNode { ExpressionStatement = syntax }));
+
+        Assert.Equal(discard, statement.IsExplicitDiscard);
+        Assert.Same(value, Assert.IsType<LocalReferenceExpression>(statement.Expression).Local);
+    }
+
     [Fact]
     public void AContextBlockMakesItsValueAmbientUnderTheValuesOwnTypeForAScopedBody()
     {

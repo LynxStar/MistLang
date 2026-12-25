@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -295,6 +296,45 @@ public sealed class DropStorageLifetimeTests
 
         Assert.Equal(replaces, plan.Replaces(assignment, out _));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
+    }
+
+    [Theory]
+    [InlineData("ignored", "AtExit")]
+    [InlineData("forwarded", "None")]
+    [InlineData("conditional", "Guarded")]
+    [InlineData("returned", "None")]
+    [InlineData("viewed", "Guarded")]
+    public void AnUnwrittenLambdaParameterOwesOnlyThePathsThatKeepIt(string path, string release)
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+        var view = f.Local("held", f.Shared);
+        Statement forward = path == "returned" ? Return(Ref(parameter)) : Run(f.Call(TakeShared(), Ref(parameter)));
+        var body = path switch
+        {
+            "ignored" => HandBuiltModel.Block(),
+            "viewed" => HandBuiltModel.Block(new IfStatement(f.Is(Ref(parameter), view), HandBuiltModel.Block(Run(f.Call(TakeShared(), Ref(view)))), null, conditionBinds: true)),
+            "conditional" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(forward))),
+            _ => HandBuiltModel.Block(forward),
+        };
+
+        Assert.Equal(release, LambdaRelease(parameter, null, body, path == "returned"));
+    }
+
+    [Theory]
+    [InlineData(true, "None")]
+    [InlineData(false, "AtExit")]
+    public void AnExpressionLambdaHandsOnTheParameterItReturns(bool returned, string release)
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+
+        Assert.Equal(release, LambdaRelease(parameter, returned ? Ref(parameter) : Made(f.Shared), null, true));
+    }
+
+    private string LambdaRelease(LocalVariable parameter, Expression? result, Block? body, bool returns)
+    {
+        var type = f.Model.Interner.GetOrCreateFunctionType([parameter.Type], returns ? parameter.Type : f.Void);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], result, body, false, type);
+        return LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("action", type), lambda))).ReleaseOf(parameter).ToString();
     }
 
     private Method TakeShared()

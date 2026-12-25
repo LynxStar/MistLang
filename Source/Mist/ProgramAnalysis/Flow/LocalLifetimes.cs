@@ -658,7 +658,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         foreach(var (operands, index) in RelevantHandoffs.Of(node))
         {
-            if(owners.AliasableAt(operands[index]) is { } handed && state.ContainsKey(handed)
+            if((owners.AliasableAt(operands[index]) ?? owners.LambdaParameterAt(operands[index])) is { } handed && state.ContainsKey(handed)
                 && !(handed is Field or Property && RelevantHandoffs.PassesArgument(node, operands)))
             {
                 var settled = Settled(operands, index);
@@ -842,7 +842,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     private object? Chosen(Expression leaf, Holdings state)
     {
-        return leaf is LocalReferenceExpression { Local: var local } && state.ContainsKey(local) ? local : Source(leaf, state);
+        return leaf is LocalReferenceExpression { Local: var local } && state.ContainsKey(local) ? local
+            : owners.LambdaParameterAt(leaf) is { } viewed && state.ContainsKey(viewed) ? viewed : Source(leaf, state);
     }
 
     private object? ReceiverOf(InvocationExpression call, Holdings state)

@@ -170,7 +170,7 @@ internal static partial class BodyEmitter
     /// </summary>
     private static IDisposable? EnterLifetimes(LambdaExpression lambda)
     {
-        return lambda.Result is null || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null : LifetimeLowering.Enter(lambda, lambda);
+        return !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null : LifetimeLowering.Enter(lambda, lambda);
     }
 
     /// <summary>

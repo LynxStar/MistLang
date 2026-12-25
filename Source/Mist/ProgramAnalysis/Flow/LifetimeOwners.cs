@@ -24,6 +24,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, object> homes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, SwitchArm> untrackedBindings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, object> aliases = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, LocalVariable> views = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> references = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> elements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
@@ -190,11 +191,21 @@ internal sealed class LifetimeOwners
                     _ = owners.references.Remove(rebound);
                     break;
 
-                case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
-                    owners.Alias(test.Pattern, tested);
+                case IsPatternExpression test:
+                    owners.View(test.Pattern, test.Scrutinee);
+                    if(owners.OwnerOf(test.Scrutinee) is { } tested)
+                    {
+                        owners.Alias(test.Pattern, tested);
+                    }
+
                     break;
 
                 case SwitchExpression choice:
+                    foreach(var arm in choice.Arms)
+                    {
+                        owners.View(arm.Pattern, choice.Scrutinee);
+                    }
+
                     if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice) || PatternBindings.HoldsPropagated(choice.Scrutinee))
                     {
                         owners.TransferSelection(choice.Scrutinee);
@@ -211,7 +222,8 @@ internal sealed class LifetimeOwners
                     break;
 
                 case LambdaExpression lambda when(lambda.Body ?? (object?)lambda.Result) is { } body:
-                    foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.IsRelevant(parameter.Type) && WrittenIn(parameter, body)))
+                    foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.IsRelevant(parameter.Type)
+                        && parameter is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }))
                     {
                         _ = owners.aliasable.Add(parameter);
                         owners.homes[parameter] = body;
@@ -244,17 +256,12 @@ internal sealed class LifetimeOwners
             }
         }
 
-        return owners;
-    }
-
-    private static bool WrittenIn(LocalVariable parameter, object body)
-    {
-        return PurityJudge.ScopeNodes(body).Any(node => ReferenceEquals(parameter, node switch
+        foreach(var lambda in BodyWalker.DescendantsAndSelf(root).OfType<LambdaExpression>().Where(lambda => lambda.Result is not null && !EndedValues.ReturnsNothing(lambda)))
         {
-            AssignmentExpression { Target: LocalReferenceExpression target } => target.Local,
-            ReplaceExpression { Slot: LocalReferenceExpression slot } => slot.Local,
-            _ => null,
-        }));
+            owners.selections.UnionWith(Operands.Selected(lambda.Result!).Where(leaf => owners.LambdaParameterAt(leaf) is not null));
+        }
+
+        return owners;
     }
 
     public bool Owns(object owner)
@@ -267,6 +274,21 @@ internal sealed class LifetimeOwners
         return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter
             : Operands.Unwrapped(operand) is LocalReferenceExpression { Local: var local } && aliasable.Contains(local) ? local
             : StorageOf(operand) is { } slot && aliasable.Contains(slot) ? slot : null;
+    }
+
+    /// <summary>
+    /// The followed lambda parameter an operand hands on, by its own name or by a pattern's name for the same value. A
+    /// write to the pattern's name leaves the parameter as it was, so <see cref="AliasableAt"/> does not see through one.
+    /// </summary>
+    public LocalVariable? LambdaParameterAt(Expression operand)
+    {
+        var local = (Operands.Unwrapped(operand) as LocalReferenceExpression)?.Local;
+        while(local is not null && views.TryGetValue(local, out var viewed))
+        {
+            local = viewed;
+        }
+
+        return local is { Parameter: null } && aliasable.Contains(local) && !tasks.ContainsKey(local) ? local : null;
     }
 
     public bool IsAliasable(object owner)
@@ -594,6 +616,24 @@ internal sealed class LifetimeOwners
     {
         homeNodes ??= new HashSet<object>(homes.Values, ReferenceEqualityComparer.Instance);
         return homeNodes.Contains(node);
+    }
+
+    private void View(Pattern pattern, Expression scrutinee)
+    {
+        if(Operands.Unwrapped(scrutinee) is not LocalReferenceExpression { Local: { Parameter: null } viewed })
+        {
+            return;
+        }
+
+        if(pattern.Binding is { } binding && LocalLifetimes.IsRelevant(binding.Type))
+        {
+            views[binding] = viewed;
+        }
+
+        foreach(var operand in pattern is ConjunctionPattern conjunction ? conjunction.Operands : [])
+        {
+            View(operand, scrutinee);
+        }
     }
 
     private void Alias(Pattern pattern, object owner)

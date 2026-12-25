@@ -212,6 +212,46 @@ public sealed class SlotHandoffEmissionTests
         Assert.Matches(@"Take\(.*Replace[\s\S]*finally[\s\S]*item\?\.Drop\(\);", emitted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnwrittenLambdaParameterReleasesWhatACallHandsIt(bool expression)
+    {
+        var type = f.Optional(f.Shared);
+        var parameter = f.Local("item", type);
+        var read = Slot(false, type);
+        var ignored = f.Call(Take(), read());
+        var emitted = EmitLambda(parameter, Emptied(read()), expression ? ignored : null, expression ? null : HandBuiltModel.Block(Run(ignored)));
+
+        Assert.Matches(@"var (?<state>\S+) = \S+\.HasArgument\(0, item\);[\s\S]*Take\([\s\S]*finally[\s\S]*if \(\k<state>\) \{ item\?\.Drop\(\);", emitted);
+    }
+
+    [Fact]
+    public void ALambdaOutsideAnyBodyReleasesAParameterItsBlockIgnores()
+    {
+        var parameter = f.Local("item", f.Optional(f.Shared));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], null, HandBuiltModel.Block(), false, new FunctionType([parameter.Type], f.Void));
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(lambda, writer, new DiagnosticBag());
+
+        Assert.Matches(@"finally[\s\S]*item\?\.Drop\(\);", writer.ToString());
+    }
+
+    [Fact]
+    public void ADelegateCallTakesTheValueHeldWhileALaterArgumentIsMade()
+    {
+        var type = f.Optional(f.Shared);
+        var action = f.Local("action", new FunctionType([type, type], f.Void));
+        var invoke = new InvocationExpression(HandBuiltModel.Node(), Ref(action), [Made(f.Shared), Made(f.Shared)], f.Void, null, [type, type]);
+        var caller = Hosted(Declare(action, HandBuiltModel.Literal(action.Type, null)), Run(f.Call(Take(), Slot(false, type)())), Run(invoke));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        Assert.Matches(@"Invoke<.*Taken\(\w+ = new .*Shared\(\), ref (?<held>\w+)\).*Handed<.*>\(\w+\.Argument\(1, .*, ref \k<held>\)", EmittedMethod(caller));
+    }
+
     private string EmitLambda(LocalVariable parameter, params Statement[] body)
     {
         return EmitLambda(parameter, Slot(false, parameter.Type)(), null, HandBuiltModel.Block(body));

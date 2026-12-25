@@ -102,7 +102,28 @@ internal static class SpreadProjection
         return closed is TupleType tuple
             && index <= tuple.ElementTypes.Count
             && !(inherited && tuple.ElementTypes.Take(index).Any(element => element is SpreadType))
-                ? (tuple.ElementTypes[elementIndex], elementIndex)
+                ? (OneOf(tuple.ElementTypes[elementIndex]), elementIndex)
                 : null;
+    }
+
+    private static IMistType OneOf(IMistType written)
+    {
+        return written is SpreadType { Operand: TypeParameter { IsPack: true } pack } ? pack.ElementAt(0) : written;
+    }
+
+    /// <summary>
+    /// Whether <see cref="Find"/> already closed the member's type by its receiver. Closing it again would read the
+    /// element <c>Ts[0]</c> of a pack bound to <c>[int, Ts...]</c> as <c>int</c>.
+    /// </summary>
+    public static bool IsClosed(LookupResult found)
+    {
+        var aggregate = found switch
+        {
+            FieldResult { Field.StorageSource: { } field } => field.Type,
+            PropertyResult { Property.StorageSource: { } property } => property.Type,
+            _ => null,
+        };
+
+        return aggregate is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter { PackLength: null } }] };
     }
 }

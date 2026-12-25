@@ -324,9 +324,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     that spells a field, so an element in a static holder, an inherited body or an accessor to private storage
     is found by its pack. An element and the same position of the pack are one location: `a.Item1 := a.Item.Item1`
     is `MIST0519`, as `a.X := a.X` is. An element of a pack declared as a property is a property, and an exchange
-    of it is `MIST0516`. A read-only method cannot spread values into a pack, so a method that does is not
-    inferred `readonly`. A constructor that spreads into a pack of the object it builds writes only its own storage,
-    whether the pack is a field or a property, so it stays usable in a default and in a pure scope.
+    of it is `MIST0516`. Inside a type or a method whose pack is still open, `this.Item1` has the type of the
+    pack's first element, `Ts[0]`, so it can be exchanged, bound to a `var`, passed and called like a value of a
+    type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
+    emitted, because the closings that do hold it are valid programs. An element after a pack of unknown length,
+    `Item2` of `Bag<Ts..., bool>`, has no known position and is no operand of an exchange (`MIST0516`).
+    C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does
+    it is not inferred `readonly`. No other spread changes what is inferred: a constructor that spreads into a pack,
+    its own or inherited, directly or through a method of its class, stays usable in a default and in a pure scope.
 37. **A pack is stampable when it is constrained `stampable`.** Its constraint holds for every element, so the
     tuple `(Ts...)` is as stampable as a stored `T` with the constraint. Until its length is known the tuple has
     no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are

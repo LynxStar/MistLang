@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -26,6 +28,8 @@ internal static class ExchangeDecision
 
         return operand switch
         {
+            MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } element }, Receiver.Type: var holder }
+                when FollowsOpenPack(holder, pack, position) => $"element '{element.Name}', whose position follows a pack of unknown length",
             PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
@@ -113,6 +117,15 @@ internal static class ExchangeDecision
                 && LocalStoragePath.Keys(tuple.Type, found.Field) is [int position] => (tuple, position),
             _ => null,
         };
+    }
+
+    private static bool FollowsOpenPack(IMistType holder, Field pack, int position)
+    {
+        return holder is ConstructedType { Definition: IHasTypeParameters definition } receiver
+            && pack.Type is TupleType { ElementTypes: [SpreadType { Operand: TypeParameter declared }] }
+            && definition.TypeParametersList.Contains(declared)
+            && TypeSubstitution.ForReceiver(receiver).Apply(pack.Type, interner: null) is TupleType held
+            && held.ElementTypes.Take(position).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } });
     }
 
     private static bool Conditional(Expression operand)

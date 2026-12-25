@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -49,6 +51,50 @@ public sealed class PackElementReferenceEmissionTests
         Assert.False(ExchangeDecision.SameLocation(Through("a", 1), positional));
         Assert.False(ExchangeDecision.SameLocation(Through("b", 0), Through("a", 0)));
         Assert.False(ExchangeDecision.SameLocation(Named(0), Named(1)));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void AnElementIsRefusedInAClosingTooShortToHoldIt(int width, bool refused)
+    {
+        var (open, element) = OpenPack();
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", open));
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", element.Type));
+        var diagnostics = new DiagnosticBag();
+
+        using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
+        {
+            _ = BodyEmitter.Render(Exchange("swap", Access(receiver, element), other), diagnostics);
+            _ = BodyEmitter.Render(Access(receiver, element), diagnostics);
+        }
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));
+    }
+
+    [Theory]
+    [InlineData(0, null, false)]
+    [InlineData(1, null, true)]
+    [InlineData(1, 2, false)]
+    public void AnElementPastAPackOfUnknownLengthIsNoOperand(int position, int? length, bool refused)
+    {
+        var (open, element) = OpenPack();
+        var spread = new SpreadType(new TypeParameter("Us", 0, open.Scope, open) { PackKind = TypePackKind.Unbracketed, PackLength = length });
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a",
+            new ConstructedType(open, [new LiftedType(number, new TypePackValue([spread, number]))])));
+        var projected = new Field($"Item{position + 1}", number, default, default) { StorageSource = element.StorageSource, StorageElementIndex = position };
+
+        Assert.Equal(refused, ExchangeDecision.NotAnOperand(Access(receiver, projected)) is not null);
+    }
+
+    private static (StructType Open, Field Element) OpenPack()
+    {
+        var open = HandBuiltModel.Struct("Open");
+        var parameter = new TypeParameter("Ts", 0, open.Scope, open) { PackKind = TypePackKind.Unbracketed };
+        open.TypeParametersList.Add(parameter);
+        var aggregate = new Field("Item", new TupleType([new SpreadType(parameter)]), default, default) { DeclaringType = open };
+        open.FieldsList.Add(aggregate);
+        return (open, new Field("Item1", parameter.ElementAt(0), default, default) { StorageSource = aggregate, StorageElementIndex = 0 });
     }
 
     private static Expression Exchange(string operation, Expression target, Expression other)

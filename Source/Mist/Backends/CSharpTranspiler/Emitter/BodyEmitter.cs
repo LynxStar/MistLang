@@ -966,6 +966,7 @@ internal static partial class BodyEmitter
         }
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
+        MissingPackElements.Refuse(expression, diagnostics);
 
         if(EmitEvaluatingCaptures(expression, writer, diagnostics))
         {

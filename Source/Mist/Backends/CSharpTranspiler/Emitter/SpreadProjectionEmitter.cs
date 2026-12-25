@@ -100,7 +100,7 @@ internal static class SpreadProjectionEmitter
         }
     }
 
-    private static List<IMistType>? Elements(IMistType held)
+    internal static List<IMistType>? Elements(IMistType held)
     {
         if(TypeNameEmitter.Closed(held) is not TupleType tuple)
         {

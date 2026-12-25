@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -12,6 +13,23 @@ namespace Mist.Tests.Construction;
 public sealed class ConstructedDefaultabilityTests
 {
     private readonly GenericDefaultShapes shapes = new();
+
+    [Fact]
+    public void ASpreadInsideATupleNewtypeRequiresTheDefaultsOfItsClosedElements()
+    {
+        var row = new TupleNewtype("Row", "Probe", new Scope(null), null);
+        var pack = Parameter(row, "Ts");
+        pack.PackKind = TypePackKind.Unbracketed;
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        var wrapper = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        var element = Parameter(wrapper);
+        var arguments = new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([element]));
+        _ = Slot(wrapper, "Item1", Construct(row, arguments));
+
+        Assert.Equal([element], Defaultability.ZeroNeeded(wrapper));
+        Assert.True(Defaultability.HasDefault(Construct(wrapper, shapes.String)));
+        Assert.False(Defaultability.HasDefault(Construct(wrapper, shapes.Connection())));
+    }
 
     [Fact]
     public void TupleNewtype_ExpandsTuplesIntroducedBySubstitution()

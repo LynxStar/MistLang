@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -124,6 +126,96 @@ public sealed class StaticDefaultTests
         using var entered = StaticDefaults.Enter([owner]);
 
         Assert.Equal([plain, first, limit, implied, last], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void OnlyConstructedArgumentsDelayAStaticDefault(bool used)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var early = Declared(owner, "Early", shapes.Integer, 10, HandBuiltModel.Literal(shapes.Integer, 1L));
+        var limit = Declared(owner, "Limit", shapes.Integer, 20, HandBuiltModel.Literal(shapes.Integer, 6L));
+        var reading = shapes.Type("Reading");
+        _ = Slot(reading, "N", shapes.Integer, new FieldReferenceExpression(HandBuiltModel.Node(), limit));
+        var holder = shapes.Type("Holder");
+        var parameter = Parameter(holder);
+        if(used)
+        {
+            _ = Slot(holder, "Held", parameter);
+        }
+
+        var closed = Construct(holder, reading);
+        var field = Declared(owner, "Field", closed, 30);
+        var property = new Property("Auto", closed, Static) { DeclarationNode = HandBuiltModel.Node(40), Getter = new PropertyAccessor { IsAuto = true } };
+        owner.PropertiesList.Add(property);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.Equal(used ? [early, limit, field, property] : [field, property, early, limit], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADefaultOverrideRemovesTheReplacedInitializersDependency()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var limit = Declared(owner, "Limit", shapes.Integer, 10, HandBuiltModel.Literal(shapes.Integer, 6L));
+        var reading = shapes.Type("Reading");
+        _ = Slot(reading, "N", shapes.Integer, new FieldReferenceExpression(HandBuiltModel.Node(), limit));
+        Block(reading, new DefaultValueEntry("N", HandBuiltModel.Literal(shapes.Integer, 9L)));
+        var field = Declared(owner, "Field", reading, 20);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.Equal([field, limit], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "1")]
+    public void ARefinementWithoutAnAdmittedZeroPreventsDefaultingTheWholeTupleNewtype(bool nested)
+    {
+        var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null);
+        var parameter = Parameter(pair);
+        pair.Shape = new TupleType([shapes.String, parameter]);
+        _ = Slot(pair, "Item1", shapes.String);
+        _ = Slot(pair, "Item2", parameter);
+        var refused = HandBuiltModel.Refined(shapes.Inner(), "Restricted");
+
+        Assert.False(StaticDefaults.Needs(Construct(pair, nested ? new TupleType([shapes.Integer, refused]) : refused)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASingleElementTupleSeedCallsTheTupleConstructor()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var field = Declared(owner, "Single", new TupleType([shapes.Inner()]), 10);
+        using var entered = StaticDefaults.Enter([owner]);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(StaticDefaults.Initializer(field)!, writer, new DiagnosticBag());
+
+        Assert.Contains("ValueTuple<Inner>(Inner.__CreateDefault())", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASpreadNestedInAnotherTupleUsesItsElementsInsteadOfAnAbsentFactory()
+    {
+        var row = new TupleNewtype("Row", "Probe", new Scope(null), null);
+        var pack = Parameter(row, "Ts");
+        pack.PackKind = TypePackKind.Unbracketed;
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        var argument = new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([shapes.Inner()]));
+        var nested = Construct(row, argument);
+        var tuple = new TupleType([nested, shapes.Integer]);
+
+        Assert.True(StaticDefaults.Needs(tuple));
+        Assert.Contains("ValueTuple<Inner>(Inner.__CreateDefault())", DefaultSynthesis.StorageZero(tuple), StringComparison.Ordinal);
     }
 
     [Fact]

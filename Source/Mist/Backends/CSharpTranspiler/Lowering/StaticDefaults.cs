@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -47,13 +48,19 @@ internal sealed class StaticDefaults : IDisposable
 
     public static bool Needs(IMistType type)
     {
-        return HasDefault(type) && !DeclaredZero.Holds(Spread(type)?.Shape ?? Requirement.Unrefined(type));
+        return HasDefault(type) && !StartsAtZero(type);
+    }
+
+    private static bool StartsAtZero(IMistType type)
+    {
+        var stored = Requirement.Unrefined(type);
+        return Defaultability.TupleStorage(stored) is { } tuple ? tuple.ElementTypes.All(StartsAtZero) : DeclaredZero.Holds(stored);
     }
 
     private static bool HasDefault(IMistType type)
     {
-        return (Requirement.Unrefined(type) as ITupleType ?? Spread(type)?.Shape) is { } tuple
-            ? tuple.ElementTypes.All(HasDefault)
+        return Defaultability.TupleStorage(Requirement.Unrefined(type)) is { } tuple
+            ? RefinedZero.IsAdmitted(type) && tuple.ElementTypes.All(HasDefault)
             : !RefinementClosings.StorageNeedsValue(type) && StorageDefaults.Fills(type);
     }
 
@@ -106,7 +113,8 @@ internal sealed class StaticDefaults : IDisposable
     private static Expression Value(IMistType type, SyntaxNode node)
     {
         var stored = Requirement.Unrefined(type);
-        if(Spread(stored) is var (conversion, shape))
+        if(Defaultability.SpreadStorage(stored) is { } shape && Defaultability.DeclarationOf(stored) is TupleNewtype newtype
+            && newtype.CastOperatorsList.Find(conversion => !conversion.IsImplicit) is { } conversion)
         {
             return new CastExpression(node, Value(shape, node), stored, [new ConversionFunction(conversion, shape, stored)], stored);
         }
@@ -114,13 +122,5 @@ internal sealed class StaticDefaults : IDisposable
         return stored is ITupleType { ElementTypes: var elements }
             ? new TupleLiteralExpression(node, [.. elements.Select(element => Value(element, node))], new string?[elements.Count], stored)
             : new DefaultExpression(node, stored);
-    }
-
-    private static (CastOperator Conversion, ITupleType Shape)? Spread(IMistType type)
-    {
-        return Requirement.Unrefined(type) is ConstructedType { Definition: TupleNewtype { Shape: { } shape } newtype } closing && shape.ElementTypes.Any(element => element is SpreadType)
-            && newtype.CastOperatorsList.Find(conversion => !conversion.IsImplicit) is { } entry
-            && TypeSubstitution.ForReceiver(closing).Apply(shape, interner: null) is ITupleType closed
-            ? (entry, closed) : null;
     }
 }

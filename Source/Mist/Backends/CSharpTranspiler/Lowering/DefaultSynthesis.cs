@@ -89,6 +89,11 @@ internal static class DefaultSynthesis
 
     public static string? StorageZero(IMistType type)
     {
+        if(Defaultability.SpreadStorage(type) is { } expanded)
+        {
+            return StorageZero(expanded) is { } seed ? $"(({TypeNameEmitter.Emit(type)})({seed}))" : null;
+        }
+
         if(type is ITupleType tuple)
         {
             var values = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToList();

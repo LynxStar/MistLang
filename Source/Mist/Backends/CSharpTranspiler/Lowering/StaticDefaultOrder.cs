@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,76 +58,93 @@ internal static class StaticDefaultOrder
 
     private sealed class Reads
     {
-        private readonly HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<object> visiting = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<(ConcreteType, string)> built = [];
 
         public HashSet<object> Statics { get; } = new(ReferenceEqualityComparer.Instance);
 
         public void Build(IMistType written)
         {
             var type = Requirement.Unrefined(written);
-            (type as ConstructedType)?.TypeArguments.ToList().ForEach(Build);
-            (type as ITupleType)?.ElementTypes.ToList().ForEach(Build);
+            if(Defaultability.TupleStorage(type) is { } tuple)
+            {
+                foreach(var element in tuple.ElementTypes)
+                {
+                    Build(element);
+                }
 
-            if(Defaultability.DeclarationOf(type) is not { } declaration || !seen.Add(declaration))
+                return;
+            }
+
+            if(Defaultability.DeclarationOf(type) is not { } declaration || !built.Add((declaration, type.FullyQualifiedName)))
             {
                 return;
             }
 
+            var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
             if(declaration.BaseType is { } parent)
             {
-                Build(parent);
+                Build(closing.Apply(parent, interner: null));
             }
 
             foreach(var assignment in DefaultSynthesis.Assignments(declaration))
             {
-                Build(assignment.Binding?.BoundType ?? assignment.Storage.Type);
-                Visit(assignment.Value);
-                assignment.Binding?.NestedEntries.OfType<DefaultValueEntry>().ToList().ForEach(entry => Visit(entry.Value));
+                if(assignment.Value is { } value)
+                {
+                    Visit(value, closing);
+                    continue;
+                }
+
+                Build(closing.Apply(assignment.Binding?.BoundType ?? assignment.Storage.Type, interner: null));
+                assignment.Binding?.NestedEntries.OfType<DefaultValueEntry>().ToList().ForEach(entry => Visit(entry.Value, closing));
             }
         }
 
-        private void Visit(object? body)
+        private void Visit(object? body, TypeSubstitution closing)
         {
-            if(body is null || !seen.Add(body))
+            if(body is null || !visiting.Add(body))
             {
                 return;
             }
 
-            foreach(var node in BodyWalker.DescendantsAndSelf(body))
+            foreach(var node in PurityJudge.ScopeNodes(body))
             {
                 switch(node)
                 {
                     case FieldReferenceExpression { Field: var field }:
-                        Read(field);
+                        Read(field, closing);
                         break;
                     case PropertyReferenceExpression { Property: var property }:
-                        Read(property);
+                        Read(property, closing);
                         break;
                     case MemberAccessExpression { Member: FieldResult { Field: var field } }:
-                        Read(field);
+                        Read(field, closing);
                         break;
                     case MemberAccessExpression { Member: PropertyResult { Property: var property } }:
-                        Read(property);
+                        Read(property, closing);
                         break;
                     case InvocationExpression { Method.Body: { } called }:
-                        Visit(called);
+                        Visit(called, closing);
                         break;
                     case NewExpression creation:
-                        Build(creation.Type);
-                        Visit(creation.Constructor?.Body);
+                        var created = closing.Apply(creation.Type, interner: null);
+                        Build(created);
+                        Visit(creation.Constructor?.Body, TypeSubstitution.ForReceiver(created as ConstructedType));
                         break;
                     case DefaultExpression @default:
-                        Build(@default.Type);
+                        Build(closing.Apply(@default.Type, interner: null));
                         break;
                 }
             }
+
+            _ = visiting.Remove(body);
         }
 
-        private void Read(object member)
+        private void Read(object member, TypeSubstitution closing)
         {
             _ = Statics.Add(member);
-            Visit((member as Property)?.Getter?.Body);
-            Visit((member as Property)?.Getter?.ExpressionBody);
+            Visit((member as Property)?.Getter?.Body, closing);
+            Visit((member as Property)?.Getter?.ExpressionBody, closing);
         }
     }
 }

@@ -123,7 +123,7 @@ internal static partial class ConstructorWitnesses
             yield break;
         }
 
-        if(type is ITupleType tuple)
+        if((type as ITupleType ?? Defaultability.SpreadStorage(type)) is { } tuple)
         {
             foreach(var input in tuple.ElementTypes.SelectMany(element => DefaultInputs(ClosedProduct(element), visiting, nested: true)))
             {

@@ -192,9 +192,22 @@ internal static class Defaultability
             || StorageParts(type, arguments.Apply(slot.Type, interner: null)).All(part => HasZero(part, assumed));
     }
 
+    public static ITupleType? TupleStorage(IMistType type)
+    {
+        return DeclarationOf(type) is TupleNewtype { Shape: { } shape }
+            ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(shape, interner: null) as ITupleType
+            : type as ITupleType;
+    }
+
+    public static ITupleType? SpreadStorage(IMistType type)
+    {
+        return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType)
+            ? TupleStorage(type) : null;
+    }
+
     private static IEnumerable<IMistType> StorageParts(ConcreteType owner, IMistType type)
     {
-        return owner is TupleNewtype && type is ITupleType tuple
+        return owner is TupleNewtype && (type as ITupleType ?? SpreadStorage(type)) is { } tuple
             ? tuple.ElementTypes.SelectMany(element => StorageParts(owner, element))
             : [type];
     }

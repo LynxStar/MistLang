@@ -469,7 +469,7 @@ internal static partial class DefaultWitnesses
 
         string? synthesize()
         {
-            return tupleStorage && type is ITupleType ? DefaultSynthesis.StorageZero(type) : DefaultSynthesis.Expression(type);
+            return tupleStorage ? DefaultSynthesis.StorageZero(type) : DefaultSynthesis.Expression(type);
         }
 
         return QueriedValues.Named(() => DefaultConstraintWitness.DelegateType(type), () => NestedFactories.Of(type, () => RestatedSource(type)

@@ -70,7 +70,8 @@ internal static partial class BodyEmitter
         }
 
         var shape = PackedShape.Of(TypeNameEmitter.Closed(root.Type));
-        var direct = true;
+        var direct = path.Count == 1 || PackedComponents.Member(root) is not ProgramModel.Model.Members.Property rootProperty
+            || (AccessorEmitter.IsBodiless(rootProperty.Getter) && AccessorEmitter.IsBodiless(rootProperty.Setter));
         for(var current = target; current is MemberAccessExpression access && !ReferenceEquals(current, root); current = access.Receiver)
         {
             if(PackedComponents.Member(current) is ProgramModel.Model.Members.Property property

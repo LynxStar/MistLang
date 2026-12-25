@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -118,9 +119,37 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
         var layout = PackedLayout.Region(type, region);
         if(layout.UsedBits > length * 8)
         {
-            var node = at ?? PackedLayout.FirstOverflow(type, region)?.Node ?? region.Node;
+            var entry = PackedLayout.FirstOverflow(type, region);
+            var node = at ?? entry?.Node ?? region.Node;
+            if(at is not null && type is ConstructedType { Definition: MemberType owner } closing)
+            {
+                var candidates = owner.TypeParametersList.Select((parameter, index) => (parameter, index))
+                    .Where(candidate => entry?.Type is { } fieldType && TypeParameterOccurrences.Mentions(fieldType, candidate.parameter))
+                    .OrderByDescending(candidate => PackedShape.Of(closing.TypeArguments[candidate.index]).Bits);
+                var index = candidates.Select(candidate => candidate.index).FirstOrDefault(0);
+                node = TypeArgumentAt(at, index) ?? node;
+            }
+
             Report(context, node, $"Packed type '{TypeDisplay.Mist(type)}' needs {layout.UsedBits} bits but its length has {length * 8} bits");
         }
+    }
+
+    internal static SyntaxNode? TypeArgumentAt(SyntaxNode node, int index)
+    {
+        if(node is TypeArgumentListNode arguments)
+        {
+            return arguments.Children().OfType<TypeArgumentNode>().ElementAtOrDefault(index);
+        }
+
+        foreach(var child in node.Children())
+        {
+            if(child is not null && TypeArgumentAt(child, index) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private static void Report(AnalysisContext context, SyntaxNode node, string reason)

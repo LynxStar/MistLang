@@ -1,4 +1,5 @@
 using System.Numerics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -101,6 +102,16 @@ public sealed class PackedStorageTests
         var region = new PackedRegion(HandBuiltModel.Node(), true, length, null);
         type.PackedRegions.Add(region);
         Assert.Equal(length * 8, PackedLayout.Region(type, region).Bits);
+    }
+
+    [Fact]
+    public void AClosingDiagnosticAnchorsTheWrittenTypeArgument()
+    {
+        var first = new IntegerLiteralTypeArgumentTypeArgumentNode();
+        var second = new IntegerLiteralTypeArgumentTypeArgumentNode();
+        var arguments = new TypeArgumentListNode { TypeArgument = first, TypeArguments = [second] };
+        var type = new NamedSingleTypeRefSingleTypeRefNode { TypeArgs = arguments };
+        Assert.Same(second, PackedStorageAnalyzer.TypeArgumentAt(type, 1));
     }
 
     private static StructType Primitive(string name)

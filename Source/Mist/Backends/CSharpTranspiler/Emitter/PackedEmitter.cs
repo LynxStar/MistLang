@@ -36,7 +36,8 @@ internal static class PackedEmitter
         layouts = [];
         if(self is not null)
         {
-            var current = (IMistType?)UnionSpecialization.Current() ?? TypeNameEmitter.Closed(self);
+            var specialization = UnionSpecialization.Current();
+            var current = ReferenceEquals(specialization?.Definition, self) ? specialization : TypeNameEmitter.Closed(self);
             if(self.PackedRegions.Find(region => region.WholeType) is { } whole)
             {
                 layouts.Add((whole, PackedLayout.Of(current)));

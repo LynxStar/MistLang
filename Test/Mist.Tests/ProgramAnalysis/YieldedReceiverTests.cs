@@ -19,6 +19,35 @@ public sealed class YieldedReceiverTests
     private readonly LifetimeFragments f = new();
 
     [Theory]
+    [InlineData("method", false)]
+    [InlineData("property", false)]
+    [InlineData("indexer", false)]
+    [InlineData("method", true)]
+    [InlineData("property", true)]
+    [InlineData("indexer", true)]
+    public void OnlyALocationBindingKeepsTheReceiverOfARefReadPastTheInitializer(string kind, bool byRef)
+    {
+        var fresh = f.New(1, f.Shared);
+        var modifiers = new MemberModifiers { IsRef = true };
+        var property = new Property("Value", f.Int32, modifiers) { DeclaringType = f.Shared, Getter = new PropertyAccessor() };
+        Expression read = kind switch
+        {
+            "property" => new MemberAccessExpression(HandBuiltModel.Node(), fresh, property.Name, f.Int32, member: new PropertyResult(property, f.Shared, [])),
+            "indexer" => new IndexExpression(HandBuiltModel.Node(), fresh, HandBuiltModel.Literal(f.Int32, 0), f.Int32)
+            {
+                Indexer = new Indexer(f.Int32, [new Parameter("n", f.Int32)], modifiers) { DeclaringType = f.Shared, Getter = new PropertyAccessor() },
+            },
+            _ => CallOn(fresh, new Method("At", f.Int32, [], modifiers) { DeclaringType = f.Shared }),
+        };
+        var local = byRef ? Alias("r", f.Int32) : f.Local("copy", f.Int32);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, read)));
+
+        Assert.Equal([fresh], LentValues.Initializing(read));
+        Assert.Equal(byRef ? ReceiverCarry.Scope : ReceiverCarry.None, plan.CarryOf(fresh));
+        Assert.Null(plan.AnswerAt(read));
+    }
+
+    [Theory]
     [InlineData("made")]
     [InlineData("returned")]
     [InlineData("array")]

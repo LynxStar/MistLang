@@ -338,12 +338,16 @@ public sealed class LentTemporaryTests
 
     [Theory]
     [InlineData("interface", true)]
+    [InlineData("array", true)]
+    [InlineData("tuple", true)]
+    [InlineData("nested", true)]
     [InlineData("result", true)]
     [InlineData("optional", true)]
     [InlineData("union", true)]
     [InlineData("task", true)]
     [InlineData("number", false)]
     [InlineData("scalar result", false)]
+    [InlineData("scalar aggregate", false)]
     public void AnAnswerCanHideTheReceiverBehindAnInterface(string shape, bool expected)
     {
         var contract = new AbstractType("ILook", "Probe", null, null, null);
@@ -351,11 +355,15 @@ public sealed class LentTemporaryTests
         var type = shape switch
         {
             "interface" => contract,
+            "array" => new ConstructedType(f.Model.Type("Array<,>"), [contract]),
+            "tuple" => new TupleType([f.Int32, contract]),
+            "nested" => new ConstructedType(f.Model.Type("Array<,>"), [new TupleType([f.Int32, contract])]),
             "result" => shapes.Result(contract, shapes.Text),
             "optional" => new UnionType([contract, f.Void]),
             "union" => new UnionType([contract, f.Int32, shapes.Text]),
             "task" => new PendingTaskFragments().TaskOf(contract),
             "scalar result" => shapes.Result(f.Int32, shapes.Text),
+            "scalar aggregate" => new ConstructedType(f.Model.Type("Array<,>"), [new TupleType([f.Int32, shapes.Text])]),
             _ => f.Int32,
         };
 

@@ -212,6 +212,9 @@ internal static class LentValues
             InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
             IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(element),
+            Expression use when !kept.Contains(use) && use is InvocationExpression { Method.Modifiers.IsRef: true }
+                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } or IndexExpression { Indexer.Modifiers.IsRef: true }
+                => HeldReceiver(use).Where(receiver => LocalLifetimes.IsRelevant(receiver.Type)),
             IndexExpression { Indexer: null } element when LocalLifetimes.IsRelevant(element.Receiver.Type) => HeldReceiver(element),
             CloneExpression copy => HeldReceiver(copy),
             _ => [],
@@ -238,7 +241,7 @@ internal static class LentValues
             var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
             for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
             {
-                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
+                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true } && !LocalLifetimes.IsRelevant(read.Receiver.Type);
                 if(keeps)
                 {
                     _ = kept.Add(read);

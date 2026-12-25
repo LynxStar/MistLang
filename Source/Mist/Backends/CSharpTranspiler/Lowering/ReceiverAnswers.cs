@@ -63,7 +63,40 @@ internal static class ReceiverAnswers
 
         return answer.Reach is ReceiverReach.Part
             ? Present(value, type) is { } present ? $"static (answer, _) => {present}" : null
-            : Payload(type) is { } payload ? $"static (answer, held) => {TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.Equals({value}{payload}, held)" : null;
+            : Matches(value, type, 0) is { } matches ? $"static (answer, held) => {matches}" : null;
+    }
+
+    private static string? Matches(string value, IMistType type, int depth)
+    {
+        type = BodyEmitter.Unaliased(type);
+        if(Indexability.ArrayElement(type) is { } element && YieldedReceivers.CanHideReceiver(element))
+        {
+            var item = $"item{depth}";
+            return Matches(item, element, depth + 1) is { } test
+                ? $"({value} is not null && {TypeNames.Of("System.Array")}.Exists({value}, {item} => {test}))" : null;
+        }
+
+        if(type is ITupleType tuple && YieldedReceivers.CanHideReceiver(type))
+        {
+            var tests = new List<string>();
+            for(var i = 0; i < tuple.ElementTypes.Count; i++)
+            {
+                var field = tuple.ElementTypes[i];
+                if(YieldedReceivers.CanHideReceiver(field))
+                {
+                    if(Matches($"{value}.Item{i + 1}", field, depth + 1) is not { } test)
+                    {
+                        return null;
+                    }
+
+                    tests.Add(test);
+                }
+            }
+
+            return string.Join(" || ", tests);
+        }
+
+        return Payload(type) is { } payload ? $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.Equals({value}{payload}, held)" : null;
     }
 
     private static string? Present(string value, IMistType type)

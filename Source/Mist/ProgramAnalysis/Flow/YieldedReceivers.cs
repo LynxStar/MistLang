@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -30,7 +31,7 @@ internal static class YieldedReceivers
     {
         return LocalLifetimes.IsRelevant(receiver.Type) && use switch
         {
-            InvocationExpression { Method: { } method } => ReturnsLocation(method) && Reached(method, []) is not ReceiverReach.None,
+            InvocationExpression { Method: { } method } => ReturnsLoan(method, use.Type) && Reached(method, []) is not ReceiverReach.None,
             MemberAccessExpression => LocalLifetimes.IsRelevant(use.Type),
             IndexExpression element => LocalLifetimes.IsRelevant(use.Type) && (element.Indexer is { Modifiers.IsRef: true } || !StatementExits.Propagates(element.Index)),
             _ => false,
@@ -129,6 +130,8 @@ internal static class YieldedReceivers
     {
         return TaskResult.Of(type) is { } awaited ? CanHideReceiver(awaited)
             : LocalLifetimes.Members(type) is { Count: > 0 } members ? members.Any(CanHideReceiver)
+            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? CanHideReceiver(element)
+            : OwnedTypes.Unwrapped(type) is ITupleType tuple ? tuple.ElementTypes.Any(CanHideReceiver)
             : PurityJudge.DefinitionOf(type) is AbstractType or TypeParameter || EmittedType.IsRoot(type);
     }
 
@@ -140,9 +143,9 @@ internal static class YieldedReceivers
         var hidden = !relevant && !pending;
         var byValue = use switch
         {
-            InvocationExpression => method is not null && !ReturnsLocation(method),
-            IndexExpression element => element.Indexer?.Modifiers.IsRef != true && (relevant || hidden),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: false } or FieldResult } => hidden,
+            InvocationExpression => method is not null && !ReturnsLoan(method, use.Type),
+            IndexExpression element => hidden || (relevant && element.Indexer?.Modifiers.IsRef != true),
+            MemberAccessExpression { Member: PropertyResult or FieldResult } => hidden,
             _ => false,
         };
         if(!byValue || (hidden && (discarded || !CanHideReceiver(type))))
@@ -166,9 +169,9 @@ internal static class YieldedReceivers
         return opaque && reach is ReceiverReach.None ? null : new ReceiverAnswer(held, type, opaque ? ReceiverReach.Part : reach);
     }
 
-    private static bool ReturnsLocation(Method method)
+    private static bool ReturnsLoan(Method method, IMistType result)
     {
-        return method.Modifiers.IsRef || method.ReturnsWholeLoan;
+        return method.ReturnsWholeLoan || (method.Modifiers.IsRef && (LocalLifetimes.IsRelevant(result) || TaskResult.Awaits(result)));
     }
 
     internal static Expression? PartOf(Expression part)

@@ -199,6 +199,9 @@ public sealed class HeldOperandLifetimeTests
     [Theory]
     [InlineData("plain", "Equals(answer, held)")]
     [InlineData("interface", "Equals(answer, held)")]
+    [InlineData("array", "Exists(answer, ")]
+    [InlineData("tuple", "Equals(answer.Item2, held)")]
+    [InlineData("nested", "Equals(item0.Item2, held)")]
     [InlineData("interface result", "Equals(answer.Value.Payload, held)")]
     [InlineData("optional", "Equals(answer, held)")]
     [InlineData("result", "Equals(answer.Value.Payload, held)")]
@@ -211,6 +214,9 @@ public sealed class HeldOperandLifetimeTests
         var type = returned switch
         {
             "interface" => contract,
+            "array" => new ConstructedType(f.Model.Type("Array<,>"), [contract]),
+            "tuple" => new TupleType([f.Int32, contract]),
+            "nested" => new ConstructedType(f.Model.Type("Array<,>"), [new TupleType([f.Int32, contract])]),
             "interface result" => shapes.Result(contract, shapes.Text),
             "optional" => new UnionType([f.Shared, f.Void]),
             "result" => shapes.Result(f.Shared, shapes.Text),

@@ -10,10 +10,10 @@ internal static class ParenthesizedValue
 {
     internal readonly record struct Infix(UnaryNode Left, BinaryOperatorKind Kind, UnaryNode Right);
 
-    internal static Infix? Split(UnaryNode node, BindingContext ctx, BuilderContext context)
+    internal static Infix? Split(UnaryNode node, (BindingContext Binding, BuilderContext Builder)? types)
     {
         if(node is CastExpressionUnaryNode cast && cast.Operand is NegateUnaryNode or FromEndExpressionUnaryNode
-            && CanBeValue(cast.TargetType) && !IsType(cast.TargetType, ctx, context))
+            && CanBeValue(cast.TargetType) && !(types is { } named && IsType(cast.TargetType, named.Binding, named.Builder)))
         {
             var left = Parenthesized(cast.TargetType);
             return cast.Operand is NegateUnaryNode minus
@@ -33,7 +33,7 @@ internal static class ParenthesizedValue
             CastExpressionUnaryNode n => n.Operand,
             _ => null,
         };
-        if(operand is null || Split(operand, ctx, context) is not { } split)
+        if(operand is null || Split(operand, types) is not { } split)
         {
             return null;
         }

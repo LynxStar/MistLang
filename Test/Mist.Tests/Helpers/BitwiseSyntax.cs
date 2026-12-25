@@ -40,6 +40,13 @@ internal static class BitwiseSyntax
         return Grouped(left, xor => xor.BitwiseAnds = [Term(right).Left]);
     }
 
+    public static UnaryNode Or(UnaryNode left, UnaryNode right)
+    {
+        var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(left);
+        ((RelationalComparisonRelationalNode)expression.Assignment.Target.Left.Left.Left.Left).Left.BitwiseXors = [Term(right)];
+        return Operand(new ParenthesizedExpressionPrimaryNode { Inner = expression });
+    }
+
     public static UnaryNode Shifted(UnaryNode left, UnaryNode count)
     {
         return Grouped(left, shift => shift.Left.Left.Group0 = [new ShiftNodeGroup0 { Operator = new LeftShiftShiftOperatorNode(), Right = Term(count).Left.Left.Left }]);

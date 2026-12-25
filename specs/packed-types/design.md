@@ -378,6 +378,12 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     `A, B = 1 << (2 & ~A), C`, owning flag 2 moves `C` above it and removes its only owner; not owning it
     puts `C` back at 2. A repeated allocation state is `MIST0730` at the changing member and asks for
     explicit numeric values for the dependent members.
+47. **Nothing in a packed enum member's value is a cast.** The parser reads `(R | W) ^ X` as a cast of `^X`
+    to `R | W`. In a member's value the parentheses always hold a value, even when a type has the same name,
+    and the operators around it keep their usual order: `(R | W) ^ R | X` is `((R | W) ^ R) | X`.
+48. **An enum without `packed` answers flag operators with the packed enum hint.** A member still cannot take
+    its value from another member by its bare name. Under `&`, `|`, `^`, `~`, `<<` or `>>` the name has its enum's
+    type, so `Q = X | Y` gets the same `MIST0200` as `Q = E.X | E.Y`: "Use a packed enum for flags".
 
 ## Packed Struct and Group Layout
 

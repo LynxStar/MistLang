@@ -1,3 +1,4 @@
+using System.Collections;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
@@ -137,6 +138,34 @@ public sealed class TaskHandoverTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(18, false)]
+    [InlineData(8, true)]
+    public void ACalleeIsNotJudgedAgainForEachCallPath(int count, bool mutual)
+    {
+        var parameters = Enumerable.Range(0, count).Select(i => new Parameter($"p{i}", f.Task)).ToList();
+        var bodies = parameters.Select(_ => new CountedStatements()).ToList();
+        var callees = parameters.Select((parameter, i) => new Method($"F{i}", f.Task, [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = new Block(new BlockNode()) { Statements = bodies[i] },
+        }).ToList();
+        for(var i = 0; i < count; i++)
+        {
+            var from = i;
+            var targets = mutual ? Enumerable.Range(0, count).Where(to => to != from) : from + 1 < count ? [from + 1, from + 1] : [];
+            bodies[i].Items.AddRange(targets.Select(to => f.If(HandBuiltModel.Block(Return(f.Call(callees[to], Ref(parameters[from])))))));
+            bodies[i].Items.Add(Return(Ref(parameters[i])));
+        }
+
+        var call = f.Call(callees[0], Ref(held));
+
+        Assert.Equal(mutual ? HeldTask.Unread : HeldTask.HandedOn, PassedTasks.Of(call, 0));
+        Assert.True(PassedTasks.MayHandOn(call, 0));
+        Assert.All(bodies, body => Assert.InRange(body.Reads, 1, 20));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("stored on one path", "= MistTasks.Stored(p);")]
     [InlineData("returned on one path", "return MistTasks.Returned(p);")]
     public void ARecordIsMadeWhereTheTaskIsHandedOn(string use, string record)
@@ -235,5 +264,27 @@ public sealed class TaskHandoverTests
         {
             InAsyncContext = true,
         };
+    }
+
+    private sealed class CountedStatements : IReadOnlyList<Statement>
+    {
+        public List<Statement> Items { get; } = [];
+
+        public int Reads { get; private set; }
+
+        public int Count => Items.Count;
+
+        public Statement this[int index] => Items[index];
+
+        public IEnumerator<Statement> GetEnumerator()
+        {
+            Reads++;
+            return Items.GetEnumerator();
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

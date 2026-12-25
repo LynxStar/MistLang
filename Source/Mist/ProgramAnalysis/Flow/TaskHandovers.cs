@@ -22,56 +22,75 @@ internal enum Handover
 /// </summary>
 internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
 {
-    private readonly Parameter parameter;
+    private readonly Method method;
+    private readonly Block body;
+    private readonly List<object> chained;
+    private readonly List<object> nodes;
     private readonly Dictionary<Expression, Handover> places = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> settled = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(Expression Leaf, object Call, TaskReceiver Receiver)> passes = [];
+    private readonly bool isReadHere;
+    private readonly bool mayHandOnHere;
 
-    private TaskHandovers(Parameter parameter, IReadOnlyList<object> nodes)
+    public TaskHandovers(Method method, Block body, Parameter parameter)
     {
-        this.parameter = parameter;
-        Nodes = nodes;
+        this.method = method;
+        this.body = body;
+        Parameter = parameter;
+        var chain = method is Constructor constructor ? ChainCalls.Of(constructor) : null;
+        chained = chain is null ? [] : [.. BodyWalker.DescendantsAndSelf(chain)];
+        nodes = [.. chained, .. BodyWalker.DescendantsAndSelf(body)];
+        foreach(var node in nodes)
+        {
+            Collect(node, ref isReadHere, ref mayHandOnHere);
+        }
+
+        isReadHere |= nodes.Exists(node => TaskHolders.Names(node, parameter) && !settled.Contains(node));
     }
 
     internal readonly record struct Path(bool IsHanded, bool IsReplaced);
 
-    public IReadOnlyList<object> Nodes { get; }
+    public Parameter Parameter { get; }
 
     public IReadOnlyDictionary<Expression, Handover> Places => places;
 
-    public HashSet<object> Settled { get; } = new(ReferenceEqualityComparer.Instance);
+    public IEnumerable<TaskReceiver> Receivers => passes.Select(pass => pass.Receiver);
 
-    public bool IsRead { get; private set; }
-
-    public bool MayHandOn { get; private set; }
-
-    public bool OnEveryPath { get; private set; }
+    public HandoverJudgment Judgment { get; private set; }
 
     public static IEnumerable<KeyValuePair<Expression, Handover>> RecordedIn(Method method)
     {
         return method.Body is not { } body ? [] : method.ParametersList
             .Where((parameter, slot) => !parameter.Modifier.IsRef && MayBeTask(parameter.Type)
                 && (parameter.Type is not TypeParameter || FlowGraphs.Shared.MayBeTask(PassedTasks.Source(method).ParametersList[slot])))
-            .Select(parameter => Of(method, body, parameter, new HashSet<object>(ReferenceEqualityComparer.Instance) { parameter }))
-            .Where(handovers => !handovers.OnEveryPath).SelectMany(handovers => handovers.Places);
+            .Select(parameter => new TaskHandovers(method, body, parameter).Resolve(FlowGraphs.Shared.Handovers.Of))
+            .Where(handovers => !handovers.Judgment.IsHandedOn).SelectMany(handovers => handovers.Places);
     }
 
-    public static TaskHandovers Of(Method method, Block body, Parameter parameter, HashSet<object> visited)
+    public TaskHandovers Resolve(Func<TaskReceiver, HandoverJudgment> judge)
     {
-        var chain = method is Constructor constructor ? ChainCalls.Of(constructor) : null;
-        var chained = chain is null ? [] : BodyWalker.DescendantsAndSelf(chain).ToList();
-        var handovers = new TaskHandovers(parameter, [.. chained, .. BodyWalker.DescendantsAndSelf(body)]);
-        foreach(var node in handovers.Nodes)
+        var (isRead, mayHandOn) = (isReadHere, mayHandOnHere);
+        foreach(var (leaf, call, receiver) in passes)
         {
-            handovers.Collect(node, visited);
+            var judgment = judge(receiver);
+            mayHandOn |= judgment.MayHandOn;
+            isRead |= judgment.Held is HeldTask.Read;
+            if(judgment.IsHandedOn)
+            {
+                Place(leaf, call, HandoverOf(call));
+            }
         }
 
-        if(handovers.places.Count > 0)
-        {
-            var isHanded = chained.OfType<Expression>().Any(handovers.places.ContainsKey) && !chained.Exists(node => node is SwitchExpression or CoalesceExpression);
-            var solution = FlowSolution<Path>.Solve(FlowGraphs.Shared.GraphOf(body), handovers, new Path(isHanded, IsReplaced: false));
-            handovers.OnEveryPath = !solution.ReachesExit || solution.AtExit.IsHanded;
-        }
+        var onEveryPath = places.Count > 0 && IsHandedOnEveryPath();
+        Judgment = new HandoverJudgment(onEveryPath, mayHandOn, !onEveryPath && (isRead || !PassedTasks.IsOnlyBody(method)));
+        return this;
+    }
 
-        return handovers;
+    private bool IsHandedOnEveryPath()
+    {
+        var isHanded = chained.OfType<Expression>().Any(places.ContainsKey) && !chained.Exists(node => node is SwitchExpression or CoalesceExpression);
+        var solution = FlowSolution<Path>.Solve(FlowGraphs.Shared.GraphOf(body), this, new Path(isHanded, IsReplaced: false));
+        return !solution.ReachesExit || solution.AtExit.IsHanded;
     }
 
     public Path Join(Path left, Path right)
@@ -88,7 +107,7 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
     {
         return step.Kind is not FlowStepKind.Evaluate ? state
             : step.Node is Expression place && places.ContainsKey(place) ? state with { IsHanded = state.IsHanded || !state.IsReplaced }
-            : step.Node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, parameter) ? state with { IsReplaced = true }
+            : step.Node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, Parameter) ? state with { IsReplaced = true }
             : state;
     }
 
@@ -98,12 +117,14 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
             constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Linear }));
     }
 
-    private void Collect(object node, HashSet<object> visited)
+    private void Collect(object node, ref bool isRead, ref bool mayHandOn)
     {
         foreach(var (value, handover) in Stored(node))
         {
-            foreach(var leaf in Carried(value).Where(leaf => TaskHolders.Names(leaf, parameter)))
+            foreach(var leaf in Carried(value).Where(leaf => TaskHolders.Names(leaf, Parameter)))
             {
+                mayHandOn = true;
+                _ = settled.Add(leaf);
                 Place(leaf, node, handover);
             }
         }
@@ -111,27 +132,34 @@ internal sealed class TaskHandovers : IFlowLattice<TaskHandovers.Path>
         var arguments = PassedTasks.ArgumentsOf(node);
         for(var i = 0; i < arguments.Count; i++)
         {
-            foreach(var leaf in Operands.Selected(arguments[i]).Where(leaf => TaskHolders.Names(leaf, parameter)))
+            foreach(var leaf in Operands.Selected(arguments[i]).Where(leaf => TaskHolders.Names(leaf, Parameter)))
             {
-                var (held, mayHandOn) = PassedTasks.Judged(node, i, visited);
-                if(held is HeldTask.HandedOn)
+                _ = settled.Add(leaf);
+                var ((held, isHanded), receiver) = PassedTasks.Taken(node, i);
+                if(receiver is { } passedTo)
                 {
-                    Place(leaf, node, node is NewExpression || (node is InvocationExpression call && OptionalUnion.IsVoid(call.Type)) ? Handover.Stored : Handover.Returned);
+                    passes.Add((leaf, node, passedTo));
                     continue;
                 }
 
-                _ = Settled.Add(leaf);
-                MayHandOn |= mayHandOn;
-                IsRead |= held is not HeldTask.Unread;
+                mayHandOn |= isHanded;
+                isRead |= held is not (HeldTask.Unread or HeldTask.HandedOn);
+                if(held is HeldTask.HandedOn)
+                {
+                    Place(leaf, node, HandoverOf(node));
+                }
             }
         }
     }
 
+    private static Handover HandoverOf(object call)
+    {
+        return call is NewExpression || (call is InvocationExpression invocation && OptionalUnion.IsVoid(invocation.Type)) ? Handover.Stored : Handover.Returned;
+    }
+
     private void Place(Expression leaf, object holder, Handover handover)
     {
-        MayHandOn = true;
-        _ = Settled.Add(leaf);
-        var evaluated = handover is Handover.Stored ? BodyWalker.DescendantsAndSelf(holder) : Nodes;
+        var evaluated = handover is Handover.Stored ? BodyWalker.DescendantsAndSelf(holder) : nodes;
         if(!evaluated.SkipWhile(node => !ReferenceEquals(node, leaf)).TakeWhile(node => node is not Statement).Any(node => node is ResultPropagationExpression))
         {
             places[leaf] = handover;

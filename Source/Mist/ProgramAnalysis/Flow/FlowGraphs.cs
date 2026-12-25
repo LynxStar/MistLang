@@ -52,6 +52,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public IEnumerable<SourceRoot> Bodies => Model is null ? [] : SourceBodies.Of(Model);
 
+    public HandoverJudgments Handovers => Model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
+
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;

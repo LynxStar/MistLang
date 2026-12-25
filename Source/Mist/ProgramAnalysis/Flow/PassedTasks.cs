@@ -3,7 +3,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -86,62 +85,40 @@ internal static class PassedTasks
 
     private static (HeldTask Held, bool MayHandOn) Judged(object node, int index)
     {
-        return Judged(node, index, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        var (known, receiver) = Taken(node, index);
+        if(receiver is not { } asked)
+        {
+            return known;
+        }
+
+        var judgment = FlowGraphs.Shared.Handovers.Of(asked);
+        return (judgment.Held, judgment.MayHandOn);
     }
 
-    internal static (HeldTask Held, bool MayHandOn) Judged(object node, int index, HashSet<object> visited)
+    internal static ((HeldTask Held, bool MayHandOn) Settled, TaskReceiver? Receiver) Taken(object node, int index)
     {
         var tasks = Operands.Selected(ArgumentsOf(node)[index]).Where(leaf => TaskResult.IsTask(OptionalUnion.InnerType(leaf.Type) ?? leaf.Type)).ToList();
         if(tasks.Count == 0)
         {
-            return (HeldTask.Nothing, false);
+            return ((HeldTask.Nothing, false), null);
         }
 
         var isLinear = tasks.Exists(leaf => TaskHolders.HoldsValueTask(leaf.Type));
         if(ReceiverOf(node, index) is not var (callee, parameter))
         {
-            return (isLinear ? HeldTask.Nothing : HeldTask.Read, false);
+            return ((isLinear ? HeldTask.Nothing : HeldTask.Read, false), null);
         }
 
         if(isLinear || parameter.Modifier.IsRef)
         {
-            return (parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } ? HeldTask.Unread : HeldTask.Nothing, false);
+            return ((parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen } ? HeldTask.Unread : HeldTask.Nothing, false), null);
         }
 
-        if(callee.Body is not { } body)
-        {
-            return parameter.Type is TypeParameter element && callee.DeclaringType?.TypeParametersList.Contains(element) == true ? (HeldTask.HandedOn, true) : (HeldTask.Read, false);
-        }
-
-        if(!visited.Add(parameter))
-        {
-            return (IsOnlyBody(callee) ? HeldTask.Unread : HeldTask.Read, false);
-        }
-
-        try
-        {
-            var (held, mayHandOn) = Within(callee, body, parameter, visited);
-            return (held is HeldTask.Unread && !IsOnlyBody(callee) ? HeldTask.Read : held, mayHandOn);
-        }
-        finally
-        {
-            _ = visited.Remove(parameter);
-        }
+        return callee.Body is { } body ? (default, new TaskReceiver(callee, body, parameter))
+            : (parameter.Type is TypeParameter element && callee.DeclaringType?.TypeParametersList.Contains(element) == true ? (HeldTask.HandedOn, true) : (HeldTask.Read, false), null);
     }
 
-    private static (HeldTask Held, bool MayHandOn) Within(Method callee, Block body, Parameter parameter, HashSet<object> visited)
-    {
-        var handovers = TaskHandovers.Of(callee, body, parameter, visited);
-        if(handovers.OnEveryPath)
-        {
-            return (HeldTask.HandedOn, true);
-        }
-
-        var isRead = handovers.IsRead || handovers.Nodes.Any(node => TaskHolders.Names(node, parameter) && !handovers.Settled.Contains(node));
-        return (isRead ? HeldTask.Read : HeldTask.Unread, handovers.MayHandOn);
-    }
-
-    private static bool IsOnlyBody(Method callee)
+    internal static bool IsOnlyBody(Method callee)
     {
         return callee.Modifiers.IsStatic || callee.DeclaringType is not AbstractType;
     }

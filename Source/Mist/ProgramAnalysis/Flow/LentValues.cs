@@ -79,7 +79,7 @@ internal static class LentValues
             _ => (null, null),
         };
 
-        if(receiver is null || (method is not null && TakesThis(method, signatures)) || (node is Expression use && YieldedReceivers.Yields(use, receiver)))
+        if(receiver is null || (method is not null && TakesThis(method, signatures)) || (node is Expression use && YieldedReceivers.Escapes(use, receiver)))
         {
             return [];
         }
@@ -125,7 +125,7 @@ internal static class LentValues
             _ => [],
         };
 
-        return Nodes(roots).SelectMany(node => HeldReceiver(node));
+        return Nodes(roots).SelectMany(node => HeldReceiver(node)).Distinct();
     }
 
     public static IEnumerable<Expression> HeldReceiversAt(object node, object root)
@@ -202,7 +202,7 @@ internal static class LentValues
     private static IEnumerable<Expression> ReceiversOf(Expression initializer)
     {
         var kept = Kept(initializer);
-        return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept));
+        return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept)).Distinct();
     }
 
     private static IEnumerable<Expression> InitializerReceiver(object node, HashSet<Expression> kept)
@@ -212,6 +212,7 @@ internal static class LentValues
             InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
             IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(element),
+            IndexExpression { Indexer: null } element when LocalLifetimes.IsRelevant(element.Receiver.Type) => HeldReceiver(element),
             CloneExpression copy => HeldReceiver(copy),
             _ => [],
         });

@@ -1005,13 +1005,21 @@ internal static partial class BodyEmitter
         LifetimeLowering.Open(marks, writer);
         var element = LastingReads.ElementType(expression);
         writer.Append(element is null ? "" : $"(new {element}[] {{ ");
-        EmitUnmarked(expression, writer, diagnostics);
+        EmitAnswered(expression, writer, diagnostics);
         writer.Append(element is null ? "" : " })[0]");
         LifetimeLowering.Close(marks, writer);
         if(choice is { } selected)
         {
             writer.Append($", ref {selected.Slot}, {selected.Index})");
         }
+    }
+
+    private static void EmitAnswered(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var answers = ReceiverAnswers.At(expression);
+        ReceiverAnswers.Open(answers, writer);
+        EmitUnmarked(expression, writer, diagnostics);
+        ReceiverAnswers.Close(answers, writer);
     }
 
     private static string HandedReceiver(Expression callee, string receiver)

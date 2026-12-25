@@ -561,6 +561,7 @@ internal static class LifetimeLowering
             EmitLocationHandoff(writer, "HandedIn", "in", readOnly: true);
             EmitLocationHandoff(writer, "HandedOut", "out");
 
+            ReceiverAnswers.EmitRuntime(writer);
             writer.WriteBlankLine();
             writer.WriteLine("public static T Selected<T>(T value, scoped ref int selection, int owner) where T : allows ref struct");
             using(writer.Block())

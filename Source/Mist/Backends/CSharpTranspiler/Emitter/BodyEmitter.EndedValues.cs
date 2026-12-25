@@ -33,13 +33,13 @@ internal static partial class BodyEmitter
         if(awaits)
         {
             writer.Append($"await {TypeNames.Of("MistOwnership")}.EndedAsync(");
-            EmitUnmarked(expression, writer, diagnostics);
+            EmitAnswered(expression, writer, diagnostics);
             writer.Append($", static async {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, awaitsDrop: true)} }})");
             return true;
         }
 
         writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
-        EmitUnmarked(expression, writer, diagnostics);
+        EmitAnswered(expression, writer, diagnostics);
         var release = DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression));
         writer.Append($", {StaticUnlessOwing(release)}{ended} => {{ {release} }})");
         return true;

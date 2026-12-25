@@ -348,28 +348,68 @@ public sealed class LentTemporaryTests
     }
 
     [Theory]
-    [InlineData("this", false)]
-    [InlineData("wrapped this", false)]
-    [InlineData("part", false)]
-    [InlineData("own call", false)]
-    [InlineData("no body", false)]
-    [InlineData("another", true)]
-    public void ARelevantReceiverIsHeldOnlyWhereTheCallDoesNotHandItBack(string returned, bool held)
+    [InlineData("this", nameof(ReceiverReach.Whole))]
+    [InlineData("wrapped this", nameof(ReceiverReach.Whole))]
+    [InlineData("local", nameof(ReceiverReach.Whole))]
+    [InlineData("own call", nameof(ReceiverReach.Whole))]
+    [InlineData("this or another", nameof(ReceiverReach.Whole))]
+    [InlineData("part", nameof(ReceiverReach.Part))]
+    [InlineData("no body", nameof(ReceiverReach.Part))]
+    [InlineData("another", nameof(ReceiverReach.None))]
+    public void ARelevantReceiverIsHeldUntilTheCallAnswersAndTheAnswerMayTakeIt(string returned, string reach)
     {
         var self = new ThisExpression(HandBuiltModel.Node(), f.Shared);
-        var part = new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared };
+        var alias = f.Local("me", f.Shared);
         Expression value = returned switch
         {
             "wrapped this" => new ResultConstructionExpression(HandBuiltModel.Node(), self, new ResultModel().Result(f.Shared, f.Int32), ResultCase.Success),
-            "part" => Ref(part),
-            "own call" => CallOn(self, Answering("Inner", self)),
+            "part" => Ref(new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared }),
+            "own call" => CallOn(self, Answering("Inner", Return(self))),
+            "local" => Ref(alias),
             "another" => f.New(2, f.Shared),
             _ => self,
         };
         var made = f.New(1, f.Shared);
-        var method = returned == "no body" ? new Method("Next", f.Shared, [], default) { DeclaringType = f.Shared } : Answering("Next", value);
+        var method = returned switch
+        {
+            "no body" => new Method("Next", f.Shared, [], default) { DeclaringType = f.Shared },
+            "local" => Answering("Next", Declare(alias, self), Return(value)),
+            "this or another" => Answering("Next", Return(f.New(2, f.Shared)), Return(value)),
+            _ => Answering("Next", Return(value)),
+        };
+        var call = CallOn(made, method);
 
-        Assert.Equal(held ? [made] : [], LentValues.HeldReceiver(CallOn(made, method)));
+        Assert.Equal([made], LentValues.HeldReceiver(call));
+        var (at, answer) = Assert.Single(YieldedReceivers.In(Run(call)));
+        Assert.Same(call, at);
+        Assert.Equal([made], answer.Receivers);
+        Assert.Equal(reach, answer.Reach.ToString());
+    }
+
+    [Fact]
+    public void ANamedReceiverIsNeverTakenByAnAnswer()
+    {
+        var call = CallOn(Ref(f.Local("shared", f.Shared)), Answering("Next", Return(new ThisExpression(HandBuiltModel.Node(), f.Shared))));
+
+        Assert.Empty(YieldedReceivers.In(Run(call)));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AnElementReadHoldsTheWholeAcrossAPropagatingIndexAndTakesItWhereNoLongerUseDoes(bool used, bool propagates)
+    {
+        var shapes = new ResultModel();
+        var outcome = shapes.Result(shapes.Integer, shapes.Text);
+        Expression index = propagates ? shapes.Propagate(Ref(f.Local("outcome", outcome)), outcome) : HandBuiltModel.Literal(f.Int32, 0);
+        var made = f.New(1, f.Shared);
+        var element = new IndexExpression(HandBuiltModel.Node(), made, index, f.Shared);
+        Expression use = used ? CallOn(element, new Method("Count", f.Int32, [], default) { DeclaringType = f.Shared }) : element;
+
+        Assert.Equal(used || propagates ? [made] : [], LentValues.HeldReceiver(use));
+        Assert.Equal(used || !propagates ? [] : [element], YieldedReceivers.In(Run(use)).Select(found => found.At));
     }
 
     [Fact]
@@ -398,9 +438,24 @@ public sealed class LentTemporaryTests
         Assert.Equal(fresh ? [array] : [], LentValues.Initializing(read));
     }
 
-    private Method Answering(string name, Expression value)
+    [Fact]
+    public void AnElementReadTakesTheWholeWhereTheReadOverItHoldsNothing()
     {
-        return new Method(name, f.Shared, [], default) { DeclaringType = f.Shared, Body = HandBuiltModel.Block(Return(value)) };
+        var shapes = new ResultModel();
+        var outcome = shapes.Result(shapes.Integer, shapes.Text);
+        var made = f.New(1, f.Shared);
+        var element = new IndexExpression(HandBuiltModel.Node(), made, shapes.Propagate(Ref(f.Local("outcome", outcome)), outcome), f.Shared);
+        var field = new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared };
+        var part = new MemberAccessExpression(HandBuiltModel.Node(), element, field.Name, f.Shared, member: new FieldResult(field, f.Shared, []));
+
+        var (at, answer) = Assert.Single(YieldedReceivers.In(Run(part)));
+        Assert.Same(element, at);
+        Assert.Equal([made], answer.Receivers);
+    }
+
+    private Method Answering(string name, params Statement[] statements)
+    {
+        return new Method(name, f.Shared, [], default) { DeclaringType = f.Shared, Body = HandBuiltModel.Block(statements) };
     }
 
     private static InvocationExpression CallOn(Expression receiver, Method method)

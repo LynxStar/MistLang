@@ -174,6 +174,41 @@ public sealed class HeldOperandLifetimeTests
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 
+    [Theory]
+    [InlineData("plain", "Equals(answer, held)")]
+    [InlineData("optional", "Equals(answer, held)")]
+    [InlineData("result", "Equals(answer.Value.Payload, held)")]
+    [InlineData("part", ", ref ")]
+    public void AReceiverTheCallMayAnswerWithIsHeldAcrossItsArgumentsAndTakenOnlyByThatAnswer(string returned, string taken)
+    {
+        var shapes = new ResultModel();
+        var fresh = f.New(1, f.Shared);
+        var type = returned switch
+        {
+            "optional" => new UnionType([f.Shared, f.Void]),
+            "result" => shapes.Result(f.Shared, shapes.Text),
+            _ => (IMistType)f.Shared,
+        };
+        Expression self = returned == "part"
+            ? Ref(new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared }) : new ThisExpression(HandBuiltModel.Node(), f.Shared);
+        var next = new Method("Next", type, [new Parameter("n", f.Int32)], default)
+        {
+            DeclaringType = f.Shared,
+            Body = HandBuiltModel.Block(Return(returned == "result" ? new ResultConstructionExpression(HandBuiltModel.Node(), self, shapes.Result(f.Shared, shapes.Text), ResultCase.Success) : self)),
+        };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), fresh, next.Name, type);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Later(shapes, propagates: true)], type, next, [f.Int32]);
+        var body = HandBuiltModel.Block(Declare(f.Local("kept", type), call));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = Emitted(body);
+
+        var held = emitted.IndexOf("MistOwnership.Taken(", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < emitted.IndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
+        var answered = emitted.IndexOf(returned == "part" ? "MistOwnership.Handed(" : "MistOwnership.Answered(", StringComparison.Ordinal);
+        Assert.True(answered > held && emitted.IndexOf(taken, answered, StringComparison.Ordinal) > answered, emitted);
+    }
+
     [Fact]
     public void AFreshOperandLentToAFrozenParameterIsNotHeldAsAHandedOne()
     {

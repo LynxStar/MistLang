@@ -292,6 +292,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var answers = ReceiverAnswers.At(value, constructed: true);
+        ReceiverAnswers.Open(answers, writer);
+        EmitUnansweredConstruction(value, type, writer, diagnostics);
+        ReceiverAnswers.Close(answers, writer);
+    }
+
+    private static void EmitUnansweredConstruction(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(value is CoalesceExpression coalesce)
         {
             EmitConstructionCoalesce(coalesce, writer, diagnostics);

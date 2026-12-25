@@ -26,9 +26,9 @@ internal static class StatementExits
         return nodes.Any(node => !bounded.Contains(node) && Leaves(node, offsets));
     }
 
-    public static bool Propagates(ObjectInitializerAssignment entry)
+    public static bool Propagates(object evaluated)
     {
-        return PurityJudge.ScopeNodes(entry).Any(node => node is ResultPropagationExpression);
+        return PurityJudge.ScopeNodes(evaluated).Any(node => node is ResultPropagationExpression);
     }
 
     /// <summary>

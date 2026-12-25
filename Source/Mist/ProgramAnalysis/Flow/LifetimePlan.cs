@@ -45,6 +45,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<Expression, ReceiverAnswer> answers = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
@@ -105,6 +106,16 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     internal void EndAtStatement(Expression expression)
     {
         _ = discarded.Add(expression);
+    }
+
+    public ReceiverAnswer? AnswerAt(Expression expression)
+    {
+        return answers.GetValueOrDefault(expression);
+    }
+
+    internal void AnswerWith(Expression expression, ReceiverAnswer answer)
+    {
+        answers[expression] = answer;
     }
 
     public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;

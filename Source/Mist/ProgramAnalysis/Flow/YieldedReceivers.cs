@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -6,18 +7,30 @@ using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
 
+internal enum ReceiverReach
+{
+    None,
+    Whole,
+    Part,
+}
+
+internal sealed record ReceiverAnswer(IReadOnlyList<Expression> Receivers, IMistType Type, ReceiverReach Reach);
+
 /// <summary>
 /// A relevant value may be aliased, so a use of a fresh one can answer with the value itself or a relevant part of it.
 /// Whoever takes that answer owes its release, and ending the receiver with the statement would end it under them.
+/// Until the use answers, at the await for a task, the release stays the statement's. An answer that names a part cannot
+/// be told from an unrelated value once the use has run, so there any answer takes the receiver.
 /// </summary>
 internal static class YieldedReceivers
 {
-    public static bool Yields(Expression use, Expression receiver)
+    public static bool Escapes(Expression use, Expression receiver)
     {
         return LocalLifetimes.IsRelevant(receiver.Type) && use switch
         {
-            InvocationExpression { Method: { } method } => HandsBack(method, []),
-            MemberAccessExpression or IndexExpression => LocalLifetimes.IsRelevant(use.Type),
+            InvocationExpression { Method: { } method } => ReturnsLocation(method) && Reached(method, []) is not ReceiverReach.None,
+            MemberAccessExpression => LocalLifetimes.IsRelevant(use.Type),
+            IndexExpression element => LocalLifetimes.IsRelevant(use.Type) && (element.Indexer is { Modifiers.IsRef: true } || !StatementExits.Propagates(element.Index)),
             _ => false,
         };
     }
@@ -25,12 +38,77 @@ internal static class YieldedReceivers
     public static Expression Origin(Expression receiver)
     {
         var origin = receiver;
-        while(Operands.Unwrapped(origin) is var part && PartOf(part) is { } whole && Yields(part, whole))
+        while(Operands.Unwrapped(origin) is var part && PartOf(part) is { } whole && LocalLifetimes.IsRelevant(whole.Type) && LocalLifetimes.IsRelevant(part.Type))
         {
             origin = whole;
         }
 
         return origin;
+    }
+
+    public static IEnumerable<(Expression At, ReceiverAnswer Answer)> In(object root)
+    {
+        var awaits = new Dictionary<Expression, Expression>(ReferenceEqualityComparer.Instance);
+        var passed = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var use in BodyWalker.DescendantsAndSelf(root).OfType<Expression>())
+        {
+            if(TaskResult.Dropped(use) is { } task)
+            {
+                awaits[Operands.Unwrapped(task)] = use;
+            }
+
+            var receiver = use switch
+            {
+                InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } => called,
+                MemberAccessExpression { Member: not (null or MethodGroupResult) } read => read.Receiver,
+                IndexExpression element => element.Receiver,
+                _ => null,
+            };
+            if(receiver is null)
+            {
+                continue;
+            }
+
+            if(passed.Contains(use))
+            {
+                continue;
+            }
+
+            for(var part = Operands.Unwrapped(receiver); PartOf(part) is { } whole && LentValues.HeldReceiver(use).Any(); part = Operands.Unwrapped(whole))
+            {
+                _ = passed.Add(part);
+            }
+
+            if(Answer(use, receiver, awaits.GetValueOrDefault(use)) is { } answer)
+            {
+                yield return (awaits.GetValueOrDefault(use, use), answer);
+            }
+        }
+    }
+
+    private static ReceiverAnswer? Answer(Expression use, Expression receiver, Expression? awaited)
+    {
+        var type = (awaited ?? use).Type;
+        var reach = use switch
+        {
+            InvocationExpression { Method: { } method } when !ReturnsLocation(method) => Reached(method, []),
+            IndexExpression { Indexer: null or { Modifiers.IsRef: false } } when LocalLifetimes.IsRelevant(type) => ReceiverReach.Part,
+            _ => (ReceiverReach?)null,
+        };
+        var isPart = !ReferenceEquals(Origin(receiver), receiver);
+        var opaque = isPart || TaskResult.Awaits(type);
+        if(reach is not { } reached || !(LocalLifetimes.IsRelevant(type) || TaskResult.Awaits(type)) || (opaque && reached is ReceiverReach.None))
+        {
+            return null;
+        }
+
+        var held = LentValues.HeldReceiver(use).Where(leaf => LocalLifetimes.IsRelevant(leaf.Type)).ToList();
+        return held.Count == 0 ? null : new ReceiverAnswer(held, type, opaque ? ReceiverReach.Part : reached);
+    }
+
+    private static bool ReturnsLocation(Method method)
+    {
+        return method.Modifiers.IsRef || method.ReturnsWholeLoan;
     }
 
     private static Expression? PartOf(Expression part)
@@ -43,20 +121,40 @@ internal static class YieldedReceivers
         };
     }
 
-    private static bool HandsBack(Method method, HashSet<Method> asked)
+    private static ReceiverReach Reached(Method method, HashSet<Method> asked)
     {
-        return LocalLifetimes.IsRelevant(TaskResult.Of(method.ReturnType) ?? method.ReturnType) && asked.Add(method)
-            && (method.Body is not { } body || PurityJudge.ScopeNodes(body).OfType<ReturnStatement>().Select(returned => returned.Value).OfType<Expression>()
-                .SelectMany(value => Operands.Selected(LocalLifetimes.Peeled(value))).Any(leaf => IsReached(LocalLifetimes.Peeled(leaf), asked)));
+        if(!LocalLifetimes.IsRelevant(TaskResult.Of(method.ReturnType) ?? method.ReturnType) || !asked.Add(method))
+        {
+            return ReceiverReach.None;
+        }
+
+        if(method.Body is not { } body)
+        {
+            return ReceiverReach.Part;
+        }
+
+        var nodes = PurityJudge.ScopeNodes(body).ToList();
+        return Widest(nodes.OfType<ReturnStatement>().Select(returned => returned.Value).OfType<Expression>().Select(value => Reached(value, nodes, asked)));
     }
 
-    private static bool IsReached(Expression value, HashSet<Method> asked)
+    private static ReceiverReach Reached(Expression value, IReadOnlyList<object> nodes, HashSet<Method> asked)
     {
-        return Operands.Unwrapped(value) switch
+        return Widest(Operands.Selected(LocalLifetimes.Peeled(value)).Select(leaf => Operands.Unwrapped(LocalLifetimes.Peeled(leaf)) switch
         {
-            ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or LocalReferenceExpression { Local.IsReceiver: true } => true,
-            InvocationExpression { Method: { } method } call => Operands.ReceiverOf(call) is { } receiver && IsReached(receiver, asked) && HandsBack(method, asked),
-            var part => PartOf(part) is { } whole && IsReached(whole, asked),
-        };
+            ThisExpression or LocalReferenceExpression { Local.IsReceiver: true } => ReceiverReach.Whole,
+            FieldReferenceExpression { Field.Modifiers.IsStatic: false } => ReceiverReach.Part,
+            LocalReferenceExpression { Local: var local } => nodes.OfType<LocalDeclarationStatement>()
+                .FirstOrDefault(declaration => ReferenceEquals(declaration.Local, local))?.Initializer is { } initializer
+                ? Reached(initializer, nodes, asked) : ReceiverReach.None,
+            InvocationExpression { Method: { } method } call => Operands.ReceiverOf(call) is { } receiver
+                && Reached(receiver, nodes, asked) is not ReceiverReach.None and var through && Reached(method, asked) is not ReceiverReach.None and var answered
+                ? Widest([through, answered]) : ReceiverReach.None,
+            var part => PartOf(part) is { } whole && Reached(whole, nodes, asked) is not ReceiverReach.None ? ReceiverReach.Part : ReceiverReach.None,
+        }));
+    }
+
+    private static ReceiverReach Widest(IEnumerable<ReceiverReach> reaches)
+    {
+        return reaches.DefaultIfEmpty().Max();
     }
 }

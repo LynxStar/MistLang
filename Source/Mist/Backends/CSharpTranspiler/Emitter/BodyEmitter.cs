@@ -3498,7 +3498,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && AbsorbedStorage.Place(memberAccess.Member switch
+        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && !IsBoundCallOperand(memberAccess.Receiver) && AbsorbedStorage.Place(memberAccess.Member switch
         {
             FieldResult own => own.Field,
             PropertyResult own => own.Property,

@@ -104,8 +104,13 @@ internal static class ConstructorInitializers
         };
     }
 
-    public static void EmitFieldSetter(Field field, IMistType type, CSharpWriter writer)
+    public static void EmitFieldSetter(Field field, IMistType type, bool inReadonlyType, CSharpWriter writer)
     {
+        if(FieldEmitter.IsReadonly(field, inReadonlyType))
+        {
+            return;
+        }
+
         var payload = IdentifierSpelling.Of(field.Name);
         var access = UnionSpecialization.Admits(type, Accessibility.Internal, field.DeclaringType!)
             ? "internal " : MemberAccessibility.Spell(field.Modifiers.Accessibility, field.DeclaringType, field);

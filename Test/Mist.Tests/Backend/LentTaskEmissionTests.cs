@@ -86,7 +86,7 @@ public sealed class LentTaskEmissionTests
     [Fact]
     public void ATaskACallLeavesInAHandedOnLocalIsAwaitedWhileItRuns()
     {
-        var emitted = EmitSuspending(Declare(held, Started("First")), Run(f.Call(f.Risky, Ref(held))), Run(Lending(Ref(held), Started("Second"))));
+        var emitted = EmitSuspending(Declare(held, Started("First")), Run(f.Call(f.Storing(), Ref(held))), Run(Lending(Ref(held), Started("Second"))));
 
         AssertInOrder(emitted, "Swap(ref t, Second());", "MistTasks.Lend(t, __e1, static ", "await MistTasks.Running(__e1);");
     }
@@ -173,17 +173,19 @@ public sealed class LentTaskEmissionTests
 
     private InvocationExpression Lending(Expression lent, Expression next, ByRefDirection direction = ByRefDirection.Ref)
     {
-        return Called("Swap", f.Void, [new Parameter("slot", lent.Type, new ParameterModifier { IsRef = direction is not ByRefDirection.None, Direction = direction }), new Parameter("next", next.Type)], lent, next);
+        var slot = new Parameter("slot", lent.Type, new ParameterModifier { IsRef = direction is not ByRefDirection.None, Direction = direction });
+        var stored = new Parameter("next", next.Type);
+        return Called("Swap", f.Void, [slot, stored], direction is ByRefDirection.Ref ? HandBuiltModel.Block(Run(Store(slot, Ref(stored)))) : null, lent, next);
     }
 
     private InvocationExpression Started(string name, IMistType? type = null)
     {
-        return Called(name, type ?? f.Task, []);
+        return Called(name, type ?? f.Task, [], body: null);
     }
 
-    private InvocationExpression Called(string name, IMistType type, Parameter[] parameters, params Expression[] arguments)
+    private InvocationExpression Called(string name, IMistType type, Parameter[] parameters, Block? body, params Expression[] arguments)
     {
-        var method = new Method(name, type, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var method = new Method(name, type, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, type, method,
             [.. parameters.Select(parameter => parameter.Type)])
         {

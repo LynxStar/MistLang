@@ -17,6 +17,12 @@ internal static class ChainCalls
             : null;
     }
 
+    public static bool Names(Method method, Parameter parameter)
+    {
+        return method is Constructor { ChainArgumentsList: var arguments }
+            && arguments.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => TaskHolders.Names(node, parameter));
+    }
+
     public static bool Holds(Constructor constructor, object root)
     {
         return (root is NewExpression call && ReferenceEquals(call.Arguments, constructor.ChainArgumentsList))

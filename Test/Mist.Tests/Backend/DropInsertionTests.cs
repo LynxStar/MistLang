@@ -200,8 +200,8 @@ public sealed class DropInsertionTests
         var handing = box.MethodsList.Single(method => method.Name == "Drop");
 
         Assert.False(DropInsertion.SynthesizesDrop(box));
-        Assert.Equal(["Inner"], DropInsertion.FieldsOwedBy(silent, logged).Select(field => field.Name));
-        Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
+        Assert.Equal(["Inner"], DropInsertion.StorageOwedBy(silent, logged).Select(slot => slot.Name));
+        Assert.Empty(DropInsertion.StorageOwedBy(handing, box));
     }
 
     [Theory]
@@ -242,11 +242,11 @@ public sealed class DropInsertionTests
         };
         var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
 
-        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
     [Fact]
-    public void AStructCopyingAnInheritedDropReleasesTheDeclaringStructsStorage()
+    public void AStructCopyingAnInheritedDropOwnsTheFlattenedStorage()
     {
         var root = HandBuiltModel.Struct("Root");
         var middle = HandBuiltModel.Struct("Middle");
@@ -258,10 +258,35 @@ public sealed class DropInsertionTests
         root.MethodsList.AddRange([drop, other]);
 
         Assert.Same(root, DropInsertion.StorageOwner(drop, root));
-        Assert.Same(root, DropInsertion.StorageOwner(drop, middle));
-        Assert.Same(root, DropInsertion.StorageOwner(drop, leaf));
+        Assert.Same(middle, DropInsertion.StorageOwner(drop, middle));
+        Assert.Same(leaf, DropInsertion.StorageOwner(drop, leaf));
         Assert.Null(DropInsertion.StorageOwner(other, leaf));
         Assert.Null(DropInsertion.StorageOwner(drop, HandBuiltModel.Struct("Unrelated")));
+    }
+
+    [Fact]
+    public void ADeclaredDropReleasesStillHeldStorageAcrossTheFlattenedLayout()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var moved = new Field("Moved", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = root };
+        root.FieldsList.AddRange([moved, new Field("Kept", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = root }]);
+        root.PropertiesList.Add(new Property("Note", f.Shared, default)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+        middle.FieldsList.Add(new Field("Local", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = middle });
+        leaf.FieldsList.Add(new Field("Extra", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = leaf });
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = middle, Body = HandBuiltModel.Block() };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(moved);
+
+        Assert.Equal(["Kept", "Note", "Local"], DropInsertion.ReleasedStorage(drop, middle, plan).Select(item => item.Slot.Name));
+        Assert.Equal(["Kept", "Note", "Local", "Extra"], DropInsertion.ReleasedStorage(drop, leaf, plan).Select(item => item.Slot.Name));
     }
 
     [Theory]
@@ -306,7 +331,7 @@ public sealed class DropInsertionTests
             Body = HandBuiltModel.Block(Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note))),
         };
 
-        Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
     /// <summary>

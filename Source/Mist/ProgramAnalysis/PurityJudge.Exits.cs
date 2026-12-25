@@ -192,7 +192,8 @@ internal static partial class PurityJudge
 
         foreach(var receiver in nodes.SelectMany(FreshReceivers.At).Concat(chain is null ? [] : FreshReceivers.Within(chain)).Where(lent.Add))
         {
-            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            var started = planned().TaskOf(receiver) is not null;
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: started, results: started && EndedValues.OwesResult(receiver)))
             {
                 yield return new ExitDrop("fresh receiver", drop, receiver.Node, isAwait);
             }
@@ -284,7 +285,7 @@ internal static partial class PurityJudge
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping
             && ReferenceEquals(dropping.Body, root))
         {
-            foreach(var slot in InstanceStorage.Of(owner))
+            foreach(var (slot, held) in DropStorage(owner))
             {
                 if(planned().Covers(slot.Member) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
                     : slot.Property is { } property ? HandedThroughout.HandsOn(dropping.Body!, property)
@@ -299,7 +300,7 @@ internal static partial class PurityJudge
                     continue;
                 }
 
-                foreach(var (drop, _) in FieldDrops(slot.Type, owner, closing: null, [], opensUnions: true))
+                foreach(var (drop, _) in FieldDrops(held, owner, closing: null, [], opensUnions: true))
                 {
                     yield return new ExitDrop(slot.Name, drop, declared, IsAwait: false);
                 }
@@ -315,7 +316,8 @@ internal static partial class PurityJudge
 
         foreach(var (name, type, byRef, identity) in parameters)
         {
-            var released = LocalLifetimes.IsTracked(type)
+            var task = LocalLifetimes.IsTracked(type) ? null : planned().TaskOf(identity);
+            var released = task is not null ? planned().ReleaseOf(identity) != LifetimeRelease.None : LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
                 : !byRef && DropsAtScopeExit(type) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
                     && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
@@ -325,10 +327,51 @@ internal static partial class PurityJudge
             var isReached = !LocalLifetimes.IsTracked(type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
             if(released)
             {
-                foreach(var (drop, isAwait) in Ending(type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(type, awaitable: task is not null))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait, IsReached: isReached);
                 }
+            }
+        }
+    }
+
+    private static IEnumerable<(InstanceStorage Slot, IMistType Held)> DropStorage(ConcreteType owner, IMistType? receiver = null, StructType? declaredOn = null)
+    {
+        var layout = InstanceStorage.Layout(owner);
+        if(declaredOn is not null)
+        {
+            layout = layout.SkipWhile(layer => !ReferenceEquals(layer, declaredOn)).Skip(1);
+        }
+
+        foreach(var layer in layout)
+        {
+            var closing = Ancestry.SubstitutionTo(receiver ?? owner, layer, interner: null);
+            foreach(var slot in InstanceStorage.Of(layer))
+            {
+                yield return (slot, closing?.Apply(slot.Type, interner: null) ?? slot.Type);
+            }
+        }
+    }
+
+    internal static IEnumerable<(string Name, Method Drop)> InheritedDropReleases(InvocationExpression call)
+    {
+        if(call.Method is not { DeclaringType: StructType declaring } method || !OwnedTypes.IsDrop(method)
+            || Operands.ReceiverOf(call) is not { } receiver)
+        {
+            yield break;
+        }
+
+        var type = OptionalUnion.InnerType(receiver.Type) ?? receiver.Type;
+        if(DefinitionOf(type) is not StructType owner || ReferenceEquals(owner, declaring))
+        {
+            yield break;
+        }
+
+        foreach(var (slot, held) in DropStorage(owner, type, declaring))
+        {
+            foreach(var (drop, _) in FieldDrops(held, owner, closing: null, [], opensUnions: true))
+            {
+                yield return (slot.Name, drop);
             }
         }
     }
@@ -384,7 +427,7 @@ internal static partial class PurityJudge
         {
             ReturnStatement { Value: { } returned } => isTarget(returned),
             InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-            NewExpression creation => creation.Arguments.Any(isTarget),
+            NewExpression creation => creation.Arguments.Where((argument, i) => isTarget(argument) && !PassedTasks.Keeps(creation, i)).Any(),
             _ => false,
         };
     }
@@ -396,7 +439,8 @@ internal static partial class PurityJudge
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
             if(isTarget(invocation.Arguments[i])
-                && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef))
+                && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef)
+                && !PassedTasks.Keeps(invocation, i))
             {
                 return true;
             }

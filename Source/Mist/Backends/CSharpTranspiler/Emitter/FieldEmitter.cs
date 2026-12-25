@@ -80,9 +80,9 @@ internal static class FieldEmitter
             if(tracksInstance)
             {
                 ConstructionLowering.EmitFieldState(field, isStatic: false, writer);
-                ConstructorInitializers.EmitTrackedSetter(field, type, writer);
             }
 
+            ConstructorInitializers.EmitFieldSetter(field, type, writer);
             return;
         }
 
@@ -109,9 +109,9 @@ internal static class FieldEmitter
         {
             // Consecutive declaration initializers transfer the state before any further user code runs.
             ConstructionLowering.EmitFieldState(field, isStatic: false, writer, $"{runtime}.TakeInitializerState()");
-            ConstructorInitializers.EmitTrackedSetter(field, type, writer);
         }
 
+        ConstructorInitializers.EmitFieldSetter(field, type, writer);
         StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);
     }
 }

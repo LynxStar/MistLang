@@ -173,7 +173,8 @@ internal static class EndedValues
         var nodes = remainder.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var stored = initial is null
             ? nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing && TaskHolders.Names(assignment.Target, local)).ToList() : [];
-        return stored.TrueForAll(assignment => startsOwing(assignment.Value)) && nodes.Count(node => TaskHolders.Names(node, local)) == stored.Count;
+        var ignored = nodes.SelectMany(PassedTasks.PassedBy).Count(passed => passed.Held is HeldTask.Unread && TaskHolders.Names(passed.Argument, local));
+        return stored.TrueForAll(assignment => startsOwing(assignment.Value)) && nodes.Count(node => TaskHolders.Names(node, local)) == stored.Count + ignored;
 
         static bool startsOwing(Expression started)
         {

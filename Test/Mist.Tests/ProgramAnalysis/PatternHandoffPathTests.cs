@@ -70,6 +70,99 @@ public sealed class PatternHandoffPathTests
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
+    [Theory]
+    [InlineData("if", false, "temporary")]
+    [InlineData("if", false, "selection")]
+    [InlineData("if", false, "local")]
+    [InlineData("if", true, "temporary")]
+    [InlineData("if", true, "selection")]
+    [InlineData("if", true, "local")]
+    [InlineData("while", false, "temporary")]
+    [InlineData("while", false, "selection")]
+    [InlineData("while", false, "local")]
+    [InlineData("while", true, "temporary")]
+    [InlineData("while", true, "selection")]
+    [InlineData("while", true, "local")]
+    [InlineData("for-condition", false, "temporary")]
+    [InlineData("for-condition", false, "selection")]
+    [InlineData("for-condition", false, "local")]
+    [InlineData("for-condition", true, "temporary")]
+    [InlineData("for-condition", true, "selection")]
+    [InlineData("for-condition", true, "local")]
+    [InlineData("for-step", false, "temporary")]
+    [InlineData("for-step", false, "selection")]
+    [InlineData("for-step", false, "local")]
+    [InlineData("for-step", true, "temporary")]
+    [InlineData("for-step", true, "selection")]
+    [InlineData("for-step", true, "local")]
+    public void AnArmInsideAConditionOwnsTheTemporaryItsTestNames(string host, bool inGuard, string source)
+    {
+        var node = HandBuiltModel.Node();
+        var place = f.Local("place", f.Token, OwnershipKind.Owned);
+        var binding = f.Local("t");
+        Expression scrutinee = source switch
+        {
+            "temporary" => f.New(1),
+            "selection" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), f.New(1)),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.New(2))], f.Token),
+            _ => Ref(place),
+        };
+        var test = new IsPatternExpression(node, scrutinee, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), inGuard ? test : null, inGuard ? f.Condition() : test);
+        var skipped = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.Condition());
+        var condition = new SwitchExpression(node, f.Condition(), [arm, skipped], f.Boolean);
+        Statement statement = host switch
+        {
+            "if" => new IfStatement(condition, HandBuiltModel.Block(), null),
+            "while" => new WhileStatement(condition, HandBuiltModel.Block()),
+            "for-condition" => new ForStatement(null, condition, null, HandBuiltModel.Block()),
+            _ => new ForStatement(null, f.Condition(), condition, HandBuiltModel.Block()),
+        };
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(place, f.New(3)), statement));
+
+        Assert.Empty(plan.Bound(statement));
+        Assert.Empty(plan.Bound(skipped));
+        Assert.Empty(LentValues.Once(statement).Concat(LentValues.Repeated(statement)));
+        Assert.Empty(LentValues.HeldScrutinees([statement, arm, test]));
+        if(source == "local")
+        {
+            Assert.Empty(plan.Bound(arm));
+            Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(place));
+            return;
+        }
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm)));
+        Assert.Same(scrutinee, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
+    [Fact]
+    public void AConditionTakesTheTemporaryAGuardNamesAndItsArmYields()
+    {
+        var node = HandBuiltModel.Node();
+        var named = f.Local("t");
+        var made = f.New(1);
+        var guard = new IsPatternExpression(node, made, new CatchAllPattern(node, f.Token, named), f.Boolean);
+        var yielded = Ref(named);
+        var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), guard, yielded);
+        var other = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.New(2));
+        var selection = new SwitchExpression(node, f.Condition(), [arm, other], f.Token);
+        var binding = f.Local("r");
+        var branch = new IfStatement(new IsPatternExpression(node, selection, new CatchAllPattern(node, f.Token, binding), f.Boolean), HandBuiltModel.Block(), null);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(branch));
+
+        Assert.Same(made, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm))).Holder);
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
+        Assert.Same(selection, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.Contains(new LifetimeMark(named, Owned: false), plan.MarksAfter(yielded));
+        Assert.Empty(LentValues.Once(branch));
+    }
+
     [Fact]
     public void ALaterArmCanPassItsTemporaryBindingToAnOwningCall()
     {

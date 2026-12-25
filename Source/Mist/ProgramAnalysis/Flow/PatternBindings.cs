@@ -149,7 +149,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         {
             var relevant = inGuard || scope is IfStatement or WhileStatement or ForStatement
                 ? ReleasingCallBinding(test.Pattern, test.Scrutinee) : null;
-            var pattern = Owning(test, scope as Statement) ?? relevant;
+            var pattern = Owning(test, scope) ?? relevant;
             if(pattern is { Binding: { } binding })
             {
                 yield return new MovingPatternSite(pattern, binding, test.Scrutinee, test, scope)
@@ -331,12 +331,12 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type) || ownedWithin(leaf));
     }
 
-    internal static bool PatternTemporary(Expression scrutinee, Statement? scope)
+    internal static bool PatternTemporary(Expression scrutinee, object? scope)
     {
-        return Temporary(scrutinee) || (scope is IfStatement or WhileStatement or ForStatement && HoldsOwnedSelection(scrutinee));
+        return Temporary(scrutinee) || (scope is IfStatement or WhileStatement or ForStatement or SwitchArm && HoldsOwnedSelection(scrutinee));
     }
 
-    internal static bool HasOwner(IsPatternExpression test, Statement? scope)
+    internal static bool HasOwner(IsPatternExpression test, object? scope)
     {
         return Owning(test, scope)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
     }
@@ -345,7 +345,13 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     {
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
             ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
-                ? Binding(arm.Pattern, namesWhole: true) : null))?.Binding, binding)));
+                ? Binding(arm.Pattern, namesWhole: true) : null))?.Binding, binding) || OwnedByGuard(arm, binding)));
+    }
+
+    private static bool OwnedByGuard(SwitchArm arm, LocalVariable binding)
+    {
+        return arm.Guard is { } guard && BodyWalker.DescendantsAndSelf(guard).OfType<IsPatternExpression>()
+            .Any(test => ReferenceEquals(Owning(test, arm)?.Binding, binding));
     }
 
     /// <summary>
@@ -411,17 +417,17 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             leaf => leaf is LocalReferenceExpression { Local: var local } && OwnedByArmWithin(scrutinee, local));
     }
 
-    private static Pattern? Owning(IsPatternExpression test, Statement? scope)
+    private static Pattern? Owning(IsPatternExpression test, object? scope)
     {
         return Moving(test.Pattern) ?? (PatternTemporary(test.Scrutinee, scope)
-            ? Binding(test.Pattern, namesWhole: scope is IfStatement) ?? NamedInBody(test, scope) : null);
+            ? Binding(test.Pattern, namesWhole: scope is IfStatement or SwitchArm) ?? NamedInBody(test, scope) : null);
     }
 
     /// <summary>
     /// A loop ends what its condition still holds as the body begins, so a temporary the body names through any
     /// pattern belongs to that name. One the body cannot name keeps that earlier end.
     /// </summary>
-    private static Pattern? NamedInBody(IsPatternExpression test, Statement? scope)
+    private static Pattern? NamedInBody(IsPatternExpression test, object? scope)
     {
         var (condition, body) = scope switch
         {

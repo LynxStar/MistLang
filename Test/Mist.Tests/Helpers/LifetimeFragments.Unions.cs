@@ -20,6 +20,13 @@ internal sealed partial class LifetimeFragments
         return new UnionType([member, Void]);
     }
 
+    public Method Storing()
+    {
+        var parameter = new Parameter("s", Task);
+        var slot = new Field("Pending", Task, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
+        return Function("Keep", HandBuiltModel.Block(Run(Store(slot, Ref(parameter)))), parameter);
+    }
+
     public IMistType ValueTaskOf(IMistType result)
     {
         return TaskOf("ValueTask<>", SubstructuralDiscipline.Linear, result);

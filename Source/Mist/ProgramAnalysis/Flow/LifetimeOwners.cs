@@ -104,7 +104,7 @@ internal sealed class LifetimeOwners
                 owners.Enter(parameter, root);
             }
 
-            foreach(var parameter in method.ParametersList.Where(parameter => owners.Follow(parameter, TaskHolders.Following(parameter, root), root)))
+            foreach(var parameter in method.ParametersList.Where(parameter => !ChainCalls.Names(method, parameter) && owners.Follow(parameter, TaskHolders.Following(parameter, root), root)))
             {
                 owners.Entered.Add(parameter);
             }

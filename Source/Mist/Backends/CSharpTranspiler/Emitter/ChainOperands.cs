@@ -62,8 +62,14 @@ internal static class ChainOperands
     public static List<Captured> Receivers(Expression argument, Constructor constructor)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => BodyWalker.DescendantsAndSelf(passed).Contains(argument, ReferenceEqualityComparer.Instance));
-        return [.. FreshReceivers.Within(argument)
-            .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName()) { IsScoped = true })];
+        var started = ChainCalls.Of(constructor) is { } call ? BodyWalker.DescendantsAndSelf(call).SelectMany(PassedTasks.StartedFor).ToList() : [];
+        var passed = started.Select(task => task.Started).Where(task => Operands.Selected(argument).Contains(task, ReferenceEqualityComparer.Instance));
+        return [.. FreshReceivers.Within(argument).Concat(passed)
+            .Select(receiver => new Captured(argument, receiver, index, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())
+            {
+                IsScoped = true,
+                Task = started.Find(task => ReferenceEquals(task.Started, receiver)).Held,
+            })];
     }
 
     public static List<Captured> DeclareReceivers(Constructor constructor, CSharpWriter writer)
@@ -292,7 +298,8 @@ internal static class ChainOperands
 
     private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
-        return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, operand.Construction)))
+        return captured.Reverse().Select(operand => (operand.Flag, operand.Task is HeldTask.Nothing ? end(operand.Name, operand.Value.Type, operand.Construction)
+                : TaskReleases.Held(operand.Name, operand.Value.Type, operand.Task, blocking: true, EndedValues.OwesResult(operand.Value))))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)
@@ -324,6 +331,8 @@ internal static class ChainOperands
     internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null)
     {
         public bool IsScoped { get; init; }
+
+        public HeldTask Task { get; init; }
 
         public string? Construction { get; init; }
     }

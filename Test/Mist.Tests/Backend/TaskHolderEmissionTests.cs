@@ -80,7 +80,7 @@ public sealed class TaskHolderEmissionTests
         Statement[] rest = use switch
         {
             "returned" => [Run(Assign(held, Started("First"))), Return(Ref(held))],
-            "handed on" => [Run(Assign(held, Started("First"))), Run(f.Call(f.Risky, Ref(held)))],
+            "handed on" => [Run(Assign(held, Started("First"))), Run(f.Call(f.Storing(), Ref(held)))],
             _ => [Run(f.Call(f.Risky))],
         };
 
@@ -108,7 +108,7 @@ public sealed class TaskHolderEmissionTests
     public void ATaskHandedOnLeavesOnlyTheTaskStoredAfterItOwed(string after, object expected)
     {
         var declaration = Declare(held, Started("First"));
-        var handing = Run(f.Call(f.Risky, Ref(held)));
+        var handing = Run(f.Call(f.Storing(), Ref(held)));
         var replacing = Run(Assign(held, Started("Second")));
         var body = after switch
         {
@@ -121,6 +121,17 @@ public sealed class TaskHolderEmissionTests
         };
 
         Assert.Equal(expected, LocalLifetimes.Plan(body).ReleaseOf(held));
+    }
+
+    [Theory]
+    [InlineData(false, HeldTask.Watched)]
+    [InlineData(true, HeldTask.Unread)]
+    public void OnlyATaskACallMayStillWatchLeavesItsFaultToThatCall(bool replaced, object expected)
+    {
+        var watching = new Method("Watch", f.Task, [new Parameter("p", f.Task)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var body = HandBuiltModel.Block([Declare(held, Started("First")), Run(f.Call(watching, Ref(held))), .. replaced ? [Run(Assign(held, Started("Second")))] : Array.Empty<Statement>()]);
+
+        Assert.Equal(expected, LocalLifetimes.Plan(body).TaskOf(held));
     }
 
     [Fact]
@@ -202,7 +213,11 @@ public sealed class TaskHolderEmissionTests
     private InvocationExpression Started(string name, IMistType type, params Expression[] arguments)
     {
         var parameters = arguments.Select((argument, index) => new Parameter($"p{index}", argument.Type)).ToArray();
-        var method = new Method(name, type, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var method = new Method(name, type, [.. parameters], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = parameters.Length > 0 ? HandBuiltModel.Block(Return(Ref(parameters[0]))) : null,
+        };
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, type, method,
             [.. arguments.Select(argument => argument.Type)])
         {

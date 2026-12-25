@@ -192,7 +192,8 @@ internal static partial class PurityJudge
 
         foreach(var receiver in nodes.SelectMany(FreshReceivers.At).Concat(chain is null ? [] : FreshReceivers.Within(chain)).Where(lent.Add))
         {
-            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
+            var started = planned().TaskOf(receiver) is not null;
+            foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: started, results: started && EndedValues.OwesResult(receiver)))
             {
                 yield return new ExitDrop("fresh receiver", drop, receiver.Node, isAwait);
             }
@@ -315,7 +316,8 @@ internal static partial class PurityJudge
 
         foreach(var (name, type, byRef, identity) in parameters)
         {
-            var released = LocalLifetimes.IsTracked(type)
+            var task = LocalLifetimes.IsTracked(type) ? null : planned().TaskOf(identity);
+            var released = task is not null ? planned().ReleaseOf(identity) != LifetimeRelease.None : LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
                 : !byRef && DropsAtScopeExit(type) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
                     && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
@@ -325,7 +327,7 @@ internal static partial class PurityJudge
             var isReached = !LocalLifetimes.IsTracked(type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
             if(released)
             {
-                foreach(var (drop, isAwait) in Ending(type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(type, awaitable: task is not null))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait, IsReached: isReached);
                 }
@@ -425,7 +427,7 @@ internal static partial class PurityJudge
         {
             ReturnStatement { Value: { } returned } => isTarget(returned),
             InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-            NewExpression creation => creation.Arguments.Any(isTarget),
+            NewExpression creation => creation.Arguments.Where((argument, i) => isTarget(argument) && !PassedTasks.Keeps(creation, i)).Any(),
             _ => false,
         };
     }
@@ -437,7 +439,8 @@ internal static partial class PurityJudge
         for(var i = 0; i < invocation.Arguments.Count; i++)
         {
             if(isTarget(invocation.Arguments[i])
-                && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef))
+                && (parameters is null || i >= parameters.Count || !parameters[i].Modifier.IsRef)
+                && !PassedTasks.Keeps(invocation, i))
             {
                 return true;
             }

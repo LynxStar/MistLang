@@ -420,11 +420,6 @@ internal static class InvariantCulture
 
     private static List<IMistType> ImplicitTargets(IMistType unwrapped)
     {
-        if(EnumClosings.Declared(unwrapped) is { } enumType)
-        {
-            return enumType.Assembly.HasMistSource && EnumClosings.Underlying(unwrapped) is { } underlying ? [underlying] : [];
-        }
-
         var substitution = TypeSubstitution.ForReceiver(unwrapped as ConstructedType);
 
         return Conversions(unwrapped, 0)

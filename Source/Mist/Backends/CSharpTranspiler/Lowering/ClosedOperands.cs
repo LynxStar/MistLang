@@ -21,7 +21,7 @@ internal static class ClosedOperands
 
     public static string? CastAt(IMistType written, IMistType slot)
     {
-        if(EnumClosings.IsStoredInPlace(BodyEmitter.Unaliased(written)) && EnumObjects.IsRoot(OptionalUnion.InnerType(slot) ?? slot))
+        if(EnumClosings.IsStoredInPlace(BodyEmitter.Unaliased(written)) && IsRoot(slot) && !UnknownUnions.Widens(written, slot))
         {
             return TypeNameEmitter.EmitUnannotated(slot);
         }

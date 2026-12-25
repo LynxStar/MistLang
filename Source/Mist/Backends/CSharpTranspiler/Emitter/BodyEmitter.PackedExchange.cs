@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
     private static (string Type, string Location, string Path) ExchangeSlot(Expression slot, DiagnosticBag diagnostics)
     {
         return PackedPath(slot) is { } packed
-            ? (PackedOwner(packed), PackedReceiver(packed, diagnostics), PackedNames(packed))
+            ? (PackedPlace(packed), PackedLocation(packed, diagnostics), PackedSlot(packed))
             : (TypeNameEmitter.Emit(slot.Type), RenderLocation(slot, diagnostics), "null");
     }
 }

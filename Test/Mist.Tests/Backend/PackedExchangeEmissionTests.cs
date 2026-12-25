@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -96,8 +98,47 @@ public sealed class PackedExchangeEmissionTests
         Assert.Contains(".Replace<Packet, int>", text, StringComparison.Ordinal);
     }
 
-    private Expression Component(string name, bool nested)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOwnComponentOfAGenericStructNamesTheClosingBeingWritten(bool throughThis)
     {
+        var parameter = DeclarationFragments.Parameter(packet, new Scope(null), "T");
+        var closing = new ConstructedType(packet, [number]);
+        using var written = UnionSpecialization.For(closing);
+        using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+
+        var text = Emit(new ReplaceExpression(HandBuiltModel.Node(), Own("Part", parameter, throughThis), Call("Value", parameter), parameter));
+
+        Assert.Contains(".Replace<Probe.Packet<int>, int>(Value(), ref this,", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARefStructPassesItsRegionBecauseItCannotBeBoxed()
+    {
+        var confined = new StructType("Packet", "", packet.Scope, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var component = Component("Slot", nested: true, confined);
+
+        var text = Emit(new ReplaceExpression(HandBuiltModel.Node(), component, Call("Value", number), number));
+
+        Assert.Contains($".Replace<byte, int>(Value(), ref (Slot()).{PackedEmitter.RegionName("Part")}, Packet.{PackedEmitter.SlotName("Part")}.Within(", text, StringComparison.Ordinal);
+        Assert.Contains("{ \"Number\" }", text, StringComparison.Ordinal);
+    }
+
+    private Expression Own(string name, ProgramModel.Contracts.Types.IMistType type, bool throughThis)
+    {
+        var field = new Field(name, type, default, default) { DeclaringType = packet };
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        packet.PackedRegions.Add(region);
+        region.Entries.Add(new PackedEntry(field, 0, HandBuiltModel.Node()));
+        return throughThis
+            ? new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), packet), name, type, member: new FieldResult(field, packet, []))
+            : new FieldReferenceExpression(HandBuiltModel.Node(), field) { ImplicitReceiver = packet };
+    }
+
+    private Expression Component(string name, bool nested, StructType? owner = null)
+    {
+        var packet = owner ?? this.packet;
         var inner = HandBuiltModel.Struct("Inner");
         var field = new Field("Part", nested ? inner : number, default, default) { DeclaringType = packet };
         packet.FieldsList.Add(field);

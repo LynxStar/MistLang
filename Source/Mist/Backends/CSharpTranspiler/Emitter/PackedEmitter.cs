@@ -92,6 +92,11 @@ internal static class PackedEmitter
                 var descriptor = $"ǀPackedShape{i}_{j}";
                 writer.WriteLine($"private static readonly {Runtime}.Shape {descriptor} = {Shape(part.Shape)};");
                 EmitFlattened([part.Name], part.Offset, part.Shape, descriptor, i, bytes, writer);
+                if(self.IsRef)
+                {
+                    writer.WriteLine($"internal ref byte {RegionName(part.Name)} => ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ǀPackedBits{i}.First);");
+                    writer.WriteLine($"internal static readonly {Runtime}.Slot {SlotName(part.Name)} = new {Runtime}.Slot(new string[0], {descriptor}, {part.Offset}, {bytes});");
+                }
             }
         }
 
@@ -211,6 +216,16 @@ internal static class PackedEmitter
     public static string PathName(IEnumerable<string> path)
     {
         return "ǀPacked" + string.Concat(path.Select(name => $"_{name.Length}_{Encode(name)}"));
+    }
+
+    public static string RegionName(string component)
+    {
+        return PathName([component]).Replace("ǀPacked", "ǀPackedRegion", StringComparison.Ordinal);
+    }
+
+    public static string SlotName(string component)
+    {
+        return PathName([component]).Replace("ǀPacked", "ǀPackedSlot", StringComparison.Ordinal);
     }
 
     private static string Encode(string name)

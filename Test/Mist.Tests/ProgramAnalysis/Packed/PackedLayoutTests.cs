@@ -122,6 +122,17 @@ public sealed class PackedLayoutTests
         Assert.Contains("Only a struct", PackedStorageAnalyzer.DeclarationError(new AbstractType("Bad", "Probe", null, null, null), region), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefStructTakesAGroupButIsNotPackedItself(bool wholeType)
+    {
+        var owner = new StructType("Confined", "Probe", null, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var error = PackedStorageAnalyzer.DeclarationError(owner, new PackedRegion(HandBuiltModel.Node(), wholeType, null, null));
+
+        Assert.Equal(wholeType, error?.Contains("ref struct is not stampable", StringComparison.Ordinal) ?? false);
+    }
+
     [Fact]
     public void ReferencesRefuseAComponentEvenAtAWholeByteBoundary()
     {

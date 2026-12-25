@@ -1,7 +1,9 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,7 +11,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    internal static string? PackedPredicate(ProgramModel.Contracts.Types.IMistType type, string value)
+    internal static string? PackedPredicate(IMistType type, string value)
     {
         return type switch
         {
@@ -72,7 +74,7 @@ internal static partial class BodyEmitter
     private static string PackedUpdate(CompoundAssignmentExpression compound, PackedTarget packed, DiagnosticBag diagnostics)
     {
         var read = UnitHoisting.CompoundRead(compound.Target) ?? (packed.Direct ? PackedAccessor(packed, diagnostics)
-            : $"{PackedEmitter.Runtime}.Get<{PackedOwner(packed)}, {TypeNameEmitter.Emit(compound.Target.Type)}>(ref {PackedReceiver(packed, diagnostics)}, {PackedNames(packed)})");
+            : $"{PackedEmitter.Runtime}.Get<{PackedPlace(packed)}, {TypeNameEmitter.Emit(compound.Target.Type)}>(ref {PackedLocation(packed, diagnostics)}, {PackedSlot(packed)})");
         var old = TemporaryName();
 
         // The update runs in the enclosing body because a C# lambda can neither await nor capture `this` or a reference.
@@ -91,7 +93,7 @@ internal static partial class BodyEmitter
     private static string StorePacked(PackedTarget packed, Expression target, string value, DiagnosticBag diagnostics)
     {
         return packed.Direct ? $"{PackedAccessor(packed, diagnostics)} = {value}"
-            : $"{PackedEmitter.Runtime}.Set<{PackedOwner(packed)}, {TypeNameEmitter.Emit(target.Type)}>(ref {PackedReceiver(packed, diagnostics)}, {PackedNames(packed)}, {value})";
+            : $"{PackedEmitter.Runtime}.Set<{PackedPlace(packed)}, {TypeNameEmitter.Emit(target.Type)}>(ref {PackedLocation(packed, diagnostics)}, {PackedSlot(packed)}, {value})";
     }
 
     private static bool UpdatesPackedNatively(CompoundAssignmentExpression compound, PackedTarget packed)
@@ -106,8 +108,7 @@ internal static partial class BodyEmitter
             return Render(packed.Root, diagnostics);
         }
 
-        var path = packed.Root is BackingFieldReferenceExpression backing ? packed.Path.Select((name, index) => index == 0 ? backing.Property.Name : name) : packed.Path;
-        return $"({PackedReceiver(packed, diagnostics)}).{PackedEmitter.PathName(path)}";
+        return $"({PackedReceiver(packed, diagnostics)}).{PackedEmitter.PathName([PackedRootName(packed), .. packed.Path.Skip(1)])}";
     }
 
     private static string PackedReceiver(PackedTarget packed, DiagnosticBag diagnostics)
@@ -115,15 +116,49 @@ internal static partial class BodyEmitter
         return packed.Root is MemberAccessExpression access ? Render(access.Receiver, diagnostics) : ReceiverSpelling.This;
     }
 
-    private static string PackedOwner(PackedTarget packed)
+    private static string PackedRootName(PackedTarget packed)
     {
-        return TypeNameEmitter.Emit(packed.Root is MemberAccessExpression access && access.Receiver is not ThisExpression ? access.Receiver.Type
-            : ImplicitReceiver ?? PackedStorage.Owner(PackedComponents.Member(packed.Root)!)!);
+        return packed.Root is BackingFieldReferenceExpression backing ? backing.Property.Name : packed.Path[0];
     }
 
-    private static string PackedNames(PackedTarget packed)
+    private static IMistType PackedOwner(PackedTarget packed)
     {
-        return $"new string[] {{ {string.Join(", ", packed.Path.Select(PackedEmitter.Quote))} }}";
+        if(packed.Root is MemberAccessExpression { Receiver: not ThisExpression } access)
+        {
+            return TypeNameEmitter.Closed(access.Receiver.Type);
+        }
+
+        var owner = ImplicitReceiver ?? PackedStorage.Owner(PackedComponents.Member(packed.Root)!)!;
+        return owner is MemberType declared ? UnionSpecialization.Place(declared) : owner;
+    }
+
+    private static bool PassesRegion(PackedTarget packed)
+    {
+        var owner = PackedStorage.Unwrap(PackedOwner(packed));
+        return ((owner as ConstructedType)?.Definition ?? owner) is StructType { IsRef: true };
+    }
+
+    private static string PackedPlace(PackedTarget packed)
+    {
+        return PassesRegion(packed) ? "byte" : TypeNameEmitter.Emit(PackedOwner(packed));
+    }
+
+    private static string PackedLocation(PackedTarget packed, DiagnosticBag diagnostics)
+    {
+        var receiver = PackedReceiver(packed, diagnostics);
+        return PassesRegion(packed) ? $"({receiver}).{PackedEmitter.RegionName(PackedRootName(packed))}" : receiver;
+    }
+
+    private static string PackedSlot(PackedTarget packed)
+    {
+        return PassesRegion(packed)
+            ? $"{TypeNameEmitter.Emit(PackedOwner(packed))}.{PackedEmitter.SlotName(PackedRootName(packed))}.Within({PackedNames(packed.Stored.Skip(1))})"
+            : $"new {PackedEmitter.Runtime}.Slot({PackedNames(packed.Path)})";
+    }
+
+    private static string PackedNames(IEnumerable<string> path)
+    {
+        return $"new string[] {{ {string.Join(", ", path.Select(PackedEmitter.Quote))} }}";
     }
 
     private static PackedTarget? PackedPath(Expression target)
@@ -134,6 +169,7 @@ internal static partial class BodyEmitter
         }
 
         var path = new List<string>();
+        var stored = new List<string>();
         var at = target;
         while(true)
         {
@@ -142,7 +178,8 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            path.Insert(0, at is BackingFieldReferenceExpression backing ? Lowering.BackingStorage.Slot(backing.Property) : member switch { ProgramModel.Model.Members.Field field => field.Name, ProgramModel.Model.Members.Property property => property.Name, _ => "" });
+            path.Insert(0, at is BackingFieldReferenceExpression backing ? BackingStorage.Slot(backing.Property) : member switch { ProgramModel.Model.Members.Field field => field.Name, ProgramModel.Model.Members.Property property => property.Name, _ => "" });
+            stored.Insert(0, member is ProgramModel.Model.Members.Property held ? BackingStorage.Slot(held) : path[0]);
             if(ReferenceEquals(at, root))
             {
                 break;
@@ -170,8 +207,8 @@ internal static partial class BodyEmitter
             direct &= PackedEmitter.Flattens(shape.Type);
         }
 
-        return new PackedTarget(root, path, direct);
+        return new PackedTarget(root, path, stored, direct);
     }
 
-    private sealed record PackedTarget(Expression Root, IReadOnlyList<string> Path, bool Direct);
+    private sealed record PackedTarget(Expression Root, IReadOnlyList<string> Path, IReadOnlyList<string> Stored, bool Direct);
 }

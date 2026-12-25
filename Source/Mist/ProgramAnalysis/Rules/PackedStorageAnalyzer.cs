@@ -28,7 +28,7 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
             {
                 if(DeclarationError(owner, region) is { } error)
                 {
-                    Report(context, owner is StructType ? region.LengthNode ?? region.Node : region.Node, error);
+                    Report(context, owner is StructType && region.Error is not null ? region.LengthNode ?? region.Node : region.Node, error);
                     if(owner is not StructType)
                     {
                         continue;
@@ -100,7 +100,9 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
 
     public static string? DeclarationError(MemberType owner, PackedRegion region)
     {
-        return owner is not StructType ? "Only a struct or an enum can be packed" : region.Error;
+        return owner is not StructType ? "Only a struct or an enum can be packed"
+            : region.WholeType && owner.Modifiers.IsRef ? "A ref struct is not stampable, and every packed type is; pack its fields in a group inside it"
+            : region.Error;
     }
 
     public static string? EntryError(PackedEntry entry, IMistType? effectiveType = null)

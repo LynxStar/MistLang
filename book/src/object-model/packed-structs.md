@@ -24,7 +24,8 @@ the compiler uses the fewest whole bytes that hold the entries, with a minimum o
 longer fits, compilation reports it rather than moving into additional bytes.
 
 An ordinary struct can contain several `packed { ... }` or `packed(N) { ... }` groups beside
-its ordinary fields. A group holds fields and skips. Only stampable types can be stored in a
+its ordinary fields. A group holds fields and skips. A `ref struct` can hold groups too, but it cannot
+be packed itself, because every packed type is stampable and a `ref struct` is not. Only stampable types can be stored in a
 packed region; ownership-bearing structs cannot be components, because reading them makes a
 copy. Generic storage accepts `where T : stampable`, and each closed type has its own layout.
 

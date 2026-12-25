@@ -251,6 +251,15 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     before reading; replace evaluates its value before selecting the slot.
     Take fills the source with its declared default, including an enum's nonzero default member. Ordinary
     readonly, defaultability, same-location and property refusals still apply. No component reference is made.
+    Inside a generic body the helper names the closing being written, not the open declaration.
+29. **A ref struct can hold packed groups but cannot be packed itself.** Every packed type is stampable (Requirement
+    2.3), and a ref struct never is: it cannot be a type argument, an optional or an array element. So `packed` on one
+    is `MIST0730` at `packed`. A ref struct with a group cannot be boxed either, so the helpers get a reference to
+    the first byte of the region, with the component's offset and shape. That reference is made and used inside
+    one call and never outlives it.
+30. **One routine finds the installed .NET runtime.** `InstalledRuntime` answers for the C# references and for the
+    storage of .NET structs. A compiler published as a single file has no core library file beside it, so it reads
+    the shared framework installed on the machine.
 
 ## Packed Struct and Group Layout
 

@@ -7,6 +7,21 @@ internal static class MistPacked
     internal sealed record Range(string Low, string High);
     internal sealed record Shape(string Kind, long Bits, bool Signed, string Zero, Part[] Parts, Variant[] Variants, Range[] Ranges, Func<object, bool>? Test = null, Type? ValueType = null);
 
+    internal sealed record Slot(string[] Path, Shape? Region = null, long Offset = 0, int Length = 0)
+    {
+        internal Slot Within(string[] path)
+        {
+            var (shape, offset) = (Region!, Offset);
+            foreach(var name in path)
+            {
+                var part = Array.Find(shape.Parts, candidate => candidate.Name == name)!;
+                (shape, offset) = (part.Shape, offset + part.Offset);
+            }
+
+            return this with { Region = shape, Offset = offset };
+        }
+    }
+
     private static System.Numerics.BigInteger Mask(int bits)
     {
         return (System.Numerics.BigInteger.One << bits) - 1;
@@ -198,41 +213,49 @@ internal static class MistPacked
         return owner;
     }
 
-    internal static TValue Set<T, TValue>(ref T owner, string[] path, TValue value)
+    internal static TValue Set<T, TValue>(ref T owner, Slot slot, TValue value)
     {
-        owner = (T)PutPath(owner!, path, 0, value!);
+        WriteSlot(ref owner, slot, value);
         return value;
     }
 
-    internal static TValue Get<T, TValue>(ref T owner, string[] path)
+    internal static TValue Get<T, TValue>(ref T owner, Slot slot)
     {
-        return (TValue)GetPath(owner!, path);
+        return ReadSlot<T, TValue>(ref owner, slot);
     }
 
-    internal static void Swap<TLeft, TRight, TValue>(ref TLeft left, string[]? leftPath, ref TRight right, string[]? rightPath)
+    internal static void Swap<TLeft, TRight, TValue>(ref TLeft left, Slot? leftSlot, ref TRight right, Slot? rightSlot)
     {
-        var first = ReadSlot<TLeft, TValue>(ref left, leftPath);
-        var second = ReadSlot<TRight, TValue>(ref right, rightPath);
-        WriteSlot(ref left, leftPath, second);
-        WriteSlot(ref right, rightPath, first);
+        var first = ReadSlot<TLeft, TValue>(ref left, leftSlot);
+        var second = ReadSlot<TRight, TValue>(ref right, rightSlot);
+        WriteSlot(ref left, leftSlot, second);
+        WriteSlot(ref right, rightSlot, first);
     }
 
-    internal static TValue Replace<T, TValue>(TValue value, ref T owner, string[] path)
+    internal static TValue Replace<T, TValue>(TValue value, ref T owner, Slot slot)
     {
-        var old = Get<T, TValue>(ref owner, path);
-        _ = Set(ref owner, path, value);
+        var old = ReadSlot<T, TValue>(ref owner, slot);
+        WriteSlot(ref owner, slot, value);
         return old;
     }
 
-    private static TValue ReadSlot<T, TValue>(ref T owner, string[]? path)
+    private static TValue ReadSlot<T, TValue>(ref T owner, Slot? slot)
     {
-        return path is null ? (TValue)(object)owner! : Get<T, TValue>(ref owner, path);
+        return slot is null ? (TValue)(object)owner!
+            : slot.Region is null ? (TValue)GetPath(owner!, slot.Path)
+            : Read<TValue>(in System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref owner), slot.Length, slot.Offset, slot.Region);
     }
 
-    private static void WriteSlot<T, TValue>(ref T owner, string[]? path, TValue value)
+    private static void WriteSlot<T, TValue>(ref T owner, Slot? slot, TValue value)
     {
+        if(slot?.Region is not null)
+        {
+            Write(ref System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref owner), slot.Length, slot.Offset, slot.Region, value);
+            return;
+        }
+
         // Re-read the containing value at each store because both operands can share its bytes.
-        owner = path is null ? (T)(object)value! : (T)PutPath(owner!, path, 0, value!);
+        owner = slot is null ? (T)(object)value! : (T)PutPath(owner!, slot.Path, 0, value!);
     }
 
     internal static ulong Number<T>(T value, Shape shape)

@@ -38,38 +38,39 @@ internal static class DropEmitter
 
         using(writer.Block())
         {
-            var releases = Released(type, tracked ? state : null, task is not null);
+            var releases = Released(type, tracked ? state : null, task is not null).ToList();
             var baseDrop = DropInsertion.BaseDrop(type, task is not null);
-            if(baseDrop is not null && StoredLists.Is(type))
+            if(baseDrop is not null)
             {
-                writer.WriteLine("try");
-                using(writer.Block())
-                {
-                    writeReleases();
-                }
-
-                writer.WriteLine("finally");
-                using(writer.Block())
-                {
-                    writer.WriteLine(baseDrop);
-                }
-            }
-            else
-            {
-                writeReleases();
-                if(baseDrop is not null)
-                {
-                    writer.WriteLine(baseDrop);
-                }
+                releases.Add(baseDrop);
             }
 
-            void writeReleases()
+            EmitReleases(releases, releases.Count, writer);
+        }
+    }
+
+    private static void EmitReleases(IReadOnlyList<string> releases, int count, CSharpWriter writer)
+    {
+        if(count <= 1)
+        {
+            if(count == 1)
             {
-                foreach(var release in releases)
-                {
-                    writer.WriteLine(release);
-                }
+                writer.WriteLine(releases[0]);
             }
+
+            return;
+        }
+
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            EmitReleases(releases, count - 1, writer);
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            writer.WriteLine(releases[count - 1]);
         }
     }
 

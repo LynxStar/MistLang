@@ -47,7 +47,7 @@ internal static class TypeParameterReach
     public static TypeParameter Source(TypeParameter parameter)
     {
         var declared = Declared(parameter);
-        return declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared;
+        return declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared.EnclosingParameter ?? declared;
     }
 
     public static IReadOnlyList<TypeParameter> Spelled(IMistType type)

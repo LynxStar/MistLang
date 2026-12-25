@@ -28,14 +28,15 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             {
                 foreach(var (source, strict) in Occurrences(part, substitution, strict: false))
                 {
-                    var declared = source is PackElementType element ? element.Pack : source;
+                    var origin = source.EnclosingParameter ?? source;
+                    var declared = origin is PackElementType element ? element.Pack : origin;
                     if(source.IsPack || source.IsDependent || !sourceWidths.TryGetValue(declared, out var widths))
                     {
                         continue;
                     }
 
                     var use = new SpecializationUse(declaration, arguments, parameter, argument);
-                    if(cycles.Add((source, widths), (target, targetWidths), strict, use) is { } cycle)
+                    if(cycles.Add((origin, widths), (target, targetWidths), strict, use) is { } cycle)
                     {
                         cycle.Report(model, diagnostics, BackendDiagnostics.UnboundedSpecialization);
                         Unbounded = true;

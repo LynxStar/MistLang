@@ -56,6 +56,55 @@ public sealed class SpecializedTypeEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallWithAnEnclosingConstraintHasItsHelperInTheSameCopy(bool constrained)
+    {
+        var box = Type("Box<>");
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        _ = AddField(box, "item", Optional(item), Private);
+        var integer = new StructType("Int32", "Standard", null, null, null);
+        var instance = built.Interner.GetOrCreateConstructedType(box, [integer]);
+
+        var helper = new Method("Read", integer, [], Private with { IsStatic = true })
+        {
+            DeclaringType = box,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1)),
+        };
+        var element = new TypeParameter("E", 0, box.Scope, null) { DeclaringMethod = helper };
+        helper.TypeParametersList.Add(element);
+        helper.ParametersList.Add(new Parameter("value", Optional(element)));
+        box.MethodsList.Add(helper);
+
+        var argument = item;
+        if(constrained)
+        {
+            argument = new TypeParameter("T", 0, box.Scope, box) { EnclosingParameter = item };
+            argument.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        }
+
+        var reference = new MethodReferenceExpression(node, helper, [argument]);
+        var value = new DefaultExpression(node, Optional(argument));
+        var check = new Method("Check", integer, [], Public)
+        {
+            DeclaringType = box,
+            Body = DeclarationFragments.Returning(new InvocationExpression(node, reference, [value], integer, helper, [value.Type])),
+        };
+        if(constrained)
+        {
+            check.EnclosingConditions.Add(argument);
+        }
+
+        box.MethodsList.Add(check);
+        built.Model.GenericCalls.Record(helper, [argument]);
+
+        var emitted = Emit(box, instance);
+
+        Assert.Contains("return Read__Standard_Int32(", emitted, StringComparison.Ordinal);
+        Assert.Contains("private static int Read__Standard_Int32(int? value)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, "private static extern ref int? __Probe_KeepInt32_item(Probe.Keep__Standard_Int32 target);")]
     [InlineData(true, "private static extern ref string? __Probe_KeptString_item(Probe.Kept__Standard_String target);")]
     [InlineData(true, "private static extern ref string? __Probe_KeepString_item(Probe.Keep__Standard_String target);")]

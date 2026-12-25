@@ -1,0 +1,29 @@
+using Standard;
+
+namespace Context;
+
+type Origin = new string;
+
+public class Program
+{
+    public static string Route(string to)
+        with Origin from
+    {
+        return $"{from} to {to}";
+    }
+
+    public static string Ticket() { return Route("JFK"); }
+
+    public static void Main()
+    {
+        Origin london = "LHR";
+        Origin paris = "CDG";
+        with london;
+        Console.WriteLine(Ticket());
+        with (paris)
+        {
+            Console.WriteLine(Ticket());
+        }
+        Console.WriteLine(Ticket());
+    }
+}

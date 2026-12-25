@@ -1,0 +1,21 @@
+using Standard;
+
+namespace Identity;
+
+type UserId = new int;
+type ProjectId = new int;
+
+public class Program
+{
+    private static void GrantAccess(UserId user, ProjectId project)
+    {
+        Console.WriteLine($"{user} -> {project}");
+    }
+
+    public static void Main()
+    {
+        UserId user = 42;
+        ProjectId project = 7;
+        GrantAccess(user, project); // 42 -> 7
+    }
+}

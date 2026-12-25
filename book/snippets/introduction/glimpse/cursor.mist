@@ -1,0 +1,41 @@
+using Standard;
+
+namespace Cursors;
+
+public abstract ISequence
+{
+    type Cursor : struct;
+    Cursor Start();
+    Cursor Next(Cursor at);
+}
+
+public class Counter : ISequence
+{
+    public struct Cursor
+    {
+        public int Index;
+        public Cursor(int index) { Index = index; }
+    }
+
+    public Cursor Start() { return new Cursor(0); }
+    public Cursor Next(Cursor at)
+    {
+        return new Cursor(at.Index + 1);
+    }
+}
+
+public class Program
+{
+    public static T.Cursor Second<T>(T items)
+        where T : ISequence
+    {
+        T.Cursor first = items.Start();
+        return items.Next(first);
+    }
+
+    public static void Main()
+    {
+        var second = Second(new Counter());
+        Console.WriteLine(second.Index); // 1
+    }
+}

@@ -1,0 +1,27 @@
+using Standard;
+
+namespace Effects;
+
+public class Counter
+{
+    private int total;
+    public pure Counter() { total = 0; }
+    public local void Add(int n) { total += n; }
+    public local readonly int Read() { return total; }
+}
+
+public class Program
+{
+    public static pure int Sum(int a, int b)
+    {
+        var counter = new Counter();
+        counter.Add(a);
+        counter.Add(b);
+        return counter.Read();
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Sum(19, 23)); // 42
+    }
+}

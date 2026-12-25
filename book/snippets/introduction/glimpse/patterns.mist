@@ -1,0 +1,20 @@
+using Standard;
+
+namespace Patterns;
+
+type AirportCode = string `[A-Z]{3}`;
+
+public class Program
+{
+    public static string Validate(string text)
+    {
+        if (text is AirportCode code) { return code; }
+        return "Invalid airport code";
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Validate("LHR"));
+        Console.WriteLine(Validate("LH1"));
+    }
+}

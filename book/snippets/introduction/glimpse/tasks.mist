@@ -1,0 +1,35 @@
+using Standard;
+
+namespace Reviews;
+
+public linear class Draft
+{
+    public string Title;
+    public Draft(string title) { Title = title; }
+    public void Drop()
+    {
+        Console.WriteLine($"Closed {Title}");
+    }
+}
+
+public class Program
+{
+    public static async void Review(
+        frozen Draft draft, string name)
+    {
+        Console.WriteLine($"{name} read {draft.Title}");
+    }
+
+    public static async void SendForReview()
+    {
+        var draft = new Draft("A glimpse of Mist");
+        Review(draft, "Ada");
+        Review(draft, "Lin");
+    }
+
+    public static void Main()
+    {
+        SendForReview();
+        Console.WriteLine("Done");
+    }
+}

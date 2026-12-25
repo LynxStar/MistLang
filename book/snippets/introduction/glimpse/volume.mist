@@ -1,0 +1,38 @@
+using Standard;
+
+namespace Volume;
+
+type Percent = int >= 0 and <= 100;
+
+public class Program
+{
+    public static void AdjustVolume(Percent level)
+    {
+        Console.WriteLine(level);
+    }
+
+    public static void Apply(int x)
+    {
+        AdjustVolume(50);
+        if (x is Percent p)
+        {
+            AdjustVolume(p);
+        }
+    }
+
+    public static void ApplyInRange(int x)
+    {
+        if (x >= 20 && x < 70)
+        {
+            AdjustVolume(x);
+            AdjustVolume(x + 30);
+        }
+    }
+
+    public static void Main()
+    {
+        Apply(42);
+        Apply(200);
+        ApplyInRange(69);
+    }
+}

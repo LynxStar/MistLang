@@ -1,0 +1,35 @@
+using Standard;
+
+namespace Percentages;
+
+type Percent = int >= 0 and <= 100;
+
+public class Program
+{
+    public static Result<Percent, Error> AsPercent(int x)
+    {
+        if (x is Percent p) { return p; }
+        return new Error("Expected 0 through 100");
+    }
+
+    public static Result<string, Error> Format(int x)
+    {
+        var value = AsPercent(x)!;
+        return $"{value}%";
+    }
+
+    public static void Show(int x)
+    {
+        Console.WriteLine(Format(x) switch
+        {
+            string text => text,
+            Error error => error.Message
+        });
+    }
+
+    public static void Main()
+    {
+        Show(0);
+        Show(101);
+    }
+}

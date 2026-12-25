@@ -2076,9 +2076,13 @@ internal static partial class BodyEmitter
         }
 
         // Mist's string default is the empty string where C#'s is null; every other intrinsic's default agrees with C#'s.
-        return type.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
-            ? "\"\""
-            : $"default({TypeNameEmitter.Emit(type)})";
+        return type switch
+        {
+            { FullyQualifiedName: var name } when name == WellKnownTypes.String.FullyQualifiedName => "\"\"",
+            ConcreteType { CloneSource: { } source } when source.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
+                => $"new {TypeNameEmitter.Emit(type)}(\"\")",
+            _ => $"default({TypeNameEmitter.Emit(type)})",
+        };
     }
 
     private static void EmitCall(

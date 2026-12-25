@@ -121,6 +121,15 @@ public sealed class DefaultConstraintWitnessTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void DefaultOfANewtypeOverText_WrapsTheEmptyText()
+    {
+        var name = new ClassType("Name", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true }, CloneSource = shapes.String };
+
+        Assert.Equal("new Name(\"\")", BodyEmitter.EmitTypeDefault(name));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void DefaultOfAConstrainedParameter_CallsTheWitness()
     {
         Assert.Equal("__default_T()", Emit(new DefaultExpression(HandBuiltModel.Node(), GenericMethod("Create").ReturnType)));

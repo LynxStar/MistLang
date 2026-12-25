@@ -83,6 +83,22 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
+        var action = TypeNames.Of("System.Action");
+        var function = TypeNames.Of("System.Func");
+        var predicate = TypeNames.Of("System.Predicate");
+        writer.WriteLine($"public static {action}<T> LendAction<T, TDelegate>(TDelegate target, {action}<TDelegate, T> invoke) where TDelegate : {callable}");
+        using(writer.Block())
+        {
+            writer.WriteLine("return target is null ? null! : value => { var call = Call.Create(); Invoke(call, target, call.Argument(0, (value, (State)false)), invoke); };");
+        }
+
+        writer.WriteLine($"public static {predicate}<T> LendPredicate<T, TDelegate>(TDelegate target, {function}<TDelegate, T, bool> invoke) where TDelegate : {callable}");
+        using(writer.Block())
+        {
+            writer.WriteLine("return target is null ? null! : value => { var call = Call.Create(); return Invoke(call, target, call.Argument(0, (value, (State)false)), invoke); };");
+        }
+
+        writer.WriteBlankLine();
     }
 
     private static void EmitConstrainedReceiverCapture(CSharpWriter writer)

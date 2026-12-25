@@ -31,14 +31,23 @@ internal static partial class ConstructionLowering
     [ThreadStatic]
     private static HashSet<Expression>? aliasArguments;
 
+    [ThreadStatic]
+    private static HashSet<IMistType>? listCallbackValues;
+
     public static bool CarriesArgument(IMistType type)
     {
-        return Carries(type) || PassesAliases(type);
+        return Carries(type) || PassesAliases(type) || CarriesListCallbackValue(type);
     }
 
     private static bool TracksParameter(Parameter parameter)
     {
-        return Carries(parameter.Type) || (PassesAliases(parameter.Type) && (!parameter.Modifier.IsRef || AliasKeys(parameter.Type).Any(lentTypes!.Contains)));
+        return Carries(parameter.Type) || (PassesAliases(parameter.Type) && (!parameter.Modifier.IsRef || AliasKeys(parameter.Type).Any(lentTypes!.Contains)))
+            || (!parameter.Modifier.IsRef && CarriesListCallbackValue(parameter.Type));
+    }
+
+    private static bool CarriesListCallbackValue(IMistType type)
+    {
+        return listCallbackValues?.Contains(TypeNameEmitter.Closed(type)) == true;
     }
 
     public static bool PassesAliases(IMistType type)
@@ -81,6 +90,7 @@ internal static partial class ConstructionLowering
         lentTypes = null;
         aliasReads = null;
         aliasArguments = null;
+        listCallbackValues = null;
     }
 
     private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
@@ -88,11 +98,25 @@ internal static partial class ConstructionLowering
         var views = new Dictionary<LocalVariable, LocalVariable?>(ReferenceEqualityComparer.Instance);
         var passed = new List<(Expression Argument, IMistType Declared, IMistType Closed)>();
         var lent = new List<Parameter>();
+        aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        listCallbackValues = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         foreach(var node in EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)))
         {
             Viewed(node, views);
             passed.AddRange(PassedByValue(node));
             lent.AddRange(LentParameters(node));
+            if(node is InvocationExpression { Method: { } method, ParameterTypes: [var callback] }
+                && StoredLists.LentCallbackElement(method, callback) is { } element)
+            {
+                if(HoldsReference(element))
+                {
+                    aliasedTypes.UnionWith(AliasKeys(element));
+                }
+                else
+                {
+                    _ = listCallbackValues.Add(element);
+                }
+            }
         }
 
         foreach(var chained in EmittedSources.Types(model).OfType<ProgramModel.Model.Types.ConcreteType>().SelectMany(type => type.ConstructorsList).Select(ChainCalls.Of).OfType<NewExpression>())
@@ -100,7 +124,6 @@ internal static partial class ConstructionLowering
             passed.AddRange(PassedByValue(chained));
         }
 
-        aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         aliasReads = new Dictionary<Expression, LocalVariable?>(ReferenceEqualityComparer.Instance);
         aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);

@@ -47,6 +47,13 @@ internal static class StoredLists
         return method?.DeclaringType is ConcreteType { IsTargetStored: true };
     }
 
+    public static IMistType? LentCallbackElement(Method? method, IMistType? callback)
+    {
+        return IsMember(method) && method is { Name: "FindAll" or "ForEach" }
+            && callback is not null && DelegateShape.Of(callback)?.ParameterTypes is [var element] && LocalLifetimes.IsRelevant(element)
+            ? element : null;
+    }
+
     public static IMistType? OwnedElement(IMistType type)
     {
         return Storage(type) is { } list && SlotLift.Definition(list) is ClassType

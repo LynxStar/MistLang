@@ -203,6 +203,11 @@ internal static partial class BodyEmitter
         var lent = OpenLentTasks(arguments, index, parameter, closedTarget ?? parameter?.Type, callee, keyword, writer);
         EmitArgumentHandoff(argument, closedTarget ?? parameter?.Type ?? argument.Type, keyword, () =>
         {
+            if(EmitStoredListCallback(argument, callee, closedTarget ?? parameter?.Type, writer, diagnostics))
+            {
+                return;
+            }
+
             if(closedTarget is null)
             {
                 emit();

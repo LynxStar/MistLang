@@ -72,11 +72,20 @@ internal static class HeldOperands
         var taken = CloneCalls.Taken(operands[index]);
         return Operands.Unwrapped(taken) switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany<Expression, Expression>(leaf =>
-                PatternBindings.Temporary(leaf) ? [leaf] : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(taken, leaf) : []),
-            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression
+            SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany(leaf => HeldLeaf(taken, leaf)),
+            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
                 or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } ? [whole] : [],
         };
+    }
+
+    private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)
+    {
+        if(PatternBindings.Temporary(leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(leaf.Type)))
+        {
+            return [leaf];
+        }
+
+        return leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(selection, leaf) : [];
     }
 
     private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Held(

@@ -6,18 +6,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Tier 1: the C# names a dependent value is carried under, and how a parameter reads it back.
-/// <para>
-/// A COLLISION HERE IS TWO TYPES SILENTLY BECOMING ONE, which is why this is asserted rather than
-/// eyeballed. The carrier struct is what distinguishes <c>FixedBuffer&lt;5&gt;</c> from
-/// <c>FixedBuffer&lt;6&gt;</c> once emitted, so two values sharing a name would make the two
-/// constructions the same C# type and nothing downstream would notice -- Roslyn sees one
-/// well-formed program either way. The converse matters as much: one value must have ONE carrier
-/// whatever slot it fills, or a long slot reached through an int parameter names a different type
-/// than the same long slot closed directly.
-/// </para>
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class DependentCarrierNameTests
 {
@@ -62,8 +50,6 @@ public sealed class DependentCarrierNameTests
     [Fact]
     public void CharsDifferingOnlyInCase_DoNotCollide()
     {
-        // The spec's readable form names both of these Const_Char_X. Hex always is what keeps them
-        // two carriers, and two carriers is what keeps them two types.
         Assert.NotEqual(DependentCarrierNames.Carrier('x'), DependentCarrierNames.Carrier('X'));
         Assert.Equal("Const_Char_0x0078", DependentCarrierNames.Carrier('x'));
         Assert.NotEqual(DependentCarrierNames.Carrier(120L), DependentCarrierNames.Carrier('x'));
@@ -125,6 +111,33 @@ public sealed class DependentCarrierNameTests
         Assert.Equal(expected, DependentCarrierNames.ValueRead(Dependent("N", StandardType(domain))));
     }
 
+    [Theory]
+    [InlineData("Int64", 5L, "((long)5)")]
+    [InlineData("Int32", -3L, "((int)-3)")]
+    [InlineData("Boolean", true, "((bool)true)")]
+    [InlineData("Char", 'x', "((char)'\\u0078')")]
+    public void ValueRead_OfALiteralClosing_IsTheValueInTheClosingsDomain(string domain, object value, string expected)
+    {
+        Assert.Equal(expected, DependentCarrierNames.ValueRead(new LiftedType(StandardType(domain), value)));
+    }
+
+    [Fact]
+    public void ValueRead_OfAPackClosing_IsNotAValue()
+    {
+        Assert.Null(DependentCarrierNames.ValueRead(new LiftedType(StandardType("Type"), new TypePackValue([StandardType("Int32")]))));
+    }
+
+    [Fact]
+    public void SlotCarrier_OfALiteralClosing_IsTheValuesCarrier()
+    {
+        var slot = Dependent("N", StandardType("Int32"));
+        var literal = new LiftedType(StandardType("Int32"), 3L);
+
+        Assert.Equal("Const_3", DependentCarrierNames.SlotCarrier(slot, literal));
+        Assert.Null(DependentCarrierNames.SlotCarrier(slot, Dependent("M", StandardType("Int32"))));
+        Assert.Null(DependentCarrierNames.SlotCarrier(new TypeParameter("T", 0, new Scope(null), null), literal));
+    }
+
     [Fact]
     public void ValueRead_OfAnOrdinaryParameter_IsNotAValue()
     {
@@ -144,6 +157,25 @@ public sealed class DependentCarrierNameTests
     public void ValueProperty_IsAbsentForAParameterProjectingNone()
     {
         Assert.Null(DependentCarrierNames.ValueProperty(Dependent("Size", StandardType("Int32"))));
+    }
+
+    [Theory]
+    [InlineData("T", false, "T\u03bb1_0")]
+    [InlineData("T", true, "T\u03bb2_0")]
+    [InlineData("U", false, "U")]
+    [InlineData("U", true, "U")]
+    public void AMethodParameter_IsRenamedOnlyWhereItShadowsOneOfAnEnclosingType(string name, bool nested, string expected)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var outer = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(outer);
+        var owner = nested ? new ClassType("Inner", "Probe", new Scope(box.Scope), box, null) : box;
+        var method = new Method("Swap", owner, [], default) { DeclaringType = owner };
+        var own = new TypeParameter(name, 0, owner.Scope, owner) { DeclaringMethod = method };
+        method.TypeParametersList.Add(own);
+
+        Assert.Equal(expected, DependentCarrierNames.Parameter(own));
+        Assert.Equal("T", DependentCarrierNames.Parameter(outer));
     }
 
     private static TypeParameter Dependent(string name, MistType domain)

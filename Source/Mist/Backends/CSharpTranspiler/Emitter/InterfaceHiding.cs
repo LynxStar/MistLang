@@ -23,23 +23,44 @@ internal static class InterfaceHiding
     public static bool Hides(Method method, AbstractType owner)
     {
         return AbstractInheritance.Reached(owner.BaseAbstractTypes, interner: null).Any(
-            reached => reached.Definition.MethodsList.Any(inherited => SameSignature(inherited, reached.Substitution, method))
+            reached => reached.Definition.MethodsList.Any(inherited => SameMethodSignature(inherited, reached.Substitution, method, TypeSubstitution.Empty))
                 || IteratorBoilerplateEmitter.InheritsUndeclared(reached.Definition, method));
     }
 
-    private static bool SameSignature(Method inherited, TypeSubstitution through, Method method)
+    public static bool SameMethodSignature(Method left, TypeSubstitution leftSubstitution, Method right, TypeSubstitution rightSubstitution)
     {
-        if(inherited.Name != method.Name
-            || inherited.TypeParametersList.Count != method.TypeParametersList.Count
-            || inherited.ParametersList.Count != method.ParametersList.Count)
+        if(left.Name != right.Name || left.TypeParametersList.Count != right.TypeParametersList.Count)
         {
             return false;
         }
 
-        var closing = through.Extend(TypeSubstitution.ForParameters(inherited.TypeParametersList, [.. method.TypeParametersList]));
+        var closing = Closing(left, leftSubstitution, right);
+        var leftParameters = ValuePack.Expand(left.ParametersList, closing, interner: null);
+        var rightParameters = ValuePack.Expand(right.ParametersList, rightSubstitution, interner: null);
 
-        return inherited.ParametersList.Zip(method.ParametersList).All(pair =>
+        return leftParameters.Count == rightParameters.Count && leftParameters.Zip(rightParameters).All(pair =>
             pair.First.Modifier.Direction == pair.Second.Modifier.Direction
-            && TypeNameEmitter.EmitUnannotated(closing.Apply(pair.First.Type, interner: null)) == TypeNameEmitter.EmitUnannotated(pair.Second.Type));
+            && TypeNameEmitter.EmitUnannotated(pair.First.Type) == TypeNameEmitter.EmitUnannotated(pair.Second.Type));
+    }
+
+    /// <summary>
+    /// Whether C# refuses to declare both methods on one type, read from the names and parameters they are emitted with.
+    /// </summary>
+    public static bool SameOverload(Method left, TypeSubstitution leftSubstitution, Method right, TypeSubstitution rightSubstitution)
+    {
+        return left.Name == right.Name && left.TypeParametersList.Count == right.TypeParametersList.Count
+            && OverloadNames.Spelled(left) == OverloadNames.Spelled(right)
+            && signature(left, Closing(left, leftSubstitution, right)).SequenceEqual(signature(right, rightSubstitution), StringComparer.Ordinal);
+
+        static IReadOnlyList<string> signature(Method method, TypeSubstitution substitution)
+        {
+            using var closed = TypeNameEmitter.Substituting(substitution);
+            return ParameterEmitter.Signature(method);
+        }
+    }
+
+    private static TypeSubstitution Closing(Method left, TypeSubstitution substitution, Method right)
+    {
+        return substitution.Extend(TypeSubstitution.ForParameters(left.TypeParametersList, [.. right.TypeParametersList]));
     }
 }

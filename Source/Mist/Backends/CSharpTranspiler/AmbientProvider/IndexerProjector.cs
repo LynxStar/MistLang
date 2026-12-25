@@ -6,29 +6,24 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 /// <summary>
-/// Projects CLR indexers onto a Mist MemberType shell.
-/// In CLR, indexers are properties with parameters (typically named "Item").
+/// In the CLR an indexer is a property with parameters.
 /// </summary>
 internal static class IndexerProjector
 {
-    /// <summary>
-    /// Projects all public and protected indexers (properties with index parameters)
-    /// onto the given MemberType.
-    /// Skips indexers with pointer or unresolvable parameter types.
-    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var properties = clrType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var prop in properties)
         {
-            if(prop.GetIndexParameters().Length == 0)
+            if(IsIndexer(prop) is not true)
             {
                 continue;
             }
 
-            if(Judge(prop, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(prop, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.IndexersList.Add(projected);
             }
@@ -39,10 +34,24 @@ internal static class IndexerProjector
         }
     }
 
-    internal static Indexer? Judge(
-        PropertyInfo prop, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+    /// <summary>
+    /// Null when the signature names a type the loaded assemblies do not hold, which skips the member.
+    /// </summary>
+    internal static bool? IsIndexer(PropertyInfo property)
     {
-        // Only project if at least one accessor is public or protected.
+        try
+        {
+            return property.GetIndexParameters().Length > 0;
+        }
+        catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    internal static Indexer? Judge(
+        PropertyInfo prop, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
+    {
         if(!HasVisibleAccessor(prop))
         {
             withheld = new Withholding(WithholdingReason.NonPublic);
@@ -67,9 +76,6 @@ internal static class IndexerProjector
             return null;
         }
 
-        var getter = IsVisibleMethod(prop.GetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!) } : null;
-        var setter = IsVisibleMethod(prop.SetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.SetMethod!) } : null;
-
         var accessibility = ClrAccessibilityMap.FromProperty(prop);
         var modifiers = new MemberModifiers
         {
@@ -80,12 +86,16 @@ internal static class IndexerProjector
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(prop, prop),
         };
+        var getter = IsVisibleMethod(prop.GetMethod)
+            ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!), OwnModifiers = trusted?.Promised(prop.GetMethod!, modifiers) }
+            : null;
 
         var projected = new Indexer(resolvedType, parameters, modifiers)
         {
             DeclaringType = memberType,
             Getter = getter,
-            Setter = setter,
+            Setter = PropertyProjector.CreateSetter(prop),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);

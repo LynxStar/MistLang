@@ -1,26 +1,21 @@
-// Tier 3 (Component): the wrapper a newtype over an intrinsic Standard type emits (newtypes spec Requirement
-// 5.2), over a model built with the real Standard sources. Asserted on the emitted text, since a forwarding
-// member that forgot to wrap its result would still compile wherever C# found a conversion back, and print
-// the backing value either way.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "2")]
 public sealed class IntrinsicCloneEmissionTests
 {
-    private const string Newtypes = """
-        type Age = new int;
-        type Label = new string;
-        type Flag = new bool;
-        type Id<T> = new int;
-        type Tiny = new byte;
-        type Offset = new sbyte;
-        """;
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
+    private static readonly MemberModifiers Intrinsic = new() { Accessibility = Accessibility.Public, IsIntrinsic = true };
+    private readonly HandBuiltModel built = new();
 
     [Fact]
     public void AnIntrinsicClone_HoldsTheBackingValueAndPrintsIt()
@@ -49,13 +44,32 @@ public sealed class IntrinsicCloneEmissionTests
     [Fact]
     public void ArithmeticOverANarrowIntegral_IsSpelledBackIntoTheSourceBeforeItIsWrapped()
     {
-        var tiny = EmitDeclaration("Tiny");
-        var offset = EmitDeclaration("Offset");
+        var tiny = emit("Byte", "Tiny", OperatorKind.Plus);
+        var compared = emit("Byte", "Tiny", OperatorKind.LessThan);
+        var offset = emit("SByte", "Offset", OperatorKind.Minus);
+        Assert.Contains("((byte)((a.Value + b.Value)))", tiny);
+        Assert.Matches(@"new (?:Probe\.)?Tiny\(", tiny);
+        Assert.Contains("=> (a.Value < b.Value);", compared);
+        Assert.Contains("((sbyte)((-a.Value)))", offset);
 
-        Assert.Contains("=> new Probe.Tiny(((byte)((a.Value + b.Value))));", tiny);
-        Assert.Contains("=> new Probe.Tiny(((byte)((a.Value % b.Value))));", tiny);
-        Assert.Contains("=> (a.Value < b.Value);", tiny);
-        Assert.Contains("=> new Probe.Offset(((sbyte)((-a.Value))));", offset);
+        static string emit(string sourceName, string cloneName, OperatorKind kind)
+        {
+            var model = new HandBuiltModel();
+            var source = model.Type(sourceName);
+            source.Modifiers = new() { IsIntrinsic = true };
+            var clone = new StructType(cloneName, "Probe", null, null, null) { CloneSource = source };
+            var parameters = new List<Parameter> { new("a", clone) };
+            if(kind != OperatorKind.Minus)
+            {
+                parameters.Add(new Parameter("b", clone));
+            }
+
+            var returns = kind == OperatorKind.LessThan ? model.Type("Boolean") : (IMistType)clone;
+            var op = new Operator(kind, returns, parameters, new() { IsStatic = true, IsIntrinsic = true }) { DeclaringType = clone };
+            var writer = new CSharpWriter();
+            IntrinsicCloneEmitter.EmitOperator(op, writer, new DiagnosticBag());
+            return writer.ToString();
+        }
     }
 
     [Fact]
@@ -96,20 +110,84 @@ public sealed class IntrinsicCloneEmissionTests
         Assert.DoesNotContain("operator &&", emitted);
     }
 
-    private static string EmitDeclaration(string typeName)
+    private string EmitDeclaration(string name)
     {
-        var model = StandardModelProbe.Build("", out var buildDiagnostics, Newtypes);
-        Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var integer = built.Type("Int32");
+        var boolean = built.Type("Boolean");
+        var source = name switch
+        {
+            "Label" => built.Type("String"),
+            "Flag" => boolean,
+            _ => integer,
+        };
+        source.Modifiers = Intrinsic;
+        ConcreteType clone = name == "Label" ? HandBuiltModel.Class(name) : HandBuiltModel.Struct(name);
+        clone.Assembly = Source;
+        clone.Modifiers = new MemberModifiers { IsReadonly = true };
+        clone.CloneSource = source;
+        clone.CloneSourceType = source;
 
-        var type = Assert.IsAssignableFrom<MemberType>(model.TypesByFQN[$"Probe.{typeName}"]);
-        var emitDiagnostics = new DiagnosticBag();
+        if(name == "Id<>")
+        {
+            clone.TypeParametersList.Add(new TypeParameter("T", 0, clone.Scope, clone));
+        }
+
+        IMistType self = clone.TypeParametersList.Count == 0 ? clone : new ConstructedType(clone, [.. clone.TypeParametersList]);
+        clone.FieldsList.Add(new Field("Value", source, OwnershipKind.Unrestricted, new MemberModifiers
+        {
+            Accessibility = Accessibility.Public,
+            IsReadonly = true,
+        })
+        {
+            DeclaringType = clone,
+        });
+        AddCopy(clone, self, source, isImplicit: true);
+        AddCopy(clone, source, self, isImplicit: false);
+
+        switch(name)
+        {
+            case "Label":
+                clone.MethodsList.Add(new Method("ToUpperInvariant", self, [], Intrinsic) { DeclaringType = clone });
+                clone.PropertiesList.Add(new Property("Length", integer, Intrinsic) { DeclaringType = clone, Getter = new PropertyAccessor() });
+                break;
+            case "Flag":
+                AddOperator(clone, OperatorKind.LogicalAnd, self, self);
+                AddOperator(clone, OperatorKind.LogicalOr, self, self);
+                break;
+            default:
+                AddOperator(clone, OperatorKind.Plus, self, self);
+                AddOperator(clone, OperatorKind.LessThan, self, boolean);
+                var declaration = HandBuiltModel.Node();
+                source.MethodsList.Add(new Method("Clone", source, [], Intrinsic) { DeclaringType = source, DeclarationNode = declaration });
+                clone.MethodsList.Add(new Method("Clone", self, [], Intrinsic) { DeclaringType = clone, DeclarationNode = declaration });
+                break;
+        }
+
+        var model = built.Model;
+        var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
+        TypeEmitter.EmitTypeBody(clone, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
 
-        TypeEmitter.EmitTypeBody(
-            type, ConstraintClosureMap.Build(model, emitDiagnostics), model.VariadicUses, writer, emitDiagnostics);
-
-        Assert.Empty(emitDiagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
+    }
+
+    private static void AddCopy(ConcreteType clone, IMistType from, IMistType to, bool isImplicit)
+    {
+        clone.CastOperatorsList.Add(new CastOperator(to, new Parameter("value", from), isImplicit,
+            new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true })
+        {
+            DeclaringType = clone,
+            CopiesClone = true,
+        });
+    }
+
+    private static void AddOperator(ConcreteType clone, OperatorKind kind, IMistType argument, IMistType result)
+    {
+        clone.OperatorsList.Add(new Operator(kind, result, [new Parameter("a", argument), new Parameter("b", argument)],
+            Intrinsic with { IsStatic = true })
+        {
+            DeclaringType = clone,
+        });
     }
 }

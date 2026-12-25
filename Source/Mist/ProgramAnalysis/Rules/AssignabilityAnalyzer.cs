@@ -1,90 +1,44 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// A value at a position that expects a type it cannot implicitly become: one question, <see cref="Assignability"/>, asked at every position the binder gave a
-/// target type to, and reported at the value, since the value is what has to change. An argument is
-/// judged against what <see cref="ArgumentTargets"/> pairs it with, a CLR-projected callee's included,
-/// and an index against the indexer it selected, an intrinsic or projected one included.
-/// </summary>
 internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 {
     public string Id => "assignability-core";
 
     public void Analyze(AnalysisContext context)
     {
+        var interner = context.Model.TypeInterner;
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
+        var armTypes = new Lazy<IReadOnlyDictionary<Expression, IMistType>>(() => CommonArmType.Of(context.Nodes, interner));
+
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
-                case LocalDeclarationStatement { Initializer: { } initializer } local:
-                    Check(context, initializer, local.Local.Type);
-                    break;
-
-                case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is null:
-                    Check(context, assignment.Value, AssignedType(context, assignment), assignment.Target);
-                    break;
-
-                case ReturnStatement { Value: { } value, TargetType: { } target }:
-                    Check(context, value, target);
-                    break;
-
-                case InvocationExpression call:
-                    CheckArguments(context, call.Arguments, call.ParameterTypes, call.Method, call.Node);
-                    break;
-
-                case NewExpression creation:
-                    CheckConstruction(context, creation);
-                    break;
-
-                case IndexExpression { ParameterType: { } parameter } index:
-                    Check(context, index.Index, parameter);
-                    break;
-
-                case CoalesceExpression coalesce:
-                    Check(context, coalesce.Right, coalesce.Type);
-                    break;
-
-                case SwitchExpression switchExpression:
-                    foreach(var arm in switchExpression.Arms)
+                case LocalDeclarationStatement { Initializer: ReplaceExpression { IsTake: true } take } local:
+                    if(ExchangeDecision.NotAnOperand(take.Slot) is null && local.Local.Type is not ErrorType && !Assignability.Identical(take.Type, local.Local.Type))
                     {
-                        Check(context, arm.Result, switchExpression.Type);
+                        context.Refuse(
+                            take, ProgramAnalysisDiagnostics.TakeDeclarationTypeDiffers, [take],
+                            new NameValue(local.Local.Name), RefinementFindings.Snapshot(local.Local.Type), RefinementFindings.Snapshot(take.Type));
                     }
 
                     break;
 
-                case ArrayLiteralExpression literal:
-                    foreach(var element in literal.Elements)
-                    {
-                        Check(context, element, literal.ElementType);
-                    }
-
-                    break;
-
-                case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    Check(context, result, target);
-                    break;
-
-                case ForEachStatement { ElementConversion: null } loop when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    Check(context, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection]);
-                    break;
-
-                case TupleDeconstructionStatement deconstruction:
-                    CheckDeconstruction(context, deconstruction);
-                    break;
-
-                case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    Check(context, ambient.Value, ambient.KeyType);
+                case SwapExpression swap when ExchangeDecision.NotAnOperand(swap.Left, byReference: true) is null && ExchangeDecision.NotAnOperand(swap.Right, byReference: true) is null
+                    && Assignability.JudgeSwap(swap.Left.Type, swap.Right.Type) is { } differ:
+                    context.Refuse(
+                        swap, differ, [swap.Left, swap.Right],
+                        RefinementFindings.Snapshot(swap.Left.Type), RefinementFindings.Snapshot(swap.Right.Type));
                     break;
 
                 case ImplicitConversionExpression conversion when Assignability.JudgeSelection(conversion.AmbiguousOperators.Count) is { } ambiguity:
@@ -94,203 +48,182 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         [conversion, conversion.Operand],
                         DiagnosticSnapshot.Type(conversion.Operand.Type),
                         DiagnosticSnapshot.Type(conversion.TargetType),
-                        new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
+                        CastAnalyzer.Signatures(conversion.AmbiguousOperators));
                     break;
+
+                case ReturnStatement { Value: null, Node: { } at, TargetType: { } result } when Assignability.JudgeBareReturn(result) is { } missing:
+                    context.Report(missing, at, [], DiagnosticSnapshot.Type(result));
+                    break;
+
+                case InvocationExpression call when context.HasFailure(call.Receiver):
+                    continue;
+
+                case InvocationExpression { Receiver: MemberAccessExpression access, Method: { Modifiers.IsStatic: false } method }:
+                    CheckExtension(context, access.Receiver, method);
+                    break;
+
+                case ExtensionPropertyAccessExpression { Property: { Modifiers.IsStatic: false } property } access:
+                    CheckExtension(context, access.Receiver, property);
+                    break;
+            }
+
+            foreach(var target in ValueTargets.Of(node, interner))
+            {
+                Check(context, target, abstractArguments, armTypes);
+            }
+
+            foreach(var (value, to) in TupleRefinementSites.Converted(context, node))
+            {
+                CheckTuples(context, value, to, node is CastExpression ? ProgramAnalysisDiagnostics.AmbiguousCast : ProgramAnalysisDiagnostics.AmbiguousImplicitConversion);
+            }
+
+            foreach(var site in SlotBorrowArguments.Of(node))
+            {
+                CheckBorrow(context, site);
+            }
+
+            foreach(var unwritten in RefArguments.Unwritten(node))
+            {
+                ReportUnwritten(context, unwritten);
             }
         }
 
         foreach(var type in context.Types)
         {
-            CheckDeclarations(context, type);
+            foreach(var target in ValueTargets.Declared(type, interner))
+            {
+                Check(context, target, abstractArguments, armTypes);
+            }
         }
 
         foreach(var block in context.Extensions)
         {
-            foreach(var property in block.PropertiesList)
+            foreach(var target in ValueTargets.Getters(block))
             {
-                CheckGetter(context, property.Getter, property.Type);
+                Check(context, target, abstractArguments, armTypes);
+            }
+        }
+
+        foreach(var root in context.Bodies)
+        {
+            if(SlotBorrowArguments.OfChain(root) is { } site)
+            {
+                CheckBorrow(context, site);
+            }
+
+            if(RefArguments.UnwrittenInChain(root) is { } unwritten)
+            {
+                ReportUnwritten(context, unwritten);
             }
         }
     }
 
-    private static void CheckDeclarations(AnalysisContext context, MistType type)
+    private static void CheckExtension(AnalysisContext context, Expression receiver, object member)
     {
-        if(type is EnumType { UnderlyingType: { } underlying } enumType)
+        if(PositionDecision.ExtensionReceiver(member) is { Type: var target } && InheritedAbstracts.Withholds(receiver.Type, target, toOpen: true))
         {
-            foreach(var variant in enumType.MembersList)
-            {
-                if(variant.Value is { } value)
-                {
-                    Check(context, value, underlying);
-                }
-            }
-        }
-
-        if(type is not MemberType member)
-        {
-            return;
-        }
-
-        foreach(var property in member.PropertiesList)
-        {
-            if(property.Initializer is { } initializer)
-            {
-                Check(context, initializer, property.Type);
-            }
-
-            CheckGetter(context, property.Getter, property.Type);
-        }
-
-        foreach(var indexer in member.IndexersList)
-        {
-            CheckGetter(context, indexer.Getter, indexer.Type);
-        }
-
-        foreach(var field in (member as ConcreteType)?.FieldsList ?? [])
-        {
-            if(field.Initializer is { } initializer)
-            {
-                Check(context, initializer, field.Type);
-            }
-        }
-
-        foreach(var constructor in (member as ConcreteType)?.ConstructorsList ?? [])
-        {
-            CheckArguments(
-                context, constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor,
-                constructor.DeclarationNode);
+            context.Report(ProgramAnalysisDiagnostics.NoImplicitConversion, receiver.Node, [receiver],
+                Assignability.Reported(ProgramAnalysisDiagnostics.NoImplicitConversion, receiver.Type, target, context.Model.TypeInterner));
         }
     }
 
-    private static void CheckGetter(AnalysisContext context, PropertyAccessor? getter, IMistType type)
+    private static void ReportUnwritten(AnalysisContext context, UnwrittenRef unwritten)
     {
-        if(getter?.ExpressionBody is { } body)
+        context.Report(
+            unwritten.Descriptor, unwritten.Argument.Node, [unwritten.Argument],
+            new NameValue(unwritten.Parameter.Name), new NameValue(Spelled(SlotBorrowArguments.Location(unwritten.Argument)) ?? "argument"));
+    }
+
+    private static void CheckBorrow(AnalysisContext context, SlotBorrowSite site)
+    {
+        var location = SlotBorrowArguments.Location(site.Argument);
+        if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
+            && SlotBorrowArguments.TypeDiffers(declared, parameterType))
         {
-            Check(context, body, type);
+            context.Report(
+                ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
+                new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
+                new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
         }
     }
 
-    private static void CheckArguments(
-        AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call)
+    private static string? Spelled(Expression location)
     {
-        if(parameters is null)
+        return Operands.Unwrapped(location) switch
         {
-            return;
-        }
-
-        var interner = context.Model.TypeInterner;
-        var passed = arguments.Select(argument => argument is SpreadExpression ? null : argument.Type).ToList();
-
-        if(ArgumentTargets.Unpaired(callee?.ParametersList, parameters, passed, interner) is { } slot)
-        {
-            var absorbed = arguments.Skip(slot.First).Take(slot.Count).ToList();
-
-            if((absorbed.FirstOrDefault()?.Node ?? call) is { } at)
-            {
-                Check(context, slot.From, slot.To, at, absorbed);
-            }
-        }
-
-        if(ArgumentTargets.Of(callee?.ParametersList, parameters, passed, interner) is not { } targets)
-        {
-            return;
-        }
-
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(arguments[i] is not SpreadExpression && targets[i] is { } target)
-            {
-                Check(context, arguments[i], target);
-            }
-        }
-    }
-
-    private static void CheckConstruction(AnalysisContext context, NewExpression creation)
-    {
-        CheckArguments(context, creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node);
-
-        foreach(var entry in creation.Initializer)
-        {
-            if(entry.TargetType is { } target)
-            {
-                Check(context, entry.Value, target);
-            }
-            else if(entry.Add is { } add)
-            {
-                CheckArguments(context, [entry.Value], entry.AddParameterTypes, add, entry.Node);
-            }
-        }
-    }
-
-    private static void CheckDeconstruction(AnalysisContext context, TupleDeconstructionStatement deconstruction)
-    {
-        if(Elements(deconstruction.Initializer.Type) is not { } elements || elements.Count != deconstruction.Targets.Count)
-        {
-            return;
-        }
-
-        for(var i = 0; i < elements.Count; i++)
-        {
-            if(deconstruction.ElementConversions[i] is not null)
-            {
-                continue;
-            }
-
-            Check(
-                context, elements[i], deconstruction.Targets[i].Type,
-                deconstruction.Initializer.Node, [deconstruction.Initializer]);
-        }
-    }
-
-    private static IReadOnlyList<IMistType>? Elements(IMistType type)
-    {
-        return type switch
-        {
-            INamedTupleType named => named.Underlying.ElementTypes,
-            ITupleType tuple => tuple.ElementTypes,
+            LocalReferenceExpression { Local: var local } => local.Name,
+            ThisExpression => "this",
+            FieldReferenceExpression { Field: var field } => field.Name,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } access => Spelled(access.Receiver) is { } holder ? $"{holder}.{field.Name}" : field.Name,
             _ => null,
         };
     }
 
-    private static IMistType AssignedType(AnalysisContext context, AssignmentExpression assignment)
-    {
-        return assignment.IsCoalescing
-            ? OptionalLifting.NonVoidPortion(assignment.Target.Type, context.Model.TypeInterner)
-            : assignment.Target.Type;
-    }
-
-    private static IMistType? ResultTarget(LambdaExpression lambda)
-    {
-        if(lambda.Type is not IFunctionType function)
-        {
-            return null;
-        }
-
-        var declared = lambda.IsAsync ? TaskResult.Of(function.ReturnType) ?? function.ReturnType : function.ReturnType;
-
-        return OptionalUnion.IsVoid(declared) ? null : declared;
-    }
-
-    private static void Check(AnalysisContext context, Expression value, IMistType target, params Expression[] alsoAbout)
+    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments, Lazy<IReadOnlyDictionary<Expression, IMistType>> armTypes)
     {
         var interner = context.Model.TypeInterner;
+        var descriptor = Assignability.JudgeSlot(target, interner);
+        var isCarried = new Lazy<bool>(() => target.Value is { } arm && armTypes.Value.TryGetValue(arm, out var common)
+            && CommonArmType.Carries(arm, common, target.To, interner));
 
-        if((Assignability.Judge(value, target, interner) ?? Assignability.Boxing(value.Type, target, interner)) is { } descriptor
-            && !UnheldCopies.Report(context, value.Type, target, value.Node, [value, .. alsoAbout]))
+        if(descriptor == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
+            && ConversionClassifier.WidensRefinement(target.From, target.To, interner) && isCarried.Value)
         {
-            context.Report(descriptor, value.Node, [value, .. alsoAbout], DiagnosticSnapshot.Type(value.Type), DiagnosticSnapshot.Type(target));
+            descriptor = null;
+        }
+
+        if(descriptor is null && target.AbstractParameter is { } declared)
+        {
+            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared.Type);
+            if(descriptor is null && target.At is { } argument
+                && NeedsExactAbstractArgument(target, declared, abstractArguments))
+            {
+                context.Report(ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType, argument, target.About, DiagnosticSnapshot.Type(target.To));
+                return;
+            }
+        }
+
+        if(descriptor is not null && target.At is { } at
+            && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
+        {
+            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
+        }
+
+        if(descriptor is null && !target.RequiresIdentity)
+        {
+            CheckTuples(context, target.Value ?? (target.At is { } read ? new ElementReadExpression(read, target.From) : null), target.To,
+                ProgramAnalysisDiagnostics.AmbiguousImplicitConversion, isCarried);
         }
     }
 
-    private static void Check(
-        AnalysisContext context, IMistType from, IMistType to, SyntaxNode at, IReadOnlyList<Expression> about)
+    private static void CheckTuples(AnalysisContext context, Expression? value, IMistType target, MistDiagnostic ambiguity, Lazy<bool>? isCarried = null)
     {
-        var interner = context.Model.TypeInterner;
-
-        if((Assignability.Judge(from, to, interner) ?? Assignability.Boxing(from, to, interner)) is { } descriptor
-            && !UnheldCopies.Report(context, from, to, at, about))
+        if(value is null)
         {
-            context.Report(descriptor, at, about, DiagnosticSnapshot.Type(from), DiagnosticSnapshot.Type(to));
+            return;
         }
+
+        foreach(var (entering, slot, tuples) in TupleRefinementSites.Ambiguous(value, target, context.Model.TypeInterner))
+        {
+            if(TupleEntry.Entered(entering, slot) is null && isCarried?.Value == true)
+            {
+                continue;
+            }
+
+            context.Report(ambiguity, entering.Node, [value], DiagnosticSnapshot.Type(entering.Type), DiagnosticSnapshot.Type(slot),
+                new SequenceValue(SlotKind.Symbol, [.. tuples.Select(tuple => new SymbolValue(DiagnosticSnapshot.Type(tuple).Identity, $"'{TypeDisplay.Mist(tuple)}'"))]));
+        }
+    }
+
+    private static bool NeedsExactAbstractArgument(ValueTarget target, Parameter declared, Lazy<AbstractArgumentValues> values)
+    {
+        var passesLocation = LendingConvention.PassesLocation(declared);
+        if(AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From))
+        {
+            return passesLocation || !values.Value.ProvesExact(target.Value, target.To);
+        }
+
+        return AbstractSlotViews.CompositeArgumentMismatch(declared.Type, target.From, target.To, passesLocation)
+            && (passesLocation || !values.Value.ProvesComposite(target.Value, declared.Type, target.To));
     }
 }

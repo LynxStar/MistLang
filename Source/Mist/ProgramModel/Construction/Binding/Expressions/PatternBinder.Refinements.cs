@@ -1,5 +1,7 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -7,34 +9,52 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static partial class PatternBinder
 {
+    private static void RejectEqualityBounds(SyntaxNode node, BuilderContext context)
+    {
+        if(EqualityBounds(node).FirstOrDefault() is { } equality)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, equality, null,
+                new TextValue("A bound in a type cannot use '=='. It works only as a pattern."));
+        }
+    }
+
+    private static IEnumerable<SyntaxNode> EqualityBounds(SyntaxNode node)
+    {
+        if(node is Generated.EqualRelationalPatternPrimaryPatternNode)
+        {
+            yield return node;
+        }
+
+        foreach(var child in node.Children())
+        {
+            foreach(var equality in EqualityBounds(child))
+            {
+                yield return equality;
+            }
+        }
+    }
+
+    internal static Pattern? TestRefinement(IMistType tested, SyntaxNode node, BindingContext ctx, BuilderContext context)
+    {
+        return RefinementPattern.Compose(tested, node, refined => PredicateOfTest(refined, ctx, context));
+    }
+
     /// <summary>
-    /// Null when any predicate in the chain is unbound, rather than the predicates that did bind: see
-    /// <see cref="BindRefinement"/>.
+    /// The declaration's predicate bound again for one test, so every node under the test is that test's own. The
+    /// declaration's binding is the one that reports and records: what this repeat would report or record is dropped.
     /// </summary>
-    internal static Pattern? ComposeRefinement(IMistType tested, SyntaxNode node, Func<RefinedType, Pattern?> predicateOf)
+    private static Pattern? PredicateOfTest(RefinedType refined, BindingContext ctx, BuilderContext context)
     {
-        if(tested is not RefinedType refined || predicateOf(refined) is not { } own)
+        if(refined.Predicate is null || refined.PredicateScope is not { } declared)
         {
-            return null;
+            return BindRefinement(refined, ctx, context);
         }
 
-        if(Unaliased(refined.BaseType) is not RefinedType inner)
-        {
-            return own;
-        }
+        Pattern? own = null;
+        var again = new BindingContext(new BodyScope(declared), returnType: null);
 
-        return ComposeRefinement(inner, node, predicateOf) is { } beneath
-            ? new ConjunctionPattern(node, tested, [.. Conjuncts(beneath), .. Conjuncts(own)])
-            : null;
-    }
+        context.Diagnostics.Withhold(() => own = context.ProgramModel.Discarding(() => Predicate(refined.Declaration, again, context), keepsTree: true)).Discard();
 
-    private static IEnumerable<Pattern> Conjuncts(Pattern pattern)
-    {
-        return pattern is ConjunctionPattern conjunction ? conjunction.Operands : [pattern];
-    }
-
-    private static IMistType Unaliased(IMistType type)
-    {
-        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
+        return own ?? throw new InvalidOperationException($"ICE: the predicate of {refined.Name} bound where it is declared and not under a test of it.");
     }
 }

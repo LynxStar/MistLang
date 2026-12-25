@@ -21,6 +21,7 @@ public sealed class DisposableCleanupEmissionTests
         var resource = HandBuiltModel.Class(constructed ? "Resource<>" : "Resource");
         resource.HasDrop = true;
         resource.IsDisposableDrop = true;
+        resource.BaseType = new ClassType("Base", "Probe", null, null, null) { HasDrop = true, IsDisposableDrop = true };
         IMistType valueType = constructed ? new ConstructedType(resource, [f.Int32]) : resource;
         var make = new Method("Make", valueType, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var local = new LocalVariable("stream", valueType);
@@ -39,7 +40,7 @@ public sealed class DisposableCleanupEmissionTests
                 finally
                 {
                     MistContext.Pop<Plain>();
-                    stream.Dispose();
+                    ((System.IDisposable)stream).Dispose();
                 }
             }
             """.ReplaceLineEndings("\n"), emitted);
@@ -47,12 +48,13 @@ public sealed class DisposableCleanupEmissionTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void ALinearHolderOfOnlyADisposableFieldReleasesNothingAtScopeExit()
+    public void ALinearHolderOfOnlyAnInheritedDisposableFieldReleasesNothingAtScopeExit()
     {
         var f = new LifetimeFragments();
         var resource = HandBuiltModel.Class("Resource");
         resource.HasDrop = true;
         resource.IsDisposableDrop = true;
+        resource.BaseType = new ClassType("Base", "Probe", null, null, null) { HasDrop = true, IsDisposableDrop = true };
         resource.MethodsList.Add(new Method("Dispose", f.Void, [], default) { DeclaringType = resource });
         var holder = HandBuiltModel.Class("Holder");
         holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
@@ -84,11 +86,12 @@ public sealed class DisposableCleanupEmissionTests
     [InlineData(SubstructuralDiscipline.None)]
     [InlineData(SubstructuralDiscipline.Linear)]
     [InlineData(SubstructuralDiscipline.Relevant)]
-    public void AContainerDoesNotAcquireDropFromADisposableField(SubstructuralDiscipline discipline)
+    public void AContainerDoesNotAcquireDropFromInheritedDisposal(SubstructuralDiscipline discipline)
     {
         var resource = HandBuiltModel.Class("Resource");
         resource.HasDrop = true;
         resource.IsDisposableDrop = true;
+        resource.BaseType = new ClassType("Base", "Probe", null, null, null) { HasDrop = true, IsDisposableDrop = true };
         var container = HandBuiltModel.Class("Container");
         container.Modifiers = new MemberModifiers { Discipline = discipline };
         container.FieldsList.Add(new Field("Resource", resource, OwnershipKind.Unrestricted, default));
@@ -100,11 +103,12 @@ public sealed class DisposableCleanupEmissionTests
     [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
-    public void SyntheticDropFieldsKeepExplicitDropsAndExcludeDisposableDrops(bool constructed)
+    public void DroppableFieldsKeepExplicitDropsAndExcludeInheritedDisposal(bool constructed)
     {
         var resource = HandBuiltModel.Class("Resource<>");
         resource.HasDrop = true;
         resource.IsDisposableDrop = true;
+        resource.BaseType = new ClassType("Base", "Probe", null, null, null) { HasDrop = true, IsDisposableDrop = true };
         IMistType valueType = constructed ? new ConstructedType(resource, [HandBuiltModel.Class("Argument")]) : resource;
         var explicitResource = HandBuiltModel.Class("ExplicitResource");
         explicitResource.MethodsList.Add(new Method("Drop", HandBuiltModel.Class("Result"), [], default));
@@ -112,7 +116,7 @@ public sealed class DisposableCleanupEmissionTests
         var retained = new Field("Explicit", explicitResource, OwnershipKind.Unrestricted, default);
         container.FieldsList.AddRange([new Field("Disposable", valueType, OwnershipKind.Unrestricted, default), retained]);
 
-        Assert.Equal([retained], DropInsertion.SyntheticDropFields(container));
+        Assert.Equal([retained], DropInsertion.DroppableFields(container));
     }
 
     [Fact]

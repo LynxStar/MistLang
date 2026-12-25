@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -7,12 +8,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// The public static property a dependent parameter projects its value through, as member lookup finds it
-/// on hand-built types: by qualification on the type or anything deriving from it, never on an instance,
-/// and never in place of the parameter itself inside the declaring type's own body. An ordinary parameter
-/// projects nothing, and an intrinsic type keeps answering its parameter's name as its target does.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class DependentValueLookupTests
 {
@@ -38,11 +33,39 @@ public sealed class DependentValueLookupTests
     }
 
     [Fact]
-    public void AnInstanceReadFindsNothing()
+    public void AnIntrinsicDeclarationProjectsNoValueEvenBeforeItsModifiersAreBuilt()
     {
-        var (box, _) = Declare("Box");
+        var declaration = new BodyTypeTypeDeclarationNode { TypeBody = new TypeBodyDeclarationNode { Modifiers = [new IntrinsicModifierModifierNode()] } };
+        var array = new ClassType("Array<>", "Standard", new Scope(null), null, declaration);
+        var length = Dependent(array, "Length");
 
-        _ = Assert.IsType<NotFoundResult>(Qualified(box, "N", MemberVisibility.InstanceOnly));
+        TypeParameterDomainResolver.ProjectValues(array);
+
+        Assert.Null(length.ValueProperty);
+        Assert.IsNotType<PropertyResult>(Qualified(array, "Length", MemberVisibility.StaticOnly));
+    }
+
+    [Fact]
+    public void AnInstanceReadFindsTheParameterItself()
+    {
+        var (box, size) = Declare("Box");
+
+        Assert.Same(size, Assert.IsType<TypeResult>(Qualified(box, "N", MemberVisibility.InstanceOnly)).Type);
+    }
+
+    [Fact]
+    public void AReadThatAdmitsInstanceAndStaticMembersFindsTheParameterOnce()
+    {
+        var (box, size) = Declare("Box");
+        var seven = new ConstructedType(box, [new LiftedType(Int32, 7L)]);
+        var child = new ClassType("Child", "Probe", new Scope(null), null, null) { BaseType = seven };
+
+        var own = Assert.IsType<TypeResult>(Qualified(box, "N", MemberVisibility.InstanceAndStatic));
+        var inherited = Assert.IsType<TypeResult>(Qualified(child, "N", MemberVisibility.InstanceAndStatic));
+
+        Assert.Same(size, own.Type);
+        Assert.Same(size, inherited.Type);
+        Assert.Same(seven, Assert.Single(inherited.BaseConstructions!));
     }
 
     [Fact]
@@ -58,6 +81,21 @@ public sealed class DependentValueLookupTests
         Assert.Same(size, qualified.Property.ProjectedParameter);
         Assert.Same(seven, Assert.Single(qualified.BaseConstructions));
         Assert.Same(size, unqualified.Property.ProjectedParameter);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypeNestedInTheBaseItDerivesFromLeavesTheBareNameToTheEnclosingBody(bool cloned)
+    {
+        var (box, size) = Declare("Box");
+        var middle = new ClassType("Middle", "Probe", new Scope(null), box, null);
+        var seven = new ConstructedType(box, [new LiftedType(Int32, 7L)]);
+        var nested = new ClassType("Nested", "Probe", new Scope(null), middle, null) { BaseType = seven };
+        var asking = cloned ? new ClassType("Clone", "Probe", new Scope(null), null, null) { BaseType = seven, CloneSource = nested } : nested;
+
+        _ = Assert.IsType<NotFoundResult>(Unqualified(asking, "N"));
+        Assert.Same(size, Assert.IsType<PropertyResult>(Qualified(asking, "N", MemberVisibility.StaticOnly)).Property.ProjectedParameter);
     }
 
     [Fact]

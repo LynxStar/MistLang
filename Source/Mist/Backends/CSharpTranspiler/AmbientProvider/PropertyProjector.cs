@@ -5,28 +5,29 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
-/// <summary>
-/// Projects CLR properties onto a Mist MemberType shell.
-/// </summary>
 internal static class PropertyProjector
 {
-    /// <summary>
-    /// Projects all public and protected instance and static properties onto the given MemberType.
-    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var properties = clrType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var prop in properties)
         {
-            // Skip indexers — they're projected by IndexerProjector.
-            if(prop.GetIndexParameters().Length > 0)
+            var isIndexer = IndexerProjector.IsIndexer(prop);
+            if(isIndexer is null)
+            {
+                var reason = HasVisibleAccessor(prop) ? WithholdingReason.UnresolvableType : WithholdingReason.NonPublic;
+                memberType.WithheldMembers.Add(new Withholding(reason).Snapshot(prop));
+            }
+
+            if(isIndexer is not false)
             {
                 continue;
             }
 
-            if(Judge(prop, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(prop, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.PropertiesList.Add(projected);
             }
@@ -38,9 +39,8 @@ internal static class PropertyProjector
     }
 
     internal static Property? Judge(
-        PropertyInfo prop, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        PropertyInfo prop, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
-        // Only project if at least one accessor is public or protected.
         if(!HasVisibleAccessor(prop))
         {
             withheld = new Withholding(WithholdingReason.NonPublic);
@@ -58,9 +58,6 @@ internal static class PropertyProjector
             return null;
         }
 
-        var getter = CreateGetter(prop);
-        var setter = CreateSetter(prop);
-
         var accessibility = ClrAccessibilityMap.FromProperty(prop);
         var modifiers = new MemberModifiers
         {
@@ -75,8 +72,9 @@ internal static class PropertyProjector
         var projected = new Property(prop.Name, resolvedType, modifiers)
         {
             DeclaringType = memberType,
-            Getter = getter,
-            Setter = setter,
+            Getter = CreateGetter(prop, modifiers, trusted),
+            Setter = CreateSetter(prop),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);
@@ -84,17 +82,11 @@ internal static class PropertyProjector
         return projected;
     }
 
-    /// <summary>
-    /// Determines whether a property has at least one public or protected accessor.
-    /// </summary>
     private static bool HasVisibleAccessor(PropertyInfo prop)
     {
         return IsVisibleMethod(prop.GetMethod) || IsVisibleMethod(prop.SetMethod);
     }
 
-    /// <summary>
-    /// Returns whether a method is public or protected (family/familyOrAssembly).
-    /// </summary>
     private static bool IsVisibleMethod(MethodInfo? method)
     {
         if(method is null)
@@ -105,25 +97,22 @@ internal static class PropertyProjector
         return method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly;
     }
 
-    /// <summary>
-    /// Creates a getter accessor if the property has a public or protected get method.
-    /// </summary>
-    private static PropertyAccessor? CreateGetter(PropertyInfo prop)
+    private static PropertyAccessor? CreateGetter(PropertyInfo prop, MemberModifiers modifiers, ClrReadonlyMembers? trusted)
     {
-        if(IsVisibleMethod(prop.GetMethod))
+        if(prop.GetMethod is { } getMethod && IsVisibleMethod(getMethod))
         {
-            return new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!) };
+            return new PropertyAccessor
+            {
+                Accessibility = ClrAccessibilityMap.FromMethod(getMethod),
+                IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(getMethod),
+                OwnModifiers = trusted?.Promised(getMethod, modifiers),
+            };
         }
 
         return null;
     }
 
-    /// <summary>
-    /// Creates a setter accessor if the property has a public or protected set or init method.
-    /// Detects init-only setters via the IsExternalInit convention (return type has
-    /// required modifier IsExternalInit).
-    /// </summary>
-    private static PropertyAccessor? CreateSetter(PropertyInfo prop)
+    internal static PropertyAccessor? CreateSetter(PropertyInfo prop)
     {
         var setMethod = prop.SetMethod;
         if(!IsVisibleMethod(setMethod))
@@ -135,6 +124,14 @@ internal static class PropertyProjector
             .GetRequiredCustomModifiers()
             .Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
 
-        return new PropertyAccessor { IsInit = isInit, Accessibility = ClrAccessibilityMap.FromMethod(setMethod) };
+        return new PropertyAccessor
+        {
+            IsInit = isInit,
+            Accessibility = ClrAccessibilityMap.FromMethod(setMethod),
+            IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(setMethod),
+            HasNativeBody = setMethod.DeclaringType is { IsInterface: true } && !setMethod.IsStatic && !setMethod.IsAbstract,
+            IsClrReadonly = setMethod.DeclaringType is { IsValueType: true }
+                && ClrAttributes.Contain(setMethod.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
+        };
     }
 }

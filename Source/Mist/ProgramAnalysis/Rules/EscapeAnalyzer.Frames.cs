@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -15,22 +16,31 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(AnalysisContext context, SourceRoot root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root.Root).ToList();
+        var scopes = RefLocalScopes.Of(root.Root);
+        foreach(var rebind in nodes.OfType<RefRebindStatement>())
+        {
+            if(scopes.OutlivesSource(rebind) && !context.HasFailure(rebind.Source))
+            {
+                context.Report(ProgramAnalysisDiagnostics.RefRebindEscapes, rebind.Source.Node, [rebind.Source], new NameValue(rebind.Local!.Name));
+            }
+        }
 
         if(!nodes.Any(node => node is ReturnStatement { IsRef: true } || (node is Expression expression && RefStructs.Is(expression.Type))))
         {
             return;
         }
 
-        var lattice = new FrameLifetimes(FrameLifetimes.ScrutineesIn(nodes));
+        var lattice = new FrameLifetimes(FrameLifetimes.ScrutineesIn(nodes), scopes);
         var returned = root.Root is Expression body && IsGetterBody(root.Member, body) ? body : null;
-        JudgeFrames(context, lattice, FlowGraphBuilder.Build(root.Root), FrameLifetimes.Nothing, returned);
+        JudgeFrames(context, lattice, context.GraphOf(root), root.Root, FrameLifetimes.Nothing, returned);
     }
 
     private static void JudgeFrames(
-        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
+        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, object body, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
     {
+        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(body));
         var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Solve(graph, lattice, entry);
-        solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, state, step));
+        solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, stores, state, step));
 
         if(returned is not null && solution.ReachesExit)
         {
@@ -39,7 +49,7 @@ internal sealed partial class EscapeAnalyzer
     }
 
     private static void JudgeFrameStep(
-        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
+        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, Lazy<RefLocalScopes> stores, ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
     {
         if(step.Kind != FlowStepKind.Evaluate)
         {
@@ -49,7 +59,7 @@ internal sealed partial class EscapeAnalyzer
         switch(step.Node)
         {
             case ReturnStatement { IsRef: true, Value: { } value }
-                when StorageLocations.NotALocation(value) is null && PositionDecision.ReadonlyReference(value) is null
+                when StorageLocations.NotALocation(value) is null
                     && FrameScopes.Referent(value, state) is { } origin:
                 context.Report(ProgramAnalysisDiagnostics.RefReturnEscapes, value.Node, [value], new NameValue(Describe(value)), new NameValue(origin));
                 break;
@@ -58,16 +68,24 @@ internal sealed partial class EscapeAnalyzer
                 JudgeReturned(context, value, state);
                 break;
 
-            case AssignmentExpression { IsCoalescing: false } assignment
-                when RefStructs.Is(assignment.Target.Type) && FrameScopes.Value(assignment.Value, state) is { } origin
-                    && FrameScopes.Destination(assignment.Target, state) is { } destination:
-                context.Report(
-                    ProgramAnalysisDiagnostics.StackSpanStored, assignment.Value.Node, [assignment.Value],
-                    DiagnosticSnapshot.Type(assignment.Value.Type), new NameValue(origin), new NameValue(destination.Where), new NameValue(destination.Why));
+            case AssignmentExpression { IsCoalescing: false } assignment:
+                JudgeStored(context, assignment.Target, assignment.Value, stores, state);
+                break;
+
+            case CompoundAssignmentExpression compound:
+                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = CompoundAssignments.LongForm(compound) });
+                break;
+
+            case SwapExpression or ReplaceExpression:
+                foreach(var (target, value) in Exchanges.Stores(step.Node))
+                {
+                    JudgeStored(context, target, value, stores, state);
+                }
+
                 break;
 
             case InvocationExpression call:
-                JudgeLent(context, call.Signature, ThisTiers.ReceiverOf(call), call.Arguments, call.Parameters, state);
+                JudgeLent(context, call.Signature, Operands.ReceiverOf(call), call.Arguments, call.Parameters, state);
                 break;
 
             case NewExpression creation:
@@ -75,12 +93,34 @@ internal sealed partial class EscapeAnalyzer
                 break;
 
             case LambdaExpression lambda when graph.Nested.TryGetValue(lambda, out var nested):
-                JudgeFrames(context, lattice, nested, state, lambda.Result);
+                JudgeFrames(context, lattice, nested, lambda, state, lambda.Result);
                 break;
 
             case LocalFunctionStatement or AsyncBlockExpression when graph.Nested.TryGetValue(step.Node, out var nested):
-                JudgeFrames(context, lattice, nested, state, returned: null);
+                JudgeFrames(context, lattice, nested, step.Node, state, returned: null);
                 break;
+        }
+    }
+
+    private static void JudgeStored(
+        AnalysisContext context, Expression target, Expression value, Lazy<RefLocalScopes> stores, ImmutableDictionary<LocalVariable, LocalFrame> state)
+    {
+        if(!RefStructs.Is(target.Type) || FrameScopes.Value(value, state) is not { } origin)
+        {
+            return;
+        }
+
+        var destination = FrameScopes.Destination(target, state);
+        if(destination is null && FrameScopes.Destination(target, FrameLifetimes.Nothing) is { } wider && stores.Value.OutlivesValue(target, value))
+        {
+            destination = (wider.Where, "its declaration gave it a wider scope, so it may be used after that storage ends");
+        }
+
+        if(destination is var (where, why))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.StackSpanStored, value.Node, [value],
+                DiagnosticSnapshot.Type(value.Type), new NameValue(origin), new NameValue(where), new NameValue(why));
         }
     }
 
@@ -92,19 +132,14 @@ internal sealed partial class EscapeAnalyzer
         }
     }
 
-    /// <summary>
-    /// A call whose receiver or a ref argument is ref struct storage outliving the frame could store any
-    /// other ref struct it is given there, so a frame-bound one may not be given beside it -- C#'s
-    /// method-arguments-must-match rule. A readonly member cannot write its receiver.
-    /// </summary>
     private static void JudgeLent(
         AnalysisContext context, Method? callee, Expression? receiver, IReadOnlyList<Expression> arguments,
         IReadOnlyList<Parameter>? parameters, ImmutableDictionary<LocalVariable, LocalFrame> state)
     {
         var destinations = new List<(Expression Site, string Where, string Why)>();
 
-        if(receiver is not null && callee is { Modifiers: { IsStatic: false, IsReadonly: false }, DeclaringType: not StructType { Modifiers.IsReadonly: true } }
-            && RefStructs.Is(receiver.Type) && FrameScopes.Destination(receiver, state) is { } held)
+        if(receiver is not null && callee is { Modifiers.IsStatic: false } && RefStructs.Is(receiver.Type)
+            && FrameScopes.Destination(receiver, state) is { } held && WritesReceiver(context, callee))
         {
             destinations.Add((receiver, held.Where, held.Why));
         }
@@ -134,6 +169,17 @@ internal sealed partial class EscapeAnalyzer
         }
     }
 
+    private static bool WritesReceiver(AnalysisContext context, Method callee)
+    {
+        if(callee is { DeclaringBlock: not null, Modifiers.IsClrProjected: false })
+        {
+            return ExtensionReceivers.BorrowedLocation(callee, context.Model.Clones,
+                method => OwnershipResults.Of(context).Signatures.Of(method).Level) is not null;
+        }
+
+        return !callee.Modifiers.IsReadonly && callee.DeclaringType is not StructType { Modifiers.IsReadonly: true };
+    }
+
     private static bool IsGetterBody(object? member, Expression body)
     {
         return member switch
@@ -144,7 +190,7 @@ internal sealed partial class EscapeAnalyzer
         };
     }
 
-    private static string Describe(Expression value)
+    internal static string Describe(Expression value)
     {
         return value switch
         {

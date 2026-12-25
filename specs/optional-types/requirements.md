@@ -87,7 +87,47 @@ This feature introduces optional type syntax and void-safety operators to the Mi
 1. WHEN the `??=` operator is applied, THE Type_Checker SHALL require the left operand to be a non-readonly variable whose type contains `void` as a union constituent
 2. WHEN `x ??= value` is executed and `x` is `void`, THE Emitter SHALL generate code that assigns `value` to `x` without evaluating `value` more than once
 3. WHEN `x ??= value` is executed and `x` is not `void`, THE Emitter SHALL generate code that leaves `x` unchanged and does not evaluate `value` (short-circuit semantics)
-4. WHEN `x ??= value` appears in a scope where `x` has type `T | void`, THE Type_Checker SHALL narrow the type of `x` to `T` for all subsequent statements in the same scope (including nested blocks) after the `??=` statement
+4. WHEN `x ??= value` appears in a scope where a local `x` has type `T | void`, THE binder SHALL narrow its subsequent lexical reads to `T`, including in nested blocks, until a lexical write ends the narrowing. THE Stage 5 checker SHALL require the facts engine to prove that every path to a narrowed read keeps a non-void value. This includes loop back edges. Writes on paths the facts engine rules out do not reach the read. WHEN a lambda, local function, or async block can make the captured local `void`, THE facts engine SHALL treat it as an unseen holder throughout the body. A closure that reads the local or writes only non-void values leaves the narrowing available. THE checker SHALL report MIST0639 at an unproved read.
+
+   This loop is refused at `o.Id` because its next iteration can read the value cleared by its first iteration.
+
+   ```mist
+   using System;
+   public struct Pt { public int Id; }
+   Pt? o = void;
+   o ??= new Pt();
+   for (int i = 0; i < 2; i++)
+   {
+       Console.WriteLine(o.Id);
+       o = void;
+   }
+   ```
+
+   This read is refused because the lambda can clear its capture.
+
+   ```mist
+   using System;
+   public struct Pt { public int Id; }
+   Pt? o = void;
+   o ??= new Pt();
+   var clear = () => { o = void; };
+   clear();
+   Console.WriteLine(o.Id);
+   ```
+
+   This program prints `5`. If `code` is instead a parameter, the read is refused because the clearing branch may run.
+
+   ```mist
+   using System;
+   int? n = void;
+   n ??= 4;
+   int code = 2;
+   if (code == 1)
+   {
+       n = void;
+   }
+   Console.WriteLine(n + 1);
+   ```
 5. IF the right operand of `??=` has type `U` that is not assignable to `T` (where the left operand has type `T | void`), THEN THE Type_Checker SHALL report a diagnostic error
 6. IF the left operand of `??=` is not an assignable variable (e.g., a readonly local, a readonly field, or an arbitrary expression), THEN THE Type_Checker SHALL report a diagnostic error
 7. IF the left operand of `??=` does not contain `void` as a union constituent, THEN THE Type_Checker SHALL report a diagnostic error that the operator requires an optional type

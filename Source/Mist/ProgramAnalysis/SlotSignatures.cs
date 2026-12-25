@@ -1,4 +1,8 @@
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,30 +15,33 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Whether a member answers a slot, which abstract-type-unification Requirements 14.5 and 28.4 want
-/// exact: the same arity, with a value pack the conformer bound written out
-/// (<see cref="ValuePack.Expand"/>); every parameter passed the same way and a <c>ref</c> return
-/// answered by one (ref-parameters Requirement 7.5); and every type AGREEING once the slot is read
-/// through the abstract's type arguments with its own method type parameters renamed to the filler's
-/// (<see cref="Closing"/>), and the filler through the base it was inherited from. Types agree part by
-/// part and a type parameter only with itself, so a generic <c>Identity</c> returning <c>int</c> does not
-/// answer one returning its own <c>T</c>. What still agrees with anything is what no substitution here
-/// could have closed: an error, and a parameter DECLARED BY AN ABSTRACT, which surviving the slot's
-/// substitution is one the conformer gave no argument for -- someone else's complaint already -- or an
-/// associated type slot it left unfilled, which <see cref="ConformanceAnalyzer"/> reports on its own; a
-/// filled slot is closed to its filler by the substitution the conformance passes. A generic answer's
-/// constraints are not part of agreeing: <see cref="Strengthened"/> judges them, by entailment from the
-/// slot's, once the answer is found. A refinement, named or a parameter's `where`, is
-/// looked through, at the top and in a construction's arguments: it is the same signature over a
-/// narrower set of values, and whether the filler narrows MORE than the slot promised is the refinement
-/// rule's to judge. Inside a tuple, union or function type it is not, those signatures being nominal.
-/// Ownership is no part of passing: an `owned` return is <see cref="ReturnsOwned"/>'s to judge.
+/// Abstract-type-unification Requirements 14.5/28.4 and ref-parameters Requirement 7.5 require
+/// exact passing and types after pack expansion, inheritance substitution and method-parameter
+/// renaming by <see cref="Closing"/>. Unclosed abstract parameters and associated slots agree
+/// with anything because missing arguments/fillers belong to <see cref="ConformanceAnalyzer"/>;
+/// errors also suppress disagreement. <see cref="Strengthened"/> judges constraints separately.
+/// Refinements are transparent at the top and in constructed arguments; the refinement rule
+/// judges stronger restrictions. Tuple and function components remain nominal outside CLR dispatch and union
+/// constituents everywhere, except that tuple element names never count (assembly-type-provider 7.7). Owned
+/// returns are judged separately, by <see cref="ReturnsOwned"/>.
 /// </summary>
 internal static class SlotSignatures
 {
+    private enum TypeComparison
+    {
+        Structural,
+        Nominal,
+        ClrDispatch,
+    }
+
     public static bool Agree(IMistType slot, IMistType filler)
     {
-        return Agree(slot, filler, nominal: false);
+        return Agree(slot, filler, TypeComparison.Structural);
+    }
+
+    public static bool AgreeForClrDispatch(IMistType slot, IMistType filler)
+    {
+        return Agree(slot, filler, TypeComparison.ClrDispatch);
     }
 
     public static bool Answers(Method slot, Method filler, TypeSubstitution substitution, TypeInterner interner)
@@ -45,16 +52,55 @@ internal static class SlotSignatures
     public static bool Answers(
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
     {
-        if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers))
+        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.Structural);
+    }
+
+    public static bool AnswersForClrDispatch(
+        Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner interner)
+    {
+        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.ClrDispatch);
+    }
+
+    private static bool Answers(
+        Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner,
+        TypeComparison comparison)
+    {
+        if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers)
+            || !AdmitsSlotConditions(slot, filler, slotSubstitution, fillerSubstitution, interner)
+            || filler.ReturnedLoanParameter != slot.ReturnedLoanParameter
+            || filler.EmptyStorageConditions.Except(slot.EmptyStorageConditions).Any())
         {
             return false;
         }
 
         var closing = Closing(slot, filler, slotSubstitution);
 
-        return Agree(closing.Apply(slot.ReturnType, interner), fillerSubstitution.Apply(filler.ReturnType, interner))
+        return Agree(closing.Apply(slot.ReturnType, interner), fillerSubstitution.Apply(filler.ReturnType, interner), comparison)
             && ParametersAgree(
-                ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner);
+                ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner, comparison);
+    }
+
+    private static bool AdmitsSlotConditions(Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
+    {
+        if(filler.EnclosingConditions.Count == 0)
+        {
+            return true;
+        }
+
+        var types = interner ?? new();
+        var evidence = fillerSubstitution;
+        foreach(var condition in slot.EnclosingConditions)
+        {
+            if(slotSubstitution.Apply(condition.EnclosingParameter!, types) is TypeParameter offered)
+            {
+                evidence = evidence.With(offered, condition);
+            }
+        }
+
+        // A slot of an abstract the class conforms to only where it can copy its element asks for nothing the conformance has not proven.
+        var proven = slot.DeclaringType is AbstractType { TypeParametersList: var closed } && filler.DeclaringType is ClassType { CopiedSlot: { } copied }
+            && closed.Exists(parameter => TypeParameterOccurrences.Mentions(slotSubstitution.Apply(parameter, types), copied)) ? copied : null;
+        return filler.EnclosingConditions.All(condition => ReferenceEquals(condition, proven) || OverloadResolution.AdmitsCondition(filler, condition, evidence, types));
     }
 
     public static bool Answers(
@@ -62,7 +108,7 @@ internal static class SlotSignatures
     {
         return SameReturnPassing(slot.Modifiers, filler.Modifiers)
             && Agree(slotSubstitution.Apply(slot.Type, interner), fillerSubstitution.Apply(filler.Type, interner))
-            && ParametersAgree(slot.ParametersList, slotSubstitution, filler.ParametersList, fillerSubstitution, interner);
+            && ParametersAgree(slot.ParametersList, slotSubstitution, filler.ParametersList, fillerSubstitution, interner, TypeComparison.Structural);
     }
 
     public static TypeSubstitution Closing(Method slot, Method filler, TypeSubstitution substitution)
@@ -103,7 +149,7 @@ internal static class SlotSignatures
     }
 
     public static IEnumerable<ConformanceAnalyzer.Filler> ExactFirst(
-        IEnumerable<ConformanceAnalyzer.Filler> fillers, Method slot, TypeSubstitution substitution, TypeInterner interner)
+        IEnumerable<ConformanceAnalyzer.Filler> fillers, Method slot, TypeSubstitution substitution, TypeInterner? interner)
     {
         var parameters = ValuePack.Expand(slot.ParametersList, substitution, interner);
 
@@ -120,11 +166,16 @@ internal static class SlotSignatures
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
-    public static string Display(Method slot, TypeSubstitution substitution, TypeInterner interner)
+    public static bool OwesOwnedReturn(Method slot, TypeSubstitution substitution, TypeInterner interner, CloneDerivation clones)
+    {
+        return ReturnsOwned(slot) || (CloneCalls.IsSlot(slot) && OwnedTypes.IsOwnedValue(substitution.Apply(slot.ReturnType, interner), clones));
+    }
+
+    public static string Display(Method slot, TypeSubstitution substitution, TypeInterner interner, bool owed = false)
     {
         var parameters = string.Join(", ", ValuePack.Expand(slot.ParametersList, substitution, interner).Select(
             parameter => Display(parameter.Modifier.Direction, parameter.Type)));
-        var owned = ReturnsOwned(slot) ? "owned " : "";
+        var owned = owed || ReturnsOwned(slot) ? "owned " : "";
         var generic = slot.TypeParametersList.Count > 0 ? $"<{string.Join(", ", slot.TypeParametersList.Select(parameter => parameter.Name))}>" : "";
 
         return $"{owned}{Returned(slot.Modifiers)}{TypeDisplay.Mist(substitution.Apply(slot.ReturnType, interner))} {slot.Name}{generic}({parameters})";
@@ -143,45 +194,147 @@ internal static class SlotSignatures
         return $"this[{parameters}]";
     }
 
-    private static bool Agree(IMistType slot, IMistType filler, bool nominal)
+    private static bool Agree(IMistType slot, IMistType filler, TypeComparison comparison)
     {
-        if(nominal && (IsNamed(slot) || IsNamed(filler)))
+        if(comparison == TypeComparison.Nominal && (slot, filler) is not (ITupleType, ITupleType) && (IsNamed(slot) || IsNamed(filler)))
         {
             return slot.FullyQualifiedName == filler.FullyQualifiedName;
         }
 
+        if(comparison == TypeComparison.ClrDispatch)
+        {
+            slot = WithoutClrReferenceOptional(slot);
+            filler = WithoutClrReferenceOptional(filler);
+            if(slot is FunctionType { ClrDelegateType: { } slotDelegate })
+            {
+                return !IsIndeterminate(slotDelegate) && Agree(slotDelegate, filler, comparison);
+            }
+
+            if(filler is FunctionType { ClrDelegateType: { } fillerDelegate })
+            {
+                return !IsIndeterminate(fillerDelegate) && Agree(slot, fillerDelegate, comparison);
+            }
+        }
+
         slot = Structural(slot);
         filler = Structural(filler);
+
+        if(slot is AssociatedType && filler is AssociatedType)
+        {
+            return ConversionRelation.IsIdentity(slot, filler);
+        }
 
         if(ReferenceEquals(slot, filler) || IsIndeterminate(slot) || IsIndeterminate(filler))
         {
             return true;
         }
 
+        if(comparison == TypeComparison.ClrDispatch
+            && ClrOptionalPayload(slot) is { } slotPayload && ClrOptionalPayload(filler) is { } fillerPayload)
+        {
+            return Agree(slotPayload, fillerPayload, comparison);
+        }
+
+        var componentComparison = comparison == TypeComparison.ClrDispatch ? comparison : TypeComparison.Nominal;
         return (slot, filler) switch
         {
             (PackElementType left, PackElementType right) => ReferenceEquals(left.Pack, right.Pack) && left.Index == right.Index,
             (TypeParameter, _) or (_, TypeParameter) => false,
-            (ConstructedType left, ConstructedType right) => Agree(left.Definition, right.Definition, nominal)
-                && AgreeEach(left.TypeArguments, right.TypeArguments, nominal)
-                && AgreeEnclosing(left.Enclosing, right.Enclosing, nominal),
-            (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, nominal: true),
+            (ConstructedType left, ConstructedType right) => AgreeConstructed(left, right, comparison),
+            (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, componentComparison),
+            (TupleType left, _) when comparison == TypeComparison.ClrDispatch => AgreeClrTuple(left.ElementTypes, filler),
+            (_, TupleType right) when comparison == TypeComparison.ClrDispatch => AgreeClrTuple(right.ElementTypes, slot),
+            // Wider unions use distinct CLR carriers even when their constituents have equivalent CLR signatures.
             (UnionType left, UnionType right) => left.Constituents.Count == right.Constituents.Count
-                && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, nominal: true))),
-            (FunctionType left, FunctionType right) => left.IsPure == right.IsPure
-                && Agree(left.ReturnType, right.ReturnType, nominal: true)
-                && AgreeEach(left.ParameterTypes, right.ParameterTypes, nominal: true),
-            (SpreadType left, SpreadType right) => Agree(left.Operand, right.Operand, nominal),
-            (LiftedType { Value: TypePackValue left }, LiftedType { Value: TypePackValue right }) => AgreeEach(left.Elements, right.Elements, nominal),
+                && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, TypeComparison.Nominal))),
+            (FunctionType left, FunctionType right) => (comparison == TypeComparison.ClrDispatch || left.IsPure == right.IsPure)
+                && Agree(left.ReturnType, right.ReturnType, componentComparison)
+                && AgreeEach(left.ParameterTypes, right.ParameterTypes, componentComparison),
+            (SpreadType left, SpreadType right) => Agree(left.Operand, right.Operand, comparison),
+            (LiftedType { Value: TypePackValue left }, LiftedType { Value: TypePackValue right }) => AgreeEach(left.Elements, right.Elements, comparison),
             (ConstructedType or TupleType or UnionType or FunctionType or SpreadType, _) => false,
             (_, ConstructedType or TupleType or UnionType or FunctionType or SpreadType) => false,
             _ => slot.FullyQualifiedName == filler.FullyQualifiedName,
         };
     }
 
+    private static bool AgreeClrTuple(IReadOnlyList<IMistType> elements, IMistType type, int offset = 0)
+    {
+        const int restPosition = 7;
+        var remaining = elements.Count - offset;
+        type = Structural(type);
+        if(type is TupleType tuple)
+        {
+            return remaining == tuple.ElementTypes.Count
+                && elements.Skip(offset).Zip(tuple.ElementTypes).All(pair => AgreeForClrDispatch(pair.First, pair.Second));
+        }
+
+        if(remaining == 0)
+        {
+            return type is StructType { Assembly.Kind: MistAssemblyKind.Ambient, ClrMetadataName: "System.ValueTuple" };
+        }
+
+        var arity = Math.Min(remaining, restPosition + 1);
+        if(type is not ConstructedType { Definition: StructType { Assembly.Kind: MistAssemblyKind.Ambient } definition } constructed
+            || definition.ClrMetadataName != $"System.ValueTuple`{arity}" || constructed.TypeArguments.Count != arity)
+        {
+            return false;
+        }
+
+        var arguments = constructed.TypeArguments;
+        return elements.Skip(offset).Take(restPosition).Zip(arguments).All(pair => AgreeForClrDispatch(pair.First, pair.Second))
+            && (remaining <= restPosition || AgreeClrTuple(elements, arguments[restPosition], offset + restPosition));
+    }
+
+    private static bool AgreeConstructed(ConstructedType slot, ConstructedType filler, TypeComparison comparison)
+    {
+        if(!Agree(slot.Definition, filler.Definition, comparison) || !AgreeEnclosing(slot.Enclosing, filler.Enclosing, comparison))
+        {
+            return false;
+        }
+
+        if(comparison == TypeComparison.ClrDispatch && WellKnownTypes.HasErasedLength(slot.Definition))
+        {
+            return slot.ClrNonVectorArrayRank == filler.ClrNonVectorArrayRank
+                && slot.TypeArguments.Count > 0 && filler.TypeArguments.Count > 0
+                && Agree(slot.TypeArguments[0], filler.TypeArguments[0], comparison);
+        }
+
+        return AgreeEach(slot.TypeArguments, filler.TypeArguments, comparison);
+    }
+
+    private static IMistType WithoutClrReferenceOptional(IMistType type)
+    {
+        type = Requirement.Unrefined(type);
+        return OptionalUnion.InnerType(type) is { } inner && IsClrReferenceOptionalPayload(inner)
+            ? Requirement.Unrefined(inner)
+            : type;
+    }
+
+    private static bool IsClrReferenceOptionalPayload(IMistType type)
+    {
+        return Requirement.Unrefined(type) switch
+        {
+            ClassType or AbstractType or FunctionType or UnknownType => true,
+            ConstructedType constructed => IsClrReferenceOptionalPayload(constructed.Definition),
+            TypeParameter parameter => !parameter.ConstraintsList.Exists(
+                constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
+            _ => false,
+        };
+    }
+
+    private static IMistType? ClrOptionalPayload(IMistType type)
+    {
+        return type is ConstructedType
+        {
+            Definition: StructType { Assembly.Kind: MistAssemblyKind.Ambient, ClrMetadataName: "System.Nullable`1" },
+            TypeArguments: [var payload],
+        } ? payload : OptionalUnion.InnerType(type);
+    }
+
     private static bool ParametersAgree(
         IReadOnlyList<Parameter> slot, TypeSubstitution slotSubstitution, IReadOnlyList<Parameter> filler, TypeSubstitution fillerSubstitution,
-        TypeInterner? interner)
+        TypeInterner? interner, TypeComparison comparison)
     {
         if(slot.Count != filler.Count)
         {
@@ -190,8 +343,9 @@ internal static class SlotSignatures
 
         for(var i = 0; i < slot.Count; i++)
         {
-            if(slot[i].Modifier.Direction != filler[i].Modifier.Direction
-                || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner)))
+            if(!LeaseAgrees(slot[i], filler[i])
+                || slot[i].Modifier.Direction != filler[i].Modifier.Direction
+                || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner), comparison))
             {
                 return false;
             }
@@ -200,19 +354,30 @@ internal static class SlotSignatures
         return true;
     }
 
-    private static bool SameReturnPassing(MemberModifiers slot, MemberModifiers filler)
+    private static bool LeaseAgrees(Parameter slot, Parameter filler)
+    {
+        if(filler.IsRetainedByReceiver && filler.RetainedOwnership != slot.RetainedOwnership)
+        {
+            return false;
+        }
+
+        return Levels.OfArgument(slot.Modifier) is not { } offered || OwnershipTable.Granted(offered) is not { } holder
+            || (Levels.OfArgument(filler.Modifier) is { } required && OwnershipTable.HolderAllows(holder, required, 0));
+    }
+
+    internal static bool SameReturnPassing(MemberModifiers slot, MemberModifiers filler)
     {
         return slot.IsRef == filler.IsRef && slot.ReturnsReadonlyRef == filler.ReturnsReadonlyRef;
     }
 
-    private static bool AgreeEach(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> filler, bool nominal)
+    private static bool AgreeEach(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> filler, TypeComparison comparison)
     {
-        return slot.Count == filler.Count && slot.Zip(filler).All(pair => Agree(pair.First, pair.Second, nominal));
+        return slot.Count == filler.Count && slot.Zip(filler).All(pair => Agree(pair.First, pair.Second, comparison));
     }
 
-    private static bool AgreeEnclosing(ConstructedType? slot, ConstructedType? filler, bool nominal)
+    private static bool AgreeEnclosing(ConstructedType? slot, ConstructedType? filler, TypeComparison comparison)
     {
-        return slot is null || filler is null ? slot is null && filler is null : Agree(slot, filler, nominal);
+        return slot is null || filler is null ? slot is null && filler is null : Agree(slot, filler, comparison);
     }
 
     private static string Display(ByRefDirection direction, IMistType type)
@@ -254,6 +419,7 @@ internal static class SlotSignatures
     {
         return type switch
         {
+            TypeParameter { EnclosingParameter: { } origin } => origin,
             INamedTupleType named => named.Underlying,
             RefinedType refined => Structural(refined.BaseType),
             TypeAlias { AliasedType: RefinedType refined } => Structural(refined),

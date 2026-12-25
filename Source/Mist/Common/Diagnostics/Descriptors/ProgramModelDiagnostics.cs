@@ -2,14 +2,8 @@
 namespace Mist.Common.Diagnostics;
 #pragma warning restore IDE0130
 
-/// <summary>
-/// Diagnostic descriptors for the program model construction phase.
-/// Covers namespace validation, type registration, type resolution,
-/// base type resolution, and member resolution.
-/// </summary>
 public static partial class ProgramModelDiagnostics
 {
-    // ── Internal / driver-level errors ────────────────────────────────────
 
     public static readonly MistDiagnostic UnexpectedNamespaceNode = new(
         DiagnosticNumber.Mint("MIST0288"),
@@ -31,13 +25,11 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("nodeKind", SlotKind.Name)]);
 
-    // ── Namespace validation ─────────────────────────────────────────────
-
     public static readonly MistDiagnostic DuplicateFileScopedNamespace = new(
         DiagnosticNumber.Mint("MIST0290"),
         Title: "Multiple file-scoped namespaces",
         Template: "Only one file-scoped namespace is permitted per file.",
-        Description: "A source file declares a second file-scoped namespace, but a file-scoped declaration already covers the whole file and so can appear only once. Remove the extra declaration, or switch to block namespaces if the file must span several.",
+        Description: "A source file declares more than one top-level file-scoped namespace. Remove the extra declaration, or switch to block namespaces if the file must span several.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -46,7 +38,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0291"),
         Title: "Mixed namespace styles",
         Template: "File-scoped and block namespaces cannot be mixed in the same file.",
-        Description: "A file uses both a file-scoped namespace and a block namespace, and the two forms cannot coexist because a file-scoped declaration already claims the whole file. Pick one style for the file.",
+        Description: "A file contains separate top-level namespace declarations in both file-scoped and block styles. A block in the body of the file-scoped namespace is allowed and inherits its namespace prefix.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -80,8 +72,6 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Warning,
         Slots: [new Slot("namespace", SlotKind.Name), new Slot("project", SlotKind.Name)]);
 
-    // ── Type resolution ──────────────────────────────────────────────────
-
     public static readonly MistDiagnostic DuplicateTypeName = new(
         DiagnosticNumber.Mint("MIST0295"),
         Title: "Duplicate type name",
@@ -112,6 +102,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic UnresolvedAssociatedType = new(
+        DiagnosticNumber.Mint("MIST0676"),
+        Title: "Unresolved associated type",
+        Template: "Type parameter '{parameter}' does not have an associated type '{name}'; '{parameter}' is not constrained by an interface or trait declaring '{name}'.",
+        Description: "A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("name", SlotKind.Name)]);
+
     public static readonly MistDiagnostic UnresolvedType = new(
         DiagnosticNumber.Mint("MIST0298"),
         Title: "Unresolved type",
@@ -131,6 +131,16 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name), new Slot("firstNamespace", SlotKind.Name), new Slot("secondNamespace", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AmbiguousInheritedType = new(
+        DiagnosticNumber.Mint("MIST0648"),
+        Title: "Ambiguous inherited type name",
+        Template: "The type name '{name}' is ambiguous between inherited types {candidates}. Use a fully-qualified name to disambiguate.",
+        Description: "Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name), new Slot("candidates", SlotKind.Sequence, SlotKind.Type)]);
 
     public static readonly MistDiagnostic CyclicTypeAlias = new(
         DiagnosticNumber.Mint("MIST0300"),
@@ -192,8 +202,6 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
-    // ── Base type resolution ─────────────────────────────────────────────
-
     public static readonly MistDiagnostic BaseTypeKindMismatch = new(
         DiagnosticNumber.Mint("MIST0306"),
         Title: "Base type kind mismatch",
@@ -224,23 +232,21 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
 
-    // ── Member resolution ────────────────────────────────────────────────
-
-    public static readonly MistDiagnostic GetterCannotHaveModifier = new(
+    public static readonly MistDiagnostic GetterModifierNotNarrower = new(
         DiagnosticNumber.Mint("MIST0309"),
-        Title: "Modifier on getter",
-        Template: "The getter on property '{member}' cannot have a modifier.",
-        Description: "A property's getter carries an accessibility modifier, but a getter always shares the accessibility of its property. Remove the modifier from the getter; narrow the setter instead if the two must differ.",
+        Title: "Getter modifier not narrower",
+        Template: "The modifier on the getter of '{member}' does not narrow the property's access.",
+        Description: "A getter's modifier may only narrow the access its property declares: 'private', 'protected' or 'internal' on a public property, and 'private' on a protected or internal one. A property of an extension block has no narrower access to give. Write a narrower access modifier, or remove it to give the getter the property's own access.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic SetterModifierMustBePrivate = new(
+    public static readonly MistDiagnostic SetterModifierNotNarrower = new(
         DiagnosticNumber.Mint("MIST0310"),
-        Title: "Non-private setter modifier",
-        Template: "Only 'private' is permitted as a modifier on the setter of property '{member}'.",
-        Description: "A setter carries an accessibility modifier other than 'private', and 'private' is the only narrowing a setter may declare relative to its property. Change the modifier to 'private' or remove it.",
+        Title: "Setter modifier not narrower",
+        Template: "The modifier on the setter of '{member}' does not narrow the property's access.",
+        Description: "A 'set' or 'init' accessor's modifier may only narrow the access its property declares: 'private', 'protected' or 'internal' on a public property, and 'private' on a protected or internal one. Write a narrower access modifier, or remove it to give the accessor the property's own access.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -294,8 +300,6 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name)]);
-
-    // ── Modifier validation ──────────────────────────────────────────────
 
     public static readonly MistDiagnostic ConflictingDisciplineModifiers = new(
         DiagnosticNumber.Mint("MIST0316"),
@@ -439,8 +443,6 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
 
-    // ── Cast operator validation ─────────────────────────────────────────
-
     public static readonly MistDiagnostic CastOperatorMissingParameter = new(
         DiagnosticNumber.Mint("MIST0331"),
         Title: "Cast operator without parameter",
@@ -496,8 +498,6 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
 
-    // ── Default block validation ─────────────────────────────────────────
-
     public static readonly MistDiagnostic DuplicateDefaultBlock = new(
         DiagnosticNumber.Mint("MIST0337"),
         Title: "Duplicate default block",
@@ -508,14 +508,22 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
 
-    // ── Constraint resolution ────────────────────────────────────────────
-
     public static readonly MistDiagnostic UnresolvedConstraintTarget = new(
         DiagnosticNumber.Mint("MIST0338"),
         Title: "Unknown constraint target",
         Template: "The constraint clause references type parameter '{name}', which is not declared on this type or method.",
         Description: "A where clause constrains a type parameter that the enclosing type or method does not declare. Check the spelling, or add the type parameter to the declaration.",
         Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic DuplicateRefinementConstraint = new(
+        DiagnosticNumber.Mint("MIST0642"),
+        Title: "Duplicate refinement constraint",
+        Template: "Duplicate refinement constraint on '{name}'. Combine predicates using 'and' in a single where clause.",
+        Description: "A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead.",
+        Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
@@ -540,7 +548,65 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Warning,
         Slots: [new Slot("parameter", SlotKind.Name), new Slot("constraint", SlotKind.Enum)]);
 
-    // ── With clause resolution ───────────────────────────────────────────
+    public static readonly MistDiagnostic RedundantStructConstructorConstraint = new(
+        DiagnosticNumber.Mint("MIST0670"),
+        Title: "Redundant struct constructor constraint",
+        Template: "The 'new()' constraint is redundant alongside 'struct' on type parameter '{parameter}'.",
+        Description: "A struct constraint already expresses the parameterless constructor bound in generated C#.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Promotable,
+        DefaultSeverity: DiagnosticSeverity.Warning,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic MultipleBaseClassConstraints = new(
+        DiagnosticNumber.Mint("MIST0671"),
+        Title: "Multiple base class constraints",
+        Template: "Type parameter '{parameter}' can have at most one base class constraint.",
+        Description: "Keep one base class constraint. Interface and trait constraints can accompany it.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic BaseClassWithStructConstraint = new(
+        DiagnosticNumber.Mint("MIST0672"),
+        Title: "Base class with struct constraint",
+        Template: "A base class constraint is incompatible with the 'struct' constraint on type parameter '{parameter}'.",
+        Description: "A struct cannot derive from a class. Keep the struct constraint or the base class constraint.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic DuplicateGenericConstraintClause = new(
+        DiagnosticNumber.Mint("MIST0673"),
+        Title: "Duplicate generic constraint clause",
+        Template: "Type parameter '{name}' cannot have multiple generic where clauses. Combine its constraints in a single where clause.",
+        Description: "A declaration can specify a generic constraint list for a given type parameter only once.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefinementOnPlainTypeParameter = new(
+        DiagnosticNumber.Mint("MIST0674"),
+        Title: "Refinement on a plain type parameter",
+        Template: "Refinement constraints cannot be applied to type parameter '{name}'. Refinement constraints apply only to dependent type parameters and value parameters.",
+        Description: "A plain type parameter has no value domain for a refinement predicate.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ValueTypeConstraint = new(
+        DiagnosticNumber.Mint("MIST0675"),
+        Title: "Value type as base constraint",
+        Template: "Value type '{type}' cannot be used as a base class constraint.",
+        Description: "A base class constraint must name a class. Use the struct keyword for a value type requirement.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic ThisTierOnConstructor = new(
         DiagnosticNumber.Mint("MIST0341"),
@@ -550,8 +616,6 @@ public static partial class ProgramModelDiagnostics
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
-
-    // ── Extension block validation ───────────────────────────────────────
 
     public static readonly MistDiagnostic ExtensionPropertyCannotHaveAutoAccessor = new(
         DiagnosticNumber.Mint("MIST0342"),
@@ -581,4 +645,14 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefThisTier = new(
+        DiagnosticNumber.Mint("MIST0561"),
+        Title: "Ref is not a this tier",
+        Template: "A 'with ref' clause gives 'this' no tier; {remedy}.",
+        Description: "A 'with' clause chooses the ownership tier a member takes its receiver at, and a bare 'ref' is no tier: it names a storage location and grants no ownership. On an owned type write 'owned', 'borrowed', 'frozen' or 'readonly ref'; on any other type only 'readonly ref' applies. Or remove the clause so that the tier is inferred from the body.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("remedy", SlotKind.Text)]);
 }

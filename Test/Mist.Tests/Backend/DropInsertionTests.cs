@@ -5,10 +5,12 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -21,10 +23,6 @@ public sealed class DropInsertionTests
 {
     private readonly LifetimeFragments f = new();
 
-    /// <summary>
-    /// Affine allows forgetting and unrestricted owes nothing, so a release there would be a call the
-    /// author declined to make; linear and relevant both owe one.
-    /// </summary>
     [Fact]
     public void OnlyLinearAndRelevantBindingsAreReleasedAtScopeExit()
     {
@@ -33,9 +31,6 @@ public sealed class DropInsertionTests
             new[] { f.Token, f.Shared, f.Once, f.Plain }.Select(type => Unplanned(f.Local("x", type))));
     }
 
-    /// <summary>
-    /// A linear local the plan covers is released as the plan says, whatever its remainder holds.
-    /// </summary>
     [Fact]
     public void ACoveredLinearLocalFollowsItsPlan()
     {
@@ -52,10 +47,29 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.Guarded, DropInsertion.ReleaseOf(declaration, [], plan));
     }
 
-    /// <summary>
-    /// A relevant value is aliasable, so a local transfer leaves both holders releasing it; anything it
-    /// is handed to elsewhere still elides the release, which is the approximation a task's promotion reads.
-    /// </summary>
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "None", "None")]
+    [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
+    [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
+    public void AStoredBorrowHasNoReleaseAndAFreshValueHasOneOwner(
+        SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = discipline };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var lease = new LocalVariable("lease", type) { InfersOwnership = true };
+        Expression value = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : Ref(new LocalVariable("lender", type));
+        var declaration = Declare(lease, value);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [lease] = declaration })
+        {
+            Tiers = new LocalTiers(asked => ReferenceEquals(asked, lease) ? Holder.Borrowed : null, _ => null),
+        };
+
+        Assert.Equal(Enum.Parse<LifetimeRelease>(inBlock), DropInsertion.ReleaseOf(declaration, [], plan));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(asLoopInitializer), DropInsertion.ReleaseOf(declaration, plan));
+    }
+
     [Fact]
     public void ARelevantLocalKeepsTheSubtreeApproximation()
     {
@@ -67,6 +81,23 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.None, DropInsertion.ReleaseOf(Declare(s, f.New(1, f.Shared)), [Run(f.Call(take, Ref(s)))], LifetimePlan.Empty));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStorageAliasHasNoScopeReleaseAndAValueCopyDoes(bool byRef, bool readOnly)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true });
+        var local = new LocalVariable("item", type) { IsRef = byRef, IsReadonly = readOnly };
+        var declaration = Declare(local, new FieldReferenceExpression(HandBuiltModel.Node(), slot));
+
+        var expected = byRef ? LifetimeRelease.None : LifetimeRelease.AtExit;
+        Assert.Equal(expected, DropInsertion.ReleaseOf(declaration, [], LifetimePlan.Empty));
+    }
+
     [Fact]
     public void APlanReleasesNothingItDoesNotCover()
     {
@@ -76,10 +107,6 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.None, LifetimePlan.Empty.ReleaseOf(Declare(t, f.New(1))));
     }
 
-    /// <summary>
-    /// A mark is lowered only for a guarded local: an unconditional or absent release has no flag for
-    /// it to change.
-    /// </summary>
     [Fact]
     public void MarksAreReadOnlyForAGuardedLocal()
     {
@@ -113,19 +140,47 @@ public sealed class DropInsertionTests
         Assert.Same(assignment.Node, plan.AcquiredAt(declaration));
     }
 
-    /// <summary>
-    /// A drop that hands back what it held passes the obligation on with the value.
-    /// </summary>
     [Fact]
     public void ADropReturningADroppableValueChains()
     {
         Assert.Equal("(b.Drop()).Drop()", DropInsertion.DropChain("b", Box()));
     }
 
-    /// <summary>
-    /// A container under an obligation cannot honour it without releasing what it holds, and writing no
-    /// Drop is not declining -- there is nothing to write that the fields do not already say.
-    /// </summary>
+    [Theory]
+    [InlineData("class", "(d.Drop()).Drop()")]
+    [InlineData("struct", "(d.Drop()).Drop()")]
+    [InlineData("grandchild", "(d.Drop()).Drop()")]
+    [InlineData("closed base", "(d.Drop()).Drop()")]
+    [InlineData("undroppable result", "d.Drop()")]
+    [InlineData("synthesized below", "d.Drop()")]
+    public void TheValueAnInheritedDropReturnsIsDroppedToo(string shape, string expected)
+    {
+        ConcreteType parent = shape == "struct" ? HandBuiltModel.Struct("Parent") : HandBuiltModel.Class("Parent");
+        ConcreteType derived = shape == "struct" ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Derived");
+        parent.Modifiers = derived.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var element = new TypeParameter("T", 0, new Scope(null), parent);
+        parent.MethodsList.Add(new Method("Drop", shape switch { "closed base" => element, "undroppable result" => f.Int32, _ => f.Token }, [], default) { DeclaringType = parent });
+        derived.BaseType = parent;
+        if(shape == "closed base")
+        {
+            parent.TypeParametersList.Add(element);
+            derived.BaseType = new ConstructedType(parent, [f.Token]);
+        }
+        else if(shape == "synthesized below")
+        {
+            derived.FieldsList.Add(new Field("Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = derived });
+        }
+        else if(shape == "grandchild")
+        {
+            var middle = derived;
+            derived = HandBuiltModel.Class("Grandchild");
+            derived.Modifiers = middle.Modifiers;
+            derived.BaseType = middle;
+        }
+
+        Assert.Equal(expected, DropInsertion.DropChain("d", derived));
+    }
+
     [Fact]
     public void AContainerWithDroppableFieldsGetsASynthesizedDropInDeclarationOrder()
     {
@@ -137,10 +192,6 @@ public sealed class DropInsertionTests
             DropInsertion.DroppableFields(pair).Select(DropInsertion.FieldDrop));
     }
 
-    /// <summary>
-    /// Writing a Drop does not discharge the obligation: what the author wrote happens IN ADDITION to
-    /// releasing what the type holds, and a field the declared drop hands back is moved instead.
-    /// </summary>
     [Fact]
     public void ADeclaredDropOwesEveryFieldItDoesNotHandBack()
     {
@@ -150,13 +201,142 @@ public sealed class DropInsertionTests
         var handing = box.MethodsList.Single(method => method.Name == "Drop");
 
         Assert.False(DropInsertion.SynthesizesDrop(box));
-        Assert.Equal(["Inner"], DropInsertion.FieldsOwedBy(silent, logged).Select(field => field.Name));
-        Assert.Empty(DropInsertion.FieldsOwedBy(handing, box));
+        Assert.Equal(["Inner"], DropInsertion.StorageOwedBy(silent, logged).Select(slot => slot.Name));
+        Assert.Empty(DropInsertion.StorageOwedBy(handing, box));
+    }
+
+    [Theory]
+    [InlineData("Drop", "relevant", "never", true)]
+    [InlineData("Drop", "relevant", "always", false)]
+    [InlineData("Drop", "relevant", "on one branch", true)]
+    [InlineData("Drop", "not droppable", "never", false)]
+    [InlineData("Drop", "linear", "on one branch", true)]
+    [InlineData("Drop", "linear type parameter", "on one branch", true)]
+    [InlineData("Close", "relevant", "never", false)]
+    public void ADeclaredDropOwesEveryAutomaticPropertyItDoesNotHandOnAlongEveryPath(string method, string stored, string shape, bool owed)
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var item = new TypeParameter("T", 0, keeper.Scope, keeper);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        keeper.TypeParametersList.Add(item);
+        MistType type = stored switch
+        {
+            "relevant" => f.Shared,
+            "linear" => f.Token,
+            "linear type parameter" => item,
+            _ => f.Int32,
+        };
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        keeper.PropertiesList.Add(note);
+        var handOn = Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note));
+        var body = shape switch
+        {
+            "always" => HandBuiltModel.Block(handOn),
+            "on one branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(handOn))),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = new Method(method, f.Void, [], default) { DeclaringType = keeper, Body = body };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
+    }
+
+    [Fact]
+    public void AStructCopyingAnInheritedDropOwnsTheFlattenedStorage()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        var other = new Method("Close", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        root.MethodsList.AddRange([drop, other]);
+
+        Assert.Same(root, DropInsertion.StorageOwner(drop, root));
+        Assert.Same(middle, DropInsertion.StorageOwner(drop, middle));
+        Assert.Same(leaf, DropInsertion.StorageOwner(drop, leaf));
+        Assert.Null(DropInsertion.StorageOwner(other, leaf));
+        Assert.Null(DropInsertion.StorageOwner(drop, HandBuiltModel.Struct("Unrelated")));
+    }
+
+    [Fact]
+    public void ADeclaredDropReleasesStillHeldStorageAcrossTheFlattenedLayout()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var moved = new Field("Moved", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = root };
+        root.FieldsList.AddRange([moved, new Field("Kept", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = root }]);
+        root.PropertiesList.Add(new Property("Note", f.Shared, default)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+        middle.FieldsList.Add(new Field("Local", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = middle });
+        leaf.FieldsList.Add(new Field("Extra", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = leaf });
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = middle, Body = HandBuiltModel.Block() };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Cover(moved);
+
+        Assert.Equal(["Kept", "Note", "Local"], DropInsertion.ReleasedStorage(drop, middle, plan).Select(item => item.Slot.Name));
+        Assert.Equal(["Kept", "Note", "Local", "Extra"], DropInsertion.ReleasedStorage(drop, leaf, plan).Select(item => item.Slot.Name));
+    }
+
+    [Theory]
+    [InlineData("relevant", "automatic", false)]
+    [InlineData("relevant", "field", false)]
+    [InlineData("relevant", "arrow to field", false)]
+    [InlineData("relevant", "another value", true)]
+    [InlineData("relevant", "arrow to another value", true)]
+    [InlineData("relevant", "another value or field", true)]
+    [InlineData("affine", "field", false)]
+    [InlineData("affine", "another value", true)]
+    [InlineData("affine", "another value or field", false)]
+    public void HandingOnWhatAGetterReturnsEndsOnlyTheStorageItReads(string stored, string getter, bool owed)
+    {
+        var type = stored == "relevant" ? f.Shared : f.Once;
+        var keeper = HandBuiltModel.Class("Keeper");
+        var hasBody = getter != "automatic" && !getter.StartsWith("arrow", StringComparison.Ordinal);
+        var body = HandBuiltModel.Block();
+        var note = new Property("Note", type, default)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = getter == "automatic", Body = hasBody ? body : null },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        var field = new BackingFieldReferenceExpression(HandBuiltModel.Node(), note);
+        note.Getter.ExpressionBody = getter switch
+        {
+            "arrow to field" => field,
+            "arrow to another value" => f.New(1, type),
+            _ => null,
+        };
+        body.Statements = getter switch
+        {
+            "field" => [Return(field)],
+            "another value or field" => [f.If(HandBuiltModel.Block(Return(f.New(1, type)))), Return(field)],
+            _ => [Return(f.New(1, type))],
+        };
+        keeper.PropertiesList.Add(note);
+        var drop = new Method("Drop", f.Void, [], default)
+        {
+            DeclaringType = keeper,
+            Body = HandBuiltModel.Block(Return(new PropertyReferenceExpression(HandBuiltModel.Node(), note))),
+        };
+
+        Assert.Equal(owed ? ["Note"] : [], DropInsertion.StorageOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
     /// <summary>
-    /// A linear parameter is released as its plan says; a relevant one keeps the whole-body reading, with
-    /// a hand-off recognised by the binding it reaches and not by a local that shares its name.
+    /// A hand-off is recognised by the binding it reaches, not by a local that shares its name.
     /// </summary>
     [Fact]
     public void AParameterIsReleasedAsItsPlanSaysOrElseAsItsBodyReads()
@@ -200,11 +380,12 @@ public sealed class DropInsertionTests
     /// holder owes nothing: none is synthesized to lower, none planned to track, and none judged to run.
     /// </summary>
     [Fact]
-    public void ALinearHolderOfOnlyADisposableFieldDropsNothing()
+    public void ALinearHolderOfOnlyAnInheritedDisposableFieldDropsNothing()
     {
         var resource = HandBuiltModel.Class("Resource");
         resource.HasDrop = true;
         resource.IsDisposableDrop = true;
+        resource.BaseType = new ClassType("Base", "Probe", null, null, null) { HasDrop = true, IsDisposableDrop = true };
         resource.MethodsList.Add(new Method("Dispose", f.Void, [], default) { DeclaringType = resource });
         var holder = HandBuiltModel.Class("Holder");
         holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };

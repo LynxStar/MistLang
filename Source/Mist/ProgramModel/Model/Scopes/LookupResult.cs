@@ -1,39 +1,49 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Scopes;
 
-/// <summary>
-/// What a name resolved to.
-/// </summary>
-internal abstract record LookupResult;
+internal abstract record LookupResult
+{
+    public IMistType? Encloser { get; init; }
+
+    public bool IsWithinEncloser { get; init; }
+}
 
 internal sealed record VariableResult(LocalVariable Variable) : LookupResult;
 
-/// <summary>A nested type, a type parameter, or a type found by namespace.</summary>
 /// <param name="BaseConstructions">
 /// See <see cref="FieldResult.BaseConstructions"/>; empty for everything but a nested type reached
 /// through a base of the type the lookup started from.
 /// </param>
+/// <param name="Slot">
+/// The parameter <see cref="Type"/> stands in for, when a scope answers a parameter's name with what closes it.
+/// </param>
 internal sealed record TypeResult(
-    IMistType Type, IReadOnlyList<ConstructedType>? BaseConstructions = null, bool IsFailed = false) : LookupResult;
+    IMistType Type, IReadOnlyList<ConstructedType>? BaseConstructions = null, bool IsFailed = false, TypeParameter? Slot = null) : LookupResult;
 
 /// <summary>Overload resolution is deferred to the invocation site.</summary>
+/// <param name="LessSpecific">
+/// The methods of extension blocks whose receiver another block found is more specific than, for a use that none of
+/// <see cref="Methods"/> answers.
+/// </param>
 internal sealed record MethodGroupResult(
     IReadOnlyList<Method> Methods,
-    IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? Paths = null) : LookupResult;
+    IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? Paths = null,
+    IReadOnlyList<Method>? LessSpecific = null) : LookupResult;
 
 /// <param name="DeclaringType">
 /// Where it was found, which is not necessarily where the lookup started -- it may be a base type.
 /// </param>
 /// <param name="BaseConstructions">
-/// The constructed bases stepped through to reach it, outermost first, empty when it was declared on
+/// The constructed bases stepped through to reach it, outermost first, empty when it is declared on
 /// the type the lookup started from. Recorded rather than applied because this layer holds no
-/// substitution: <c>Derived&lt;T&gt; : Base&lt;T&gt;</c> binds Base's parameter to Derived's, which is
-/// only half of what a member's type needs, the receiver's own arguments being the other half and
-/// known only to the caller. Composing the two is
-/// <see cref="Construction.Binding.TypeSubstitution.ForMember"/>.
+/// substitution: a constructed base binds the base's parameters to the deriving type's, which is only
+/// half of what a member's type needs, the receiver's own arguments being the other half and known
+/// only to the caller. Composing the two is
+/// <see cref="TypeSubstitution.ForMember"/>.
 /// </param>
 internal sealed record FieldResult(
     Field Field, IMistType DeclaringType, IReadOnlyList<ConstructedType> BaseConstructions) : LookupResult;
@@ -44,10 +54,8 @@ internal sealed record PropertyResult(
     Property Property, IMistType DeclaringType, IReadOnlyList<ConstructedType> BaseConstructions) : LookupResult;
 
 /// <summary>
-/// A variant of an enum. Not a field: there is no instance to read it from, and its type is the
-/// enum itself.
+/// Not a field: there is no instance to read it from, and its type is the enum itself.
 /// </summary>
-/// <param name="DeclaringType">The enum, which is also the expression's type.</param>
 internal sealed record EnumMemberResult(EnumMember Member, IMistType DeclaringType) : LookupResult;
 
 /// <summary>
@@ -69,8 +77,8 @@ internal sealed record ReceiverResult(IMistType Type) : LookupResult;
 /// </summary>
 internal sealed record StaticReceiverResult : LookupResult;
 
-/// <summary>Several declarations in one scope, or two imports, matched the same name.</summary>
-internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates) : LookupResult;
+/// <summary>Several declarations in one unit of lookup, or several extension properties, matched the same name.</summary>
+internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates, int Depth) : LookupResult;
 
 internal sealed record NotFoundResult : LookupResult;
 /// <summary>
@@ -79,4 +87,4 @@ internal sealed record NotFoundResult : LookupResult;
 /// invocation of the carrier's generated getter, so the site is reclassified rather than emitted as
 /// written, and the block comes along because only it knows the carrier's name.
 /// </summary>
-internal sealed record ExtensionPropertyResult(Property Property, ExtensionBlock Block) : LookupResult;
+internal sealed record ExtensionPropertyResult(Property Property, ExtensionBlock Block, TypeSubstitution? BlockClosing = null) : LookupResult;

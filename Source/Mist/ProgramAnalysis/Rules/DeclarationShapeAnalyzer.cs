@@ -1,4 +1,7 @@
+using System.Collections.Immutable;
+using System.Numerics;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -14,21 +17,6 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// Refusals decidable from a declaration alone: a base or a newtype source that is sealed, `sealed` on
-/// an alias, an enum base that is not readonly, two variants sharing a value, a default block naming
-/// something that is not a field, an operator that is not public, is declared without its pair, is a
-/// logical operator off Boolean, or takes no parameter of the type declaring it, a refinement predicate
-/// -- every one <see cref="DeclaredPredicates"/> finds -- that orders a type <see cref="Comparability"/>
-/// gives no order, compares a constant no value of the type could equal, so that nothing could ever
-/// discharge it, or reads a member <see cref="StableMembers"/> does not vouch for or that has no getter, a method,
-/// constructor or indexer repeating an earlier one's signature on its type, a member hiding one its
-/// type inherits, which Mist admits only as an overload, and a constructor writing no chain to a base
-/// <see cref="ImplicitChains"/> finds nothing to run in, and a dependent parameter named like a member its
-/// <see cref="TypeParameter.ValueProperty"/> would collide with. Each shape is classic's verdict, measured, or
-/// the spec's where classic dropped the declaration unread, and the enum and sealed rules are the
-/// full-accessibility-model and enum-readonly-restriction specs' own.
-/// </summary>
 internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 {
     public string Id => "declaration-shape-checks";
@@ -43,6 +31,18 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 {
                     Report(context, member.DeclarationNode, ProgramAnalysisDiagnostics.DependentParameterConflictsWithMember, new NameValue(parameter.Name), DiagnosticSnapshot.Type(member));
                 }
+
+                foreach(var named in MembersNamedLikeParameters(member))
+                {
+                    Report(context, named.Node, ProgramAnalysisDiagnostics.TypeParameterConflictsWithMember, new NameValue(named.Name), DiagnosticSnapshot.Type(member));
+                }
+
+                foreach(var repeat in DuplicateNames.InType(member))
+                {
+                    ReportRepeat(context, ProgramAnalysisDiagnostics.DuplicateMemberName, repeat, DiagnosticSnapshot.Type(member), new NameValue(repeat.Name));
+                }
+
+                CheckSignatureNames(context, member.MethodsList);
             }
 
             switch(type)
@@ -76,6 +76,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
                 case AbstractType abstractType:
                     CheckSignatures(context, abstractType);
+                    CheckSlotParameters(context, abstractType);
                     break;
 
                 case Newtype { SourceType: { } source } newtype when Declarations.IsSealed(source):
@@ -89,6 +90,16 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 case EnumType enumType:
                     CheckEnum(context, enumType);
                     break;
+            }
+        }
+
+        foreach(var block in context.Extensions)
+        {
+            CheckSignatureNames(context, block.MethodsList);
+
+            foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
+            {
+                context.Report(ProgramAnalysisDiagnostics.ExtensionReceiverShadowed, declaration, [], new NameValue(block.ReceiverParameterName));
             }
         }
 
@@ -107,16 +118,24 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var property in context.Extensions.SelectMany(block => block.PropertiesList))
+        {
+            if(ExtensionPropertyDecision.Declaration(property) is { } refusal)
+            {
+                Report(context, property.DeclarationNode, refusal, new NameValue(property.Name));
+            }
+        }
+
         foreach(var backing in context.Nodes.OfType<BackingFieldReferenceExpression>().Where(backing => ComputedPropertyDecision.RefusesField(backing.Property)))
         {
             Report(context, backing.Node, ProgramAnalysisDiagnostics.FieldInComputedProperty, new NameValue(backing.Property.Name));
         }
 
-        var purity = new PurityInference(context);
+        var purity = context.Purity;
 
         foreach(var declared in DeclaredPredicates.Of(context))
         {
-            CheckPredicate(context, declared.Predicate, declared.Constrained, purity);
+            CheckPredicate(context, declared.Predicate, declared.Constrained, declared.Refines, purity);
         }
     }
 
@@ -138,6 +157,18 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
+    public static IEnumerable<(string Name, SyntaxNode? Node)> MembersNamedLikeParameters(MemberType type)
+    {
+        foreach(var parameter in type.TypeParametersList)
+        {
+            if(parameter is { IsDependent: false, IsPack: false }
+                && Members(type).FirstOrDefault(member => member.Name == parameter.Name) is { Name: { } name, Node: var node })
+            {
+                yield return (name, node);
+            }
+        }
+    }
+
     private static void CheckEnum(AnalysisContext context, EnumType enumType)
     {
         if(enumType.UnderlyingType is { } underlying)
@@ -148,6 +179,13 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             {
                 Report(context, enumType.DeclarationNode, ProgramAnalysisDiagnostics.EnumBaseNotReadonly, DiagnosticSnapshot.Type(enumType, enumType.Name), DiagnosticSnapshot.Type(constituent));
             }
+        }
+
+        if(EnumMemberOrder.Circular(enumType) is { } circular)
+        {
+            Report(
+                context, (SyntaxNode?)circular.DeclarationNode ?? enumType.DeclarationNode,
+                ProgramAnalysisDiagnostics.EnumValueCycle, new NameValue(circular.Name), DiagnosticSnapshot.Type(enumType, enumType.Name));
         }
 
         var seen = new Dictionary<object, string>();
@@ -172,11 +210,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static object? Constant(Expression? value)
+    internal static object? Constant(Expression? value)
     {
         return value switch
         {
             LiteralExpression { Value: string text } => text,
+            LiteralExpression { Value: BigInteger number } => number,
             LiteralExpression literal => IntegralConstant.Of(literal.Value),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression literal } => -IntegralConstant.Of(literal.Value),
             _ => null,
@@ -208,7 +247,8 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(entry is DefaultBindingEntry { BoundType: ConcreteType bound } nested)
+            if(entry is DefaultBindingEntry { BoundType: { } written } nested
+                && (written is ConstructedType constructed ? constructed.Definition : written) is ConcreteType bound)
             {
                 CheckEntries(context, bound, nested.NestedEntries);
             }
@@ -256,10 +296,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void CheckPredicate(AnalysisContext context, Pattern? predicate, string constrained, PurityInference purity)
+    private static void CheckPredicate(AnalysisContext context, Pattern? predicate, string constrained, IMistType? refines, PurityInference purity)
     {
+        var refused = false;
         if(Comparability.Misordered(predicate) is { } comparison)
         {
+            refused = true;
             Report(
                 context, comparison.Node, ProgramAnalysisDiagnostics.RefinementNotComparable,
                 new NameValue(constrained), DiagnosticSnapshot.Type(comparison.NarrowedType));
@@ -267,9 +309,17 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
         if(Comparability.Mismatched(predicate, context.Model.TypeInterner) is { } mismatched)
         {
+            refused = true;
             Report(
                 context, mismatched.Node, ProgramAnalysisDiagnostics.RefinementConstantMismatch,
                 new NameValue(constrained), DiagnosticSnapshot.Type(mismatched.Bound.Type), DiagnosticSnapshot.Type(mismatched.NarrowedType));
+        }
+
+        if(!refused && predicate is not null && refines is not null && EmptyRefinements.AdmitsNothing(predicate, refines))
+        {
+            Report(
+                context, predicate.Node, ProgramAnalysisDiagnostics.RefinementAdmitsNoValue,
+                new NameValue(RefinementFindings.Describe(predicate)), new NameValue(constrained), DiagnosticSnapshot.Type(refines));
         }
 
         foreach(var (read, refusal) in RefusedReads(predicate, purity))
@@ -326,7 +376,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
     private static void CheckSignatures(AnalysisContext context, MemberType type)
     {
-        foreach(var methods in type.MethodsList.GroupBy(method => method.Name))
+        foreach(var methods in type.MethodsList.Where(method => method.ImplementedClosing is null).GroupBy(method => method.Name))
         {
             CheckRepeats(context, type, [.. methods], $"method '{methods.Key}'");
         }
@@ -366,6 +416,10 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         var interner = context.Model.TypeInterner;
         var path = new List<ConstructedType>();
         var seen = new HashSet<ConcreteType>();
+        var slotted = NativeSlotFills.Of(type, interner).Select(fill => fill.Filler.Member)
+            .Concat(NativeSlotFills.Collisions(type, interner).Where(collision => collision.Kind != NativeSlotKind.None).Select(collision => collision.Member.Member))
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var reportedAgainstProjected = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         for(var baseType = type.BaseType; Inherits(baseType) is { } ancestor && seen.Add(ancestor); baseType = ancestor.BaseType)
         {
@@ -375,10 +429,12 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
 
             var inheritance = TypeSubstitution.ForPath(null, path, interner);
+            var projected = ancestor.Assembly.Kind == MistAssemblyKind.Ambient;
 
-            foreach(var member in Members(type).Where(member => member.Node is not null))
+            foreach(var member in Members(type).Where(member => member.Node is not null && !slotted.Contains(member.Source)))
             {
-                if(!Members(ancestor).Any(other => other.Name == member.Name && Hides(member, other, inheritance, interner)))
+                if(!Members(ancestor).Any(other => other.Name == member.Name && Hides(member, other, inheritance, interner, projected))
+                    || (projected && !reportedAgainstProjected.Add(member.Source)))
                 {
                     continue;
                 }
@@ -407,34 +463,36 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static bool Hides(Member member, Member inherited, TypeSubstitution inheritance, TypeInterner interner)
+    private static bool Hides(Member member, Member inherited, TypeSubstitution inheritance, TypeInterner interner, bool projected)
     {
         return member.Overload is not { } later || inherited.Overload is not { } earlier
-            || OverloadSignature.Repeats(later, earlier, inheritance, interner);
+            || (projected
+                ? OverloadSignature.RepeatsProjected(later, earlier, inheritance, interner, slot: false)
+                : OverloadSignature.Repeats(later, earlier, inheritance, interner));
     }
 
     private static IEnumerable<Member> Members(MemberType type)
     {
-        foreach(var method in type.MethodsList)
+        foreach(var method in type.MethodsList.Where(method => method.ImplementedClosing is null))
         {
-            yield return new Member(method.Name, method.DeclarationNode, method);
+            yield return new Member(method.Name, method.DeclarationNode, method, method);
         }
 
         foreach(var indexer in type.IndexersList)
         {
-            yield return new Member("this[]", indexer.DeclarationNode, indexer);
+            yield return new Member("this[]", indexer.DeclarationNode, indexer, indexer);
         }
 
-        foreach(var property in type.PropertiesList)
+        foreach(var property in type.PropertiesList.Where(property => property.ImplementedClosing is null))
         {
-            yield return new Member(property.Name, property.DeclarationNode, null);
+            yield return new Member(property.Name, property.DeclarationNode, null, property);
         }
 
         if(type is ConcreteType concrete)
         {
             foreach(var field in concrete.FieldsList)
             {
-                yield return new Member(field.Name, field.DeclarationNode, null);
+                yield return new Member(field.Name, field.DeclarationNode, null, field);
             }
         }
     }
@@ -469,6 +527,13 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
     private static bool Names(IMistType parameter, ConcreteType declaring)
     {
+        // Result arithmetic overloads belong to the payload's numeric type (exceptions Requirement 4),
+        // so a Result over the declaring type counts as naming it.
+        if(ResultTypes.Of(parameter) is { Success: { } payload } && Names(payload, declaring))
+        {
+            return true;
+        }
+
         return parameter switch
         {
             RefinedType refined => Names(refined.BaseType, declaring),
@@ -486,7 +551,38 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 .SequenceEqual(right.ParametersList.Select(parameter => parameter.Type.FullyQualifiedName));
     }
 
-    private readonly record struct Member(string Name, SyntaxNode? Node, IOverload? Overload);
+    private readonly record struct Member(string Name, SyntaxNode? Node, IOverload? Overload, object Source);
+
+    private static void CheckSignatureNames(AnalysisContext context, List<Method> methods)
+    {
+        foreach(var method in methods)
+        {
+            foreach(var repeat in DuplicateNames.InSignature(method))
+            {
+                ReportRepeat(context, ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter, repeat, new NameValue(repeat.Name), new NameValue(method.Name));
+            }
+        }
+    }
+
+    /// <summary>A body declares its parameters in its own scope, which refuses a repeat, so only a slot without one is left to judge.</summary>
+    private static void CheckSlotParameters(AnalysisContext context, AbstractType type)
+    {
+        var slots = type.MethodsList.Where(method => method.Body is null).Select(method => method.ParametersList)
+            .Concat(type.IndexersList.Where(indexer => indexer is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }).Select(indexer => indexer.ParametersList));
+
+        foreach(var repeat in slots.SelectMany(DuplicateNames.InParameters))
+        {
+            ReportRepeat(context, ProgramModelDiagnostics.DuplicateLocalVariable, repeat, new NameValue(repeat.Name));
+        }
+    }
+
+    private static void ReportRepeat(AnalysisContext context, MistDiagnostic descriptor, NameRepeat repeat, params SlotValue[] args)
+    {
+        ImmutableArray<RelatedLocation> related = repeat.Earlier is { } earlier
+            ? [new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(earlier).Location)]
+            : [];
+        context.ReportRelated(descriptor, repeat.Later, [], related, args);
+    }
 
     private static void Report(AnalysisContext context, SyntaxNode? at, MistDiagnostic descriptor, params SlotValue[] args)
     {

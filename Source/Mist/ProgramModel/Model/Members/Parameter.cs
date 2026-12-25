@@ -5,9 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.ProgramModel.Model.Members;
 
-/// <summary>
-/// A parameter of a method, constructor, indexer, or operator.
-/// </summary>
 internal sealed class Parameter(
     string name,
     IMistType type,
@@ -19,15 +16,20 @@ internal sealed class Parameter(
 
     public ParameterModifier Modifier { get; } = modifier;
 
+    public OwnershipKind RetainedOwnership { get; internal set; }
+
+    public bool IsRetainedByReceiver => RetainedOwnership != OwnershipKind.Unrestricted;
+
     internal bool IsFailed { get; set; }
 
     public ParameterNode? DeclarationNode { get; init; }
 
+    public bool RefPrecedesOwnership { get; init; }
+
     /// <summary>
     /// Declared with <c>params</c>, so the call site supplies a flat comma-separated list where this
-    /// one slot stands. True for both spellings: a value pack (<c>params TArgs args</c>), whose type
-    /// is the tuple the pack expands to, and the homogeneous form (<c>params string[] parts</c>),
-    /// whose type is a real array.
+    /// one slot stands: a value pack (<c>params TArgs args</c>), whose type is the tuple the pack
+    /// expands to, or a collection (<c>params string[] parts</c>).
     /// </summary>
     public bool IsFlattened { get; internal set; }
 
@@ -43,9 +45,14 @@ internal sealed class Parameter(
     /// </summary>
     public bool ClrDeclaresNullable { get; init; }
 
-    /// <summary>
-    /// The attributes applied to this parameter.
-    /// </summary>
+    public bool ClrLeavesNull { get; init; }
+
+    public bool IsClrProjected { get; init; }
+
+    public ArgumentReading Reading { get; init; }
+
+    public bool ClrHidesAttribute { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

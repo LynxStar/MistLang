@@ -1,19 +1,32 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Every root under which the project's own source holds code -- member bodies, constructor chains,
-/// accessors, initializers, default blocks, enum values, extension blocks and top-level statements --
-/// over the declarations <see cref="SourceTypes"/> scopes, each with the type whose declaration it
-/// sits inside, or null for code that sits in none, and the member it belongs to, or null for a
-/// default block or an enum value.
+/// Scope follows <see cref="SourceTypes"/>. Owner is null outside type declarations; Member is
+/// null for default blocks and enum values. <see cref="SourceRoot.Initializes"/> is the field a
+/// default-block entry's value is stored in, found on the bound type for a nested entry.
 /// </summary>
 internal static class SourceBodies
 {
+    /// <summary>
+    /// Whether the member is trusted to keep what it declares, as a bodiless intrinsic is. A Standard body beside
+    /// <c>intrinsic</c> is judged by every ownership and refinement rule, but never for its effect promise.
+    /// </summary>
+    public static bool IsTrusted(object? member)
+    {
+        return member is Method { Modifiers.IsIntrinsic: true } or Property { Modifiers.IsIntrinsic: true } or Indexer { Modifiers.IsIntrinsic: true };
+    }
+
     public static IEnumerable<SourceRoot> Of(ProgramModelClass model)
     {
         foreach(var (assembly, unit) in SourceTypes.UnitsOf(model))
@@ -28,6 +41,11 @@ internal static class SourceBodies
                 foreach(var (root, member) in OfType(type))
                 {
                     yield return new SourceRoot(root, type, assembly, member);
+                }
+
+                foreach(var (value, stored, storedType, path) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type, [], model.TypeInterner))
+                {
+                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored, StoredType = storedType, DefaultOverridePath = path };
                 }
             }
 
@@ -72,7 +90,7 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<(object Root, object? Member)> OfMembers(MemberType member)
+    internal static IEnumerable<(object Root, object? Member)> OfMembers(MemberType member)
     {
         foreach(var method in member.EnumerateDelegates())
         {
@@ -123,14 +141,9 @@ internal static class SourceBodies
                 yield return (initializer, field);
             }
         }
-
-        foreach(var root in OfDefaults(concrete.DefaultBlock?.Entries ?? []))
-        {
-            yield return (root, null);
-        }
     }
 
-    private static IEnumerable<(object Root, object? Member)> OfExtension(ExtensionBlock block)
+    internal static IEnumerable<(object Root, object? Member)> OfExtension(ExtensionBlock block)
     {
         foreach(var method in block.MethodsList)
         {
@@ -165,18 +178,24 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<object> OfDefaults(IReadOnlyList<DefaultEntry> entries)
+    private static IEnumerable<(Expression Value, Field? Stored, IMistType? StoredType, string[] Path)> OfDefaults(
+        IReadOnlyList<DefaultEntry> entries, IMistType? holder, IReadOnlyList<string> path, TypeInterner interner)
     {
+        var closed = holder as ConstructedType;
+        var declaring = (closed?.Definition ?? holder) as ConcreteType;
+        var closing = TypeSubstitution.ForReceiver(closed);
+
         foreach(var entry in entries)
         {
             switch(entry)
             {
                 case DefaultValueEntry valued:
-                    yield return valued.Value;
+                    var field = declaring?.FieldsList.Find(field => field.Name == valued.FieldName);
+                    yield return (valued.Value, field, field is null ? null : closing.Apply(field.Type, interner), [.. path, valued.FieldName]);
                     break;
 
                 case DefaultBindingEntry binding:
-                    foreach(var root in OfDefaults(binding.NestedEntries))
+                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType, [.. path, binding.FieldName], interner))
                     {
                         yield return root;
                     }
@@ -187,4 +206,24 @@ internal static class SourceBodies
     }
 }
 
-internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member);
+internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member)
+{
+    public Scope? Scope => (Member switch
+    {
+        Method method => method.Scope,
+        Property property => property.Scope,
+        Indexer indexer => indexer.Scope,
+        Field stored => stored.Scope,
+        _ => null,
+    }) ?? Owner?.Scope;
+
+    public IEnumerable<(object Node, Scope? Scope)> ScopedNodes()
+    {
+        return BodyWalker.DescendantsAndSelf(Root, Scope, static (node, enclosing) =>
+            node is LocalFunctionStatement local ? local.Function.Scope : enclosing);
+    }
+
+    public Field? Initializes { get; init; }
+    public IMistType? StoredType { get => field ?? Initializes?.Type; init; }
+    public IReadOnlyList<string>? DefaultOverridePath { get; init; }
+}

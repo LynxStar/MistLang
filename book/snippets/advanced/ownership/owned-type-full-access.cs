@@ -14,20 +14,20 @@ public class Accumulator
 
     public void Add(int amount)
     {
-        this.Total = Total + amount;
+        this.Total = this.Total + amount;
     }
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Accumulator(Total={Total})");
+        return System.FormattableString.Invariant($"Accumulator(Total={this.Total})");
     }
 }
 
 public class OwnedTypeFullAccessDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Accumulator a = new Snippet.Accumulator(100);
+        Accumulator a = new Accumulator(100);
         a.Add(5);
         a.Add(20);
         System.Console.WriteLine($"owned type={a.Describe()}");

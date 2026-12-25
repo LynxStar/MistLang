@@ -20,7 +20,7 @@ public static class CSharpProjectBuilder
         DiagnosticBag diagnostics)
     {
         var chain = BuildChain.Format(BuildChain.Extend(BuildChain.Current(), manifestPath));
-        return BuildAll(references, targetFramework, chain, diagnostics, DotnetProcess.Run);
+        return BuildAll(references, targetFramework, chain, diagnostics, DotnetProcess.Run, CSharpBuildReuse.Default);
     }
 
     internal static (ImmutableArray<ExternalAssembly> Assemblies, int BuiltCount) BuildAll(
@@ -28,7 +28,8 @@ public static class CSharpProjectBuilder
         string targetFramework,
         string chain,
         DiagnosticBag diagnostics,
-        Func<DotnetInvocation, DotnetOutcome> run)
+        Func<DotnetInvocation, DotnetOutcome> run,
+        CSharpBuildReuse? reuse = null)
     {
         var assemblies = ImmutableArray.CreateBuilder<ExternalAssembly>();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -48,7 +49,7 @@ public static class CSharpProjectBuilder
 
             if(!built.TryGetValue(reference.Path, out var output))
             {
-                if(Build(reference, targetFramework, chain, diagnostics, run) is not { } fresh)
+                if(Build(reference, targetFramework, chain, diagnostics, run, reuse) is not { } fresh)
                 {
                     break;
                 }
@@ -78,8 +79,15 @@ public static class CSharpProjectBuilder
         string targetFramework,
         string chain,
         DiagnosticBag diagnostics,
-        Func<DotnetInvocation, DotnetOutcome> run)
+        Func<DotnetInvocation, DotnetOutcome> run,
+        CSharpBuildReuse? reuse = null)
     {
+        var inputs = reuse?.Inputs(reference.Path, targetFramework);
+        if(inputs is not null && CSharpBuildReuse.FindTargetPath(reference.Path, inputs) is { } current)
+        {
+            return Describe(reference, current);
+        }
+
         var directory = Path.GetDirectoryName(reference.Path)!;
         var environment = ImmutableDictionary<string, string>.Empty.Add(BuildChain.VariableName, chain);
 
@@ -107,6 +115,16 @@ public static class CSharpProjectBuilder
             return null;
         }
 
+        if(inputs is not null)
+        {
+            CSharpBuildReuse.Record(reference.Path, inputs, targetPath);
+        }
+
+        return Describe(reference, targetPath);
+    }
+
+    private static ExternalAssembly Describe(ExternalReference reference, string targetPath)
+    {
         var outputDirectory = Path.GetDirectoryName(targetPath)!;
         var closure = Directory.GetFiles(outputDirectory, "*.dll")
             .Where(file => !string.Equals(file, targetPath, StringComparison.OrdinalIgnoreCase))

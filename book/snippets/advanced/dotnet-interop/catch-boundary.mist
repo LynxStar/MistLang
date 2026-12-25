@@ -1,0 +1,23 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace CatchBoundaryExample;
+
+public class Program
+{
+    public static Result<string> Read(string path)
+    {
+        return Exception.Catch(File.ReadAllText, path)!;
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Read("") switch
+        {
+            string text => text,
+            Error error when error.GetOriginalException() is Exception original => original.GetType().Name,
+            Error error => error.Message
+        });
+    }
+}

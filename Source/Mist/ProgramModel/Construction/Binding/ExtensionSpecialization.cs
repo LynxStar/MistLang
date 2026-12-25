@@ -32,8 +32,11 @@ internal static class ExtensionSpecialization
             var closedParameter = new Parameter(parameter.Name, substitution.Apply(parameter.Type, interner), parameter.Modifier)
             {
                 IsFlattened = parameter.IsFlattened,
+                RetainedOwnership = parameter.RetainedOwnership,
                 IsFailed = parameter.IsFailed,
                 HasNativeDefault = parameter.HasNativeDefault,
+                ClrLeavesNull = parameter.ClrLeavesNull,
+                ClrHidesAttribute = parameter.ClrHidesAttribute,
             };
             closedParameter.AttributesList.AddRange(parameter.AttributesList);
             closedParameter.DeclaredAttributesList.AddRange(parameter.DeclaredAttributesList);
@@ -51,13 +54,19 @@ internal static class ExtensionSpecialization
             ClosedBlock = block,
             DeclaringBlock = block,
             SequenceLengthOperation = method.SequenceLengthOperation,
+            ClrReceiver = method.ClrReceiver,
             SourceDeclaration = method,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
             ReturnOwnership = method.ReturnOwnership,
+            ReturnedLoanParameter = method.ReturnedLoanParameter,
+            ConstraintOverloadName = method.ConstraintOverloadName,
             DeclaredThisTier = method.DeclaredThisTier,
+            ClrHidesAttribute = method.ClrHidesAttribute,
         };
 
+        closed.EnclosingConditions.AddRange(method.EnclosingConditions);
+        closed.EmptyStorageConditions.AddRange(method.EmptyStorageConditions);
         closed.TypeParametersList.AddRange(method.TypeParametersList);
         closed.ContextBindingsList.AddRange(method.ContextBindingsList.Select(binding =>
             new ContextBinding(substitution.Apply(binding.ContextType, interner), binding.Identifier) { Node = binding.Node }));

@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class GuideDog : Snippet.Dog
+public class GuideDog : Dog
 {
     private string handler;
 
@@ -14,6 +14,6 @@ public class GuideDog : Snippet.Dog
 
     public string GetHandler()
     {
-        return handler;
+        return this.handler;
     }
 }

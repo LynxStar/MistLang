@@ -11,13 +11,13 @@ internal class Point
     {
         this.X = default(int);
         this.Y = default(int);
-        X = x;
-        Y = y;
+        this.X = x;
+        this.Y = y;
     }
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Point({X}, {Y})");
+        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
     }
 }
 
@@ -25,7 +25,7 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Point p = new Snippet.Point(3, 4);
+        Point p = new Point(3, 4);
         System.Console.WriteLine(p.Describe());
     }
 

@@ -1,17 +1,10 @@
+using System.Text;
 using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Steering;
 
-/// <summary>
-/// Result of a steering installation run.
-/// </summary>
-/// <param name="Succeeded">Whether installation completed successfully.</param>
 /// <param name="Removed">Paths of previously-installed managed files that were deleted.</param>
-/// <param name="Installed">Paths of files written during this run.</param>
-/// <param name="SkippedUserFiles">
-/// Paths of files in the reference directory that were left untouched because
-/// they are not Mist-managed (the user's own files).
-/// </param>
+/// <param name="SkippedUserFiles">Paths of unmarked files left in the reference directory.</param>
 public sealed record SteeringInstallResult(
     bool Succeeded,
     Admission? FailureDiagnostic,
@@ -25,7 +18,6 @@ public sealed record SteeringInstallResult(
 
     public string? Error => FailureDiagnostic?.Occurrence.Message;
 
-    /// <summary>Creates a failure result carrying the supplied <paramref name="error"/> message.</summary>
     public static SteeringInstallResult Failure(Admission error)
     {
         return new(false, error, Empty, Empty, Empty, [], false);
@@ -35,69 +27,47 @@ public sealed record SteeringInstallResult(
 public sealed record InstructionFileUpdate(string Path, ManagedBlockOutcome Outcome);
 
 /// <summary>
-/// Installs the Mist agent references bundled alongside the compiler binary into a
-/// project's <c>.mist/agents/</c> directory, and points the project's AGENTS.md at them.
-///
+/// Installs the agent references bundled beside the compiler binary into a project's
+/// <c>.mist/agents/</c> directory, and points its AGENTS.md at them, and its CLAUDE.md when one exists
+/// that does not import AGENTS.md. A broken fence in either fails the run before anything is written.
 /// <para>
-/// The installation is idempotent and user-safe. Every bundled reference file carries a
-/// sentinel marker (<see cref="ManagedMarker"/>). On each run the installer:
-/// </para>
-/// <list type="number">
-///   <item>Merges the bundled block into AGENTS.md, and into CLAUDE.md when one exists that does
-///   not import AGENTS.md, through <see cref="ManagedBlock"/>. A broken fence in either fails the
-///   run before anything is written.</item>
-///   <item>Deletes every <c>*.md</c> in the reference directory, and in the <c>.kiro/steering/</c>
-///   directory earlier versions installed into, that contains the marker.</item>
-///   <item>Copies the current bundled set in fresh.</item>
-/// </list>
-/// <para>
-/// Files that do not contain the marker — the user's own — are never touched. Running the
-/// command repeatedly converges to exactly the bundled set plus whatever the user authored.
+/// A reference file is managed when it contains <see cref="ManagedMarker"/>, whatever its name, so one
+/// renamed or dropped between versions is still removed, here and in the <c>.kiro/steering/</c>
+/// directory earlier versions installed into. An unmarked file is the user's and is never touched, even
+/// when it holds a bundled file's name, so repeated runs converge on the bundled set plus the user's own.
 /// </para>
 /// </summary>
 public static class SteeringInstaller
 {
     /// <summary>
-    /// Sentinel substring that identifies a Mist-managed reference file. Must match the
-    /// marker embedded in the distributed <c>mist-*.md</c> files. Any file containing
-    /// this substring is considered installer-owned and is eligible for deletion.
+    /// Must match the marker embedded in the distributed <c>mist-*.md</c> files.
     /// </summary>
     public const string ManagedMarker = "MIST-MANAGED-STEERING";
 
     public const string BlockTemplateFileName = "agents-block.md";
+
+    private static Encoding Utf8WithoutPreamble { get; } = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    // Match UTF-32 before UTF-16 because the little-endian preambles share a prefix.
+    private static Encoding[] InstructionEncodings { get; } =
+    [
+        new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true),
+        new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+        new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+    ];
 
     public static string ReferenceDirectory(string projectFolder)
     {
         return Path.Combine(projectFolder, ".mist", "agents");
     }
 
-    /// <summary>
-    /// Installs the bundled reference files and block into <paramref name="projectFolder"/>.
-    /// </summary>
-    /// <param name="projectFolder">The project root. The reference directory is created if absent.</param>
-    /// <returns>
-    /// A result describing what was removed, installed, merged and skipped. On failure,
-    /// <see cref="SteeringInstallResult.Succeeded"/> is <c>false</c> and
-    /// <see cref="SteeringInstallResult.Error"/> carries the reason.
-    /// </returns>
     public static SteeringInstallResult Install(string projectFolder)
     {
         return InstallFrom(projectFolder, Path.Combine(AppContext.BaseDirectory, "Steering"));
     }
 
-    /// <summary>
-    /// Installs from an explicit <paramref name="sourceRoot"/> into <paramref name="projectFolder"/>.
-    /// The production entry point <see cref="Install(string)"/> anchors the source root at
-    /// <see cref="AppContext.BaseDirectory"/>; this overload lets callers (and tests)
-    /// supply an arbitrary bundled set.
-    /// </summary>
-    /// <param name="projectFolder">The project root. The reference directory is created if absent.</param>
-    /// <param name="sourceRoot">Directory containing the bundled <c>mist-*.md</c> files and <see cref="BlockTemplateFileName"/>.</param>
-    /// <returns>
-    /// A result describing what was removed, installed, merged and skipped. On failure,
-    /// <see cref="SteeringInstallResult.Succeeded"/> is <c>false</c> and
-    /// <see cref="SteeringInstallResult.Error"/> carries the reason.
-    /// </returns>
     public static SteeringInstallResult InstallFrom(string projectFolder, string sourceRoot)
     {
         string[] bundledFiles;
@@ -132,28 +102,31 @@ public static class SteeringInstaller
 
         var agentsPath = Path.Combine(projectFolder, "AGENTS.md");
         var claudePath = Path.Combine(projectFolder, "CLAUDE.md");
-        var merges = new List<(string Path, ManagedBlockMerge Merge)>();
+        var merges = new List<(string Path, Encoding Encoding, ManagedBlockMerge Merge)>();
         bool claudeMdAbsent;
         try
         {
-            merges.Add((agentsPath, ManagedBlock.Merge(File.Exists(agentsPath) ? File.ReadAllText(agentsPath) : null, blockBody)));
+            var (agentsText, agentsEncoding) = File.Exists(agentsPath)
+                ? ReadInstructions(agentsPath)
+                : (null, Utf8WithoutPreamble);
+            merges.Add((agentsPath, agentsEncoding, ManagedBlock.Merge(agentsText, blockBody)));
 
             claudeMdAbsent = !File.Exists(claudePath);
             if(!claudeMdAbsent)
             {
-                var claudeText = File.ReadAllText(claudePath);
+                var (claudeText, claudeEncoding) = ReadInstructions(claudePath);
                 if(!ManagedBlock.ImportsAgentsMd(claudeText))
                 {
-                    merges.Add((claudePath, ManagedBlock.Merge(claudeText, blockBody)));
+                    merges.Add((claudePath, claudeEncoding, ManagedBlock.Merge(claudeText, blockBody)));
                 }
             }
         }
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
             return SteeringInstallResult.Failure(MakeFailure(CommandDiagnostics.SteeringInstructionsReadFailed, new ProjectLocation(Path.Combine(projectFolder, "mist.toml"), null), new TextValue(ex.Message)));
         }
 
-        foreach(var (path, merge) in merges)
+        foreach(var (path, _, merge) in merges)
         {
             if(merge.Outcome == ManagedBlockOutcome.Malformed)
             {
@@ -193,9 +166,17 @@ public static class SteeringInstaller
         foreach(var source in bundledFiles)
         {
             var destination = Path.Combine(referenceDir, Path.GetFileName(source));
+
+            // Every marked file is gone by now, so anything still holding a bundled name is an
+            // unmarked user file, already listed in skippedUserFiles.
+            if(File.Exists(destination))
+            {
+                continue;
+            }
+
             try
             {
-                File.Copy(source, destination, overwrite: true);
+                File.Copy(source, destination, overwrite: false);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
@@ -206,13 +187,13 @@ public static class SteeringInstaller
         }
 
         var instructionFiles = new List<InstructionFileUpdate>();
-        foreach(var (path, merge) in merges)
+        foreach(var (path, encoding, merge) in merges)
         {
             if(merge.Outcome != ManagedBlockOutcome.Unchanged)
             {
                 try
                 {
-                    File.WriteAllText(path, merge.Text);
+                    File.WriteAllText(path, merge.Text, encoding);
                 }
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
                 {
@@ -226,6 +207,13 @@ public static class SteeringInstaller
         return new SteeringInstallResult(true, null, removed, installed, skippedUserFiles, instructionFiles, claudeMdAbsent);
     }
 
+    private static (string Text, Encoding Encoding) ReadInstructions(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var encoding = InstructionEncodings.FirstOrDefault(candidate => bytes.AsSpan().StartsWith(candidate.Preamble)) ?? Utf8WithoutPreamble;
+        return (encoding.GetString(bytes.AsSpan(encoding.Preamble.Length)), encoding);
+    }
+
     private static Admission MakeFailure(MistDiagnostic descriptor, Location location, params ReadOnlySpan<SlotValue> arguments)
     {
         return DiagnosticFactory.Create(descriptor, location, PipelineStage.Driver, arguments);
@@ -233,8 +221,6 @@ public static class SteeringInstaller
 
     private static Admission? RemoveManagedFiles(string directory, List<string> removed, List<string> skippedUserFiles)
     {
-        // We identify managed files by the embedded marker rather than by name, so files renamed
-        // or dropped between versions are still cleaned up — and user-authored files are left alone.
         string[] existing;
         try
         {

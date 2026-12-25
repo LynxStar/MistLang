@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -7,9 +8,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Turns a failed <see cref="OverloadChoice{T}"/> into the diagnostic it stands for.
-/// </summary>
 internal static class OverloadFailure
 {
     public static ErrorExpression Retain<T>(
@@ -24,6 +22,15 @@ internal static class OverloadFailure
         where T : class, IOverload
     {
         var retained = children ?? arguments;
+
+        return choice.FailedEarlier
+            ? new ErrorExpression(node, retained)
+            : Retain(retained, node, diagnostics, () => Report(choice, candidates, arguments, description, node, diagnostics, frames));
+    }
+
+    public static ErrorExpression Retain(
+        IReadOnlyList<Expression> retained, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics, Action report)
+    {
         if(retained.Any(PriorFailure.Of))
         {
             return new ErrorExpression(node, retained);
@@ -31,24 +38,20 @@ internal static class OverloadFailure
 
         if(retained.Any(FailureDependency.NeedsAnalysis))
         {
-            var pending = diagnostics.Withhold(() => Report(choice, candidates, arguments, description, node, diagnostics, frames));
+            var pending = diagnostics.Withhold(report);
             var diagnostic = pending.Occurrences.Single();
             pending.Discard();
             return new ErrorExpression(node, retained, diagnostic);
         }
 
-        Report(choice, candidates, arguments, description, node, diagnostics, frames);
+        report();
         return new ErrorExpression(node, retained);
     }
 
     /// <summary>
-    /// Reports whichever failure a null <see cref="OverloadChoice{T}.Selected"/> stands for. Called only
-    /// where selection failed; with a winner in hand there is nothing here to say.
-    /// <para>
-    /// ONE PLACE FOR ALL OF THEM, deliberately, rather than a test per call site: every failure member
-    /// but the one that fired is empty, so a site examining only some of them reports a tie between no
-    /// candidates at all.
-    /// </para>
+    /// Reports whichever failure a null <see cref="OverloadChoice{T}.Selected"/> stands for. One place for
+    /// all of them rather than a test per call site: every failure member but the one that fired is empty,
+    /// so a site examining only some of them reports a tie between no candidates at all.
     /// </summary>
     /// <param name="description">
     /// Names the callee, and appears mid-sentence in every message, so it is lower case and carries
@@ -64,8 +67,6 @@ internal static class OverloadFailure
         ImmutableArray<Frame> frames = default)
         where T : class, IOverload
     {
-        // AN ARGUMENT THAT ALREADY FAILED MAKES THIS FAILURE DERIVED, so it is not reported: no
-        // overload could have matched, and saying so adds a second complaint about one mistake.
         if(arguments.Any(PriorFailure.Of)
             || (candidates.Count > 0 && candidates.All(candidate => candidate.ParametersList.Any(parameter => parameter.IsFailed))))
         {
@@ -90,6 +91,13 @@ internal static class OverloadFailure
                 ProgramModelDiagnostics.TypeArgumentCountMismatch, node, frames,
                 SnapshotCallee(candidates, description),
                 new SequenceValue(SlotKind.Quantity, [.. choice.TypeArgumentMismatch.Select(candidate => candidate.TypeParametersList.Count).Distinct().Order().Select(arity => (SlotValue)new QuantityValue(arity))]));
+
+            return;
+        }
+
+        if(choice.RefusedEnum is { } refusal)
+        {
+            ReportRefusedEnum(refusal, node, diagnostics, frames);
 
             return;
         }
@@ -128,22 +136,63 @@ internal static class OverloadFailure
 
         ProjectedWithholding.Report(diagnostics,
             ProgramModelDiagnostics.AmbiguousOverload, node, frames,
-            SnapshotCallee(candidates, description), SnapshotSignatures(choice.Ambiguous));
+            SnapshotCallee(candidates, description), SnapshotTied(choice.Ambiguous));
+    }
+
+    internal static void ReportRefusedEnum(
+        EnumBoundRefusal refusal, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics, ImmutableArray<Frame> frames)
+    {
+        ProjectedWithholding.Report(diagnostics,
+            ProgramAnalysisDiagnostics.ConstraintNotSatisfied, refusal.Node ?? node, frames,
+            DiagnosticSnapshot.Type(refusal.Argument), new OptionalValue(SlotKind.Type, DiagnosticSnapshot.Type(refusal.Bound)),
+            new OptionalValue(SlotKind.Name, null), new NameValue(refusal.Parameter.Name),
+            new OptionalValue(SlotKind.Name, new NameValue($" because {refusal.Reason}")));
     }
 
     /// <summary>
     /// The tied candidates as parameter lists, spelled the way source spells types, so the reader can
-    /// match them against what they wrote. Internal rather than private because
-    /// <see cref="OverloadResolution"/> decides whether to refuse an ambiguous call by asking whether
-    /// this renders two of them alike.
+    /// match them against what they wrote.
     /// </summary>
     internal static string DescribeSignatures<T>(IReadOnlyList<T> candidates)
         where T : class, IOverload
     {
-        var signatures = candidates
-            .Select(c => $"({string.Join(", ", c.ParametersList.Select(p => TypeDisplay.Mist(p.Type)))})");
+        return string.Join(", ", candidates.Select(candidate => DescribeSignature(candidate)));
+    }
 
-        return string.Join(", ", signatures);
+    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates)
+        where T : class, IOverload
+    {
+        return candidates.GroupBy(candidate => DescribeSignature(candidate), StringComparer.Ordinal)
+            .Where(alike => alike.Count() > 1)
+            .Select(alike => alike.ToList());
+    }
+
+    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false)
+    {
+        string spell(IMistType type)
+        {
+            return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Mist(type);
+        }
+
+        var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => spell(parameter.Type)))})";
+        if(candidate is not Method method || (!conditioned && !SpellsConditions(method)))
+        {
+            return signature;
+        }
+
+        var clauses = method.TypeParametersList.Concat(method.EnclosingConditions).Where(parameter => parameter.ConstraintsList.Count > 0)
+            .Select(parameter => parameter.IsCopied ? $" where a stored {parameter.Name} can be copied" : $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint switch
+            {
+                TypeConstraint bound => spell(bound.ConstraintType),
+                ConstructorConstraint constructor => $"new({string.Join(", ", constructor.ParameterTypes.Select(spell))})",
+                _ => constraint.Kind.ToString().ToLowerInvariant(),
+            }))}");
+        return signature + string.Concat(clauses);
+    }
+
+    internal static bool SpellsConditions(IOverload candidate)
+    {
+        return candidate is Method method && (method.ConstraintOverloadName is not null || method.EnclosingConditions.Count > 0);
     }
 
     private static SymbolValue SnapshotCallee<T>(IReadOnlyList<T> candidates, string description)
@@ -152,11 +201,22 @@ internal static class OverloadFailure
         return new SymbolValue(string.Join("|", candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, "").Identity)), description);
     }
 
-    private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates)
+    private static SequenceValue SnapshotTied<T>(IReadOnlyList<T> tied)
         where T : class, IOverload
     {
+        var qualified = PrintAlike(tied).Any();
+
+        return tied.Any(candidate => ExtensionRanking.InDifferentNamespaces(tied[0], candidate))
+            ? new SequenceValue(SlotKind.Symbol, [.. tied.OfType<Method>().Select(method =>
+                DiagnosticSnapshot.Symbol(method, $"{method.ReceiverBlock?.NamespaceName}.{method.Name}{DescribeSignature(method, qualified)}"))])
+            : SnapshotSignatures(tied, qualified);
+    }
+
+    private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates, bool qualified = false)
+        where T : class, IOverload
+    {
+        var conditioned = InheritedConditions.SetApart(candidates);
         return new SequenceValue(SlotKind.Symbol,
-            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate,
-                $"({string.Join(", ", candidate.ParametersList.Select(parameter => TypeDisplay.Mist(parameter.Type)))})"))]);
+            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate, qualified, conditioned)))]);
     }
 }

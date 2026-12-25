@@ -1,13 +1,10 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Mist.Common.Diagnostics;
 
-/// <summary>
-/// Built once per process by reflection over the registry classes, so the catalog, the JSON
-/// document, the policy parser and the renderer all read one index and cannot disagree about which
-/// descriptors exist. Entries are ordered by declaring type and declaration position.
-/// </summary>
+/// Catalog, JSON, policy parsing and rendering share one index to keep descriptor discovery consistent.
 public static class DiagnosticRegistry
 {
     private static readonly Lazy<RegistryIndex> Built = new(Build, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -16,15 +13,31 @@ public static class DiagnosticRegistry
 
     private static RegistryIndex Build()
     {
-        var entries = typeof(DiagnosticRegistry).Assembly.GetTypes()
-            .Where(type => type.Namespace == typeof(DiagnosticRegistry).Namespace && type.IsClass)
-            .OrderBy(type => type.FullName, StringComparer.Ordinal)
-            .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static)
-                .Where(field => field.IsInitOnly && field.FieldType == typeof(MistDiagnostic))
-                .OrderBy(field => field.MetadataToken)
-                .Select(field => new RegistryEntry(type, field.Name, (MistDiagnostic)field.GetValue(null)!)))
-            .ToImmutableArray();
+        ImmutableArray<RegistryEntry> entries =
+        [
+            .. EntriesOf(typeof(BackendDiagnostics)),
+            .. EntriesOf(typeof(CallableSignatureDiagnostics)),
+            .. EntriesOf(typeof(CommandDiagnostics)),
+            .. EntriesOf(typeof(CommonDiagnostics)),
+            .. EntriesOf(typeof(DeclarationModifierDiagnostics)),
+            .. EntriesOf(typeof(DriverDiagnostics)),
+            .. EntriesOf(typeof(EntryPointDiagnostics)),
+            .. EntriesOf(typeof(HostDiagnostics)),
+            .. EntriesOf(typeof(InternalDiagnostics)),
+            .. EntriesOf(typeof(LexerDiagnostics)),
+            .. EntriesOf(typeof(ParserDiagnostics)),
+            .. EntriesOf(typeof(ProgramAnalysisDiagnostics)),
+            .. EntriesOf(typeof(ProgramModelDiagnostics)),
+        ];
 
         return new RegistryIndex(entries, DiagnosticTombstones.All);
+    }
+
+    private static IEnumerable<RegistryEntry> EntriesOf([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] Type type)
+    {
+        return type.GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(field => field.IsInitOnly && field.FieldType == typeof(MistDiagnostic))
+            .OrderBy(field => field.MetadataToken)
+            .Select(field => new RegistryEntry(type, field.Name, (MistDiagnostic)field.GetValue(null)!));
     }
 }

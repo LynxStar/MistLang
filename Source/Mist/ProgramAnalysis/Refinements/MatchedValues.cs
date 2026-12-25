@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -35,9 +36,49 @@ internal static class MatchedValues
         return space.IsSubsetOf(reached, covered);
     }
 
+    public static bool IsEmpty(Pattern pattern, IMistType input)
+    {
+        return MatchedSpaces.Of(input) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
+    }
+
     public static Admitted? Domain(IMistType input)
     {
-        return IntegralDomain(input) ?? (Requirement.Unrefined(input) is EnumType enumType ? Variants(enumType) : null);
+        return IntegralDomain(input) ?? (EnumClosings.Declared(Requirement.Unrefined(input)) is { IsFlags: false } enumType ? Variants(enumType) : null);
+    }
+
+    /// <summary>
+    /// The part of <see cref="Domain"/> a refinement type holds, null where its predicate has no exact reading.
+    /// An enum's predicate states declared constants while its domain numbers variants by position, so each
+    /// variant is asked for by its constant.
+    /// </summary>
+    public static Admitted? Held(IMistType input)
+    {
+        if(Domain(input) is not { } domain || Requirement.OfType(input) is not { Bounds.Length: 0 } stated)
+        {
+            return null;
+        }
+
+        if(EnumClosings.Declared(Requirement.Unrefined(input)) is not { } enumType)
+        {
+            return domain.And(stated.Values);
+        }
+
+        var held = Admitted.Nothing;
+
+        for(var i = 0; i < enumType.MembersList.Count; i++)
+        {
+            if(EnumConstants.Of(enumType, enumType.MembersList[i]) is not { } constant)
+            {
+                return null;
+            }
+
+            if(stated.Values.Contains(constant))
+            {
+                held = held.Or(Admitted.Exactly(i));
+            }
+        }
+
+        return held;
     }
 
     public static Admitted? Admits(Pattern pattern, IMistType input)
@@ -47,7 +88,7 @@ internal static class MatchedValues
             return Integral(domain, input).Read(pattern);
         }
 
-        if(Requirement.Unrefined(input) is not EnumType enumType)
+        if(EnumClosings.Declared(Requirement.Unrefined(input)) is not { } enumType)
         {
             return null;
         }
@@ -60,7 +101,7 @@ internal static class MatchedValues
             (values, other) => values.IsSubsetOf(other),
             (primary, self) => primary switch
             {
-                ComparisonPattern comparison => Variant(enumType, comparison),
+                ComparisonPattern comparison => Variant(enumType, Requirement.Unrefined(input), comparison),
                 TypeTestPattern test when SameDomain(test.NarrowedType, input) => Tested(test, self),
                 _ => null,
             }).Read(pattern);
@@ -150,10 +191,10 @@ internal static class MatchedValues
         return Admitted.Between(0, enumType.MembersList.Count - 1);
     }
 
-    private static Admitted? Variant(EnumType enumType, ComparisonPattern comparison)
+    private static Admitted? Variant(EnumType enumType, IMistType input, ComparisonPattern comparison)
     {
-        if(comparison is not { Kind: ComparisonKind.Equal, Bound: MemberAccessExpression { Type: EnumType named } access }
-            || named.FullyQualifiedName != enumType.FullyQualifiedName)
+        if(comparison is not { Kind: ComparisonKind.Equal, Bound: MemberAccessExpression { Type: var named } access }
+            || named.FullyQualifiedName != input.FullyQualifiedName)
         {
             return null;
         }

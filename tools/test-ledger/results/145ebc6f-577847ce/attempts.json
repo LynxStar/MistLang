@@ -1,0 +1,230 @@
+[
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe4/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe4.json"
+    ],
+    "utc": "2026-12-10T23:57:34Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-10T23:57:46Z",
+    "normalizedCapture": "probe4-initial.json.gz",
+    "probeSource": "initial-program.cs.txt.gz",
+    "captureSha256": "b41b3a8e10d514a54c0b0cfba1d628613d4112d1eaafe0ca3310926a357cdef8",
+    "warmupDesign": "Each of twelve allocation input sets calls unmeasured lazy/eager Create once before pairs; completed on successful probe exit."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe5/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe5.json"
+    ],
+    "utc": "2026-12-10T23:58:36Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-10T23:58:37Z",
+    "normalizedCapture": "probe5-initial.json.gz",
+    "probeSource": "initial-program.cs.txt.gz",
+    "captureSha256": "510323afb878a172991389e79b426ede1fd6e013a99323a41429114b5667e146",
+    "warmupDesign": "No generator-helper allocation inputs in this host; empty bracket and domain controls only."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe4/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe4.json"
+    ],
+    "utc": "2026-12-11T00:02:15Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-11T00:02:26Z",
+    "normalizedCapture": "probe4-diagnostic.json.gz",
+    "probeSource": "diagnostic-program.cs.txt.gz",
+    "captureSha256": "b8954511426e735f26150027a99e9a7ff15e1f8b703405d5c5bb92a398b2ea33",
+    "warmupDesign": "Each of twelve allocation input sets calls unmeasured lazy/eager Create once before pairs; completed on successful probe exit."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe5/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe5.json"
+    ],
+    "utc": "2026-12-11T00:02:44Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-11T00:02:45Z",
+    "normalizedCapture": "probe5-diagnostic.json.gz",
+    "probeSource": "diagnostic-program.cs.txt.gz",
+    "captureSha256": "4b070c878dba4c047ad94e95ad1576543e270b1d01ed6e26c8ebe9a5c3f89bfb",
+    "warmupDesign": "No generator-helper allocation inputs in this host; empty bracket and domain controls only."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe4/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe4.json"
+    ],
+    "utc": "2026-12-11T00:05:10Z",
+    "before": [],
+    "during": [
+      {
+        "pid": 99076,
+        "executable": "dotnet"
+      }
+    ],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "contaminated",
+    "finishUtc": "2026-12-11T00:05:22Z",
+    "exclusionReason": "Worker launched concurrent dotnet --version for SDK identity; allocation rows excluded. Complete capture retained as probe4-overlap.json.gz.",
+    "normalizedCapture": "probe4-overlap.json.gz",
+    "probeSource": "tools/test-ledger/syntax-lifetime/Program.cs",
+    "captureSha256": "882f1462fc94e48aa4f0efd7e975396aca41a6dff20e12c568326c773419113e",
+    "warmupDesign": "Each of twelve allocation input sets calls unmeasured lazy/eager Create once before pairs; completed on successful probe exit."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe4/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe4.json"
+    ],
+    "utc": "2026-12-11T00:05:51Z",
+    "before": [
+      {
+        "pid": 99170,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99176,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99177,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99178,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99179,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99180,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99181,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99182,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99183,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99184,
+        "executable": "dotnet"
+      },
+      {
+        "pid": 99185,
+        "executable": "dotnet"
+      }
+    ],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "status": "busy-deferred",
+    "normalizedCapture": null,
+    "probeSource": "tools/test-ledger/syntax-lifetime/Program.cs",
+    "warmupDesign": "No probe launched."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe4/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe4.json"
+    ],
+    "utc": "2026-12-11T00:08:46Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-11T00:08:58Z",
+    "normalizedCapture": "probe4.json.gz",
+    "probeSource": "tools/test-ledger/syntax-lifetime/Program.cs",
+    "captureSha256": "8f8fcb41be932d341500a180bd4190869540aa466ddb551af518bc5c6a63e048",
+    "warmupDesign": "Each of twelve allocation input sets calls unmeasured lazy/eager Create once before pairs; completed on successful probe exit."
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "tools/test-ledger/syntax-lifetime/probe5/bin/Debug/net10.0/Probe.dll",
+      "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "TestResults/syntax2508/probe5.json"
+    ],
+    "utc": "2026-12-11T00:09:32Z",
+    "before": [],
+    "during": [],
+    "lock": "/tmp/mist-performance-runner.lock",
+    "environment": {
+      "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+      "MSBUILDDISABLENODEREUSE": "1"
+    },
+    "exit": 0,
+    "status": "finished",
+    "finishUtc": "2026-12-11T00:09:32Z",
+    "normalizedCapture": "probe5.json.gz",
+    "probeSource": "tools/test-ledger/syntax-lifetime/Program.cs",
+    "captureSha256": "4ca93b7ca022dea4cb23e45aacd3b00155da9b3806276f3fe6aba26d06bda150",
+    "warmupDesign": "No generator-helper allocation inputs in this host; empty bracket and domain controls only."
+  }
+]

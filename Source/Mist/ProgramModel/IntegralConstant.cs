@@ -59,16 +59,21 @@ internal static class IntegralConstant
     {
         var value = expression switch
         {
+            LiteralExpression { Value: char character } => character,
             LiteralExpression literal => Of(literal.Value),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } complemented
+                when Fold(complemented.Operand) is { } operand && BitwiseOperators.Width(complemented.Type) > 0 => BitwiseOperators.Truncate(complemented.Type, ~operand),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => -Fold(negated.Operand),
             BinaryExpression binary => Arithmetic(binary),
             ImplicitConversionExpression conversion => Fold(conversion.Operand),
             CloneExpression clone => Fold(clone.Source),
+            ResultIdentityExpression identity => Fold(identity.Operand),
             _ when ClrConstant.Of(expression) is { } stored => Of(stored.Value),
             _ => null,
         };
 
-        return value is { } folded && Fits(folded, expression!.Type) ? folded : null;
+        return value is { } folded && (Fits(folded, expression!.Type)
+            || (expression!.Type.FullyQualifiedName == WellKnownTypes.Char.FullyQualifiedName && folded >= 0 && folded <= char.MaxValue)) ? folded : null;
     }
 
     private static Int128? Arithmetic(BinaryExpression binary)
@@ -76,6 +81,11 @@ internal static class IntegralConstant
         if(Fold(binary.Left) is not { } left || Fold(binary.Right) is not { } right)
         {
             return null;
+        }
+
+        if(BitwiseOperators.IsBinary(binary.OperatorKind))
+        {
+            return BitwiseOperators.Fold(binary.Type, binary.OperatorKind, left, right);
         }
 
         return binary.OperatorKind switch

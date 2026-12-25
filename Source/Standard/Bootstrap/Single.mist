@@ -36,6 +36,110 @@ intrinsic public readonly owned struct Single : IClonable<Single>
     // Unary negation — Requirement 3.3
     intrinsic public pure static Single operator -(Single a);
 
-    // Implicit widening conversions
     intrinsic public pure static implicit operator Double(Single value);
+
+    public static Result<Single, E> operator +<E>(Result<Single, E> a, Single b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av + bv)!;
+    }
+
+    public static Result<Single, E> operator +<E>(Single a, Result<Single, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Single, E | F> operator +<E, F>(Result<Single, E> a, Result<Single, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Single, E> operator -<E>(Result<Single, E> a, Single b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av - bv)!;
+    }
+
+    public static Result<Single, E> operator -<E>(Single a, Result<Single, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Single, E | F> operator -<E, F>(Result<Single, E> a, Result<Single, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Single, E> operator *<E>(Result<Single, E> a, Single b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av * bv)!;
+    }
+
+    public static Result<Single, E> operator *<E>(Single a, Result<Single, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Single, E | F> operator *<E, F>(Result<Single, E> a, Result<Single, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Single, E> operator /<E>(Result<Single, E> a, Single b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<Single, E> operator /<E>(Single a, Result<Single, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Single, E | F> operator /<E, F>(Result<Single, E> a, Result<Single, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Single, E> operator %<E>(Result<Single, E> a, Single b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<Single, E> operator %<E>(Single a, Result<Single, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Single, E | F> operator %<E, F>(Result<Single, E> a, Result<Single, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
 }

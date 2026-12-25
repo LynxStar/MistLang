@@ -337,6 +337,136 @@ When several overloads could take the same arguments, the compiler picks the one
 
 Arguments to CLR members are checked like arguments to Mist methods. A wrong supplied argument, a `params` element of the wrong type and a dictionary key of the wrong type are reported in your Mist source, not by the C# compiler.
 
+## Flags Enums
+
+Some .NET enums hold several yes-or-no answers in one value: a file can be read-only and hidden at the same time. .NET marks such an enum `[Flags]` and stores each answer as one bit of a number, a *flag*. `FileAttributes`, `FileAccess`, `NumberStyles` and `AttributeTargets` are flags enums. Mist treats them as packed enums: combine values with `|`, test named flags with `is`, and update values with bitwise compound assignments.
+
+### Building a Value
+
+The `|` operator builds a value with every flag from either operand on:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-building.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-building.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `ReadOnly, Hidden`, then `ReadOnly, Hidden, System`, `True`, `access ReadWrite` and `Read, 2 elements`.
+
+Use members, variables or calls as operands. Their order and repetition do not change the resulting flags, and each operand runs once. `default` has nothing on. An array literal always remains an array: `array` above is a `FileAccess[]`. The old bracket syntax is refused with `MIST0731`, which shows the replacement.
+
+Two values with the same flags on are equal, however they were built. The text of a value is .NET's: the name of the member that has exactly those flags, such as `ReadWrite`, or the names of several members joined by commas.
+
+### Reading a Flag
+
+`value is E.Member` is true when every flag in the member is on. Other flags may be on too:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-reading.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-reading.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `Read: True`, `ReadWrite: False`, `on: True`, `is: True`, `read only` and `read only`.
+
+An arm of a `switch` uses the same containment rule, and the first matching arm runs. Write `is == FileAccess.Read` to ask for exactly `Read`, or use `==` between values. Patterns combine with `and`, `or` and `not`. A member with no flags, such as `FileAttributes.None`, matches only nothing on. For a mask held in a variable, use `(value & wanted) == wanted`.
+
+A .NET flags switch needs a fallback arm because unnamed bits can occur. A named set after an arm that already contains all its matches is unreachable and is reported.
+
+### Changing a Flag
+
+Use `|=` to turn flags on, `&= ~` to turn them off, and `^=` to toggle them:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-changing.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-changing.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `now: ReadOnly, System`, `before: ReadOnly, Hidden`, `skipped: Hidden, System` and `skipped: System`.
+
+The assignment stores a new value in the variable, so `before` keeps the flags it was given. It works wherever the variable itself could be assigned, including a .NET property with a setter, as `AttributesToSkip` shows. Pass the whole enum value by `ref` when a method must change it. An individual flag has no reference of its own.
+
+### Looping Over the Flags That Are On
+
+`foreach` visits each flag that is on, from the lowest bit to the highest:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-looping.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-looping.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `Read` and `Write`. A member that stands for several flags, such as `ReadWrite`, is not visited itself. The loop visits the flags that were on when it started, even if its body changes the variable.
+
+### Numbers and Unnamed Flags
+
+A .NET enum converts to its underlying number where one is expected. A cast turns a number back into the enum. Like every cast from a number to an enum it gives an optional, `FileAttributes?` here, so give it a fallback with `??`:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-numbers.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-numbers.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `3: ReadOnly, Hidden`, `1073741826` and `visited Hidden`.
+
+.NET can return a flag that no member names. Your program keeps it when it copies the value, changes another flag or passes the value back to .NET. Such a value prints as its number, and a loop passes over the flag that has no name.
+
+### Attribute Arguments
+
+Members joined with `|` are also accepted in attribute arguments:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-attribute-arguments.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-attribute-arguments.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+Attribute arguments must be constant expressions. The same syntax accepts a Mist packed enum that C# can represent. Where an attribute takes an array, an array literal still creates an array.
+
 ## Cross-Assembly Inheritance
 
 CLR inheritance hierarchies that span multiple assemblies are fully resolved. When a class like `MemoryStream` (in `System.IO`) inherits from `Stream` (in `System.Runtime`), the Mist type projector connects the full chain through the Assembly Type Provider's shared cache. This means:
@@ -455,6 +585,8 @@ CLR `in` parameters are projected as Mist `ref` parameters. The `in` keyword in 
 ### CLR `out` Parameters
 
 CLR `out` parameters are projected as Mist `ref` parameters, so a method such as `Dictionary.TryGetValue` is callable: you pass the argument with `ref` at the call site, and the compiler emits the `out` keyword in the generated C#.
+
+An `out` parameter is a result, so one whose type is a reference is `T | void` unless the CLR declares that it is never null. `TryGetValue` leaves nothing behind when it misses, so the variable you pass for a `Dictionary<string, Point>` is declared `Point?` and narrowed before use. A `Point` variable there is refused with `MIST0157`. A dictionary of `int` still takes an `int` variable, which a miss sets to zero.
 
 ### CLR Ref Returns
 
@@ -686,6 +818,91 @@ On a value of a CLR class you reach the members that the class and its base clas
 
 Abstract types cannot be instantiated with `new` (the compiler reports an error), and sealed types cannot be inherited from in Mist code.
 
+### Filling a CLR Base Class's Slots
+
+A CLR class's `abstract` and `virtual` members are slots, the same as an abstract type's. A Mist class
+that derives from the CLR class fills one by declaring a member with the same name, parameters, return
+type and accessibility. There is no keyword: the member replaces the CLR default, and the runtime calls
+it through the base type too. The emitted C# spells the fill `override`, or `sealed override` if the
+Mist member is `sealed`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/filling-clr-slots.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/filling-clr-slots.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+`Collection<int>.Add` calls the virtual `InsertItem`, so both adds reach the fill, including the one made
+through a `Collection<int>` variable. The program prints `inserts=2 count=0`. The count is zero because
+the fill replaces the default, which is what stores the item, and a fill cannot call the default it
+replaces.
+
+`System.Object` is not an implicit base of a Mist class. A Mist class fills `ToString`, `Equals` or
+`GetHashCode` only when it reaches `System.Object` through a CLR base class. A parameter written
+`object` or `object | void` matches the slot's `System.Object` parameter, so `public bool Equals(object other)`
+fills `Equals`. That match is made only against a CLR slot: between Mist members, `object` and
+`System.Object` stay different parameter types. A reference parameter written optional, such as `string?`,
+matches the CLR's `string`, because the CLR has one type for both. Three cases are refused
+instead of hiding the CLR member:
+
+```
+error MIST0459: 'Catalog' does not fill slot 'string GetKeyForItem(Item)' of 'KeyedCollection': the CLR declares it abstract and no member of 'Catalog' or a base answers it.
+error MIST0460: 'Mine.Twice' cannot fill slot 'int Twice(int)' of 'SealingDerived': the CLR declares it sealed.
+error MIST0177: 'Loud' cannot redeclare member 'Add' already defined in 'Collection'.
+```
+
+The last error is for a member that repeats a CLR member that is not virtual. A member that repeats a
+slot's name and parameters but differs in its return type, accessibility or accessors is `MIST0461`.
+A fill may leave out an accessor the slot has only if the accessor it keeps has a body:
+`public string HelpLink { get; }` over `Exception.HelpLink`, which has a setter, is refused, because an
+auto-property override must override every accessor. A generic method fill may repeat its slot's
+type parameter constraints or leave them out, but may not add one the slot does not have.
+
+## Capturing foreign failures
+
+`System.Exception.Catch` takes a callable followed by its arguments. It invokes that
+callable once and returns `Result<T, System.Exception>`. A void callable produces
+`Result<void, System.Exception>`. Method groups, Mist methods, lambdas and stored
+delegates use the same variadic API; ordinary callable ownership and reference rules apply.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/catch-boundary.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/catch-boundary.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+The receiver, callable and arguments are evaluated once, in ordinary order, before
+interception begins. Use a zero-argument lambda to defer a larger expression into
+the boundary. Catch preserves a returned Result as a success payload, including an
+inner failure; it does not flatten Results.
+
+Standard converts a captured exception to `Error` when it enters that contract, so
+postfix `!` can propagate into `Result<T>` without a mapper. The converted
+`Error` keeps a reference to the exception: `GetOriginalException()` returns that
+same object with all its structured details, and returns `void` for an `Error`
+created in Mist.
+
+Raw CLR calls retain their existing behavior. Catch covers exceptions escaping the
+selected invocation, including synchronous callbacks. Argument evaluation, later
+iterator advancement, disposal and callbacks invoked after the operation returns
+need their own boundary. Creating a foreign object successfully does not protect
+its later use. See [structured concurrency](structured-concurrency.md#foreign-task-failures)
+for task completion and cancellation.
+
 ## Iterating CLR Collections
 
 CLR types implementing `IEnumerable<T>` can be iterated with `foreach`. The compiler resolves the element type from the `IEnumerable<T>` implementation and emits a standard C# `foreach` loop:
@@ -717,7 +934,9 @@ The Assembly Type Provider gives you access to the full .NET ecosystem from Mist
 - **Null safety** is enforced — reference returns are `T | void`, requiring narrowing
 - **Cross-assembly inheritance** is resolved — derived types are assignable to base types across assemblies
 - **Inherited members** are callable on derived types
+- **CLR slots** are filled by declaring the matching member, and the emitter writes `override`
 - **CLR calls** take optional parameters, `params` lists and `System.Object` targets the way C# does, and are checked in your Mist source
+- **Flags enums** use `|`, member patterns and compound bitwise updates, and can be looped over with `foreach`
 - **Per-overload hiding** — only overloads using genuinely unsupported types are hidden
 - **Ref structs** are projected as stack-only structs and remain usable
 - **Unsupported features** are hidden per-overload, not errored — use what works without friction

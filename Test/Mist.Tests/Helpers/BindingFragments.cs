@@ -97,7 +97,7 @@ internal sealed class BindingFragments
                             {
                                 Left = new RelationalComparisonRelationalNode
                                 {
-                                    Left = new AdditiveNode { Left = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } } },
+                                    Left = BitwiseSyntax.Wrap(new AdditiveNode { Left = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } } }),
                                 },
                             },
                         },
@@ -161,6 +161,25 @@ internal sealed class BindingFragments
         };
         owner.MethodsList.Add(method);
         return method;
+    }
+
+    public static Indexer ProjectedSlice(MemberType owner, Property count, IMistType range, IMistType returns, IMistType int32)
+    {
+        var slice = new Method("Slice", returns, [new Parameter("start", int32), new Parameter("length", int32)],
+            DeclarationFragments.Public with { IsClrProjected = true, ClrResultIsNonNull = true })
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+        };
+        owner.MethodsList.Add(slice);
+        var indexer = new Indexer(returns, [new Parameter("range", range)], slice.Modifiers)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor(),
+            ProjectedSlice = new CountedSlice(count, null, slice) { CountLookup = new PropertyResult(count, owner, []) },
+        };
+        owner.ProjectedRangeIndexer = indexer;
+        return indexer;
     }
 
     public static TypeParameter Parameter(Method method, string name)

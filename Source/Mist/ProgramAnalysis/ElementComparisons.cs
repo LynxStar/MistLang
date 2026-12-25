@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -7,12 +8,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The members the target's own comparers run on a scope's behalf: Standard's List compares its elements
-/// through the CLR's default equality in Contains, IndexOf and Remove and its default ordering in Sort, and
-/// the equality of two anonymous values compares member by member the same way. Each default dispatches to
-/// the element's IEquatable or IComparable when it has one, so the Mist member answering it is a callee of
-/// the scope that compared, whatever the list's own promise says. An answer of null means the comparison
-/// runs code the program cannot see -- a CLR type's, an abstract's, a type parameter's.
+/// CLR default comparers can call Mist IEquatable/IComparable members on behalf of List
+/// operations and anonymous equality, regardless of the container's promise. Null means the
+/// comparison reaches code outside the model; an empty result means no Mist callback.
 /// </summary>
 internal static class ElementComparisons
 {
@@ -20,9 +18,10 @@ internal static class ElementComparisons
     {
         element = null;
 
-        if(invocation.Method is not { DeclaringType: ConcreteType { IsIntrinsic: true } list } method
-            || MistType.StripArity(list.FullyQualifiedName) != "Standard.List"
-            || ThisTiers.ReceiverOf(invocation)?.Type is not ConstructedType { TypeArguments: [var held] })
+        if(invocation.Method is not { DeclaringType: ConcreteType { IsIntrinsic: true } or ConcreteType { Assembly.Kind: MistAssemblyKind.Standard } } method
+            || method.DeclaringType is not { } list
+            || MistType.StripArity(ClassType.Unprojected(list)!.FullyQualifiedName) != "Standard.List"
+            || Operands.ReceiverOf(invocation)?.Type is not ConstructedType { TypeArguments: [var held] })
         {
             return [];
         }
@@ -48,34 +47,35 @@ internal static class ElementComparisons
         return comparison.Left.Type is AnonymousType anonymous ? Members(anonymous, []) : null;
     }
 
-    private static List<Method>? Members(AnonymousType anonymous, HashSet<IMistType> visiting)
+    private static List<Method>? Members(AnonymousType anonymous, HashSet<(IMistType Type, bool ViaObject)> visited)
     {
-        return Combined(anonymous.Fields.Select(field => Equality(field.Type, viaObject: false, visiting)));
+        return Combined(anonymous.Fields.Select(field => Equality(field.Type, viaObject: false, visited)));
     }
 
-    private static List<Method>? Equality(IMistType type, bool viaObject, HashSet<IMistType> visiting)
+    private static List<Method>? Equality(IMistType type, bool viaObject, HashSet<(IMistType Type, bool ViaObject)> visited)
     {
         switch(type)
         {
             case LiftedType lifted:
-                return Equality(lifted.Type, viaObject, visiting);
+                return Equality(lifted.Type, viaObject, visited);
             case UnionType union when OptionalUnion.InnerType(union) is { } present:
-                return Equality(present, viaObject, visiting);
+                return Equality(present, viaObject, visited);
             case UnionType union:
-                return Combined(union.Constituents.Select(constituent => Equality(constituent, viaObject: true, visiting)));
+                return Combined(union.Constituents.Select(constituent => Equality(constituent, viaObject: true, visited)));
             case INamedTupleType named:
-                return Equality(named.Underlying, viaObject, visiting);
+                return Equality(named.Underlying, viaObject, visited);
             case ITupleType tuple:
-                return Combined(tuple.ElementTypes.Select(held => Equality(held, viaObject: false, visiting)));
+                return Combined(tuple.ElementTypes.Select(held => Equality(held, viaObject: false, visited)));
             case AnonymousType anonymous:
-                return visiting.Add(anonymous) ? Members(anonymous, visiting) : [];
+                return visited.Add((anonymous, ViaObject: false)) ? Members(anonymous, visited) : [];
             case TypeAlias { AliasedType: { } aliased }:
-                return Equality(aliased, viaObject, visiting);
+                return Equality(aliased, viaObject, visited);
             case RefinedType refined:
-                return Equality(refined.BaseType, viaObject, visiting);
+                return Equality(refined.BaseType, viaObject, visited);
             case Newtype { SourceType: { } source }:
-                return Equality(source, viaObject, visiting);
-            case EnumType or IFunctionType:
+                return Equality(source, viaObject, visited);
+            case IFunctionType:
+            case var _ when EnumClosings.Declared(type) is not null:
                 return [];
         }
 
@@ -94,7 +94,7 @@ internal static class ElementComparisons
             return [];
         }
 
-        if(concrete.DeclarationNode is null || !visiting.Add(concrete))
+        if(concrete.DeclarationNode is null || !visited.Add((concrete, viaObject)))
         {
             return concrete.DeclarationNode is null ? null : [];
         }
@@ -106,7 +106,7 @@ internal static class ElementComparisons
 
         return concrete is ClassType
             ? []
-            : Combined(concrete.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => Equality(field.Type, viaObject: true, visiting)));
+            : Combined(concrete.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => Equality(field.Type, viaObject: true, visited)));
     }
 
     private static List<Method>? Ordering(IMistType type, HashSet<IMistType> visiting)
@@ -123,7 +123,7 @@ internal static class ElementComparisons
                 return Ordering(aliased, visiting);
             case RefinedType refined:
                 return Ordering(refined.BaseType, visiting);
-            case EnumType:
+            case var _ when EnumClosings.Declared(type) is not null:
                 return [];
         }
 

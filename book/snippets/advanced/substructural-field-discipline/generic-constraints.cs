@@ -14,28 +14,78 @@ public class FileHandle
 
     public int GetFd()
     {
-        return Fd;
+        return this.Fd;
     }
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"FileHandle({Fd}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"FileHandle({this.Fd}).Drop()"));
     }
 }
 
-public class LinearBox<T>
+public class LinearBox__Snippets_FileHandle
 {
-    private T Value;
+    private FileHandle Value;
 
-    public LinearBox(T value)
+    public LinearBox__Snippets_FileHandle(FileHandle value)
     {
         this.Value = value;
     }
 
-    public T Drop()
+    public FileHandle Drop()
     {
-        System.Console.WriteLine("LinearBox<T>.Drop()");
-        return Value;
+        var __e1 = true;
+        try
+        {
+            System.Console.WriteLine("LinearBox<T>.Drop()");
+            return MistOwnership.Handed(this.Value, ref __e1);
+        }
+        finally
+        {
+            if (__e1)
+            {
+                this.Value.Drop();
+            }
+        }
+    }
+
+    internal void ǀdropReturned()
+    {
+        (this.Drop()).Drop();
+    }
+}
+
+public class Gauge
+{
+    public int Reading;
+
+    public Gauge(int reading)
+    {
+        this.Reading = default(int);
+        this.Reading = reading;
+    }
+}
+
+public class OwnedBox<T>
+{
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    private T Value;
+
+    public OwnedBox(T value)
+    {
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
+    }
+
+    public void Drop()
+    {
+        try
+        {
+            System.Console.WriteLine("OwnedBox<T>.Drop()");
+        }
+        finally
+        {
+            MistOwnership.Released(this.Value);
+        }
     }
 }
 
@@ -43,10 +93,18 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.LinearBox<Snippets.FileHandle> box = new Snippets.LinearBox<Snippets.FileHandle>(new Snippets.FileHandle(42));
+        LinearBox__Snippets_FileHandle box = new LinearBox__Snippets_FileHandle(new FileHandle(42));
         try
         {
             System.Console.WriteLine("Boxed resource created");
+            OwnedBox<Gauge> gaugeBox = new OwnedBox<Gauge>(new Gauge(1));
+            try
+            {
+            }
+            finally
+            {
+                gaugeBox.Drop();
+            }
         }
         finally
         {

@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,14 +25,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class StructInitEmitter
 {
     /// <summary>
-    /// The initializer name per ancestor, chosen once so every overload of one ancestor's
-    /// constructors shares it and a call can name it without knowing which overload it will bind to.
-    /// <para>
-    /// A legal C# identifier, so unlike <c>.ctor</c> or <c>&lt;X&gt;k__BackingField</c> it cannot be
-    /// made collision-proof by construction -- the CLR and the C# compiler both reserve names using
-    /// characters no source identifier may contain, which emitting C# source rules out. Hence the
-    /// check against names the struct already uses.
-    /// </para>
+    /// Every overload of one ancestor's constructors shares a name, so a call can name it without knowing
+    /// which overload it will bind to. C# source cannot spell the reserved characters that keep a name like
+    /// <c>.ctor</c> from colliding, hence the check against names the struct already uses.
     /// </summary>
     public static Dictionary<StructType, string> BuildNames(FlattenedStruct flattened)
     {
@@ -71,7 +68,7 @@ internal static class StructInitEmitter
     }
 
     /// <summary>
-    /// Emits one initializer per constructor of <paramref name="ancestor"/>. All of them, rather
+    /// Emits the synchronous instance initializers of <paramref name="ancestor"/>. All such overloads, rather
     /// than only the overload a particular chain targets: as C# overloads they let Roslyn resolve
     /// the call, so nothing here has to do overload resolution the model does not carry.
     /// </summary>
@@ -80,28 +77,53 @@ internal static class StructInitEmitter
         IReadOnlyDictionary<StructType, string> names,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        StructType? owner = null)
     {
         using var inherited = TypeEmitter.Substituting(ancestor.Path);
 
         foreach(var constructor in ancestor.Definition.ConstructorsList)
         {
-            // A static constructor initializes the type rather than an instance, so nothing chains
-            // to it; a bodiless one has no initialization to run.
-            if(constructor.Modifiers.IsStatic || constructor.Body is null)
+            if(constructor.Modifiers.IsStatic || constructor.Body is null || AsyncConstruction.Applies(constructor))
             {
                 continue;
             }
 
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
-            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics);
+            using var reached = UnsafeReach.Within(ancestor.Definition, [constructor.Body, .. constructor.ChainArgumentsList]);
+            using var borrowedCarriers = BodyEmitter.EnterBorrowedCarriers(constructor);
+            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
+            var construction = ConstructionLowering.TracksConstructor(constructor) ? ConstructionLowering.CallParameter : null;
+            if(construction is not null)
+            {
+                parameters = $"{ConstructionLowering.Runtime()}.Call {construction}{(parameters.Length == 0 ? "" : ", " + parameters)}";
+            }
+
             writer.WriteLine($"private void {names[ancestor.Definition]}({parameters})");
 
             using(writer.Block())
             {
-                EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics);
-                BodyEmitter.EmitBlock(constructor.Body, constructor.ParametersList.Select(parameter => parameter.Name), writer, diagnostics);
+                if(construction is not null && ConstructionLowering.TracksStructFields(ancestor.Definition))
+                {
+                    BodyEmitter.EmitConstructionReceiver(ancestor.Definition, construction, $"{construction}.Receiver",
+                        initializeFields: constructor.ChainKind != ConstructorChainKind.This && !StructFieldInitializers.Deferred(owner ?? ancestor.Definition),
+                        writer, _ => emitBody());
+                }
+                else
+                {
+                    emitBody();
+                }
+
+                void emitBody()
+                {
+                    var receivers = ChainOperands.DeclareReceivers(constructor, writer);
+                    ChainOperands.EmitScoped(receivers, writer, () =>
+                    {
+                        EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction, receivers);
+                        BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: owner, construction: construction);
+                    });
+                }
             }
         }
     }
@@ -115,7 +137,9 @@ internal static class StructInitEmitter
         StructType declaringStruct,
         IReadOnlyDictionary<StructType, string> names,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        string? construction = null,
+        IReadOnlyList<ChainOperands.Captured>? receivers = null)
     {
         var implicitConstructor = constructor is { ChainKind: ConstructorChainKind.None, Modifiers.IsStatic: false }
             ? ImplicitChains.Of(declaringStruct) as Constructor
@@ -123,8 +147,6 @@ internal static class StructInitEmitter
 
         var target = constructor.ChainKind switch
         {
-            // Delegating within one struct lands on that struct's own initializer: the same name,
-            // resolved to a different overload by the argument list.
             ConstructorChainKind.This => declaringStruct,
             ConstructorChainKind.Base => UnwrapBaseStruct(declaringStruct.BaseType),
             ConstructorChainKind.None when implicitConstructor?.Body is not null => UnwrapBaseStruct(declaringStruct.BaseType),
@@ -146,23 +168,83 @@ internal static class StructInitEmitter
             name = $"this = new {TypeNameEmitter.Emit(declaringStruct)}";
         }
 
+        var selected = constructor.ChainedConstructor ?? implicitConstructor;
+        var tracked = selected is not null && ConstructionLowering.TracksConstructor(selected);
+        var call = tracked ? BodyEmitter.TemporaryName() : null;
+        var leading = tracked ? $"{ConstructionLowering.Runtime()}.Begin(out var {call})" : "";
+        if(tracked && BodyEmitter.ShareConstructionReceiver() is { } receiver)
+        {
+            leading += $".WithReceiver({receiver})";
+        }
+
         if(implicitConstructor?.ParametersList is [{ IsFlattened: true } parameter])
         {
             var substitution = TypeSubstitution.ForReceiver(declaringStruct.BaseType as ConstructedType);
             var parameterType = substitution.Apply(parameter.Type, interner: null);
-            writer.WriteLine($"{name}({IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});");
+            var prefix = tracked ? leading + ", " : "";
+            ChainOperands.EmitAbandoned([], [.. ChainOperands.OwedAtCall(constructor, held: null, [])], writer,
+                () => writer.WriteLine($"{name}({prefix}{IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});"));
             return;
         }
 
-        using(BodyEmitter.EmitHoisted(
-            UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
+        var arguments = ChainCalls.Of(constructor);
+        using var lifetimes = arguments is null ? LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList) : null;
+        if(arguments is null)
         {
-            writer.Write($"{name}(");
-            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
-            writer.Append(");");
-            writer.AppendLine();
+            ChainOperands.EmitAbandoned([], [.. ChainOperands.OwedAtCall(constructor, held: null, [])], writer, emitCall);
         }
+        else
+        {
+            EmitHolding(constructor, arguments, writer, diagnostics, emitCall, receivers ?? []);
+        }
+
+        void emitCall()
+        {
+            using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, tracked ? construction : null);
+            using(BodyEmitter.EmitHoisted(
+                UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
+            {
+                writer.Write($"{name}(");
+                writer.Append(leading);
+                if(tracked && BodyEmitter.HasArguments(constructor.ChainArgumentsList, selected?.ParametersList))
+                {
+                    writer.Append(", ");
+                }
+
+                BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
+                    constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor, call);
+                writer.Append(");");
+                writer.AppendLine();
+            }
+        }
+    }
+
+    private static void EmitHolding(Constructor constructor, NewExpression call, CSharpWriter writer, DiagnosticBag diagnostics, Action emitCall,
+        IReadOnlyList<ChainOperands.Captured> receivers)
+    {
+        var plan = ChainLifetimes.Of(constructor)?.OfCall(call);
+        var released = ChainOperands.Released(constructor, plan, mayThrow: true).ToList();
+        if(released.Count == 0 || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty))
+        {
+            StatementHost.EmitInPlace(call, writer, diagnostics, emitCall, receivers);
+            return;
+        }
+
+        using var lifetimes = LifetimeLowering.Enter(plan ?? LocalLifetimes.Plan(call, handsOn: true));
+        StatementHost.Adopt(receivers);
+        var owed = new List<ChainOperands.Owed>();
+        foreach(var (parameter, release) in released)
+        {
+            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
+            if(flag is not null)
+            {
+                LifetimeLowering.Carry(parameter, flag);
+            }
+
+            owed.Add(ChainOperands.Owe(constructor, parameter, flag));
+        }
+
+        ChainOperands.EmitAbandoned([], owed, writer, () => BodyEmitter.EmitOwning(call, writer, diagnostics, emitCall));
     }
 
     private static StructType? UnwrapBaseStruct(MistType? baseType)

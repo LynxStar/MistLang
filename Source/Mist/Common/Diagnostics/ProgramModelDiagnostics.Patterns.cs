@@ -41,6 +41,15 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic MovingPatternWithoutVariable = new(
+        DiagnosticNumber.Mint("MIST0512"),
+        Title: "Owned type pattern without a variable",
+        Template: "An 'owned' type pattern moves the value into the variable it declares, and this one declares none. Name the variable, as in 'x is owned T name', or remove 'owned' to test the type alone.",
+        Description: "Writing 'owned' before the type in a type pattern asks for the matched value to be moved out of the scrutinee into the pattern's variable, which then owns it. A bare type or a discard gives the value nowhere to go, so the move has no meaning. Declare a variable to receive the value, or drop 'owned' when only the type test is wanted.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic PatternSubpatternNotStorage = new(
         DiagnosticNumber.Mint("MIST0349"),
         Title: "Subpattern target not storage",
@@ -81,11 +90,21 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic InvalidUnknownRefinementPredicate = new(
+        DiagnosticNumber.Mint("MIST0653"),
+        Title: "Invalid refinement predicate over unknown",
+        Template: "The predicate of refinement '{refinement}' is not valid for base type 'unknown'.",
+        Description: "The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("refinement", SlotKind.Type)]);
+
     public static readonly MistDiagnostic ReceiverNotSliceable = new(
         DiagnosticNumber.Mint("MIST0353"),
         Title: "Receiver not sliceable",
-        Template: "'{type}' cannot be sliced by a range. A sub-sequence comes from an array, a span or a string, or from a type with an int Length or Count and either a Range indexer or a Slice(int, int) method.",
-        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Slice an array, span or string, or give the type an int Length or Count together with a Range indexer or a Slice(int, int) method.",
+        Template: "'{type}' cannot be sliced by a range. Use an array, a span, a string, a Range indexer, or a compatible CLR slicing member.",
+        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Define a Range indexer on a Mist type. A CLR type can supply a Range indexer or a compatible Length or Count and Slice method.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -101,6 +120,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic FlagIsNotAVariable = new(
+        DiagnosticNumber.Mint("MIST0703"),
+        Title: "Flag used as a variable",
+        Template: "A flag is not a variable of its own. Assign it with '=', or pass '{receiver}'.",
+        Description: "A flag read out of a flags enum value with brackets is a bool computed from that value, so it cannot be passed or bound by 'ref', stepped, exchanged, or assigned with an operator such as '+='. Pass the variable that holds the whole value instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("receiver", SlotKind.Name)]);
+
     public static readonly MistDiagnostic ReceiverNotCountable = new(
         DiagnosticNumber.Mint("MIST0355"),
         Title: "Receiver not countable",
@@ -114,12 +143,12 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic ListPatternScrutineeNotIndexable = new(
         DiagnosticNumber.Mint("MIST0356"),
         Title: "List pattern on non-indexable",
-        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.",
+        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.{comparison? Write {comparison}.}",
         Description: "A list pattern is applied to a value that cannot be indexed, and Mist has no user-declared deconstruction, so the pattern has no elements to read and nothing for its arity to constrain. Match an array or an indexable type with a count.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("type", SlotKind.Type), new Slot("comparison", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic ListPatternMultipleSlices = new(
         DiagnosticNumber.Mint("MIST0357"),

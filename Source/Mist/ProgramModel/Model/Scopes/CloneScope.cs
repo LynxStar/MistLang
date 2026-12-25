@@ -23,6 +23,21 @@ internal sealed class CloneScope(Scope? parent, ConcreteType source, Scope decla
 
     public ConstructedType? Enclosing { get; set; }
 
+    public void BindRoot(IMistType root)
+    {
+        Arguments = root is ConstructedType constructed && ReferenceEquals(constructed.Definition, Source)
+            ? constructed.TypeArguments
+            : [.. Source.TypeParametersList.Select(_ => ErrorType.Instance)];
+        Enclosing = (root as ConstructedType)?.Enclosing;
+    }
+
+    internal override LookupResult Lookup(LookupRequest request)
+    {
+        var self = LookupSelf(request);
+
+        return self is not NotFoundResult ? self : EnclosingMembers.Attribute(Parent?.Lookup(request) ?? new NotFoundResult(), request, Source, Enclosing, Clone);
+    }
+
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         if(Itself is not null && Source.TypeParametersList.Count == 0 && request.Name == Source.Name)
@@ -32,14 +47,14 @@ internal sealed class CloneScope(Scope? parent, ConcreteType source, Scope decla
 
         if(Arguments is not null && Source.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter)
         {
-            return new TypeResult(Arguments[parameter.Ordinal]);
+            return new TypeResult(Arguments[parameter.Ordinal], Slot: parameter);
         }
 
         for(var enclosing = Enclosing; enclosing is not null; enclosing = enclosing.Enclosing)
         {
             if(enclosing.Definition is IHasTypeParameters generic && generic.TypeParametersList.Find(outer => outer.Name == request.Name) is { } outer)
             {
-                return new TypeResult(enclosing.TypeArguments[outer.Ordinal]);
+                return new TypeResult(enclosing.TypeArguments[outer.Ordinal], Slot: outer);
             }
         }
 

@@ -17,12 +17,12 @@ public class Pair
 
     public int Sum()
     {
-        return X + Y;
+        return this.X + this.Y;
     }
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Pair({X}, {Y})");
+        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
     }
 
     public void SetX(int x)
@@ -33,7 +33,7 @@ public class Pair
 
 public class FrozenDemo
 {
-    public static void FreezeAndRead(Snippet.Pair p)
+    public static void FreezeAndRead(Pair p)
     {
         int sum = p.Sum();
         System.Console.WriteLine(System.FormattableString.Invariant($"frozen sum={sum}"));
@@ -41,7 +41,7 @@ public class FrozenDemo
 
     public static void Main(string[] args)
     {
-        Snippet.Pair p = new Snippet.Pair(5, 10);
+        Pair p = new Pair(5, 10);
         FreezeAndRead(p);
         p.SetX(50);
         System.Console.WriteLine($"after thaw={p.Describe()}");

@@ -7,10 +7,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// What is known of a sequence's length. A length reaches the prover two ways: the TYPE carries it,
-/// as <c>int[3]</c> does, or the flow does, because the expression a local was given says how long it
-/// is and nothing since has reassigned it. The second is why this exists -- <c>int[] a = new int[3]</c>
-/// erases the 3 the creation states, and a span or a slice carries no length in its type at all.
+/// Length facts survive type erasure through flow until reassignment: an initializer can state a length
+/// its local's type omits, and spans and slices carry no length in their types.
 /// </summary>
 internal static class Lengths
 {
@@ -33,9 +31,7 @@ internal static class Lengths
 
     public static Admitted? Typed(IMistType type)
     {
-        var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
-
-        if(unaliased is not ConstructedType { Definition: var definition, TypeArguments: [_, LiftedType { Value: var length }] } || !IsIndexable(definition))
+        if(Requirement.Unrefined(type) is not ConstructedType { Definition: var definition, TypeArguments: [_, LiftedType { Value: var length }] } || !IsIndexable(definition))
         {
             return null;
         }
@@ -137,6 +133,18 @@ internal static class Lengths
             ? Admitted.Exactly(length - start)
             : null
             ;
+    }
+
+    public static Expression? RunTimeSize(Expression expression)
+    {
+        var size = expression switch
+        {
+            ImplicitConversionExpression conversion => RunTimeSize(conversion.Operand),
+            ArrayCreationExpression creation => creation.Size,
+            StackallocExpression stack => stack.Size,
+            _ => null,
+        };
+        return size is not null && Requirement.Constant(size) is null ? size : null;
     }
 
     private static Admitted? Constant(Expression expression)

@@ -1,14 +1,13 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Mutable state passed through the body-binding recursion. Carries the current
-/// lexical scope and the target type propagated from the surrounding construct.
-/// </summary>
 internal sealed class BindingContext
 {
     /// <summary>
@@ -18,10 +17,6 @@ internal sealed class BindingContext
     /// </summary>
     public BodyScope Scope { get; set; }
 
-    /// <summary>
-    /// The enclosing member's declared return type, used as the target for
-    /// <c>return</c> values. Null for void methods.
-    /// </summary>
     public IMistType? ReturnType { get; set; }
 
     public bool ReturnTypeIsFailed { get; set; }
@@ -33,13 +28,15 @@ internal sealed class BindingContext
     /// </summary>
     public IMistType? ExitCodeType { get; set; }
 
-    /// <summary>
-    /// The type the current expression is expected to produce, or null when
-    /// there is no target.
-    /// </summary>
     public IMistType? TargetType { get; set; }
 
     public bool TargetTypeIsFailed { get; private set; }
+
+    public IReadOnlyList<TypeResolution>? TupleTargetElements { get; private set; }
+
+    public bool IsErrorPattern { get; set; }
+
+    public ResultTypes? ResultMatch { get; set; }
 
     public bool InLambda { get; set; }
 
@@ -56,6 +53,12 @@ internal sealed class BindingContext
     /// depending only on where it sits, which is why this is carried rather than derived at emission.
     /// </summary>
     public bool IsAsyncContext { get; set; }
+
+    /// <summary>
+    /// Whether what is being bound stands outside every body, as an initializer and a constructor chain's arguments do.
+    /// Nothing there can wait for a task, so a conditional call keeps the one it yields. A lambda written there is a body.
+    /// </summary>
+    public bool IsOutsideBody { get; init; }
 
     /// <summary>
     /// The property whose accessor is being bound, or null anywhere else. What <c>field</c> resolves
@@ -115,21 +118,49 @@ internal sealed class BindingContext
         }
     }
 
+    /// <summary>
+    /// The binding-time operand facts (<see cref="OperandFacts"/>) for this whole body, keyed by the
+    /// scope that recorded them. One store is shared down the nested-block contexts so a fact a guard
+    /// proves reaches the block it guards, which binds under a context of its own.
+    /// </summary>
+    public Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>> ArithmeticFacts { get; }
+
+    public Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>> DecimalFacts { get; }
+
+    public Dictionary<LocalVariable, Int128> IntegerConstants { get; }
+
+    public IReadOnlySet<string> AssignedLocals { get; set; } = EmptyNames;
+
+    public IndexReadings IndexReadings { get; } = new();
+
+    public ExtensionReadings ExtensionReadings { get; } = new();
+
+    private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
+
     public BindingContext(BodyScope scope, IMistType? returnType)
     {
         Scope = scope;
         ReturnType = returnType;
+        Flags = new FlagsReading();
+        IntegerConstants = new Dictionary<LocalVariable, Int128>(ReferenceEqualityComparer.Instance);
+        DecimalFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>>(ReferenceEqualityComparer.Instance);
+        ArithmeticFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>>(ReferenceEqualityComparer.Instance);
     }
 
     /// <summary>
-    /// A nested block's context: a scope of its own, everything else inherited. Copying happens HERE
-    /// rather than at each call site so that a field added to this class is inherited by construction
-    /// -- the callers used to list the fields themselves, which made every addition a silent omission
-    /// waiting at whichever site was not updated.
+    /// A nested block's context. The inherited state is copied HERE rather than at each call site, so a
+    /// property added to this class reaches a nested block only once it is copied here.
     /// </summary>
     public BindingContext(BodyScope scope, IMistType? returnType, BindingContext enclosing)
         : this(scope, returnType ?? enclosing.ReturnType)
     {
+        Flags = enclosing.Flags;
+        ArithmeticFacts = enclosing.ArithmeticFacts;
+        DecimalFacts = enclosing.DecimalFacts;
+        IntegerConstants = enclosing.IntegerConstants;
+        AssignedLocals = enclosing.AssignedLocals;
+        IndexReadings = enclosing.IndexReadings;
+        ExtensionReadings = enclosing.ExtensionReadings;
         ReturnTypeIsFailed = ReferenceEquals(ReturnType, enclosing.ReturnType) && enclosing.ReturnTypeIsFailed;
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;
@@ -138,14 +169,23 @@ internal sealed class BindingContext
         InLambda = enclosing.InLambda;
     }
 
+    public FlagsReading Flags { get; }
+
     /// <summary>
-    /// Sets <see cref="TargetType"/> for the duration of a <c>using</c> block,
-    /// restoring the previous value on dispose. Prevents forgetting to restore
-    /// and scopes the target type visually to exactly where it applies.
+    /// Whether what is being bound is a part of the value the target type is for rather than that value. The
+    /// target stays in <see cref="TargetType"/> under an operator, a suffix or an index, so an array literal
+    /// standing there has to be told that it is not the thing expected.
     /// </summary>
-    public TargetTypeScope PushTargetType(IMistType? type, bool isFailed = false)
+    public bool IsOperand { get; private set; }
+
+    public OperandScope PushOperand(bool isOperand)
     {
-        return new TargetTypeScope(this, type, isFailed);
+        return new OperandScope(this, isOperand);
+    }
+
+    public TargetTypeScope PushTargetType(IMistType? type, bool isFailed = false, IReadOnlyList<TypeResolution>? tupleElements = null)
+    {
+        return new TargetTypeScope(this, type, isFailed, tupleElements);
     }
 
     public MethodGroupSettlementScope PushMethodGroupSettlement(PostfixNode? settled)
@@ -153,30 +193,52 @@ internal sealed class BindingContext
         return new MethodGroupSettlementScope(this, settled);
     }
 
-    /// <summary>
-    /// RAII guard that restores <see cref="TargetType"/> to its
-    /// previous value on dispose. Struct to avoid allocation.
-    /// </summary>
     internal struct TargetTypeScope : IDisposable
     {
         private readonly BindingContext ctx;
         private readonly IMistType? previous;
 
         private readonly bool previousFailure;
+        private readonly bool previousOperand;
+        private readonly IReadOnlyList<TypeResolution>? previousTupleElements;
 
-        public TargetTypeScope(BindingContext ctx, IMistType? type, bool isFailed)
+        public TargetTypeScope(BindingContext ctx, IMistType? type, bool isFailed, IReadOnlyList<TypeResolution>? tupleElements)
         {
             this.ctx = ctx;
             previous = ctx.TargetType;
             previousFailure = ctx.TargetTypeIsFailed;
+            previousTupleElements = ctx.TupleTargetElements;
+            previousOperand = ctx.IsOperand;
             ctx.TargetType = type;
             ctx.TargetTypeIsFailed = isFailed;
+            ctx.TupleTargetElements = tupleElements;
+            ctx.IsOperand = false;
         }
 
         public void Dispose()
         {
             ctx.TargetType = previous;
             ctx.TargetTypeIsFailed = previousFailure;
+            ctx.TupleTargetElements = previousTupleElements;
+            ctx.IsOperand = previousOperand;
+        }
+    }
+
+    internal struct OperandScope : IDisposable
+    {
+        private readonly BindingContext ctx;
+        private readonly bool previous;
+
+        public OperandScope(BindingContext ctx, bool isOperand)
+        {
+            this.ctx = ctx;
+            previous = ctx.IsOperand;
+            ctx.IsOperand = previous || isOperand;
+        }
+
+        public void Dispose()
+        {
+            ctx.IsOperand = previous;
         }
     }
 

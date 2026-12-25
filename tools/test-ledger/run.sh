@@ -4,7 +4,7 @@
 #   tools/test-ledger/run.sh [target] [extra dotnet test arguments...]
 #
 # target defaults to Mist.slnx. Set LEDGER_NO_BUILD=1 to skip the build step when the
-# binaries are known to be current. Everything lands in TestResults/ledger/<stamp>/, and
+# binaries are known to be current. Everything lands in TestResults/ledger/<stamp>-<id>/, and
 # TestResults/ledger/latest points at the newest run from the moment it starts (a symlink, or on
 # Windows a directory junction, since Git Bash's ln -s copies a directory instead of linking it):
 #   env.txt       machine state and every other dotnet process at the start, then how the run ended
@@ -27,7 +27,9 @@ cd "$repo"
 ledger=$$
 parent=$PPID
 windows=
-case "$(uname -s)" in
+os="$(uname -s)"
+case "$os" in
+    Darwin) export MSBUILDDISABLENODEREUSE="${MSBUILDDISABLENODEREUSE-1}" ;;
     MINGW* | MSYS* | CYGWIN*) windows=1 ;;
 esac
 
@@ -44,28 +46,88 @@ if [ $# -gt 0 ]; then
     shift
 fi
 
-point_latest() {
-    local latest="$repo/TestResults/ledger/latest"
-    if [ -z "$windows" ]; then
-        ln -sfn "$stamp" "$latest"
-        return
+lock_latest() {
+    if command -v lockf > /dev/null; then
+        lockf 9
+    elif command -v flock > /dev/null; then
+        flock 9
+    elif [ -n "$python" ]; then
+        $python -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
+    else
+        printf 'Ledger startup requires lockf, flock or Python 3\n' >&2
+        return 1
     fi
-    if [ -L "$latest" ]; then
-        rm -f "$latest"
-    elif [ -d "$latest" ]; then
-        rm -rf "$latest"
-    fi
-    MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$latest")" "$(cygpath -w "$dir")" > /dev/null
 }
 
-stamp="$(date +%Y%m%d-%H%M%S)"
-dir="$repo/TestResults/ledger/$stamp"
-mkdir -p "$dir/trx"
-point_latest
-since=$(date +%s)
+# The lock file grows by one byte per reservation, so startup order survives interruption and clock changes.
+reserve_order() (
+    lock_latest || return
+    printf '.' >&9 || return
+    wc -c < "$ledger_root/latest.lock"
+) 9>> "$ledger_root/latest.lock"
 
-echo "ledger: $dir"
-echo "follow: tail -f $dir/test.log"
+point_latest() (
+    local latest="$ledger_root/latest" staged="$dir/.latest"
+    lock_latest || return
+    if [ -d "$latest" ] && [ ! -L "$latest" ]; then
+        printf 'Cannot replace ledger pointer: %s is a directory\n' "$latest" >&2
+        return 1
+    fi
+    if [ -L "$latest" ] && [[ $(readlink "$latest") =~ ^[0-9]{8}-[0-9]{6}-([1-9][0-9]*)-[[:alnum:]]{6}$ ]] &&
+        (( BASH_REMATCH[1] >= order )); then
+        return 0
+    fi
+    ln -s "${dir##*/}" "$staged" || return
+    case "$os" in
+        Darwin | *BSD | DragonFly) mv -fh "$staged" "$latest" ;;
+        *) mv -fT "$staged" "$latest" ;;
+    esac
+) 9>> "$ledger_root/latest.lock"
+
+manage_latest_windows() {
+    LEDGER_LATEST="$(cygpath -w "$ledger_root/latest")" LEDGER_RUN="${1-}" LEDGER_ORDER="${order-}" \
+        MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -NonInteractive -Command '
+    $ErrorActionPreference = "Stop"
+    $latest = $env:LEDGER_LATEST
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ($true) {
+        try {
+            $lock = [IO.File]::Open("$latest.lock", "OpenOrCreate", "ReadWrite", "None")
+            break
+        }
+        catch [IO.IOException] {
+            $errorCode = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($errorCode -ne 32 -or [DateTime]::UtcNow -ge $deadline) {
+                throw
+            }
+            Start-Sleep -Milliseconds 25
+        }
+    }
+    try {
+        if (!$env:LEDGER_RUN) {
+            $lock.Position = $lock.Length
+            $lock.WriteByte(46)
+            $lock.Length
+            return
+        }
+        $entry = Get-Item -LiteralPath $latest -Force -ErrorAction SilentlyContinue
+        if ($entry) {
+            if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+                throw "Cannot replace ledger pointer: $latest is not a link"
+            }
+            $current = Split-Path -Leaf (@($entry.Target)[0])
+            if ($current -match "^[0-9]{8}-[0-9]{6}-([1-9][0-9]*)-[A-Za-z0-9]{6}$" -and
+                [long]$Matches[1] -ge [long]$env:LEDGER_ORDER) {
+                return
+            }
+            [IO.Directory]::Delete($latest)
+        }
+        New-Item -ItemType Junction -Path $latest -Target $env:LEDGER_RUN | Out-Null
+    }
+    finally {
+        $lock.Dispose()
+    }'
+}
 
 child=
 interrupted=
@@ -159,12 +221,35 @@ finish_if_interrupted() {
     fi
 }
 
+ledger_root="$repo/TestResults/ledger"
+mkdir -p "$ledger_root" || exit 1
+if [ -n "$windows" ]; then
+    order="$(manage_latest_windows)" || exit 1
+else
+    order="$(reserve_order)" || exit 1
+fi
+order="${order//[[:space:]]/}"
+stamp="$(date +%Y%m%d-%H%M%S)"
+dir="$(mktemp -d "$ledger_root/$stamp-$order-XXXXXX")" || exit 1
+mkdir "$dir/trx" || exit 1
+if [ -n "$windows" ]; then
+    manage_latest_windows "$(cygpath -w "$dir")" || exit 1
+else
+    point_latest || exit 1
+fi
+since=$(date +%s)
+
+echo "ledger: $dir"
+echo "follow: tail -f $dir/test.log"
+
 {
     echo "date:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "target:   $target $*"
     echo "head:     $(git rev-parse HEAD)"
     echo "ulimit-n: $(ulimit -n)"
     echo "cpus:     $(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)"
+    echo "MSBUILDDISABLENODEREUSE: ${MSBUILDDISABLENODEREUSE-<unset>}"
+    echo "DOTNET_USE_POLLING_FILE_WATCHER: ${DOTNET_USE_POLLING_FILE_WATCHER-<unset>}"
     echo
     echo "--- git status --short"
     git status --short

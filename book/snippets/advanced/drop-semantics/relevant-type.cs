@@ -17,17 +17,17 @@ public class Logger
 
     public void Drop()
     {
-        if (Flushed)
+        if (this.Flushed)
         {
             return;
         }
         this.Flushed = true;
-        System.Console.WriteLine($"Logger({Name}) flushed");
+        System.Console.WriteLine($"Logger({this.Name}) flushed");
     }
 
     public void Log(string msg)
     {
-        System.Console.WriteLine($"[{Name}] {msg}");
+        System.Console.WriteLine($"[{this.Name}] {msg}");
     }
 }
 
@@ -35,10 +35,10 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.Logger logger = new Snippets.Logger("app");
+        Logger logger = new Logger("app");
         try
         {
-            Snippets.Logger alias = logger;
+            Logger alias = logger;
             try
             {
                 alias.Log("hello");

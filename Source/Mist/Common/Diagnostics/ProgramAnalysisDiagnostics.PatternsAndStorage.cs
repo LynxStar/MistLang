@@ -72,12 +72,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OperatorNotApplicable = new(
         DiagnosticNumber.Mint("MIST0200"),
         Title: "Operator not applicable",
-        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.",
+        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.{remedy? {remedy}.}",
         Description: "No operator with this symbol is defined for the operand types, either built in or declared on them. Convert an operand to a type that supports it, or declare the operator on one of the operand types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type)]);
+        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic UnknownHasNoOperators = new(
         DiagnosticNumber.Mint("MIST0201"),
@@ -128,6 +128,26 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic CoalescingNonOptional = new(
+        DiagnosticNumber.Mint("MIST0693"),
+        Title: "Coalescing a non-optional value",
+        Template: "Void-coalescing operator '??' requires the left operand to be of type 'T | void', but found '{type}'.",
+        Description: "The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic CoalescingAssignmentToNonOptional = new(
+        DiagnosticNumber.Mint("MIST0691"),
+        Title: "Coalescing assignment to non-optional",
+        Template: "Void-coalescing assignment '??=' requires the left operand to be of type 'T | void', but found '{type}'.",
+        Description: "The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic CoalescingAssignmentNotAStatement = new(
         DiagnosticNumber.Mint("MIST0206"),
         Title: "Coalescing assignment as expression",
@@ -137,15 +157,15 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
 
-    public static readonly MistDiagnostic ReadonlyLocalReassigned = new(
+    public static readonly MistDiagnostic ReadonlyVariableReassigned = new(
         DiagnosticNumber.Mint("MIST0207"),
-        Title: "Readonly local reassigned",
-        Template: "Cannot reassign readonly local variable '{variable}'.",
-        Description: "A readonly local is bound once, and this statement assigns it again. Remove the assignment, or declare the local without 'readonly'.",
+        Title: "Readonly variable reassigned",
+        Template: "Readonly {kind} '{variable}' cannot be {action}.",
+        Description: "A readonly local keeps the value it was bound to, and a method cannot change its own readonly parameter: one passed by value keeps the value the caller passed, while a 'readonly ref' one may still change through another alias of the caller's storage, but not through this method. This code assigns it, or hands it by reference to code that may. Remove the write, copy the value into a local that is not readonly, or drop 'readonly'.",
         Category: DiagnosticCategory.Eff,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("variable", SlotKind.Name)]);
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("action", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic ReadonlyReferenceWritten = new(
         DiagnosticNumber.Mint("MIST0208"),
@@ -167,6 +187,15 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("target", SlotKind.Name), new Slot("action", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic RefRebindRequiresLocal = new(
+        DiagnosticNumber.Mint("MIST0656"),
+        Title: "Ref reassignment requires a ref local",
+        Template: "Only a ref local can be rebound. The name on the left of a ref reassignment must identify a local declared with 'ref' or 'readonly ref'.",
+        Description: "A ref reassignment changes the storage a ref local refers to. Assign without 'ref' to write a value to an ordinary variable or through a writable ref local.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic NotAssignable = new(
         DiagnosticNumber.Mint("MIST0210"),
         Title: "Target not assignable",
@@ -176,6 +205,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("target", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic IndexNamesNoFlag = new(
+        DiagnosticNumber.Mint("MIST0701"),
+        Title: "Index names no flag",
+        Template: "'{index}' has no flag to test. Write '{receiver} == []' to ask whether nothing is on.",
+        Description: "Brackets after a flags enum value ask whether every flag of the index is on. This index is written as a member with no flag on, or as '[]', so the answer would always be true. Name the flags to test, or compare the value with '[]' to ask whether nothing is on.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("index", SlotKind.Name), new Slot("receiver", SlotKind.Name)]);
 
     public static readonly MistDiagnostic StaticLambdaCapture = new(
         DiagnosticNumber.Mint("MIST0211"),
@@ -330,10 +369,20 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic StackallocElementNotStampable = new(
         DiagnosticNumber.Mint("MIST0226"),
         Title: "Stackalloc element not stampable",
-        Template: "Cannot use '{element}' as a stackalloc element type because {reason}. Only primitives and structs whose fields are all stampable can be stack-allocated.",
-        Description: "Stack allocation lays elements out as raw bytes, so the element type must be a primitive or a struct whose fields are all stampable. Use such a type, or allocate on the heap.",
+        Template: "Cannot use '{element}' as a stackalloc element type because {reason}. Only a type whose default can be copied into every element can be stack-allocated.",
+        Description: "Stack allocation lays elements out as raw bytes, so the element type must be stampable: a primitive, an enum with a 'default' member, a newtype of a stampable type, a refinement whose values include the default, or a tuple or struct of stampable fields. Use such a type, or allocate on the heap.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("element", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OptionalNarrowingInvalidated = new(
+        DiagnosticNumber.Mint("MIST0639"),
+        Title: "Optional narrowing invalidated",
+        Template: "A write can make '{local}' void before this read.",
+        Description: "This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("local", SlotKind.Name)]);
 }

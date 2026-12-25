@@ -47,6 +47,8 @@ public sealed class StorageLocationTests
     [InlineData("literal", "a literal")]
     [InlineData("sum", "a computed value")]
     [InlineData("struct-result-field", "a field of the result of 'Origin'")]
+    [InlineData("first-element-of-a-spread-call", "a field of the result of 'Origin'")]
+    [InlineData("later-element-of-a-spread-call", "a field of the result of 'Origin'")]
     public void AValueIsNamedForTheDiagnostic(string shape, string expected)
     {
         Assert.Equal(expected, StorageLocations.NotALocation(Shaped(shape)));
@@ -65,6 +67,7 @@ public sealed class StorageLocationTests
     [InlineData("struct-local-property")]
     [InlineData("static-property-of-a-struct-result")]
     [InlineData("struct-result-ref-indexer")]
+    [InlineData("struct-result-ref-property")]
     [InlineData("struct-this")]
     [InlineData("failed")]
     [InlineData("intrinsic-element")]
@@ -92,6 +95,29 @@ public sealed class StorageLocationTests
     public void AnAssignmentToAValueNamesWhatItWrites(string shape, string expected)
     {
         Assert.Equal(expected, StorageLocations.NotAssignable(Assigned(shape)));
+    }
+
+    [Theory]
+    [InlineData("value", null)]
+    [InlineData("ref", "Slot")]
+    [InlineData("ref readonly from the CLR", "Slot")]
+    [InlineData("readonly and ref from the CLR", "Slot")]
+    [InlineData("readonly and ref in Mist", null)]
+    public void AWriteGoesThroughTheReferenceARefMemberReturns(string returned, string? expected)
+    {
+        var modifiers = returned switch
+        {
+            "ref" => new MemberModifiers { IsRef = true },
+            "ref readonly from the CLR" => new MemberModifiers { IsRef = true, ReturnsReadonlyRef = true, IsClrProjected = true },
+            "readonly and ref from the CLR" => new MemberModifiers { IsRef = true, IsReadonly = true, IsClrProjected = true },
+            "readonly and ref in Mist" => new MemberModifiers { IsRef = true, IsReadonly = true },
+            _ => default,
+        };
+        var property = new Property("Slot", Integer, modifiers);
+
+        Assert.Equal(expected, StorageLocations.ReturnedReference(PropertyOf(Local(HandBuiltModel.Class("Holder")), property)));
+        Assert.Equal(expected, StorageLocations.ReturnedReference(new PropertyReferenceExpression(HandBuiltModel.Node(), property)));
+        Assert.Equal(expected is null ? null : "this[]", StorageLocations.ReturnedReference(IndexedBy(modifiers)));
     }
 
     [Theory]
@@ -140,6 +166,9 @@ public sealed class StorageLocationTests
             "slice" => Element(Constructed(WellKnownTypes.Array.Name), HandBuiltModel.Literal(model.Type("Range"))),
             "literal" => HandBuiltModel.Literal(integer, 5L),
             "sum" => new BinaryExpression(HandBuiltModel.Node(), Local(integer), BinaryOperatorKind.Add, Local(integer), integer),
+            "first-element-of-a-spread-call" => FieldOf(new SpreadSourceExpression(HandBuiltModel.Node(), Call(origin)), x),
+            "later-element-of-a-spread-call" => FieldOf(
+                new SpreadSourceReadExpression(HandBuiltModel.Node(), new SpreadSourceExpression(HandBuiltModel.Node(), Call(origin))), x),
             _ => FieldOf(Call(origin), x),
         };
     }
@@ -157,6 +186,7 @@ public sealed class StorageLocationTests
             "struct-local-property" => PropertyOf(Local(point), length),
             "static-property-of-a-struct-result" => PropertyOf(origin, new Property("Zero", integer, new MemberModifiers { IsStatic = true })),
             "struct-result-ref-indexer" => IndexedOn(origin, new MemberModifiers { IsRef = true }),
+            "struct-result-ref-property" => PropertyOf(origin, new Property("Slot", integer, new MemberModifiers { IsRef = true })),
             "struct-this" => new ThisExpression(HandBuiltModel.Node(), point),
             "failed" => new ErrorExpression(HandBuiltModel.Node()),
             "intrinsic-element" => Element(holder, HandBuiltModel.Literal(integer, 1L)),

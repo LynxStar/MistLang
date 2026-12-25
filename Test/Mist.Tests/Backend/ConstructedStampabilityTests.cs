@@ -207,6 +207,61 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(new ConstructedType(inner, [], enclosing)));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStructSlotMustHaveAValueForStamping(bool enclosed, bool unknown)
+    {
+        var domain = Primitive();
+        var holder = Struct("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("N", 0, holder.Scope, holder) { IsDependent = true, Domain = domain });
+        var closing = new ConstructedType(holder, [unknown ? UnknownType.Instance : new LiftedType(domain, 4L)]);
+        var inner = new StructType("Inner", "Probe", holder.Scope, holder, null);
+        var element = enclosed ? new ConstructedType(inner, [], closing) : closing;
+
+        Assert.Equal(unknown ? "its slot 'N' is unknown, which names no single value" : null, Stampability.WhyNotStampable(element));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("tuple", false)]
+    [InlineData("tuple", true)]
+    [InlineData("field", false)]
+    [InlineData("field", true)]
+    [InlineData("alias", false)]
+    [InlineData("alias", true)]
+    [InlineData("derived", false)]
+    [InlineData("derived", true)]
+    [InlineData("second slot", false)]
+    [InlineData("second slot", true)]
+    public void AStructSlotWithoutAValueIsFoundWhereverTheElementHoldsIt(string form, bool unknown)
+    {
+        var domain = Primitive();
+        var holder = Struct("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("N", 0, holder.Scope, holder) { IsDependent = true, Domain = domain });
+        IMistType argument = unknown ? UnknownType.Instance : new LiftedType(domain, 4L);
+        var closing = new ConstructedType(holder, [argument]);
+        var derived = Struct("Derived<>");
+        derived.TypeParametersList.Add(new TypeParameter("N", 0, derived.Scope, derived) { IsDependent = true, Domain = domain });
+        derived.BaseType = new ConstructedType(holder, [derived.TypeParametersList[0]]);
+        var pair = Struct("Pair<,>");
+        pair.TypeParametersList.Add(new TypeParameter("A", 0, pair.Scope, pair) { IsDependent = true, Domain = domain });
+        pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = domain });
+        IMistType element = form switch
+        {
+            "tuple" => new TupleType([closing, domain]),
+            "field" => new ConstructedType(Box(), [closing]),
+            "alias" => new TypeAlias("Elem", "Probe", null, null, null!) { AliasedType = closing },
+            "derived" => new ConstructedType(derived, [argument]),
+            _ => new ConstructedType(pair, [new LiftedType(domain, 4L), argument]),
+        };
+
+        Assert.Equal(!unknown, Stampability.IsStampable(element));
+    }
+
     [Fact]
     public void ClosedGenericTupleStorageIsStampable()
     {
@@ -339,6 +394,64 @@ public sealed class ConstructedStampabilityTests
         box.Modifiers = new MemberModifiers { IsRef = true };
 
         Assert.False(Stampability.IsStampable(new ConstructedType(box, [Primitive()])));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RepeatedClosingReachedThroughArgumentStorageIsNotACycle(int depth)
+    {
+        var box = Box();
+        IMistType argument = new ConstructedType(box, [Primitive()]);
+        for(var i = 0; i < depth; i++)
+        {
+            var middle = Struct($"Middle{i}");
+            AddField(middle, "Value", argument);
+            argument = middle;
+        }
+
+        Assert.True(Stampability.IsStampable(new ConstructedType(box, [argument])));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVariadicTupleNewtypeIsStampableExactlyWhenItsElementsAre(bool stampable)
+    {
+        var row = new TupleNewtype("Row<>", "Probe", null, null);
+        var pack = new TypeParameter("Ts", 0, row.Scope, row) { PackKind = TypePackKind.Unbracketed };
+        row.TypeParametersList.Add(pack);
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        IMistType second = stampable ? Primitive() : new ClassType("Reference", "Probe", null, null, null);
+        var closed = new ConstructedType(row, [new LiftedType(Primitive(), new TypePackValue([Primitive(), second]))]);
+        if(stampable)
+        {
+            pack.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        }
+
+        Assert.Equal(stampable, Stampability.IsStampable(closed));
+        Assert.Equal(stampable, Stampability.IsStampable(row));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecursiveArgumentStorageDoesNotProveARepeatedClosing(bool growing)
+    {
+        var box = Box();
+        var middle = Generic("Middle<>");
+        IMistType argument = middle.TypeParametersList[0];
+        if(growing)
+        {
+            argument = new ConstructedType(Box(), [argument]);
+        }
+
+        AddField(middle, "Next", new ConstructedType(box, [new ConstructedType(middle, [argument])]));
+
+        Assert.False(Stampability.IsStampable(new ConstructedType(box, [new ConstructedType(middle, [Primitive()])])));
     }
 
     private static StructType Struct(string name)

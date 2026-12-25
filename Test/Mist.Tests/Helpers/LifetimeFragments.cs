@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -12,8 +13,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Tests.Helpers;
 
 /// <summary>
-/// Bodies over a linear Token built by hand, for the lifetime plan, the cleanup it lowers to and the
-/// exit drops analysis judges -- the three readers that must agree on one body.
+/// Shared by the lifetime plan, the cleanup it lowers to and exit-drop analysis: three readers that
+/// must agree on one body.
 /// </summary>
 internal sealed partial class LifetimeFragments
 {
@@ -89,6 +90,18 @@ internal sealed partial class LifetimeFragments
     public Field Second { get; }
 
     public StructType Lease { get; }
+
+    public void AddSourceTypes(params DeclaredType[] types)
+    {
+        var assembly = Model.Model.AddSelfAssembly("Probe");
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        assembly.CompilationUnits.Add(unit);
+        foreach(var type in types)
+        {
+            type.Assembly = assembly;
+            unit.Types.Add(type);
+        }
+    }
 
     public LocalVariable Local(string name, IMistType? type = null, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
@@ -184,9 +197,11 @@ internal sealed partial class LifetimeFragments
 
     public static InvocationExpression DropOf(Expression held)
     {
-        var definition = (MemberType)(held.Type is ConstructedType constructed ? constructed.Definition : held.Type);
+        var optional = held.Type as UnionType;
+        var present = optional?.Constituents.Single(member => !OptionalUnion.IsVoid(member)) ?? held.Type;
+        var definition = (MemberType)(present is ConstructedType constructed ? constructed.Definition : present);
         var drop = definition.MethodsList.Single(method => method.Name == "Drop");
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), held, "Drop", drop.ReturnType);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), held, "Drop", drop.ReturnType, isConditional: optional is not null);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], drop.ReturnType, drop, []);
     }
 
@@ -199,6 +214,29 @@ internal sealed partial class LifetimeFragments
     public static AssignmentExpression Store(Field field, Expression value)
     {
         return new AssignmentExpression(HandBuiltModel.Node(), Ref(field), value, field.Type);
+    }
+
+    public MemberType Inheriting(bool isStruct, SubstructuralDiscipline discipline = SubstructuralDiscipline.Linear)
+    {
+        ConcreteType parent = isStruct ? HandBuiltModel.Struct("Parent") : HandBuiltModel.Class("Parent");
+        ConcreteType derived = isStruct ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Derived");
+        parent.Modifiers = derived.Modifiers = new MemberModifiers { Discipline = discipline };
+        parent.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = parent });
+        derived.BaseType = parent;
+        return derived;
+    }
+
+    public StructType RelevantStruct(string name)
+    {
+        var structure = HandBuiltModel.Struct(name);
+        structure.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        structure.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        return structure;
+    }
+
+    public static NewExpression Made(MemberType type)
+    {
+        return new NewExpression(HandBuiltModel.Node(), type, [], null, [], []);
     }
 
     public ForStatement For(LocalDeclarationStatement initializer, Block body)

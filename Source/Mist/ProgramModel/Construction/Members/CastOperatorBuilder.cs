@@ -7,10 +7,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Resolves cast operator declarations into <see cref="CastOperator"/> instances
-/// and adds them to the owning concrete type.
-/// </summary>
 internal sealed class CastOperatorBuilder
 {
     private readonly BuilderContext context;
@@ -24,9 +20,6 @@ internal sealed class CastOperatorBuilder
         this.delegateResolver = delegateResolver;
     }
 
-    /// <summary>
-    /// Resolves a cast operator declaration and adds it to the concrete type.
-    /// </summary>
     public void Resolve(CastOperatorDeclarationNode castOpDecl, ConcreteType typeDef)
     {
         var castScope = new MethodScope(typeDef.Scope);
@@ -35,7 +28,7 @@ internal sealed class CastOperatorBuilder
         castScope.IsStatic = common.Modifiers.IsStatic;
 
         var isImplicit = castOpDecl.CastKind is ImplicitCastCastOperatorKindNode;
-        var targetType = scopeResolver.Resolve(castOpDecl.TargetType, castScope);
+        var targetType = scopeResolver.ResolveWithFailure(castOpDecl.TargetType, castScope);
 
         if(!common.Modifiers.IsStatic)
         {
@@ -60,13 +53,15 @@ internal sealed class CastOperatorBuilder
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CastOperatorTooManyParameters, castOpDecl, null);
         }
 
-        var castOperator = new CastOperator(targetType, sourceParameter, isImplicit, common.Modifiers)
+        var castOperator = new CastOperator(targetType.Type, sourceParameter, isImplicit, common.Modifiers)
         {
+            ReturnTypeIsFailed = targetType.IsFailed,
             Body = common.Body,
             Scope = castScope,
             DeclaringType = typeDef,
             DeclarationNode = castOpDecl,
         };
+        context.Attributes.Build(castOpDecl.Attributes, castOperator.DeclaredAttributesList, typeDef.Scope);
         typeDef.CastOperatorsList.Add(castOperator);
     }
 }

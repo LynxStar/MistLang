@@ -1,0 +1,28 @@
+[
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "build",
+      "tools/test-ledger/syntax-lifetime/probe4/Probe.csproj",
+      "--nologo"
+    ],
+    "exit": 0,
+    "rawPath": "TestResults/syntax2508/build4.txt",
+    "bytes": 345,
+    "sha256": "5b4648e61440c6f6a4f0520044843b0901f575aec8cdb2e7d2dfcf3a726ad66a",
+    "summary": "Build succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:01.64\n"
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "build",
+      "tools/test-ledger/syntax-lifetime/probe5/Probe.csproj",
+      "--nologo"
+    ],
+    "exit": 0,
+    "rawPath": "TestResults/syntax2508/build5.txt",
+    "bytes": 345,
+    "sha256": "7c06ce0b5e8a94bdc7c0c6b9f3319203de54496f31ef32e8dc32efdf87975b3e",
+    "summary": "Build succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:00.59\n"
+  }
+]

@@ -1,6 +1,10 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -30,13 +34,10 @@ internal static class StructAncestorFactory
     /// the struct's own members, so a plausible user signature can match them exactly, and a
     /// constructor cannot be renamed out of the way the way <see cref="Name"/> can.
     /// </summary>
-    public const string MarkerType = $"{ConstructorConstraintInterfaces.Namespace}.__StructInit";
+    public static string MarkerType => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, MarkerTypeName);
 
     public const string MarkerTypeName = "__StructInit";
 
-    /// <summary>
-    /// The factory name, suffixed if the struct already uses it.
-    /// </summary>
     public static string Name(FlattenedStruct flattened)
     {
         var taken = new HashSet<string>(StringComparer.Ordinal);
@@ -69,10 +70,9 @@ internal static class StructAncestorFactory
     }
 
     /// <summary>
-    /// The members the factory carries, fields before properties. One order used by both the
-    /// declaration and every call site, which is what keeps them matched.
+    /// One order used by both the declaration and every call site, which is what keeps them matched.
     /// </summary>
-    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened)
+    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened, StructType? absorbing = null)
     {
         var members = ImmutableArray.CreateBuilder<FactoryMember>();
 
@@ -86,34 +86,68 @@ internal static class StructAncestorFactory
             if(!property.Modifiers.IsStatic && HoldsState(property))
             {
                 using var inherited = TypeEmitter.Substituting(flattened.PropertyPaths.GetValueOrDefault(property));
-                members.Add(new FactoryMember(property.Name, TypeNameEmitter.Emit(property.Type)));
+                members.Add(new FactoryMember(BackingStorage.Slot(property), TypeNameEmitter.Emit(property.Type))
+                {
+                    Carried = BackingStorage.Slot(StructFlattener.Inheritable(property, absorbing)),
+                });
             }
         }
 
         return members.ToImmutable();
     }
 
-    /// <summary>
-    /// Whether a property has storage of its own for the factory to write. Only an auto-property
-    /// does: a computed one derives its value from members already carried, so transporting it would
-    /// mean assigning a property with no setter -- which C# refuses even inside a constructor, and
-    /// which would also be duplicating state the factory already moves.
-    /// </summary>
-    private static bool HoldsState(Property property)
+    public static ImmutableArray<IMistType> MemberTypes(FlattenedStruct flattened)
     {
-        return AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter);
+        var types = ImmutableArray.CreateBuilder<IMistType>();
+
+        foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
+        {
+            types.Add(field.Type);
+        }
+
+        foreach(var property in flattened.Properties)
+        {
+            if(HoldsState(property))
+            {
+                types.Add(TypeSubstitution.ForPath(receiver: null, flattened.PropertyPaths.GetValueOrDefault(property) ?? [], interner: null).Apply(property.Type, interner: null));
+            }
+        }
+
+        return types.ToImmutable();
     }
 
-    public static string Parameters(ImmutableArray<FactoryMember> members)
+    public static IEnumerable<IMistType> OwnState(ConcreteType type)
     {
-        var parameters = members.Select((member, i) => $"{member.TypeName} p{i}").ToList();
+        return type.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
+            .Concat(type.PropertiesList.Where(HoldsState).Select(property => property.Type));
+    }
+
+    /// <summary>
+    /// Whether a property has storage of its own for the factory to write: an instance auto-property, or
+    /// one whose accessors read or write <c>field</c>. A computed one derives its value from members
+    /// already carried, and <see cref="Property.HasBackingStorage"/> does not tell it apart here, because
+    /// <see cref="StructFlattener"/> gives an inherited computed property an automatic setter.
+    /// </summary>
+    public static bool HoldsState(Property property)
+    {
+        return !property.Modifiers.IsStatic && (property.UsesBackingField || property.Getter is { IsAuto: true }
+            || (AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)));
+    }
+
+    /// <summary>
+    /// A confined member's type is one the factory cannot name and nothing can widen, such as a protected type nested
+    /// in a .NET base class, so its value crosses as <c>object</c> and is cast back inside the struct.
+    /// </summary>
+    public static string Parameters(ImmutableArray<FactoryMember> members, IReadOnlyList<bool>? confined = null)
+    {
+        var parameters = members.Select((member, i) => $"{(confined?[i] == true ? "object?" : member.TypeName)} p{i}").ToList();
         parameters.Add($"{MarkerType} marker");
         return string.Join(", ", parameters);
     }
 
-    public static string Arguments(ImmutableArray<FactoryMember> members)
+    public static string Arguments(ImmutableArray<FactoryMember> members, IReadOnlyList<bool>? confined = null)
     {
-        var arguments = members.Select((_, i) => $"p{i}").ToList();
+        var arguments = members.Select((member, i) => confined?[i] == true ? $"({member.TypeName})p{i}!" : $"p{i}").ToList();
 
         // TYPED rather than a bare `default`, which converts to every one-parameter constructor. On a
         // struct with no members this call passes the marker alone, so a bare default would leave it
@@ -124,7 +158,11 @@ internal static class StructAncestorFactory
 }
 
 /// <summary>
-/// One member the factory transports, named as the struct declares it and typed as the struct
-/// carries it after any generic substitution.
+/// One member the factory transports, named by the slot that holds it on the struct, and by the slot a
+/// struct deriving from it carries the same value in, and typed as the struct carries it after any
+/// generic substitution.
 /// </summary>
-internal sealed record FactoryMember(string Name, string TypeName);
+internal sealed record FactoryMember(string Name, string TypeName)
+{
+    public string Carried { get; init; } = Name;
+}

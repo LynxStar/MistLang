@@ -11,8 +11,8 @@ public class Program
 
         local readonly int Widest()
         {
-            var lo = readings[0];
-            var hi = readings[0];
+            var lo = 1000;
+            var hi = 0;
             foreach (int r in readings)
             {
                 if (r < lo)

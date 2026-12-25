@@ -56,6 +56,44 @@ public sealed class DefaultFactoryInheritanceEmissionTests
         Assert.Contains("public new static Child<V> __CreateDefault(System.Func<V> __default_V)", Emit(child), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnInheritedNestedTypeKeepsItsDefaultThroughEveryBaseConstructor()
+    {
+        var shapes = new GenericDefaultShapes();
+        var parent = shapes.Type("Parent");
+        var item = Parameter(parent);
+        var node = new DeclarationFragments().Class("Node", parent);
+        parent.NestedTypes.Add(node);
+        _ = Slot(node, "Held", item);
+        var middle = shapes.Type("Middle");
+        middle.BaseType = Construct(parent, Parameter(middle, "U"));
+        var child = shapes.Type("Child");
+        child.BaseType = Construct(middle, Parameter(child, "V"));
+
+        var text = Emit(child);
+
+        Assert.Contains("Child(System.Func<V> __default_V)", text, StringComparison.Ordinal);
+        Assert.Contains(": base(marker, __default_V)", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "Probe.Parent<T>.Child")]
+    [InlineData(false, "Child")]
+    public void AFactoryNamesItsOwnTypeInFullOnlyWhereTheBareNameIsAnInheritedType(bool inheritsParent, string expected)
+    {
+        var shapes = new GenericDefaultShapes();
+        var parent = shapes.Type("Parent");
+        _ = Parameter(parent);
+        var child = new DeclarationFragments().Class("Child", parent);
+        parent.NestedTypes.Add(child);
+        child.BaseType = Construct(inheritsParent ? parent : shapes.Box(name: "Elsewhere"), shapes.Integer);
+
+        var text = Emit(child);
+
+        Assert.Contains($"static {expected} __CreateDefault(", text, StringComparison.Ordinal);
+        Assert.Contains($"return new {expected}(", text, StringComparison.Ordinal);
+    }
+
     private static string Emit(ConcreteType type)
     {
         var writer = new CSharpWriter();

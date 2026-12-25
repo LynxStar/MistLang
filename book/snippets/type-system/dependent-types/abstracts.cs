@@ -12,7 +12,7 @@ public interface IFixedCollection<TSize>
     string GetInfo();
 }
 
-public class TinyCollection : Snippet.IFixedCollection<Const_8>
+public class TinyCollection : IFixedCollection<Const_8>
 {
     public int GetSize()
     {

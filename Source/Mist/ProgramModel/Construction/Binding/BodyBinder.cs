@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,15 +11,10 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Entry point for Phase 3 body binding. Sets up the scope (parameter aliases)
-/// and delegates to <see cref="StatementBinder"/> for the actual statement resolution.
-/// </summary>
 internal static class BodyBinder
 {
     /// <summary>
-    /// Binds a delegate (method, constructor, operator, cast operator): seeds the
-    /// scope with parameter aliases, then binds the body.
+    /// Binds a method, constructor, operator or cast operator body.
     /// </summary>
     public static void BindDelegate(Method method, BuilderContext context)
     {
@@ -37,7 +33,7 @@ internal static class BodyBinder
         foreach(var binding in method.ContextBindingsList)
         {
             bodyScope.DeclareLocal(
-                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true },
+                new LocalVariable(binding.Identifier, binding.ContextType) { IsContextBound = true, IsClauseBound = true },
                 binding.Node ?? method.DeclarationNode ?? method.Body!.Node, context.Diagnostics,
                 (binding.Node as ContextWithClauseWithClauseNode)?.Name.Span);
         }
@@ -63,15 +59,14 @@ internal static class BodyBinder
             new BindingContext(bodyScope, returnType)
             {
                 IsAsyncContext = isAsync,
+                ReturnTypeIsFailed = method.ReturnTypeIsFailed,
                 EnclosingMethod = method,
                 ExitCodeType = method.IsTopLevelProgram ? context.Resolver.LookupWellKnown(WellKnownTypes.Int32) : null,
+                AssignedLocals = OperandFacts.AssignedNames(method.Body!.Node),
             },
             context);
     }
 
-    /// <summary>
-    /// Binds the argument expressions of a <c>: this(...)</c> or <c>: base(...)</c> chain.
-    /// </summary>
     private static void BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)
     {
         var argumentList = chain switch
@@ -81,7 +76,7 @@ internal static class BodyBinder
             _ => null,
         };
 
-        var bindingCtx = new BindingContext(scope, returnType: null);
+        var bindingCtx = new BindingContext(scope, returnType: null) { IsOutsideBody = true };
 
         var target = chain is BaseChainConstructorChainNode
             ? (constructor.DeclaringType as ConcreteType)?.BaseType
@@ -93,7 +88,7 @@ internal static class BodyBinder
             return;
         }
 
-        var (arguments, choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
+        var ((arguments, writtenRef, _), choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
 
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
@@ -105,11 +100,13 @@ internal static class BodyBinder
         else
         {
             constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
-                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner), choice.Selected?.ParametersList));
+                context.ProgramModel.Clones,
+                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context)), choice.Selected?.ParametersList));
         }
 
         constructor.ChainedConstructor = choice.Selected;
         constructor.ChainParameterTypes = parameterTypes;
+        constructor.ChainWrittenRef = writtenRef;
     }
 
     /// <summary>
@@ -122,7 +119,7 @@ internal static class BodyBinder
     /// </para>
     /// </summary>
     public static Expression? BindInitializer(
-        Expression? parked, IMistType? memberType, Scope typeScope, BuilderContext context)
+        Expression? parked, IMistType? memberType, Scope typeScope, BuilderContext context, bool memberTypeIsFailed = false)
     {
         // Matched rather than cast so that a future caller parking something other than an
         // ExpressionNode leaves the initializer unbound instead of throwing.
@@ -131,17 +128,17 @@ internal static class BodyBinder
             return parked;
         }
 
-        var scope = new BodyScope(new InitializerScope(typeScope));
-        var bindingCtx = new BindingContext(scope, returnType: null);
+        var scope = new BodyScope(typeScope as InitializerScope ?? new InitializerScope(typeScope));
+        var bindingCtx = new BindingContext(scope, returnType: null) { IsOutsideBody = true };
 
-        using(bindingCtx.PushTargetType(memberType))
+        using(bindingCtx.PushTargetType(memberType, memberTypeIsFailed))
         {
             var interner = context.ProgramModel.TypeInterner;
 
             return ImplicitConversions.At(
-                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner)!,
+                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner, (scope, context))!,
                 memberType,
-                interner);
+                interner, (scope, context));
         }
     }
 
@@ -157,7 +154,7 @@ internal static class BodyBinder
     public static void BindAccessors(
         PropertyAccessor? getter,
         PropertyAccessor? setter,
-        IMistType valueType,
+        TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
         bool isStatic,
         Property? owningProperty,
@@ -170,7 +167,7 @@ internal static class BodyBinder
 
     private static void BindAccessor(
         PropertyAccessor? accessor,
-        IMistType valueType,
+        TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
         bool isStatic,
         bool isSetter,
@@ -195,14 +192,17 @@ internal static class BodyBinder
 
         if(isSetter)
         {
-            bodyScope.DeclareLocal(new LocalVariable(ValueParameterName, valueType), accessorNode, context.Diagnostics);
+            var value = new LocalVariable(ValueParameterName, valueType.Type) { TypeIsFailed = valueType.IsFailed };
+            bodyScope.DeclareLocal(value, accessorNode, context.Diagnostics);
+            accessor.ValueParameter = value;
         }
 
         // A getter's `return` carries the value; a setter's body returns nothing, and its expression
         // body is a side effect whose type nothing constrains.
         if(accessor.Body is { } body)
         {
-            BindBody(body, bodyScope, isSetter ? context.Resolver.LookupWellKnown(WellKnownTypes.Void) : valueType, context, owningProperty);
+            BindBody(body, bodyScope, isSetter ? context.Resolver.LookupWellKnown(WellKnownTypes.Void) : valueType.Type,
+                context, owningProperty, returnTypeIsFailed: !isSetter && valueType.IsFailed);
             return;
         }
 
@@ -213,7 +213,7 @@ internal static class BodyBinder
     private const string ValueParameterName = "value";
 
     private static Expression? BindAccessorExpression(
-        Expression? parked, IMistType? targetType, BodyScope scope, Property? owningProperty, BuilderContext context)
+        Expression? parked, TypeResolution? target, BodyScope scope, Property? owningProperty, BuilderContext context)
     {
         if(parked?.Node is not ExpressionNode expressionNode)
         {
@@ -222,42 +222,40 @@ internal static class BodyBinder
 
         var bindingCtx = new BindingContext(scope, returnType: null) { EnclosingProperty = owningProperty };
 
-        // A getter's expression IS the value, so the property's type targets it. A setter's is a
-        // side effect whose type nothing constrains.
-        if(targetType is null)
+        if(target is not { } targetType)
         {
             return ExpressionBinder.BindExpression(expressionNode, bindingCtx, context);
         }
 
-        using(bindingCtx.PushTargetType(targetType))
+        using(bindingCtx.PushTargetType(targetType.Type, targetType.IsFailed))
         {
             var interner = context.ProgramModel.TypeInterner;
 
             return ImplicitConversions.At(
-                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType, interner)!,
-                targetType,
-                interner);
+                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType.Type, interner, (scope, context))!,
+                targetType.Type,
+                interner, (scope, context));
         }
     }
 
     public static void BindBody(
-        Block body, BodyScope scope, IMistType? returnType, BuilderContext context, Property? enclosingProperty = null)
+        Block body, BodyScope scope, IMistType? returnType, BuilderContext context,
+        Property? enclosingProperty = null, bool returnTypeIsFailed = false)
     {
-        BindStatements(body, new BindingContext(scope, returnType) { EnclosingProperty = enclosingProperty }, context);
+        BindStatements(body, new BindingContext(scope, returnType)
+        {
+            EnclosingProperty = enclosingProperty,
+            ReturnTypeIsFailed = returnTypeIsFailed,
+            AssignedLocals = OperandFacts.AssignedNames(body.Node),
+        }, context);
     }
 
     /// <summary>
     /// Binds a block nested inside a body, under a scope of its own but everything else inherited.
-    /// <para>
-    /// Takes the enclosing context rather than its parts, so that whatever
-    /// <see cref="BindingContext"/> comes to carry is inherited by construction. Forwarding field by
-    /// field is what let <c>field</c> resolve at the top of a setter and fail one <c>if</c> deeper.
-    /// </para>
     /// </summary>
     /// <param name="returnType">
-    /// What a <c>return</c> in this block returns, where that differs from the enclosing member's --
-    /// a lambda body being the case, since its returns answer to the lambda and not to the method
-    /// around it. Null inherits the enclosing one.
+    /// What a <c>return</c> in this block answers to where that differs from the enclosing member's,
+    /// as in a lambda body. Null inherits the enclosing one.
     /// </param>
     public static void BindNestedBlock(
         Block block,
@@ -297,16 +295,10 @@ internal static class BodyBinder
     }
 
     /// <summary>
-    /// One statement list, however it was reached. A <c>with</c> DECLARATION scopes its name over the
-    /// rest of the list, so the tail becomes its body and the walk stops -- consumed here rather than
-    /// in StatementBinder because no other statement's meaning depends on what follows it, and only
-    /// the list knows what does.
-    /// <para>
-    /// SHARED WITH THE TAIL IT PRODUCES, which is the whole reason it is one method. The tail is
-    /// itself a statement list and may declare a `with` of its own; binding it through a plainer loop
-    /// left every declaration after the first unrecognised, so its name resolved nowhere and only the
-    /// FIRST of a run of them worked.
-    /// </para>
+    /// A <c>with</c> DECLARATION scopes its name over the rest of the list, so the tail becomes its body
+    /// and the walk stops -- consumed here rather than in StatementBinder because no other statement's
+    /// meaning depends on what follows it, and only the list knows what does. The tail is bound through
+    /// this method too, since it may declare a <c>with</c> of its own.
     /// </summary>
     private static List<Statement> BindList(
         BlockNode enclosingNode,
@@ -327,6 +319,7 @@ internal static class BodyBinder
             }
 
             statements.Add(StatementBinder.BindStatement(nodes[i], bindingCtx, context));
+            (bindingCtx.Scope as BodyScope)?.Settle();
         }
 
         return statements;
@@ -339,7 +332,7 @@ internal static class BodyBinder
             Ownership = parameter.Modifier.Ownership,
             IsRef = parameter.Modifier.IsRef,
             Parameter = parameter,
-            IsFailed = parameter.IsFailed,
+            TypeIsFailed = parameter.IsFailed,
         };
     }
 }

@@ -23,15 +23,15 @@ public class Vault
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Vault(accesses={AccessCount}, secret={Secret})");
+        return System.FormattableString.Invariant($"Vault(accesses={this.AccessCount}, secret={this.Secret})");
     }
 }
 
 public class FieldTypeRestrictionDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Vault vault = new Snippet.Vault("top-secret");
+        Vault vault = new Vault("top-secret");
         System.Console.WriteLine($"initial={vault.Describe()}");
         vault.RotateSecret("new-secret");
         System.Console.WriteLine($"rotated={vault.Describe()}");

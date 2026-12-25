@@ -1,7 +1,8 @@
 // Tier 2 (Functional): the storage-write classification (unknown-type Requirement 9) over bodies built
 // by hand -- effects read off each tree, edges substituted the way each site closes its callee, and the
-// fixed point over them. No parsing and no binding: each root is the tree the binder would have left.
+// fixed point over them.
 
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
@@ -19,7 +20,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "2")]
-public sealed class StorageWriteSummaryTests
+public sealed partial class StorageWriteSummaryTests
 {
     private readonly BindingFragments fragments = new();
 
@@ -166,8 +167,7 @@ public sealed class StorageWriteSummaryTests
     }
 
     /// <summary>
-    /// A callee with no body to read -- projected, intrinsic, abstract, or a function value -- writes
-    /// whatever its arguments mention, the spec's conservative rule, and no more: an argument typed
+    /// The conservative rule <see cref="StorageEffects"/> states, and no more: an argument typed
     /// <c>string</c> is no write, however the callee is typed.
     /// </summary>
     [Fact]
@@ -196,9 +196,10 @@ public sealed class StorageWriteSummaryTests
         derived.Type.BaseType = Interner.GetOrCreateConstructedType(baseType.Type, [derived.T]);
         var chained = derived.Constructor([], Body());
         chained.ChainedConstructor = baseConstructor;
-        var plain = new Generic("Plain", "Z").Constructor([], Body());
+        var plainType = new Generic("Plain", "Z");
+        var plain = plainType.Constructor([], Body());
 
-        var writes = Solve([.. baseType.Roots(baseConstructor), .. derived.Roots(chained), new StorageWriteRoot(plain, StorageAccess.Read, plain.Body, plain.DeclaringType, Set(((IHasTypeParameters)plain.DeclaringType!).TypeParametersList[0]))]);
+        var writes = Gather(baseType, derived, plainType);
 
         Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
         Assert.Equal(Set(derived.T), writes[(chained, StorageAccess.Read)]);
@@ -223,9 +224,8 @@ public sealed class StorageWriteSummaryTests
     }
 
     /// <summary>
-    /// A generic method of a non-generic type is classified over its own parameter, and a call closes
-    /// that parameter with the call's type argument -- so a helper that stores into a list it is handed
-    /// writes the caller's T when the caller hands it a list of T.
+    /// A helper that stores into a list it is handed writes the caller's T when the caller hands it a
+    /// list of T.
     /// </summary>
     [Fact]
     public void AGenericMethodIsClassifiedOverItsOwnParameterAndClosedAtTheCall()
@@ -253,9 +253,188 @@ public sealed class StorageWriteSummaryTests
         Assert.Empty(writes[(count, StorageAccess.Read)]);
     }
 
+    [Fact]
+    public void AnInitializerWritesForAConstructionWhetherOrNotItsTypeDeclaresAConstructor()
+    {
+        var cell = new Generic("Cell", "T");
+        var overwrite = cell.Method("Overwrite", [new Parameter("next", cell.T)], Body(Assign(cell.ValueOf(This(cell.Type)), Local("next", cell.T))));
+        var declared = new Generic("Declared", "D");
+        declared.Field("tag", Int32).Initializer = Call(Callee(New(cell, declared.T, constructor: null), overwrite), overwrite, Local("seed", declared.T));
+        var constructor = declared.Constructor([], Body());
+        var implicitly = new Generic("Implicit", "I");
+        implicitly.Field("tag", Int32).Initializer = Call(Callee(New(cell, implicitly.T, constructor: null), overwrite), overwrite, Local("seed", implicitly.T));
+        var plain = new Generic("Plain", "P");
+        plain.Field("tag", Int32).Initializer = HandBuiltModel.Literal(Int32, 0);
+        var outer = new Generic("Outer", "U");
+        var makeDeclared = outer.Method("MakeDeclared", [], Body(New(declared, outer.T, constructor)));
+        var makeImplicit = outer.Method("MakeImplicit", [], Body(New(implicitly, outer.T, constructor: null)));
+        var makePlain = outer.Method("MakePlain", [], Body(New(plain, outer.T, constructor: null)));
+
+        var writes = Gather(cell, declared, implicitly, plain, outer);
+
+        Assert.Equal(Set(outer.T), writes[(makeDeclared, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeImplicit, StorageAccess.Read)]);
+        Assert.Empty(writes[(makePlain, StorageAccess.Read)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitChainRunsTheBaseConstructorAndItsInitializers(bool writesInBody)
+    {
+        var baseType = new Generic("Base", "X");
+        var write = Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value));
+        var baseConstructor = baseType.Constructor([], writesInBody ? Body(write) : Body());
+        baseType.Count.Initializer = writesInBody ? null : write;
+        var unwritten = Derived("Unwritten", baseType);
+        var noClause = unwritten.Constructor([], Body());
+        var shared = Derived("Shared", baseType);
+        var sharedConstructor = shared.Constructor([], Body(), isStatic: true);
+        var undeclared = Derived("Undeclared", baseType);
+        var grandchild = Derived("Grandchild", undeclared);
+        var outer = new Generic("Outer", "U");
+        var makeUnwritten = outer.Method("MakeUnwritten", [], Body(New(unwritten, outer.T, noClause)));
+        var makeGrandchild = outer.Method("MakeGrandchild", [], Body(New(grandchild, outer.T, constructor: null)));
+
+        var writes = Gather(baseType, unwritten, shared, undeclared, grandchild, outer);
+
+        Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
+        Assert.Equal(Set(unwritten.T), writes[(noClause, StorageAccess.Read)]);
+        Assert.Empty(writes[(sharedConstructor, StorageAccess.Read)]);
+        Assert.Equal(Set(undeclared.T), writes[(undeclared.Type, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeUnwritten, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeGrandchild, StorageAccess.Read)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultStartedFromTheBasesDefaultRunsItsInitializersAndNotItsConstructor(bool writesInInitializer)
+    {
+        var baseType = new Generic("Base", "X");
+        var write = Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value));
+        var baseConstructor = baseType.Constructor([], Body(write));
+        baseType.Type.DefaultBlock = new DefaultBlock([], BindingFragments.At<DefaultBlockDeclarationNode>());
+        baseType.Count.Initializer = writesInInitializer ? write : null;
+        var derived = Derived("Derived", baseType);
+
+        var writes = Gather(baseType, derived);
+
+        Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
+        Assert.Equal(writesInInitializer ? Set(derived.T) : Set(), writes[(derived.Type, StorageAccess.Read)]);
+    }
+
+    [Theory]
+    [InlineData("the method's default", true)]
+    [InlineData("the default of a method that calls it", true)]
+    [InlineData("the default of a method that calls itself at a larger type", true)]
+    [InlineData("a field left to its default", true)]
+    [InlineData("a field left to its default beside a constructor", true)]
+    [InlineData("a field of a type that defaults it", true)]
+    [InlineData("the method's default", false)]
+    [InlineData("a field of a type that defaults it", false)]
+    public void ADefaultOfATypeParameterRunsTheInitializersOfWhatACallerClosesItWith(string defaulted, bool writesInInitializer)
+    {
+        var baseType = new Generic("Base", "X");
+        baseType.Count.Initializer = writesInInitializer
+            ? Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value))
+            : null;
+        var holder = new Generic("Holder", "H");
+        var made = new Generic("Made", "M");
+        var constructor = made.Constructor([], Body());
+        var helper = new Generic("Helper", "Z");
+        var make = helper.Method("Make", [], null);
+        var u = BindingFragments.Parameter(make, "U");
+        make.Body!.Statements = Body(new DefaultExpression(Node(), u)).Statements;
+        var twice = helper.Method("Twice", [], null);
+        var v = BindingFragments.Parameter(twice, "V");
+        twice.Body!.Statements = Body(Call(Callee(This(helper.Type), make, v), make)).Statements;
+        var loop = helper.Method("Loop", [], null);
+        var w = BindingFragments.Parameter(loop, "W");
+        loop.Body!.Statements = Body(Call(Callee(This(helper.Type), loop, closed(holder, w)), loop), new DefaultExpression(Node(), w)).Statements;
+        var outer = new Generic("Outer", "T");
+        var filled = closed(baseType, outer.T);
+        var reaches = outer.Method("Reaches", [], Body(defaulted switch
+        {
+            "the method's default" => Call(Callee(This(helper.Type), make, filled), make),
+            "the default of a method that calls it" => Call(Callee(This(helper.Type), twice, filled), twice),
+            "the default of a method that calls itself at a larger type" => Call(Callee(This(helper.Type), loop, filled), loop),
+            "a field left to its default" => New(holder, filled, constructor: null),
+            "a field left to its default beside a constructor" => New(made, filled, constructor),
+            "a field of a type that defaults it" => Call(Callee(This(helper.Type), make, closed(holder, filled)), make),
+            _ => throw new ArgumentOutOfRangeException(nameof(defaulted)),
+        }));
+        var settled = outer.Method("Settled", [], Body(Call(Callee(This(helper.Type), make, closed(baseType, Int32)), make), New(holder, Int32, constructor: null)));
+
+        var writes = Gather(baseType, holder, made, helper, outer);
+
+        Assert.Equal(writesInInitializer ? Set(outer.T) : Set(), writes[(reaches, StorageAccess.Read)]);
+        Assert.Empty(writes[(settled, StorageAccess.Read)]);
+        Assert.Empty(writes[(make, StorageAccess.Read)]);
+
+        ConstructedType closed(Generic type, IMistType argument)
+        {
+            return Interner.GetOrCreateConstructedType(type.Type, [argument]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructionRunsNoStaticInitializer(bool isStatic)
+    {
+        var fieldBase = new Generic("FieldBase", "X");
+        var fieldConstructor = fieldBase.Constructor([], Body());
+        fieldBase.Field("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), fieldBase.Value), new FieldReferenceExpression(Node(), fieldBase.Value));
+        var propertyBase = new Generic("PropertyBase", "X");
+        propertyBase.AutoProperty("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), propertyBase.Value), new FieldReferenceExpression(Node(), propertyBase.Value));
+        var fieldDerived = Derived("FieldDerived", fieldBase);
+        var propertyDerived = Derived("PropertyDerived", propertyBase);
+        var outer = new Generic("Outer", "U");
+        var makeField = outer.Method("MakeField", [], Body(New(fieldDerived, outer.T, constructor: null)));
+        var makeProperty = outer.Method("MakeProperty", [], Body(New(propertyDerived, outer.T, constructor: null)));
+
+        var writes = Gather(fieldBase, propertyBase, fieldDerived, propertyDerived, outer);
+
+        Assert.Equal(isStatic ? Set() : Set(fieldBase.T), writes[(fieldConstructor, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeField, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeProperty, StorageAccess.Read)]);
+    }
+
+    private Generic Derived(string name, Generic baseType)
+    {
+        var derived = new Generic(name, "D");
+        derived.Type.BaseType = Interner.GetOrCreateConstructedType(baseType.Type, [derived.T]);
+        return derived;
+    }
+
     private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Solve(IReadOnlyList<StorageWriteRoot> roots)
     {
         return StorageWriteSummaries.Solve(roots, fragments.Builder);
+    }
+
+    private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Gather(params Generic[] types)
+    {
+        var source = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var complete = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        foreach(var generic in types)
+        {
+            generic.Type.Assembly = source;
+            _ = fragments.Built.Model.RegisterType(generic.Type);
+            complete.UnionWith(generic.Type.MethodsList);
+            complete.UnionWith(generic.Type.ConstructorsList);
+            complete.UnionWith(generic.Type.FieldsList);
+            complete.UnionWith(generic.Type.PropertiesList);
+            complete.UnionWith(generic.Type.DefaultBlock?.Entries ?? []);
+        }
+
+        return Solve(StorageWriteRoots.Gather(fragments.Builder, complete));
+    }
+
+    private NewExpression New(Generic type, IMistType argument, Constructor? constructor)
+    {
+        return new NewExpression(Node(), Interner.GetOrCreateConstructedType(type.Type, [argument]), [], constructor, [], parameterTypes: null);
     }
 
     private static HashSet<TypeParameter> Set(params TypeParameter[] parameters)
@@ -323,10 +502,6 @@ public sealed class StorageWriteSummaryTests
         return HandBuiltModel.Block(expressions.Select(expression => (Statement)new ExpressionStatement(expression)).ToArray());
     }
 
-    /// <summary>
-    /// A generic class with a <c>Value</c> field of its first parameter and an int <c>Count</c>, and the
-    /// members a test adds to it, each rooted with the type's parameters in scope.
-    /// </summary>
     private sealed class Generic
     {
         public Generic(string name, params string[] parameterNames)
@@ -354,16 +529,16 @@ public sealed class StorageWriteSummaryTests
             return FieldOf(receiver, Count, Type);
         }
 
-        public Field Field(string name, IMistType type)
+        public Field Field(string name, IMistType type, bool isStatic = false)
         {
-            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = Type };
+            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = isStatic }) { DeclaringType = Type };
             Type.FieldsList.Add(field);
             return field;
         }
 
-        public Method Method(string name, IReadOnlyList<Parameter> parameters, Block? body)
+        public Method Method(string name, IReadOnlyList<Parameter> parameters, Block? body, IMistType? returns = null)
         {
-            var method = new Method(name, new HandBuiltModel().Type("Int32"), [.. parameters], DeclarationFragments.Public)
+            var method = new Method(name, returns ?? new HandBuiltModel().Type("Int32"), [.. parameters], DeclarationFragments.Public)
             {
                 DeclaringType = Type,
                 Scope = new MethodScope(Type.Scope),
@@ -385,9 +560,21 @@ public sealed class StorageWriteSummaryTests
             return declared;
         }
 
-        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block body)
+        public CastOperator Conversion(IMistType from, IMistType to, bool isImplicit, Block body)
         {
-            var constructor = new Constructor(Type.Name, Type, [.. parameters], DeclarationFragments.Public)
+            var conversion = new CastOperator(to, new Parameter("value", from), isImplicit, DeclarationFragments.Public with { IsStatic = true })
+            {
+                DeclaringType = Type,
+                Scope = new MethodScope(Type.Scope),
+                Body = body,
+            };
+            Type.CastOperatorsList.Add(conversion);
+            return conversion;
+        }
+
+        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block? body, bool isStatic = false)
+        {
+            var constructor = new Constructor(Type.Name, Type, [.. parameters], DeclarationFragments.Public with { IsStatic = isStatic })
             {
                 DeclaringType = Type,
                 Scope = new MethodScope(Type.Scope),
@@ -404,6 +591,17 @@ public sealed class StorageWriteSummaryTests
                 DeclaringType = Type,
                 Getter = new PropertyAccessor { Body = getter },
                 Setter = new PropertyAccessor { Body = setter },
+            };
+            Type.PropertiesList.Add(property);
+            return property;
+        }
+
+        public Property AutoProperty(string name, IMistType type, bool isStatic)
+        {
+            var property = new Property(name, type, DeclarationFragments.Public with { IsStatic = isStatic })
+            {
+                DeclaringType = Type,
+                Getter = new PropertyAccessor { IsAuto = true },
             };
             Type.PropertiesList.Add(property);
             return property;

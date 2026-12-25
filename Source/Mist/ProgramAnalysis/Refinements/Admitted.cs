@@ -4,11 +4,8 @@ using System.Globalization;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// The values a predicate over one integral quantity admits, as a sorted list of disjoint closed
-/// intervals, so that every question the prover asks -- does a constant satisfy it, does one predicate
-/// imply another, what do two facts leave when both hold -- is a set operation with an exact answer.
-/// A code point and a truth are integers too; real literals are decided by <see cref="LiteralPredicates"/>
-/// without approximating their values as integral intervals.
+/// Sorted, disjoint closed intervals make integral proofs exact set operations. Code points and booleans
+/// use this domain; real literals use <see cref="LiteralPredicates"/> without integral approximation.
 /// </summary>
 internal sealed class Admitted : IEquatable<Admitted>
 {
@@ -143,14 +140,19 @@ internal sealed class Admitted : IEquatable<Admitted>
 
     public Admitted WidenedAgainst(Admitted previous)
     {
-        if(Intervals.Length == 0 || previous.Intervals.Length == 0)
+        if(Intervals.Length == 0)
+        {
+            return previous;
+        }
+
+        if(previous.Intervals.Length == 0)
         {
             return this;
         }
 
-        var low = Intervals[0].Low < previous.Intervals[0].Low ? long.MinValue : Intervals[0].Low;
-        var high = Intervals[^1].High > previous.Intervals[^1].High ? long.MaxValue : Intervals[^1].High;
-        return Between(low, high);
+        var low = previous.Intervals[0].Low;
+        var high = previous.Intervals[^1].High;
+        return Between(Intervals[0].Low < low ? long.MinValue : low, Intervals[^1].High > high ? long.MaxValue : high);
     }
 
     public bool Equals(Admitted? other)

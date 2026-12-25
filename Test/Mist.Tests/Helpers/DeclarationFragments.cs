@@ -47,6 +47,13 @@ internal sealed class DeclarationFragments
         return type;
     }
 
+    public StructType Struct(string name)
+    {
+        var type = new StructType(name, "Refusal", new Scope(null), null, At<BodyTypeTypeDeclarationNode>()) { Modifiers = Public };
+        Types.Add(type);
+        return type;
+    }
+
     public AbstractType Abstract(string name)
     {
         var type = new AbstractType(name, "Refusal", new Scope(null), null, At<BodyTypeTypeDeclarationNode>()) { Modifiers = Public };
@@ -72,7 +79,7 @@ internal sealed class DeclarationFragments
         {
             DeclarationNode = HandBuiltModel.Node(20),
             DeclaringType = owner,
-            Scope = new Scope(owner.Scope),
+            Scope = new MethodScope(owner.Scope),
         };
         owner.MethodsList.Add(method);
         return method;
@@ -91,7 +98,7 @@ internal sealed class DeclarationFragments
         var roots = Root is null ? Array.Empty<SourceRoot>() : [new SourceRoot(Root, Owner, MistAssembly.Synthetic, null)];
         var nodes = roots.SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).ToList();
         var owners = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
-        var assigned = new Dictionary<object, AssignmentExpression>(ReferenceEqualityComparer.Instance);
+        var assigned = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in nodes)
         {

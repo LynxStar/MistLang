@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,27 +15,17 @@ internal readonly record struct FormatStep(TypeParameter? Open, IMistType Format
 internal readonly record struct FormatUse(object Callee, MemberModifiers Declared, MistType? Scope, Expression At, TypeSubstitution Closing);
 
 /// <summary>
-/// The formatter callbacks a body sets off, followed through generic closings. A hole or a string
-/// concatenation operand whose type is a Mist <c>System.IFormattable</c> calls its two-argument
-/// <c>ToString</c>, as does each element of a tuple and the value of an optional, which the target formats
-/// in turn; a wider union is formatted as its carrier and calls nothing. Such a call is a
-/// <see cref="FormatStep"/> naming its <see cref="FormatStep.Formatter"/>. A value whose type is a type
-/// parameter is an <see cref="FormatStep.Open"/> step instead, since what it calls is decided where the
-/// parameter is closed, and so is a call into a generic member that formats one of its own parameters, a
-/// <see cref="FormatUse"/> whose closing says what that parameter is there. <see cref="Of"/> answers which
-/// type parameters a member formats, a least fixed point over the members it calls.
-/// <para>
-/// A callee or formatter that DECLARES readonly is not followed. Its promise is judged where its formatted
-/// parameters are closed, so following it as well would report one mistake twice. Only a type parameter in
-/// scope of the member is collected: one a use leaves unbound belongs to some other declaration, and
-/// promising it would judge closings the member never reaches. Only Mist types are judged, by their static
-/// type, exactly as for a concrete hole.
-/// </para>
+/// Runtime formatting reaches Mist implementations of IFormattable.ToString or object.ToString, including
+/// through tuple elements and optional values. Wider unions format their carrier. Generic callbacks require a least fixed point
+/// over callees and their closings. Follow only the member's in-scope type parameters and
+/// Mist static types. Stop at declared readonly promises, which are judged at their closings;
+/// following their bodies here would report the same mistake twice.
 /// </summary>
-internal sealed class FormattingCallbacks
+internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 {
     private static readonly IReadOnlySet<TypeParameter> None = new HashSet<TypeParameter>();
 
+    private readonly TypeInterner types = interner ?? new();
     private readonly Dictionary<object, IReadOnlySet<TypeParameter>> settled = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<TypeParameter>> settling = new(ReferenceEqualityComparer.Instance);
 
@@ -45,6 +36,8 @@ internal sealed class FormattingCallbacks
             InterpolatedStringExpression interpolated => interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => hole.Expression),
             BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate } concatenation
                 when PurityJudge.DefinitionOf(concatenation.Type) is ConcreteType { IsIntrinsic: true, Name: "String" } => [concatenation.Left, concatenation.Right],
+            CompoundAssignmentExpression { Operator: null, OperatorKind: BinaryOperatorKind.Add } appended
+                when PurityJudge.DefinitionOf(appended.ResultType) is ConcreteType { IsIntrinsic: true, Name: "String" } => [appended.Target, appended.Value],
             _ => [],
         };
     }
@@ -88,6 +81,10 @@ internal sealed class FormattingCallbacks
                 yield return new FormatUse(binaryOperator, binaryOperator.Modifiers, binaryOperator.DeclaringType, binary, binary.OperatorClosing);
                 break;
 
+            case CompoundAssignmentExpression { Operator: { Modifiers.IsIntrinsic: false } compoundOperator } compound:
+                yield return new FormatUse(compoundOperator, compoundOperator.Modifiers, compoundOperator.DeclaringType, compound, compound.OperatorClosing);
+                break;
+
             case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } unary:
                 yield return new FormatUse(unaryOperator, unaryOperator.Modifiers, unaryOperator.DeclaringType, unary, unary.OperatorClosing);
                 break;
@@ -110,6 +107,13 @@ internal sealed class FormattingCallbacks
     public IEnumerable<FormatStep> Reach(IMistType formatted)
     {
         return Reach(formatted, new HashSet<object>(ReferenceEqualityComparer.Instance));
+    }
+
+    public IEnumerable<Method> DirectFormatters(IMistType formatted)
+    {
+        return Leaves(formatted)
+            .Select(leaf => Formatter(leaf).Method)
+            .OfType<Method>();
     }
 
     public IEnumerable<FormatStep> Through(FormatUse use)
@@ -165,12 +169,16 @@ internal sealed class FormattingCallbacks
             yield break;
         }
 
-        if(!ClrCallbacks.Implements(formatted, "System.IFormattable") || !visited.Add(formatted))
+        if(!visited.Add(formatted))
         {
             yield break;
         }
 
-        var toString = ClrCallbacks.Answering(formatted, "ToString", 2);
+        var (invokes, toString) = Formatter(formatted);
+        if(!invokes)
+        {
+            yield break;
+        }
 
         yield return new FormatStep(null, formatted, toString);
 
@@ -179,7 +187,7 @@ internal sealed class FormattingCallbacks
             yield break;
         }
 
-        var closing = TypeSubstitution.ForReceiver(Constructed(formatted));
+        var closing = Inherited(formatted, toString.DeclaringType);
 
         foreach(var parameter in Of(toString, toString.DeclaringType))
         {
@@ -188,6 +196,18 @@ internal sealed class FormattingCallbacks
                 yield return step;
             }
         }
+    }
+
+    private (bool Invokes, Method? Method) Formatter(IMistType formatted)
+    {
+        var formattable = ClrCallbacks.FormattableImplementation(formatted);
+        if(formattable is not null || ClrCallbacks.Implements(formatted, "System.IFormattable"))
+        {
+            return (true, formattable);
+        }
+
+        var fallback = ClrCallbacks.ObjectFormatterOf(formatted, types);
+        return (fallback is not null, fallback);
     }
 
     private IReadOnlySet<TypeParameter> Settle(object member, MistType? scope)
@@ -243,7 +263,7 @@ internal sealed class FormattingCallbacks
         return settled[member];
     }
 
-    private static Edges EdgesOf(object member, MistType? scope)
+    private Edges EdgesOf(object member, MistType? scope)
     {
         var opens = new HashSet<TypeParameter>();
         var uses = new List<FormatUse>();
@@ -261,10 +281,9 @@ internal sealed class FormattingCallbacks
                             _ = opens.Add(open);
                         }
                     }
-                    else if(ClrCallbacks.Implements(leaf, "System.IFormattable")
-                        && ClrCallbacks.Answering(leaf, "ToString", 2) is { Modifiers.IsReadonly: false } toString)
+                    else if(Formatter(leaf).Method is { Modifiers.IsReadonly: false } toString)
                     {
-                        uses.Add(new FormatUse(toString, toString.Modifiers, toString.DeclaringType, formatted, TypeSubstitution.ForReceiver(Constructed(leaf))));
+                        uses.Add(new FormatUse(toString, toString.Modifiers, toString.DeclaringType, formatted, Inherited(leaf, toString.DeclaringType)));
                     }
                 }
             }
@@ -305,7 +324,7 @@ internal sealed class FormattingCallbacks
         return false;
     }
 
-    private static TypeSubstitution Inherited(IMistType? receiver, MemberType? declaring)
+    public static TypeSubstitution Inherited(IMistType? receiver, MemberType? declaring)
     {
         if(receiver is null)
         {

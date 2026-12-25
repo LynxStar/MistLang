@@ -6,26 +6,17 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
-/// <summary>
-/// Projects CLR methods onto a Mist MemberType shell.
-/// Handles instance and static methods, method-level type parameters with
-/// constraints, and filters out property/event accessors and operators.
-/// </summary>
 internal static class MethodProjector
 {
-    /// <summary>
-    /// Projects all public and protected declared methods onto the given MemberType.
-    /// Skips property accessors, event accessors, operators, and methods
-    /// with unresolvable parameter or return types.
-    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var methods = clrType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var method in methods)
         {
-            if(Judge(method, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(method, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.MethodsList.Add(projected);
             }
@@ -37,7 +28,7 @@ internal static class MethodProjector
     }
 
     internal static Method? Judge(
-        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        MethodInfo method, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         if(SkipReason(method) is { } reason)
         {
@@ -45,25 +36,19 @@ internal static class MethodProjector
             return null;
         }
 
-        return ProjectMethod(method, memberType, resolver, out withheld);
+        return ProjectMethod(method, memberType, trusted, resolver, out withheld);
     }
 
-    /// <summary>
-    /// Projects a single CLR method into a Mist Method instance.
-    /// Returns null if any parameter or return type is unresolvable.
-    /// </summary>
     private static Method? ProjectMethod(
-        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        MethodInfo method, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         withheld = null;
 
-        // Create a method scope for method-level type parameters.
         var methodScope = new MethodScope(memberType.Scope)
         {
             IsStatic = method.IsStatic,
         };
 
-        // Project method-level type parameters (if generic method).
         var typeParameters = new List<TypeParameter>();
         if(method.IsGenericMethodDefinition)
         {
@@ -74,7 +59,6 @@ internal static class MethodProjector
             }
         }
 
-        // Resolve return type.
         var returnType = resolver.ResolveInbound(
             method.ReturnType,
             methodScope,
@@ -86,7 +70,6 @@ internal static class MethodProjector
             return null;
         }
 
-        // Resolve parameters via shared projector.
         var parameters = ParameterProjector.Project(method.GetParameters(), methodScope, resolver, out var unresolvable);
         if(parameters is null)
         {
@@ -98,18 +81,31 @@ internal static class MethodProjector
         {
             Accessibility = ClrAccessibilityMap.FromMethod(method),
             IsStatic = method.IsStatic,
+            IsReadonly = ClrAttributes.Contain(method.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
             IsRef = method.ReturnType.IsByRef,
             ReturnsReadonlyRef = ParameterProjector.IsReadonlyRef(method.ReturnParameter),
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(method.ReturnParameter, method),
         };
 
+        modifiers = trusted?.Promised(method, modifiers) ?? modifiers;
+
+        var newSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0;
+        var nativeOverride = newSlot ? ResolveClassOverride(method, memberType, resolver) : null;
+
         var projected = new Method(method.Name, returnType, parameters, modifiers)
         {
             DeclaringType = memberType,
             Scope = methodScope,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
+            IsProjectedRangeSlice = IsRangeSlice(method),
+            IsNativeNewSlot = newSlot && nativeOverride is null,
+            NativeMetadataToken = method.MetadataToken,
+            NativeOverride = nativeOverride,
+            IsClrStaticInterfaceSlot = IsStaticInterfaceSlot(method),
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
+            SlotKind = SlotKindOf(method, nativeOverride is not null),
+            ClrHidesAttribute = ClrAttributes.AnyUnreadable(method.GetCustomAttributesData()),
         };
 
         projected.TypeParametersList.AddRange(typeParameters);
@@ -119,16 +115,63 @@ internal static class MethodProjector
         }
 
         AttributeProjector.Project(method, projected.AttributesList, methodScope, resolver);
-        SentinelAttributes.ApplyMethodAttributes(method, projected.AttributesList);
 
         return projected;
     }
 
+    private static (ConcreteType Owner, int Token)? ResolveClassOverride(
+        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver)
+    {
+        return NativeMethodImplementations.ClassOverride(method, resolver.MetadataRows) is var (owner, token)
+            && resolver.Resolve(owner, memberType.Scope) is ConcreteType baseType
+            ? (baseType, token)
+            : null;
+    }
+
+    internal static bool IsStaticInterfaceSlot(MethodInfo method)
+    {
+        return method is { IsStatic: true, IsVirtual: true, DeclaringType.IsInterface: true };
+    }
+
+    internal static bool IsRangeSlice(MethodInfo method)
+    {
+        return method.Name == "Slice" && !method.IsStatic && !method.IsGenericMethod
+            && method.GetParameters() is [var start, var length]
+            && start.ParameterType.FullName == typeof(int).FullName
+            && length.ParameterType.FullName == typeof(int).FullName;
+    }
+
+    internal static NativeSlotKind SlotKindOf(PropertyInfo property, ClrMetadataRows metadata)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        return SlotKindOf(accessor, accessor is { IsFinal: true } && NativeMethodImplementations.ClassOverride(accessor, metadata) is not null);
+    }
+
+    internal static NativeSlotKind SlotKindOf(MethodInfo? method, bool hasClassOverride = false)
+    {
+        if(method is null || !method.IsVirtual || method.DeclaringType is { IsInterface: true })
+        {
+            return NativeSlotKind.None;
+        }
+
+        if(method.IsAbstract)
+        {
+            return NativeSlotKind.Required;
+        }
+
+        if(!method.IsFinal)
+        {
+            return NativeSlotKind.Defaulted;
+        }
+
+        // A final new slot is how the CLR spells a non-virtual member implementing an interface member, not a
+        // sealed override, so C# offers nothing to fill and the member is an ordinary one.
+        return hasClassOverride || (method.Attributes & MethodAttributes.NewSlot) == 0 ? NativeSlotKind.Sealed : NativeSlotKind.None;
+    }
+
     /// <summary>
-    /// Projects method-level generic type parameters and their constraints.
-    /// Uses a two-pass approach: first creates all type parameters and registers
-    /// them in the method scope, then resolves constraints (so cross-parameter
-    /// constraints like <c>where T : U</c> can resolve).
+    /// Every parameter is declared before any constraint resolves, so a constraint may name another
+    /// parameter of the same method.
     /// </summary>
     private static bool ProjectMethodTypeParameters(
         MethodInfo method,
@@ -164,26 +207,18 @@ internal static class MethodProjector
         }
     }
 
-    /// <summary>
-    /// Determines whether a CLR method should be skipped during projection.
-    /// Filters out: private/internal methods, property accessors, event accessors,
-    /// operator overloads, and finalizers.
-    /// </summary>
     private static WithholdingReason? SkipReason(MethodInfo method)
     {
-        // Only project public and protected (family) methods.
         if(!method.IsPublic && !method.IsFamily && !method.IsFamilyOrAssembly)
         {
             return WithholdingReason.NonPublic;
         }
 
-        // Property and event accessors are marked as SpecialName.
         if(method.IsSpecialName)
         {
             return WithholdingReason.AccessorOrOperator;
         }
 
-        // Skip finalizers.
         if(method.Name == "Finalize" && method.GetParameters().Length == 0 && method.DeclaringType != typeof(object))
         {
             return WithholdingReason.Finalizer;

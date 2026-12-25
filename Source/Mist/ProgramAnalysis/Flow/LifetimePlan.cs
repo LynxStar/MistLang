@@ -1,5 +1,7 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -12,23 +14,104 @@ internal enum LifetimeRelease
     Guarded,
 }
 
-internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null);
+internal enum SelectedRelease
+{
+    None,
+    Always,
+    Conditional,
+}
+
+internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null, bool AtArgument = false,
+    ArgumentChoice? Choice = null);
 
 /// <summary>
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
-/// mid-expression must see who owns the value.
+/// mid-expression must see who owns the value. An argument mark applies after the argument's conversion
+/// or location evaluation, including when the emitter prepares that operand before writing the call.
 /// </summary>
-internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
+internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
     public static readonly LifetimePlan Empty = new(new Dictionary<LocalVariable, LocalDeclarationStatement>());
 
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> reached = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<LifetimeMark>> marks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
+
+    public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
+
+    public bool EndsAtStatement(Expression expression)
+    {
+        return discarded.Contains(expression);
+    }
+
+    public SelectedRelease ReleaseOfSelection(Expression expression)
+    {
+        if(selectedEnds.Count == 0)
+        {
+            return SelectedRelease.None;
+        }
+
+        var leaves = Operands.Selected(expression);
+        if(!leaves.Any(selectedEnds.Contains))
+        {
+            return SelectedRelease.None;
+        }
+
+        return leaves.All(selectedEnds.Contains) ? SelectedRelease.Always : SelectedRelease.Conditional;
+    }
+
+    internal void DiscardAt(object site)
+    {
+        End(EndedValues.EndingAt(site));
+    }
+
+    internal void DiscardValue(Expression expression, bool scopeless)
+    {
+        End(EndedValues.Ending(expression, scopeless));
+    }
+
+    private void End(IEnumerable<DiscardedEnd> endings)
+    {
+        foreach(var ending in endings)
+        {
+            if(ending.WhenSelected)
+            {
+                EndWhenSelected(ending.Value);
+            }
+            else
+            {
+                EndAtStatement(ending.Value);
+            }
+        }
+    }
+
+    internal void EndWhenSelected(Expression expression)
+    {
+        _ = selectedEnds.Add(expression);
+    }
+
+    internal void EndAtStatement(Expression expression)
+    {
+        _ = discarded.Add(expression);
+    }
+
+    public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;
+
+    public Lazy<IReadOnlySet<Expression>> StoredSlots { get; init; } = new(new HashSet<Expression>());
+
+    public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
     public bool Covers(LocalDeclarationStatement declaration)
     {
@@ -55,17 +138,76 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
         return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
+    /// <summary>
+    /// What is left of a release a whole-body approximation decided: a path that handed a followed parameter on does
+    /// not release it.
+    /// </summary>
+    public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
+    {
+        return approximated is not LifetimeRelease.AtExit || !Follows(owner) ? approximated
+            : !owed.Contains(owner) ? LifetimeRelease.None
+            : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+    }
+
+    /// <summary>
+    /// Whether the statement still ends a Result's success payload after <paramref name="read"/>. The failure return hands
+    /// the carrier on as well, but only the error it holds then.
+    /// </summary>
+    public bool EndsPayload(Expression read, Expression carrier)
+    {
+        if(ReleaseOf(carrier) is LifetimeRelease.None)
+        {
+            return false;
+        }
+
+        var failing = read is ResultPropagationExpression propagation
+            ? BodyWalker.DescendantsAndSelf(propagation.FailureReturn).ToHashSet(ReferenceEqualityComparer.Instance) : [];
+        return !marks.Any(found => !failing.Contains(found.Key)
+            && found.Value.Exists(mark => ReferenceEquals(mark.Owner, carrier) && !mark.Owned));
+    }
+
+    public bool Follows(object owner)
+    {
+        return followed.Contains(owner);
+    }
+
+    internal void Follow(object owner)
+    {
+        _ = followed.Add(owner);
+    }
+
+    public HeldTask? TaskOf(object owner)
+    {
+        return tasks.TryGetValue(owner, out var held) ? held : null;
+    }
+
+    internal void HoldTask(object owner, HeldTask held)
+    {
+        tasks[owner] = held;
+        if(owner is Parameter parameter)
+        {
+            Enter(owner, TaskHolders.EntryOf(parameter));
+        }
+    }
+
+    public bool HoldsOperand(Expression operand)
+    {
+        return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
+    }
+
+    internal void HoldOperand(Expression operand)
+    {
+        _ = heldOperands.Add(operand);
+    }
+
     public bool NeedsFlag(object owner)
     {
-        return ReleaseOf(owner) is LifetimeRelease.Guarded
+        return replacementFlags.Contains(owner) || ReleaseOf(owner) is LifetimeRelease.Guarded
+            || Narrowed(owner, LifetimeRelease.AtExit) is LifetimeRelease.Guarded
             || scoped.Values.Any(scope => ReferenceEquals(scope.Owner, owner)
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }
 
-    /// <summary>
-    /// What a with scope does with the holder whose value it was given: release it on the way out,
-    /// unconditionally or under that holder's flag, or not at all when every path has handed it on.
-    /// </summary>
     public (object Owner, LifetimeRelease Release)? ReleaseAt(WithBlockStatement scope)
     {
         if(!scoped.TryGetValue(scope, out var found))
@@ -83,11 +225,19 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
         return (found.Owner, release);
     }
 
-    public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)
+    public IReadOnlyList<LifetimeMark> MarksAfter(Expression node, bool atArgument = false)
     {
         return marks.TryGetValue(node, out var found)
-            ? found.Where(mark => NeedsFlag(mark.Owner)).ToList()
+            ? found.Where(mark => mark.AtArgument == atArgument && NeedsFlag(mark.Owner)).ToList()
             : [];
+    }
+
+    internal void Restate(Expression written, Expression restated)
+    {
+        if(marks.TryGetValue(written, out var found))
+        {
+            marks[restated] = found;
+        }
     }
 
     public bool Gates(InvocationExpression call)
@@ -97,7 +247,7 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
 
     public SyntaxNode? AcquiredAt(LocalDeclarationStatement declaration)
     {
-        return declaration.Initializer?.Node ?? acquisitions.GetValueOrDefault(declaration.Local);
+        return declaration.Initializer?.Node ?? acquisitions.GetValueOrDefault(declaration.Local) ?? (TaskOf(declaration.Local) is null ? null : declaration.Local.DeclarationNode);
     }
 
     internal void Cover(object owner, bool automaticallyDrops = true)
@@ -110,12 +260,53 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
         }
     }
 
-    internal void Owe(object owner)
+    public Holding EntryOf(object owner)
     {
-        _ = owed.Add(owner);
+        return entries.GetValueOrDefault(owner, Holding.Owned);
     }
 
-    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null)
+    internal void Enter(object owner, Holding holding)
+    {
+        entries[owner] = holding;
+        if(holding != Holding.Owned)
+        {
+            _ = changing.Add(owner);
+        }
+    }
+
+    /// <summary>
+    /// Whether some path runs the release <see cref="ReleaseOf(object)"/> writes. The release guards every step the lowering
+    /// treats as able to throw, so one that guards only steps that cannot is written and never runs.
+    /// </summary>
+    public bool Reaches(object owner)
+    {
+        return reached.Contains(owner);
+    }
+
+    internal void Owe(object owner, bool isReached = true)
+    {
+        _ = owed.Add(owner);
+        if(isReached)
+        {
+            _ = reached.Add(owner);
+        }
+    }
+
+    internal void MarkTupleSelection(LocalVariable target, Expression element)
+    {
+        // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
+        var leaves = HeldOperands.ElementLeaves(element).ToList();
+        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(leaf)))
+        {
+            foreach(var leaf in leaves)
+            {
+                Mark(leaf, target, HeldOperands.IsFreshElement(leaf));
+            }
+        }
+    }
+
+    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,
+        ArgumentChoice? choice = null)
     {
         _ = changing.Add(owner);
 
@@ -125,9 +316,10 @@ internal sealed class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDecla
             marks.Add(at, found);
         }
 
-        if(!found.Contains(new LifetimeMark(owner, owned, gate)))
+        var mark = new LifetimeMark(owner, owned, gate, atArgument, choice);
+        if(!found.Contains(mark))
         {
-            found.Add(new LifetimeMark(owner, owned, gate));
+            found.Add(mark);
         }
 
         if(owned)

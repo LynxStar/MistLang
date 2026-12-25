@@ -1,4 +1,5 @@
 using System.Reflection;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
@@ -17,17 +18,30 @@ internal static class GenericConstraintProjector
             if((special & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                parameter.ClrDeclaresUnmanaged = ClrAttributes.Contain(
+                    clrParameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsUnmanagedAttribute");
             }
 
             if((special & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+                parameter.ClrDeclaresClass = true;
             }
 
             if((special & GenericParameterAttributes.DefaultConstructorConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new ConstructorConstraint([]));
             }
+
+            var own = clrParameter.GetCustomAttributesData();
+            var onMethod = clrParameter.DeclaringMethod?.GetCustomAttributesData() ?? [];
+            var unreadable = ClrAttributes.AnyUnreadable(own) || ClrAttributes.AnyUnreadable(onMethod);
+            var members = unreadable ? null : own.FirstOrDefault(attribute => attribute.AttributeType.FullName == ClrConstruction.AccessedMembers)
+                ?.ConstructorArguments.FirstOrDefault().Value;
+            parameter.ClrMaySkipConstructor = unreadable || ClrAttributes.Contain(onMethod, ClrConstruction.Unreferenced)
+                || ClrConstruction.NamesHiddenConstructors(ClrConstruction.AccessedMembers, members);
+            parameter.ClrConstructs = parameter.ClrMaySkipConstructor || (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
+                || ClrConstruction.NamesConstructors(ClrConstruction.AccessedMembers, members);
 
             foreach(var constraint in constraints)
             {

@@ -12,6 +12,10 @@ This is a semantic shift from the current implementation where `owned` on a type
 
 This spec is a prerequisite for runtime dependent types, where a dependent type argument will require an `owned` binding being moved in — proving that at the moment of the move, exactly one reference to the root exists.
 
+**Revised (2026-12-04):** two later specs revise this introduction.
+- [ownership-v3](../ownership-v3/requirements.md) reverses the semantic shift above. An owned type is owned from its creation, an instance of one is never held in an unrestricted binding, and an ordinary type is never owned (ownership-v3 Requirements 1, 2 and 15). Requirements 7, 8, 9.2, 9.3 and 10 below are revised accordingly.
+- [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 6 closes a dependent type only with a readonly, stampable value, which is copied where the type is written. So no dependent type argument needs an `owned` binding moved in, and no ownership rule applies to one.
+
 ## Glossary
 
 - **Owned_Type**: A class or struct declared with the `owned` modifier. The type guarantees its entire object graph is self-contained by requiring all fields to themselves be owned types. Instances of an owned type CAN be held in owned bindings (deep ownership) or unrestricted bindings (no ownership tracking).
@@ -109,6 +113,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 ### Requirement 7: Unrestricted Binding to an Owned Type
 
+**Revised (2026-12-04):** removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1, 2 and 15.1: an instance of an owned type is never held in an unrestricted binding. Criterion 5 is also superseded by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 6, under which no owned value is a dependent type argument.
+
 **User Story:** As a Mist developer, I want to hold an owned type in an unrestricted binding so that I can use owned types in contexts that don't need ownership tracking, with appropriate access restrictions.
 
 #### Acceptance Criteria
@@ -121,6 +127,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 ### Requirement 8: Semantic Shift — Owned Type Instances Are Not Restricted to Owned Bindings
 
+**Revised (2026-12-04):** removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1, 2 and 15.1: an owned type is owned from its creation, and handing its instance to an unrestricted variable, field, collection or parameter is refused.
+
 **User Story:** As a Mist developer, I want owned types to be usable in unrestricted bindings so that the `owned` modifier on a type describes what the type guarantees (self-contained graph) rather than how instances must be held.
 
 #### Acceptance Criteria
@@ -132,6 +140,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 
 ### Requirement 9: Owned Type as Field in Another Type
 
+**Revised (2026-12-04):** criteria 2 and 3 are removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 15.1: an ordinary type may not hold a field of an owned type. Criterion 1 stands.
+
 **User Story:** As a Mist developer, I want to use owned types as fields in other types so that I can compose owned types into larger owned structures.
 
 #### Acceptance Criteria
@@ -141,6 +151,8 @@ This spec is a prerequisite for runtime dependent types, where a dependent type 
 3. WHEN a non-owned type contains a field of an owned type, THE Type_Checker SHALL NOT require the containing type to be an owned type.
 
 ### Requirement 10: Owned Field Modifier on Non-Owned Types
+
+**Revised (2026-12-04):** removed by [ownership-v3](../ownership-v3/requirements.md) Requirements 1.6 and 15: owned fields on ordinary types, and partial moves out of fields, no longer exist. Requirement 15.2 there states what would justify bringing owned fields back.
 
 **User Story:** As a Mist developer, I want to mark individual fields as `owned` in a non-owned type, so that the containing instance exclusively owns the field's value and its graph — even when multiple references to the containing instance exist.
 

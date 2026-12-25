@@ -5,17 +5,18 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: declaration checks over directly constructed members and inheritance paths.
 [Trait("Tier", "2")]
 public sealed class DeclarationShapeRefusalTests
 {
     [Theory]
     [InlineData("default-entry-not-a-field", "MIST0168", 1)]
+    [InlineData("default-override-not-a-field-of-the-closed-binding", "MIST0168", 1)]
     [InlineData("default-of-non-defaultable", "MIST0180", 1)]
     [InlineData("duplicate-abstract-method-signature", "MIST0176", 1)]
     [InlineData("duplicate-constructor-signature", "MIST0176", 1)]
@@ -35,6 +36,7 @@ public sealed class DeclarationShapeRefusalTests
     [InlineData("enum-base-not-readonly", "MIST0166", 1)]
     [InlineData("enum-duplicate-value", "MIST0167", 1)]
     [InlineData("enum-union-constituent-not-readonly", "MIST0166", 1)]
+    [InlineData("enum-value-cycle", "MIST0692", 1)]
     [InlineData("field-redeclared-from-a-base", "MIST0177", 1)]
     [InlineData("field-redeclared-over-an-inherited-method", "MIST0177", 1)]
     [InlineData("indexer-redeclared-by-closing-a-generic-base", "MIST0177", 1)]
@@ -114,6 +116,16 @@ public sealed class DeclarationShapeRefusalTests
                 owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("b", HandBuiltModel.Literal(integer, 1L, 30))],
                     DeclarationFragments.At<DefaultBlockDeclarationNode>());
                 break;
+            case "default-override-not-a-field-of-the-closed-binding":
+                var square = fragment.Class("Square<>");
+                _ = DeclarationFragments.Parameter(square, square.Scope, "T");
+                square.FieldsList.Add(new Field("a", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+                owner.FieldsList.Add(new Field("kept", square, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+                var binding = new DefaultBindingEntry("kept", new ConstructedType(square, [integer]),
+                    [new DefaultValueEntry("a", HandBuiltModel.Literal(integer, 1L, 30)), new DefaultValueEntry("b", HandBuiltModel.Literal(integer, 1L, 30))],
+                    DeclarationFragments.At<DefaultTypeBindingDefaultFieldInitializerNode>());
+                owner.DefaultBlock = new DefaultBlock([binding], DeclarationFragments.At<DefaultBlockDeclarationNode>());
+                break;
             case "default-of-non-defaultable":
                 owner.ConstructorsList.Add(new Constructor("Holder", owner, [new Parameter("x", integer)], DeclarationFragments.Public));
                 fragment.Root = new DefaultExpression(HandBuiltModel.Node(30), owner);
@@ -140,7 +152,8 @@ public sealed class DeclarationShapeRefusalTests
             case "enum-base-not-readonly":
             case "enum-union-constituent-not-readonly":
             case "enum-duplicate-value":
-                var underlying = name == "enum-duplicate-value" ? integer
+            case "enum-value-cycle":
+                var underlying = name is "enum-duplicate-value" or "enum-value-cycle" ? integer
                     : name == "enum-base-not-readonly" ? owner
                     : fragment.Built.Interner.GetOrCreateUnionType([integer, owner]);
                 var enumeration = new EnumType("Bad", "Refusal", null, null, DeclarationFragments.At<EnumDeclarationNode>())
@@ -156,6 +169,14 @@ public sealed class DeclarationShapeRefusalTests
                         DeclarationFragments.At<EnumMemberNode>(20)));
                     enumeration.MembersList.Add(new EnumMember("B", false, HandBuiltModel.Literal(integer, 1L),
                         DeclarationFragments.At<EnumMemberNode>(30)));
+                }
+                else if(name == "enum-value-cycle")
+                {
+                    var looped = new EnumMember("A", false, null, DeclarationFragments.At<EnumMemberNode>(20));
+                    looped.Value = new MemberAccessExpression(
+                        HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), enumeration), "A", enumeration,
+                        member: new EnumMemberResult(looped, enumeration));
+                    enumeration.MembersList.Add(looped);
                 }
 
                 break;

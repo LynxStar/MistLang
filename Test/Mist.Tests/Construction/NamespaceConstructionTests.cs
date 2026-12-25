@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -29,6 +30,59 @@ public sealed class NamespaceConstructionTests
         Assert.Equal($"{expected}.Value", type.FullyQualifiedName);
         Assert.Equal(new[] { outer, expected }.Order(), f.Model.Namespaces.Keys.Order());
         Assert.Same(type, Assert.IsType<TypeResult>(f.File.Lookup(Request(type.FullyQualifiedName))).Type);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IntrinsicIdentityIsAvailableBeforeAmbientRegistration(bool intrinsic)
+    {
+        var f = new Construction();
+        var declaration = Type("Collection");
+        var body = Assert.IsType<BodyTypeTypeDeclarationNode>(declaration.TypeDeclaration).TypeBody;
+        body.Modifiers = intrinsic ? [new IntrinsicModifierModifierNode()] : [];
+        var type = Assert.IsType<ClassType>(Assert.Single(f.Build(Block("Standard", declaration)).Types));
+
+        Assert.Equal(intrinsic, type.IsIntrinsic);
+    }
+
+    [Fact]
+    public void EachProjectionDeclaresItsOwnEnumeratorInItsOwnScope()
+    {
+        var f = new Construction();
+        var declaration = Type("Container");
+        var body = Assert.IsType<BodyTypeTypeDeclarationNode>(declaration.TypeDeclaration).TypeBody;
+        body.Projection = BindingFragments.Token("@discipline");
+        body.TypeParams = new TypeParameterListNode
+        {
+            TypeParameter = new RegularTypeParameterTypeParameterNode
+            {
+                Projection = BindingFragments.Token("@discipline"),
+                Name = BindingFragments.Token("T"),
+            },
+            TypeParameters = [],
+        };
+        body.Members = [new NestedBodyTypeMemberMemberDeclarationNode
+        {
+            NestedBody = new TypeBodyDeclarationNode
+            {
+                Keyword = new StructKeywordTypeKeywordNode(),
+                Name = BindingFragments.Token("Enumerator"),
+                Members = [],
+            },
+        }];
+
+        var types = f.Build(Block("Demo", declaration)).Types;
+        var source = Assert.Single(types.OfType<ClassType>(), type => type.ProjectionSource is null);
+        Assert.NotEmpty(source.StorageProjections);
+        Assert.NotEmpty(source.UndisciplinedProjections);
+        foreach(var container in source.StorageProjections.Values.Concat(source.UndisciplinedProjections.Values).Append(source))
+        {
+            var nested = Assert.IsType<StructType>(Assert.Single(container.NestedTypes));
+            Assert.Same(container, nested.DeclaringType);
+            Assert.Same(container.Scope, nested.Scope.Parent);
+            Assert.Same(nested, f.Model.FindQualifiedType(nested.FullyQualifiedName));
+        }
     }
 
     [Fact]
@@ -176,6 +230,38 @@ public sealed class NamespaceConstructionTests
         Assert.Equal(new[] { "Outer.Empty", "Outer.Full" }, f.Model.Namespaces.Keys.Order());
     }
 
+    [Theory]
+    [InlineData("A.B.C")]
+    [InlineData("A . B . C")]
+    public void AFileScopedNamespaceRegistersEveryNameSegment(string writtenName)
+    {
+        var f = new Construction();
+        var name = Name("A.B.C");
+        name.Span = new Storm.Runtime.SourceSpan(10, writtenName.Length);
+        var source = new SourceText("", $"namespace {writtenName};\nclass Value {{ }}");
+        var ast = new CompilationUnitNode
+        {
+            Items =
+            [
+                new NamespaceItemTopLevelItemNode
+                {
+                    NamespaceDeclaration = new FileScopedNamespaceNamespaceDeclarationNode
+                    {
+                        Name = name,
+                        Body = [Type("Value")],
+                    },
+                },
+            ],
+        };
+
+        var type = Assert.Single(f.Build(ast, source).Types);
+
+        Assert.Equal("A.B.C", type.NamespaceName);
+        Assert.Equal("A.B.C.Value", type.FullyQualifiedName);
+        Assert.Equal(["A.B.C"], f.Model.Namespaces.Keys);
+        Assert.Same(type, f.Model.TypesByFQN["A.B.C.Value"]);
+    }
+
     private static CompilationUnitNode Importing(string namespaceName)
     {
         return new CompilationUnitNode { Usings = [new UsingDeclarationNode { Name = Name(namespaceName) }] };
@@ -275,9 +361,9 @@ public sealed class NamespaceConstructionTests
             return Build(Unit(blocks));
         }
 
-        public TypeBuilderResult Build(CompilationUnitNode ast)
+        public TypeBuilderResult Build(CompilationUnitNode ast, SourceText? source = null)
         {
-            var fileNamespace = Register(ast);
+            var fileNamespace = Register(ast, source);
             var result = types.Build(File, fileNamespace, ast, Model.SelfAssembly!);
             Assert.Empty(Diagnostics.ToImmutableArray());
             return result;
@@ -294,10 +380,10 @@ public sealed class NamespaceConstructionTests
             return Diagnostics.ToImmutableArray();
         }
 
-        private string Register(CompilationUnitNode ast)
+        private string Register(CompilationUnitNode ast, SourceText? source = null)
         {
             File = new FileScope(context.ScopeFor(Model.SelfAssembly!), Model, Diagnostics);
-            return Assert.IsType<string>(namespaces.Build(File, ast, new SourceText("", ""), "Inferred", "/project"));
+            return Assert.IsType<string>(namespaces.Build(File, ast, source ?? new SourceText("", ""), "Inferred", "/project"));
         }
 
         private static CompilationUnitNode Unit(BlockNamespaceNamespaceDeclarationNode[] blocks)

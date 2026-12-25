@@ -66,6 +66,17 @@ public sealed class EnumUnderlyingInferenceTests : ProgramModelProbe
     }
 
     [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("enum E { A = 1, B = E.A }", "int")]
+    [InlineData("enum E { B = E.A, A = 1 }", "int")]
+    [InlineData("enum E { A = \"N\", B = E.A }", "string")]
+    [InlineData("enum E { A, B = E.A }", "byte")]
+    public void AMemberWrittenAsAnother_TakesTheBaseTheOthersDecide(string declaration, string expected)
+    {
+        Assert.Equal(expected, UnderlyingOf(declaration));
+    }
+
+    [Theory]
     [InlineData("enum E { A = 200, B }", "int", 1, 201)]
     [InlineData("enum E { A, B = 20 }", "int", 0, 0)]
     [InlineData("enum E { A = \"N\", B }", "string", 1, "B")]

@@ -377,23 +377,24 @@ Done!
 --- 1. Class in class ---
   Outer.Inner (class in class)
 --- 2. Struct in class ---
-  Outer.NestedPoint(x, y) struct nested in class
+  Outer.NestedPoint x=3, y=4
 --- 3. Abstract type in class ---
-  Outer.IAction abstract type nested in class
+  Outer.IAction.Execute() = moved to (1, 2)
 --- 4. Abstract type in class ---
-  Outer.Describable abstract type nested in class
+  Outer.Describable.Describe() = Move by 11 steps
 --- 5. Enum in class ---
   Outer.Status: Active=Active, Inactive=Inactive, Pending=Pending
 --- 6. Class in struct ---
-  ContainerStruct.Item declared (see NestedInStruct.mist, readonly emitter limitation)
+  ContainerStruct.Item named bolt
 --- 7. Class in abstract type ---
-  IFactory.DefaultProduct declared (see NestedInAbstract.mist)
+  IFactory.DefaultProduct (class in abstract type)
 --- 8. Class in abstract type ---
-  Serializable.Config declared (see NestedInAbstract.mist)
+  Serializable.Config (class in abstract type)
 --- 9. Deeply nested types (4 levels) ---
   Level1.Level2.Level3.Level4 (4 levels deep)
 --- 10. Generic parent type parameter access ---
-  Box<T>.Wrapper nested in generic parent (exercised internally via DemoWrapper)
+  Box<Int32>.Wrapper holding 42
+  Box<String>.Wrapper holding text
 --- 11. Multiple sibling nested types ---
   Entry=Registry.Entry, Metadata=Registry.Metadata, Category.System=System, Category.User=User, Category.Plugin=Plugin
 --- 12. Nested block namespaces ---
@@ -402,14 +403,14 @@ Done!
   StringHelper.Upper("test") = test
   MathHelper.Add(3, 4) = 7
 --- 14. File-scoped namespace with nested types ---
-  NestedScoping.Outer contains Inner, NestedPoint, IAction, Describable, Status
-  Verified via Outer.DemoClassInClass(): Outer.Inner (class in class)
---- 15. Qualified name references from within parent ---
-  Inner.Hello() called from Outer.DemoClassInClass()
-  Status.Active called from Outer.DemoEnumInClass()
-  Entry.Kind(), Metadata.Kind(), Category.System called from Registry.DemoSiblings()
-  Level4.Depth() called from Level3.UseLevel4()
-  All verified: Outer.Inner (class in class)
+  NestedScoping.Outer.Inner.Hello() = Outer.Inner (class in class)
+  NestedScoping.Outer.Status.Pending = Pending
+--- 15. Qualified name references from outside the parent ---
+  Outer.Inner.Hello() = Outer.Inner (class in class)
+  Outer.Status.Active = Active
+  Outer.NestedPoint x=7, y=8; Outer.IAction moved to (7, 8)
+  Registry.Entry.Kind() = Registry.Entry, Registry.Category.Plugin = Plugin
+  Level1.Level2.Level3.Level4.Depth() = Level1.Level2.Level3.Level4 (4 levels deep)
 --- 16. Nested types in type positions ---
   class: Widget x5, Gadget x3
   struct: Bolt:100
@@ -1556,6 +1557,12 @@ unusedArgument.Item=61
 nonStampable.Item=filled
 computedLengths=2,3
 sizeCalls=2
+enum.Items=Idle,Paused
+range.Items=0,7
+newtype.Items=0,80
+struct.Items=Idle,0,0
+generic.Items=Idle,0,0
+genericStack.Enum=Active
 === Stampable Types Done ===
 === Drop Semantics Sample ===
 --- 1. Linear: auto-drop at scope exit ---
@@ -1622,16 +1629,9 @@ sizeCalls=2
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 3. Linear container holds relevant field ---
-  LinearHoldsRelevant.Drop()
-  RelevantToken(3).Drop()
---- 4. Linear container holds unrestricted field ---
-  LinearHoldsPlain.Drop()
 --- 5. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
   AffineToken(5).Drop()
---- 6. Affine container holds unrestricted field ---
-  AffineHoldsPlain.Drop()
 --- 7. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
   RelevantToken(7).Drop()
@@ -1640,28 +1640,19 @@ sizeCalls=2
 --- 9. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
   LinearToken(9).Drop()
---- 10. Generic affine box with affine type argument ---
-  AffineBox<T>.Drop()
+--- 10. Linear generic owner holds an affine token ---
+  LinearHolder<T>.Drop()
   AffineToken(10).Drop()
---- 11. Generic relevant box with relevant type argument ---
-  RelevantBox<T>.Drop()
+--- 11. Relevant owner holds a relevant token ---
   RelevantToken(11).Drop()
---- 12. Linear satisfies affine constraint ---
-  AffineBoxWithLinear.Drop()
-  AffineBox<T>.Drop()
+  RelevantBox.Drop()
+--- 12. Linear token satisfies the same affine constraint ---
+  LinearHolder<T>.Drop()
   LinearToken(12).Drop()
---- 13. Linear satisfies relevant constraint ---
-  RelevantBoxWithLinear.Drop()
-  RelevantBox<T>.Drop()
-  LinearToken(13).Drop()
 --- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
---- 15. Task<T> stored in linear container ---
-  LinearTaskHolder<T>.Resolve()
-  result=99
-  LinearTaskHolder<T>.Drop()
 --- 16. ValueTask<T> stored in linear container ---
   LinearValueTaskHolder<T>.Resolve()
   result=7
@@ -1798,6 +1789,21 @@ voidCall=Void voidBlock=Void
   DropChainBox dropped, inner handle captured
   ResourceHandle(captured).Drop() called
   explicit capture completed
+--- 8. Chain that ends only where a Drop returns nothing ---
+  Countdown created
+  Countdown(11).Drop() called
+  Countdown(10).Drop() called
+  Countdown(9).Drop() called
+  Countdown(8).Drop() called
+  Countdown(7).Drop() called
+  Countdown(6).Drop() called
+  Countdown(5).Drop() called
+  Countdown(4).Drop() called
+  Countdown(3).Drop() called
+  Countdown(2).Drop() called
+  Countdown(1).Drop() called
+  Countdown(0).Drop() called
+  long chain completed
 === AsyncDropChaining Done ===
 === Structured Context Sample ===
 --- 1. with var x = expr ---
@@ -1889,30 +1895,20 @@ voidCall=Void voidBlock=Void
   caller after children=generic-required
 === Structured Context Done ===
 --- Ownership ---
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
 [owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
 [owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
 [owned-type-binding] getRpm=1700
-[provenance] initial=Container(Inner=Widget(1, first))
-[provenance] after replace=Container(Inner=Widget(2, second))
-[provenance] c2=Container(Inner=Widget(3, third))
-[iclonable] shared=Config(Timeout=30, Host=localhost)
+[provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
+[provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
+[provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
+[iclonable] source=Config(Timeout=30, Host=localhost)
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
-[iclonable] shared after modify=Config(Timeout=60, Host=localhost)
+[iclonable] source after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] implicit clone=Config(Timeout=60, Host=localhost)
-[iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] implicit clone unaffected=Config(Timeout=60, Host=localhost)
-[iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] shared after host change=Config(Timeout=90, Host=remote)
+[iclonable] source after second modify=Config(Timeout=90, Host=localhost)
+[iclonable] vault from source=Vault(Setting=Config(Timeout=90, Host=localhost))
+[iclonable] source after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] vault after replace=Vault(Setting=Config(Timeout=90, Host=remote))
 [clone-lent] from borrowed=Config(Timeout=15, Host=origin)
@@ -1945,46 +1941,62 @@ voidCall=Void voidBlock=Void
 [truth-table] freeze=1100
 [truth-table] after frozen returns, write=Engine(Rpm=1150, Temp=115)
 [move] after owned-to-owned=Engine(Rpm=3000, Temp=100)
-[move] after owned-to-unrestricted=Engine(Rpm=4000, Temp=110)
+[move] after owned-to-inferred=Engine(Rpm=4000, Temp=110)
 [move] consumed=Engine(Rpm=6000, Temp=220)
 [move] transfer complete
 [default] explicit default(T)=Engine(Rpm=0, Temp=0)
 [default] bare default=Engine(Rpm=0, Temp=0)
 [default] e1 after rev=Engine(Rpm=100, Temp=10)
 [default] e2 unaffected=Engine(Rpm=0, Temp=0)
-[owned-field] initial=Document(v1: Hello, world)
-[owned-field] after update=Document(v2: Updated content)
-[owned-field] after bump=Document(v3: Updated content)
-[owned-field] direct assign=Document(v3: Direct assignment)
-[owned-field] cloned=Document(v3: Cloned content)
-[owned-field] shared still alive=Cloned content
-[owned-field] version set=Document(v99: Cloned content)
-[owned-field] shared write=Document(v2: shared-updated)
-[owned-field] shared clone-read=shared-updated
 [owned-type-restrict] initial=Vault(accesses=0, secret=top-secret-123)
 [owned-type-restrict] rotated=Vault(accesses=1, secret=new-secret-456)
 [owned-type-restrict] replaced=Vault(accesses=1, secret=replaced-789)
-[partial-move] extracted=alpha
-[partial-move] right still live=beta
-[partial-move] cloned from right=beta
-[partial-move] right after clone=beta
-[partial-move] left restored=restored
-[partial-move] both live, left=restored, right=beta
-[field-lending] frozen left=alpha
-[field-lending] right during freeze=beta
-[field-lending] right after write=modified-during-freeze
-[field-lending] left after freeze ends=alpha
-[field-lending] both live again, left=alpha, right=modified-during-freeze
+[partial-move] taken=Engine(Rpm=100, Temp=10)
+[partial-move] left holds its default=Engine(Rpm=0, Temp=0)
+[partial-move] right still live=Engine(Rpm=200, Temp=20)
+[partial-move] clone of right changed=Engine(Rpm=1200, Temp=120)
+[partial-move] right after clone=Engine(Rpm=200, Temp=20)
+[partial-move] left restored=Engine(Rpm=105, Temp=10)
+[partial-move] replaced default=Engine(Rpm=0, Temp=0)
+[field-lending] frozen left=Engine(Rpm=300, Temp=30)
+[field-lending] right during freeze=Engine(Rpm=400, Temp=40)
+[field-lending] right after write=Engine(Rpm=450, Temp=45)
+[field-lending] frozen left unchanged=Engine(Rpm=300, Temp=30)
+[field-lending] left written after freeze ends=Engine(Rpm=301, Temp=30)
 [this-tier] summary=Account(Alice, balance=100)
 [this-tier] after deposit=Account(Alice, balance=150)
 [this-tier] peek=Alice
-[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] inferred summary=Account(Bob, balance=200)
 [this-tier] closed=Closed account: Charlie with balance 300
 [inference] inferred owned=Account(Inferred, balance=75)
-[inference] original still live=Account(Original, balance=100)
-[inference] copy=Account(Original, balance=100)
+[inference] copy=Account(Original, balance=101)
+[inference] original still live=Account(Original, balance=101)
 [inference] simple=just a string
 [inference] alias=just a string
+[slot-borrow] rotated out Session(1)
+[slot-borrow] caller's local now holds Session(2)
+[slot-borrow] rotated out Session(1)
+[slot-borrow] desk's field now holds Session(2)
+[slot-borrow] narrowed to Session(3)
+[slot-borrow] cleared Session(3)
+[slot-borrow] tested again after the call: empty
+[exchange] popped 3, 2, 1; empty after=True
+[exchange] swapped left=Engine(Rpm=20, Temp=2) right=Engine(Rpm=10, Temp=1)
+[exchange] replace result used: Page(1) out, Page(2) in
+[page] Page(2) released
+[exchange] after the replace statement
+[exchange] replace result dropped: Page(3) in
+[page] Page(1) released
+[page] Page(3) released
+[exchange] logger scope ended
+[pattern] leased Page(7)
+[pattern] lender still holds Page(7)
+[pattern] consumed Page(7)
+[page] Page(7) released
+[pattern] after the moving pattern
+[pattern] moved Page(8) into the branch
+[page] Page(8) released
+[pattern] after the branch
 --- Ownership Done ---
 === Anonymous Types Sample ===
 --- Explicit property assignment ---
@@ -2281,8 +2293,6 @@ Factory<Box<string>, string>: Box g
 Spawner<Box<int>>.Spawn: Box 12
 === Purity Sample ===
 [core] Seeded()=3
-[core] Size(xs)=2
-[core] Size(xs) after Add=3
 [core] Counted(3, 4)=17
 [functions] Twice(n => n + 1, 3)=5
 [functions] Twice(AddTen, 1)=21
@@ -2383,9 +2393,9 @@ eight levels: 8
   inner and outer held
   Token(14) released
   Token(13) released
-  Consume took Token(15)
+  SeeScoped sees Token(15)
+  scoped value read through its context
   Token(15) released
-  scoped value handed on inside its with
 --- 6. A for initializer is released when the loop is left ---
   loop body sees Token(16)
   Token(16) released
@@ -2418,6 +2428,53 @@ eight levels: 8
   Box used Token(26)
   Token(26) released
   Maybe leaving
+--- 13. A borrowed installed value is read again through its context ---
+  BorrowId sees Token(27)
+  FreezeId sees Token(27)
+  SeeInstalled sees Token(27)
+  installed value still held
+  Token(27) released
+--- 14. A nested with over an explicit lease adds no cleanup ---
+  SeeInstalled sees Token(28)
+  inside the leased context
+  SeeInstalled sees Token(28)
+  leased context left, owner still installed
+  Token(28) released
+--- 16. A relevant value drops in the body, at with-exit and at lexical exit ---
+  Note(31).Drop() released
+  relevant value dropped in body
+  Note(31).Drop() no-op
+  owning with left
+  Note(31).Drop() no-op
+--- 17. A selected owner releases once, a selected loan adds no cleanup ---
+  SeeInstalled sees Token(32)
+  Token(32) released
+  install selected pickFirst=True done
+  Token(33) released
+  SeeInstalled sees Token(35)
+  Token(35) released
+  install selected pickFirst=False done
+  Token(34) released
+  Look sees Token(36)
+  bind selected loan pickFirst=True done
+  Token(36) released
+  Look sees Token(37)
+  bind selected loan pickFirst=False done
+  Token(37) released
+  SeeInstalled sees Token(38)
+  converted lease context pickFirst=True left
+  SeeInstalled sees Token(38)
+  coalesced lease context pickFirst=True left
+  SeeInstalled sees Token(39)
+  Token(39) released
+  Token(38) released
+  SeeInstalled sees Token(41)
+  converted lease context pickFirst=False left
+  SeeInstalled sees Token(41)
+  coalesced lease context pickFirst=False left
+  SeeInstalled sees Token(41)
+  Token(41) released
+  Token(40) released
 === Resource Transfer Done ===
 === CLR Call Contracts ===
 3
@@ -2523,6 +2580,1252 @@ Box=later
 [parameter] Int32/Int32/Int32 Gadget/Gadget/Gadget
 [class parameter] shelf of Boolean
 [receiver] 3
+=== CLR Slot Filling ===
+inserts=2 count=0
+keyed=7 has=True
+True
+tally of 1
+oops from mist
+=== CLR Slot Filling Done ===
+=== Result Foundation ===
+success=43
+error=failed
+success=42
+evaluated=1,after=1
+error=failed
+evaluated=2,after=1
+plain void
+success length=4
+error length=4
+success length=7
+error length=7
+optional=-1
+optional=7
+void=Void
+error=void error
+completed
+success=11
+error=completion error
+void overlap success
+void overlap failure
+success=42
+error=failed
+error=outer
+shared=9
+shared error
+Ada
+absent
+person error
+identity=-1,3
+success=42
+direct=42
+failed
+success=44
+success=45
+error=failed
+error=failed
+success=46
+error=failed
+inner
+error=failed
+outer
+mapped error=failed
+union error=failed
+drop=6
+projected=6
+drop=7
+projected named=7
+stored moved=8
+drop=8
+stored moved out
+stored held=True
+drop=9
+stored unconverted=10
+drop=10
+stored done
+after propagation
+drop=1
+success=42
+drop=1
+error=failed
+payload=2
+drop=2
+success=2
+inspected=3
+drop=3
+fresh=5
+drop=5
+snapshot=4
+drop=4
+optional payload absent
+optional payload=8
+optional error=missing
+union payload bool=True
+union payload int=3
+union error=bad
+whole success=True
+mixed payload=9
+mixed whole success=False
+reads=2
+drop=6
+redeemed=6
+not redeemed, success=False
+kept success=True
+drop=9
+fresh redeemed=9
+fresh lent=10
+drop=10
+fresh missed
+overlap payload=-1 success=True
+overlap payload=5 success=False
+outcome whole success=True
+outcome error=late
+alias whole success=True
+verdict whole success=True
+verdict error=lost
+qualified whole success=True
+drop=8
+sharing
+share computed
+drop=20
+value=6
+sharing
+drop=20
+error=Attempted to divide by zero.
+sharing
+drop=20
+clr=FormatException
+outside
+operand=left
+operand=right
+operand=scale
+value=9
+operand=left
+operand=right
+operand=scale
+error=Attempted to divide by zero.
+operand=left
+operand=right
+error=Attempted to divide by zero.
+value=8
+value=0
+error=unknown person
+drop=31
+value=31
+drop=32
+error=Attempted to divide by zero.
+clr=FormatException
+drop=40
+clr=TaskCanceledException
+save=-1
+save=-2
+save=-4
+save=-5
+save=-6
+save=7
+replaced=True,stored=False
+drop=30
+discarded token released
+task still owed
+finished=at scope exit
+finished=at await
+outcome discarded
+=== CLR Catch ===
+value=7
+error=InvalidOperationException
+value=5
+error=InvalidOperationException
+receiver;argument;invoke;
+error=InvalidOperationException
+callable;argument;invoke;
+error=InvalidOperationException
+argument;
+error=InvalidOperationException
+argument;invoke;
+value=7
+delegate=True
+adapted=True:foreign failure
+nested=inner failure
+spread=leftright:pack;
+value=7
+value=9
+file=mist
+write=success
+error=InvalidOperationException
+error=InvalidOperationException
+error=InvalidOperationException
+cancellation=True
+adapter=RanToCompletion
+error=BoundaryCancellation
+propagated=boundary cancellation
+error=BoundaryCancellation
+raw=Canceled
+task-void=success
+deferred=error=InvalidOperationException
+disposal=error=InvalidOperationException
+void=success
+=== ProofArithmetic Sample ===
+proven int: 20 / 4 = 5
+guarded int: 20 / d = 4
+uncertain Result -> 4
+divide by zero -> Attempted to divide by zero.
+compose (a/d)*3 -> 12
+compose carries error -> Attempted to divide by zero.
+propagated (a/d*factor)! + 1 -> 13
+propagated through zero -> Attempted to divide by zero.
+mutated divisor -> Attempted to divide by zero.
+loop 2 -> 10
+loop 1 -> 20
+loop 0 -> -1
+checked min % -1 -> 0
+guarded min % -1 -> 0
+ref call divisor -> Attempted to divide by zero.
+ref alias divisor -> Attempted to divide by zero.
+inferred ref alias divisor -> Attempted to divide by zero.
+byte wrap divisor -> Attempted to divide by zero.
+short min / -1 -> Arithmetic operation resulted in an overflow.
+sbyte min / -1 -> Arithmetic operation resulted in an overflow.
+int / -1 -> -20
+short / -1 -> ok
+sbyte / -1 -> ok
+short min % -1 -> 0
+numeric clone / -1 -> -20
+narrow clone min / -1 -> Arithmetic operation resulted in an overflow.
+long composition -> 15
+decimal composition -> ok
+decimal constant -> 2
+decimal small remainder -> 0.0
+right operand evaluated
+mixed errors -> left wins
+custom error -> custom retained
+error union -> union retained
+right operand evaluated
+generic mixed errors -> domain left wins
+decimal product -> ok
+decimal / 0 -> Attempted to divide by zero.
+wrapped integer guard -> Arithmetic operation resulted in an overflow.
+wrapped decimal guard -> True
+upper ulong constant -> 0
+upper ulong local -> 0
+upper ulong folded -> 0
+user Result operator -> 7
+user mirrored operator -> 7
+user receives failure -> 3
+=== CompoundAssignment Sample ===
+items = 15, 60, 30; Next() ran 2 times
+order: index value -> items[2] = 130
+i++ gave 5, ++i gave 7, i = 7
+j-- gave 3, --j gave 1, j = 1
+items[k++] read 15, k = 1
+text = ab31.5
+100 /= 4, %= 7, -= 1 -> 3
+90 /= a divisor proven positive -> 18
+sum of 0..4 = 10
+squares = 0, 1, 4, 9
+countdown-- ticks 210, ends at -1
+property Total = 14, field Calls = 0
+double 4.5, long 9
+byte 255++ -> 0, sbyte -128-- -> 127, ++ushort 7 -> 8
+=== CompoundAssignment Done ===
+=== FlowFacts Sample ===
+reserve: 3 <= 8
+show: 20
+copied value: 10
+rewritten x: 7
+paired: 1 < 2
+paired: 100 < 200
+fill total: 6
+filled: 0, 1, 2, 3
+selected: 2 < 5
+real: -2 < 3
+code from literal: LHR
+code from equality: JFK
+code from join: OSL
+code from regex: SFO
+=== Automatic Clone ===
+--- 1. Implicit clones of a derived type ---
+  borrowed parameter copy=2099 source=99 label=a
+--- 2. An owned graph copied whole ---
+  original title=sans frame=2/1 edge=4/3 note=5 count=6 footer=7
+  copy     title=serif frame=12/11 edge=14/13 note=15 count=16 footer=17
+  original title=mono frame=102/101 edge=104/103 note=105 count=106 footer=107
+  copy     title=serif frame=12/11 edge=14/13 note=15 count=16 footer=17
+--- 3. A copy keeps the value's class ---
+  a Dog named Rex with 4 legs
+  not a Dog but an animal with 2 legs
+--- 4. An explicit Clone of a derived type ---
+  first=5/first second=6/second
+--- 5. A linear type with Drop is cloned like any other ---
+  socket=7 twin=8
+  socket 8 closed
+  socket 7 closed
+--- 6. An inferred generic copy keeps its own contents ---
+  copy=1 original=99
+1
+drop 1
+drop 2
+drop 0
+array holds page
+owner resumed 7
+drop 7
+owning list added page True
+owning list added second page True
+owned capacity 8
+removed after growth 62
+drop 62
+list dropped with item
+drop 61
+drop 60
+drop 10
+drop 8
+owning list scope ended
+list added page True
+list added second page True
+borrowed capacity 8
+list dropped with item
+list owner resumed 9
+list owner resumed 11
+list owners resumed 63 64 65
+drop 9
+drop 11
+drop 63
+drop 64
+drop 65
+frozen list added page True
+frozen capacity 4
+owner reads frozen page 12
+list dropped with item
+owner changed page to 13
+drop 13
+drop 67
+drop 66
+live list added page True
+live capacity 4
+owner changed retained page to 15
+list dropped with item
+owner drops page 15
+drop 15
+drop 69
+drop 68
+affine list added page True
+affine capacity 4
+list dropped with item
+drop affine 16
+drop affine 18
+drop affine 19
+affine list added second page True
+affine list scope ended
+ticket added True
+ticket capacity 4
+alias updated ticket to 1
+list dropped with item
+ticket drop at revision 1
+ticket drop at revision 0
+ticket drop at revision 0
+list scope ended at revision 2
+ticket drop at revision 2
+caller still holds ticket at revision 3
+ticket drop at revision 3
+removed page 20
+drop 20
+removed page 21
+drop 21
+removed page 22
+drop 22
+removed from empty list True
+list dropped empty
+forwarded page 111
+list dropped with item
+list dropped with item
+caller resumed 111
+drop 111
+frozen array length 1
+displaced 112, next owner resumed 113
+first owner resumed 114
+drop 114
+drop 113
+drop 52
+caller resumed 51
+drop 51
+drop 101
+replaced first page
+drop 104
+drop 102
+drop 103
+cleared owned pages
+list dropped with item
+drop 105
+list dropped empty
+released loan owners 106 107
+drop 107
+drop 106
+drop 122
+after removal 2
+list dropped with item
+drop 121
+drop 123
+list dropped empty
+released after removal 124
+drop 124
+list dropped empty
+removed inner list True
+list dropped with item
+nested owner resumed 108
+drop 108
+read frozen alternative 110
+mixed owner resumed 109
+drop affine 110
+drop 109
+task owner awaited 7
+ring capacity 4
+list dropped with item
+drop ring 1 of size 9
+drop ring 2 of size 9
+drop ring 3 of size 9
+stored integer True
+integer capacity 4
+ordinary read 7
+owned reads 7 7 count 1
+bounded reads 1 1
+read alias at revision 8
+ticket drop at revision 8
+list dropped with item
+ticket drop at revision 8
+ordinary counts 5 3 1 2
+restored page 43
+drop 43
+=== Explicit Closing Implementations Sample ===
+--- 1. Each closing of a generic abstract has its own member ---
+  for int / for string
+  passed as each closing: for int / for string
+--- 2. Each literal closing has its own member ---
+  17 / 5000
+  passed as each closing: 17 / 5000
+--- 3. The default fills only the closing nothing else fills ---
+  qualified 17 / default 30
+--- 4. One closing: a call on the class runs the qualified member ---
+  on the class 41, from its body 82, on a derived class 41
+  as a method value 41
+--- 5. A plain member answers every other closing and the class ---
+  class: plain, int: qualified for int, string: plain
+--- 6. A generic class qualifies by its own parameter ---
+  box of 7 / box of text
+--- 7. Qualified properties ---
+  through the closing: start (5)
+  set on the class, read on the class: changed (7)
+--- 8. A struct keeps what its qualified member writes ---
+  ticks 1, 2; the struct holds 2
+=== Explicit Closing Implementations Done ===
+=== Lendable Composites ===
+  borrowed optional: the lender holds 510
+  borrowed union lent a member: the callee saw 310, the lender holds 310
+  the same as a statement: the lender holds 320
+  an earlier argument writes first: 670, the lender holds 340
+  a call that returns a reference: 350, the lender holds 350
+  borrowed tuple: 111, the lender holds 110 and 1 item
+  no keyword: the callee bumped its copy to 17, the caller keeps 7
+  no keyword: a list of 2 and a field the callee reads as 11
+=== Lendable Composites Done ===
+=== Runtime Dependent Values Sample ===
+--- 1. Sizes: a slot closed with what is provable ---
+a: length 15, last 15
+d: length 7
+a: length 25, last 25
+b: length 25
+d: length 7
+--- 2. Fits: a closing fits where its refinement fits ---
+a: length 20
+cell holds 15
+as a Cell<15>: 15
+a: length 20
+cell holds 12
+--- 3. Written: a name in a slot ---
+a: length 16
+b: length 2
+--- 4. Reads: the slot read through a value ---
+ring holds 4
+its slots: 4
+a Ring<4>: 4
+ring holds 9
+its slots: 9
+--- 5. Signatures: a relation through a signature ---
+b: length 3
+b[0] after the copy: 1
+b: length 0
+--- 6. Tests: testing a value against a closing ---
+is a Ring<n>: True
+is any Ring: True
+is a Ring<n>: True
+found a Ring<15>: 15
+is any Ring: True
+is a Ring<n>: False
+is any Ring: False
+--- 7. Statics: static storage by value ---
+Counter<2>.hits = 0
+Counter<n>.hits = 5
+Counter<n>.slots: length 1
+Twice(3) = 6
+--- 8. Abstracts: an abstract at more than one value ---
+two.N = 2, b.N = 2
+Use(b) = 2
+as ISized<1>: 1
+is ISized<ZeroOrPositiveInt>: False
+--- 9. Boundary: closings in containers ---
+cell from a List: 15
+ring from a List: 15
+stamped: 15
+--- 10. Domains: a readonly stampable struct as a slot's domain ---
+m.Sum() = 3, m.P.X = 1
+Combine(m, n) = 6
+other.Sum() = 7
+PointCounter<q>.hits = 5
+PointCounter<r>.hits = 0
+--- 11. Closings: values and containers ---
+literal values: 15, 15, 15
+literal identity: 15, 15, 15
+literal factory: 15, 15, 15
+literal lists: 15, 15, 15
+literal tuples: 15, 15, 15
+literal unions: 15, 15, 15
+literal function results: 15, 15, 15
+literal unknown tests: 15, 15, 15
+literal optionals: 15, 15, 15
+literal inference: 15, 15, 15
+literal lambda: 45
+captured values: 15, 15, 15
+captured identity: 15, 15, 15
+captured factory: 15, 15, 15
+captured lists: 15, 15, 15
+captured tuples: 15, 15, 15
+captured unions: 15, 15, 15
+captured function results: 15, 15, 15
+captured unknown tests: 15, 15, 15
+captured optionals: 15, 15, 15
+captured inference: 15, 15, 15
+captured lambda: 45
+refined values: 15, 15, 15
+refined identity: 15, 15, 15
+refined factory: 15, 15, 15
+refined lists: 15, 15, 15
+refined tuples: 15, 15, 15
+refined unions: 15, 15, 15
+refined function results: 15, 15, 15
+refined unknown tests: 15, 15, 15
+refined optionals: 15, 15, 15
+refined inference: 15, 15, 15
+refined lambda: 45
+forwarded literal values: 15, 15, 15
+forwarded literal identity: 15, 15, 15
+forwarded literal factory: 15, 15, 15
+forwarded literal lists: 15, 15, 15
+forwarded literal tuples: 15, 15, 15
+forwarded literal unions: 15, 15, 15
+forwarded literal function results: 15, 15, 15
+forwarded literal unknown tests: 15, 15, 15
+forwarded literal optionals: 15, 15, 15
+forwarded literal inference: 15, 15, 15
+forwarded literal lambda: 45
+forwarded capture values: 15, 15, 15
+forwarded capture identity: 15, 15, 15
+forwarded capture factory: 15, 15, 15
+forwarded capture lists: 15, 15, 15
+forwarded capture tuples: 15, 15, 15
+forwarded capture unions: 15, 15, 15
+forwarded capture function results: 15, 15, 15
+forwarded capture unknown tests: 15, 15, 15
+forwarded capture optionals: 15, 15, 15
+forwarded capture inference: 15, 15, 15
+forwarded capture lambda: 45
+--- 12. Closings: arrays and initialized fields ---
+literal array elements: 15, 15, 15
+literal array factory: 15, 15, 15
+literal explicit array arguments: 4, 5, 6
+literal inferred array arguments: 4, 5, 6
+literal array writes: 7, 7
+literal initialized array fields: 15, 15, 15
+captured array elements: 15, 15, 15
+captured array factory: 15, 15, 15
+arrays at equal refinements: 15, 15, 15
+captured initialized array fields: 15, 15, 15
+refined array elements: 15, 15, 15
+refined initialized array fields: 15, 15, 15
+forwarded literal array elements: 15, 15, 15
+forwarded literal array factory: 15, 15, 15
+forwarded literal explicit array arguments: 4, 5, 6
+forwarded literal inferred array arguments: 4, 5, 6
+forwarded literal array writes: 7, 7
+forwarded literal initialized array fields: 15, 15, 15
+forwarded capture array elements: 15, 15, 15
+forwarded capture array factory: 15, 15, 15
+forwarded capture explicit array arguments: 4, 5, 6
+forwarded capture inferred array arguments: 4, 5, 6
+forwarded capture array writes: 7, 7
+forwarded capture initialized array fields: 15, 15, 15
+--- 13. Closings: holders, patterns and abstract results ---
+literal struct fields: 15, 15, 15, 15, 15, 15
+literal class fields: 15, 15, 15, 15, 15, 15
+captured struct fields: 15, 15, 15, 15, 15, 15
+captured class fields: 15, 15, 15, 15, 15, 15
+literal origin literal tests: 15, 15, 15
+literal origin literal switch arms: 15, 15, 15
+captured origin literal tests: 15, 15, 15
+captured origin literal switch arms: 15, 15, 15
+refined origin literal tests: 15, 15, 15
+refined origin literal switch arms: 15, 15, 15
+different value literal tests: no match
+different value literal switch arms: -1, -1, -1
+literal abstract results: 15, 15, 15, 15
+captured abstract results: 15, 15, 15, 15
+refined abstract results: 15, 15, 15, 15
+forwarded abstract results: 15, 15, 15, 15
+--- 14. Captured values, domains and signatures ---
+captured once: 15, 16, 21, 15
+captured results: 15, 15
+value and qualified refinement: 15, 15
+bool and char slot domains: True, z
+exclusion in the tested slot: False
+equality resolves a slot: True
+guarded lengths: 4, 4
+narrowed abstract closings: 15, 15
+own slot and static call: 15, 15, True
+instance storage: 1, 1, 0
+inherited signature: 15, 2, 15
+abstract signature: 15
+guarded inherited result: 15
+constrained signature: 15
+return length expression: 16, 16, 1, 1 evaluation(s)
+argument: 16
+dependent argument evaluated first: 31, 16
+later closing: 20
+cast and as: 15, True
+distinct abstract closings: 1, 2, True, True
+abstract closing through a union: 15
+runtime length tests: True, 16, 16, False, True
+spans take their length from storage: 16, 16
+runtime length tests: False, -1, -1, False, False
+spans take their length from storage: 5, 5
+method slots bounded by the owner: 9, 9, 2
+guard and enclosing relations at written closings: 43, -1
+enclosing argument and method bounds: 15, 15
+enclosing where at member writes: 10, 12, 15
+forwarded named refinement: 4, -1, 4
+nested whole-domain length: 6
+boolean slot tests: True, False
+boolean slot tests: False, True
+unknown slot patterns: 4, -1, -1, -1
+unknown slot patterns: -1, 5, -1, -1
+unknown slot patterns: -1, -1, 2, -1
+unknown slot patterns: -1, -1, -1, 9
+unknown slot patterns: -1, -1, -1, -1
+unknown slot patterns: -1, -1, -1, -1
+receiver overloads: ring 15, object, ring 3, ring 15, length 15
+dependent overload entry points: ring 15, pair 30, ring 15, ring key 15, ring 15
+type and value arguments beside each other: type argument, value argument 18
+static dependent receiver overloads: ring 15, object text
+array overloads: object three, string four, three, four, three object
+generic and params overloads: T three, int four, params three 0, four, objects 2, string three
+method slots and erased class overloads: make long 5, make value 6, object three, string four, ring three, ring four
+constructor and indexer overloads: object three, string four, 3, 3, 10
+method group, extension and operator overloads: object three, object three, object three, object three, 33, 44
+abstract and nested overloads: interface object three, interface string four, tuple three 7, tuple four 7
+overloads on inherited and stored receivers: base three, derived four, object three, object three, object three, object three
+struct overloads in construction and compound assignment: struct object three, struct string four, 4, 18
+length slots nested in list and function overloads: list three 3, function three 3
+generic method and type-routed overloads: generic three, int four, 3, 6
+--- 15. Closings through inheritance, tuples and storage ---
+dependent extension properties: 15, 15
+literal inherited and cloned slots: 15, 15, 15
+later slot in a contract: 20
+inherited static storage: 16, 17, 5
+initialized refinement fields: 15, 15, 15
+widened struct field and auto-property: 16, 16
+ancestor conversions: 15, 15, 15, 15
+allocated derived value: 15
+unknown generic field and inherited slots: 15, 15, 3
+ancestor switch: 15, True
+ancestor switch without a binding: fifteen, other
+inferred ancestor slot: 15, 16
+ancestor property and tuple patterns: True, 15
+ancestor as: 15
+explicit ancestor union entries: 15, 15
+write through narrowed optional: 8, 15
+ancestor cast and deconstruction: 15, 15, 3
+ancestor initializers and index key: 15, 15, 30
+ancestor extension method and property: 30, 15
+ancestor params element: 30
+ancestor for initializer: 15, 15
+ancestor coalesce fallback: 15, 15
+stored ancestor values: 15, 15, 15, 15, 15, 15, 7
+class ancestor cast and deconstruction: 15, 15, 3
+class ancestor initializers and index key: 15, 15, 30
+class ancestor extension method and property: 30, 15
+class ancestor for initializer: 15, 15
+class ancestor coalesce fallback: 15, 15
+class ancestor coalesce assignment: 15, 15
+ancestor names across namespaces and arities: 15, 18, 25
+foreach boxed tuple copy: 15, 1
+foreach source value: 9
+foreach unfilled tuple slot: 0, 0
+copy from narrowed optional: 21, 15
+copy from a tuple with a boxed closing: 17, 15, 4
+tuple pattern: 15, 3
+nested tuple literal: 15, 4, 5
+active tuple alternative: 16
+tuple value enters its own union member: 15, 4
+tuple literal initialized with a closing: 15, 2, 15, 5
+tuple argument: 21
+tuple switch argument: 22
+tuple switch replacement: 15, 5, 15, 9
+tuple switch argument: 20
+tuple switch replacement: 12, 5, 12, 10
+dependent tuple constructor entries: 15, 1, 2, 3
+dependent tuple field entries: 4, 6, 5, 7, 15
+dependent tuple union argument: 23, -1
+native sizes and refinement rank: 3, 4, 5, 3, 15, 9
+native integer array lengths: 6, 7
+nested alias allocated on heap and stack: 2, 17, 2, 19
+allocated tuple and function closings: 3, 5, 7
+stampable refinement through pattern: 4
+stampable refinement from a slot copy: 4
+stampable refinements from both conjuncts: 4, 4
+stampable refinement shared by alternatives: 4
+stampable refinement after either guard (True): 4
+stampable refinement after either guard (False): 4
+stampable refinement through pattern: 12
+stampable refinement from a slot copy: 12
+stampable refinement shared by alternatives: 12
+stampable refinement after either guard (True): 12
+stampable refinement after either guard (False): 12
+--- 16. Closing-sensitive operations ---
+same closing swap: 2, 1
+widening replace: 15, 15, 4
+widening take: 15, 1, 15, 15
+slot borrow took: 16
+equal closing slot borrow: 17
+equal closing ref: 16
+routed field replacement: replacement slot (18, 21)
+routed field swap: slot length (17, 21)
+routed field take: slot (17, 0)
+typed foreach: 15
+typed deconstruction: 15, 7
+default and method group: 15, 15
+lambda capture per call: 15, 16
+returned method group captures: slot slot (15, 16, 15)
+nested default capture: slot (15, 16)
+typed with capture: 15
+receiver slot through optional and switch (True): 15, 15
+constructor and field relation: 15, 15
+coalesced blit with a present target: 7, 0
+coalesced blit with an absent target: 7, 8
+coalesced blit through both switch arms: 9, 10
+receiver slot through optional and switch (False): 15, 15
+constructor and field relation: 15, 15
+receiver own slot and exact method group: 4, 0, 5
+narrowed optional across await: 9, 9
+narrowed optional in async lambda: 11, 11
+narrowed optional in synchronous lambda: 13, 13
+narrowed optional in async lift: 17, 17
+synchronous lambda beside await: 21, 19
+element capture before array length: slot length (2, 15, 15)
+hoisted unit call capture: slot touch use
+promoted conditional unit captures: slot async use | use
+promoted conditional unit in a tuple: slot async tuple 4 | tuple 4
+foreach capture before value: slot value (15)
+deconstruction capture before value: slot value (15, 4)
+with capture before value: slot value (15)
+stack element capture before length: slot length (2, 15, 16)
+routed receiver across await: select earlier await (17, 17, 0)
+routed ref argument across await: select await (19, 19, 8)
+routed readonly ref argument across await: select await (34, 1)
+routed ref argument before unit and await: select mark await carry (20, 9)
+routed readonly ref argument before unit and await: select mark await carry (35, 1)
+routed field receiver across await: select earlier await (17, 0)
+routed static receiver across await: earlier await (17)
+routed ref result: earlier carry (17, 20)
+routed ref-returning argument: place carry (35)
+target types in a routed call: earlier earlier carry (28)
+routed generic unit group: pick carry load 0/15 (15)
+routed generic unit group statement: pick carry load 0/15
+routed dependent default: slot carry touch (30)
+routed value before a unit in its carrier: earlier mark carry (17, 1)
+routed span before its carrier: 18 carry
+routed unit in loop headers and lambda: carry start/15 body carry step/15 carry lambda/15
+inferred slot from a creation in a statement: first create last use 15/15/21/1/2
+inferred slot from a call result: first make last use 16/16/22/3/4 (16)
+inferred slot from an element before await: first pick last await use 18/18/24/5/6 (18)
+inferred slot from a member in lambdas: first holder last use 17/17/23/7/8 first holder last use 17/17/23/9/10 (17)
+inferred slot under a conditional call: first holder last use 17/17/23/11/12 first holder last use 17/17/23/13/14 (17) | (-1)
+abstract defaults by closing: 15, 15, 20
+closing witness: True, False, 15
+witnessed element storage: 7, 8, 15, 16
+witnessed stack element: 15, 16
+stamped static struct fields: 15, 16, 7, 8
+stamped static struct properties: 16, 17, 7, 8
+operator operand closing witness: True, False
+forwarded closing witness: True, False
+generic static storage: 5, 6
+witnessed constructor capture: slot (3, True, False)
+witnessed static constructor: True, False, 1, 1
+same default through diamond and constraint: 7, 8
+from-end index through one inherited closing: 3
+one inherited answer for two closings: 14
+distinct literal abstract defaults: 2, 3
+struct default on concrete storage: 2, 2
+struct default keeps receiver mutation: 10, 12, 12, 10
+struct abstract ToString: slot 15, slot 15, slot 15
+nested closing witness: True, False
+enclosing slot through nested instances: 15, 16, 15
+enclosing generic witness: True, False
+nested static storage: 3, 4, 5, 6
+dependent user conversion: 5, 9, 14, 15, 4, 119
+dependent conversion borrows its operand: 15, 17, 17
+restated defaults with closed method bounds: first, 5, second
+--- 17. Closings in unions ---
+delegate union keeps its result refinement: 5, 15, False, False
+union widens a pure delegate: False, 7
+union widens a tuple with a pure delegate: False, 7, 3
+widened shared union member: 15, True
+shared union switch and as: 15, 15
+abstract union sibling: 2, 1
+abstract union sibling patterns: False, True, 2
+abstract union sibling patterns: True, False, -1
+abstract union sibling patterns: True, False, -1
+shared union entry widened to the entire domain: 5, True, False
+shared union entry widened to the entire domain: 7, False, True
+specialized method with a dependent parameter: 15
+specialized closing: 15, 15, 16, 16
+specialized union closings: 5, 7, False, False
+specialized static local function: 5, 16
+=== CLR Flags ===
+--- building ---
+two members: ReadOnly, Hidden
+a variable and a member: ReadOnly, Hidden, System
+nested and repeated: Hidden, System
+nothing on: None, 0
+a combined member: ReadWrite
+elements run once, left to right:
+  write
+  read
+spoken: ReadWrite
+--- where a value is expected ---
+cast: ReadWrite
+argument: ReadWrite
+return: ReadWrite
+right of ??: ReadWrite, Write
+array elements: 2, ReadWrite, 0
+another union: ReadWrite
+lambda: ReadWrite
+switch arms: 0, Read, ReadWrite
+--- still an array ---
+var: 2 elements, first Read
+FileAccess[]: 2 elements, second Write
+unknown: True, False
+params: 1 element
+joined with a loop: ReadWrite
+overloads: [] gives many, Read gives one
+--- reading a flag ---
+Read: True, Write: False
+ReadWrite needs both: False, True
+a literal index: False
+a property: True
+an index with nothing on: True
+the value runs before the index:
+  value
+  index
+on: True
+--- changing a flag ---
+now: ReadOnly, System
+before: ReadOnly, Hidden
+two at once: ReadOnly, Hidden, System, Archive
+through ref: Hidden, Archive
+array elements: Archive, None
+a list element: Hidden, System
+the assignment is True, now Hidden, Directory, Archive
+a .NET property starts as: Hidden, System
+and becomes: System, Temporary
+--- the order of a change ---
+  receiver
+  index
+  value
+  get Read
+  set ReadWrite
+  get ReadWrite
+  set Write
+what the value changed is kept: Write
+and what changed while it waited: ReadWrite
+--- looping ---
+on: Read
+on: Write
+lowest first: ReadOnly
+lowest first: System
+lowest first: Archive
+changed by the body: ReadOnly, Hidden, System
+visits with nothing on: 0
+--- equality and text ---
+same flags: True, False
+same hash: True
+with a literal: True, False
+text: ReadOnly, Hidden; ReadWrite
+--- patterns ---
+is Read: True, Read is on: True
+is ReadWrite: True
+switch: read only, read only, something else
+--- numbers ---
+stored: 35
+loaded: ReadOnly, Hidden, Archive, equal: True
+argument: 70
+compared: True, False
+an enum without [Flags]: 5
+--- a flag no member names ---
+alone: 1073741824
+with two others: 1073741827
+visited: ReadOnly
+visited: Hidden
+others off again: 1073741824, kept: True
+through .NET and back: True
+--- attribute arguments ---
+positional: Class, Method
+named: ReadWrite
+an array parameter: 3 elements
+--- a .NET call ---
+grouped: 1234567
+hex: 255
+=== CLR Flags Done ===
+Bitwise: low=1, both=7, moved=8, xor=6, not=-6
+Byte: mask=15, changed=5, complement=251
+Widths: -1, -4, 1, -4, 1
+Shift: unsigned=1, signed=-2, picked=16
+Precedence: True, 3
+Bounds: 3, 3, 1
+Enum constant: 8
+Patterns: True, True, True
+Exact types: True, True, True, True, True, execute
+Switch: five, yes, integer, 5, yes, yes
+Compatibility: 30, 0, True
+=== EnumObjects Sample ===
+json {"Mode":2,"Heading":{"Value":"N"},"Door":1}
+json True True True
+json True
+json [Void]
+json [Active]
+again {"Value":1} Low
+again {"Value":1} Low
+again {"Value":2} High
+again {"Value":{"X":1}} Left
+again {"Value":{"X":1}} Left
+exchange Idle Paused
+exchange Paused Paused
+exchange [Void] Active Active
+exchange South North
+exchange Idle Paused
+object True False False
+object True False False
+object paused
+overload object object object
+=== EnumTypeArguments Sample ===
+defined True Active
+inferred True Shut
+names Mode
+  Idle
+  Active
+  Paused
+names Side
+  Left
+  Right
+value First False
+value Second True
+value Third False
+value Middle 10
+value High 5000000000
+value Low -5
+json "Third" Third
+json {"Mode":"Paused"}
+bound enum Active enum Right struct
+bound <Shut> <Friday>
+=== Packed Types ===
+State: True Paused 7
+Size: 1
+Number: 10787
+Read: True
+Protocol: 3 Ping 42
+Protocol number: 51299
+Zero enum: Ok Normal
+Nested: -4 255 251 3
+Marker: True Missing High True 255 255 19
+Pattern: True
+Groups: True 255 -4 True ordinary
+Generic sizes: 1 9 True -1
+Array default: Ok Normal
+Array stride: 1 9
+Whole ref: True Paused 0
+Inheritance: True 255 True 123
+Reserve: 8096 True
+Zero: False 0 0 0 0 0 0 0 0 0 0 0 0 False
+Write Guard: True 0 0 0 0 0 0 0 0 0 0 0 0 False
+Write End: True 0 0 0 0 0 0 0 0 0 0 0 0 True
+Write Byte: True 255 0 0 0 0 0 0 0 0 0 0 0 True
+Write SByte: True 255 -128 0 0 0 0 0 0 0 0 0 0 True
+Write Short: True 255 -128 -32768 0 0 0 0 0 0 0 0 0 True
+Write UShort: True 255 -128 -32768 65535 0 0 0 0 0 0 0 0 True
+Write Int: True 255 -128 -32768 65535 -2147483648 0 0 0 0 0 0 0 True
+Write UInt: True 255 -128 -32768 65535 -2147483648 4294967295 0 0 0 0 0 0 True
+Write Long: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 0 0 0 0 0 True
+Write ULong: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 0 0 0 True
+Write Char: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 0 0 0 True
+Write Float: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 0 0 True
+Write Double: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 0 True
+Write Decimal: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Low: True 255 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 True True True True
+Write Byte: True 0 -128 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write SByte: True 0 127 -32768 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Short: True 0 127 32767 65535 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write UShort: True 0 127 32767 0 -2147483648 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Int: True 0 127 32767 0 2147483647 4294967295 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write UInt: True 0 127 32767 0 2147483647 0 -9223372036854775808 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Long: True 0 127 32767 0 2147483647 0 9223372036854775807 18446744073709551615 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write ULong: True 0 127 32767 0 2147483647 0 9223372036854775807 0 0 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Char: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 -3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Float: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 -1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Double: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 1.7976931348623157E+308 -79228162514264337593543950335 True
+Write Decimal: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 3.4028235E+38 1.7976931348623157E+308 79228162514264337593543950335 True
+High: True 0 127 32767 0 2147483647 0 9223372036854775807 0 65535 True True True True
+Equality: True False 1
+NaN equality: False
+Name: 7 3
+Initializers: 9 3 4
+Accessors: 8 6 4
+.NET fields: True 123456789 True
+Signed conversion: -1 True
+Empty: 1
+Refinement casts: True True True
+Awaited update: 3
+Other extremes: False 3 0 Ok Low False 0 0 19
+Duplicate defaults: B B
+Duplicate numbers: A C 8 A C
+--- packed enums ---
+Containment: True False True
+Named sets: True AllExceptDelete
+Switch flags: write
+Operators: Read, Execute Write, Delete
+Snapshot flag: Read
+Snapshot flag: Execute
+Flag newtype: Read, Write True
+After flags: None
+Flag numbers: 3 Read, Write True
+Skipped flag: Run 8 None
+Length flags: 3 Left, Right 3
+Signed flag: -128 Top
+Packed flags: True AllExceptDelete High True
+Group flags: True Execute Low
+Wide flags: True Both True None
+Reserved flags: 8096 Low, High True True High True
+=== Source List ===
+local 4 7
+captured 6
+guarded 7 7
+cleared 0
+grown 5 [1][2][15][10][17] picks 1
+inserted [5][9][1][4]
+sorted [9][5][4][1] 2 False
+removed True False
+outside ArgumentOutOfRangeException ArgumentOutOfRangeException left=0
+each 4
+each 1
+each 4
+each 1
+sum 10 of 4, 2 above one
+current 0 True 7 True 0
+visiting 1
+visiting 2
+enumeration InvalidOperationException
+sort after clear 0
+failed comparison InvalidOperationException
+optional 2 True False 0 1
+enumerated optional void True
+enumerated optional void False
+shared 2 True
+sized 3 6
+owned 2
+owned 3
+owned read 2 of 2, copied 2
+drop page 1
+pages 2
+drop page 2
+drop page 3
+loans 1
+returned 5
+drop page 5
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 4
+  drop faulty 3
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True
+=== Standard List ===
+stored in System.Collections.Generic.List`1, same True, other True
+clr list True, clr sum 4
+after the clr shortened it 1
+ a
+ b
+derived 1 5
+from the end 8 7
+ 0: 7
+ 1: 10
+async
+  drop lin 101
+ count 1
+  drop lin 102
+lin
+ count 4
+  drop lin 1
+ clear
+  drop lin 3
+  drop lin 2
+  drop lin 4
+ end
+  drop lin 5
+aff
+ clear
+ end
+rel
+ contains
+ True 0 4
+ remove
+  drop rel 21
+ True
+ removeat
+  drop rel 23
+ set
+  drop rel 21
+ get
+ got 24
+  drop rel 24
+ find
+ found 2
+  drop rel 24
+  drop rel 22
+ foreach
+ item 24
+ item 22
+ each
+ each 24
+ each 22
+ array
+ array 2
+  drop rel 24
+  drop rel 22
+ addrange
+ 4
+ clear
+  drop rel 24
+  drop rel 22
+  drop rel 24
+  drop rel 22
+ end
+  drop rel 25
+  drop rel 21
+  drop rel 25
+plain
+ owned
+ end
+struct
+  drop lins 43
+  drop lins 41
+  drop lins 42
+ end
+  drop lins 44
+loans
+ 1
+ 1
+ end
+  drop lins 52
+  drop lin 51
+empty
+ 0
+nested
+  drop lin 71
+  drop lin 72
+ end
+  drop lin 73
+replaced
+ end
+  drop lin 81
+  drop lin 82
+grown
+ 9
+  drop lin 900
+  drop lin 901
+  drop lin 902
+  drop lin 903
+  drop lin 904
+  drop lin 905
+  drop lin 906
+  drop lin 907
+  drop lin 908
+open lin
+  drop lin 60
+ clear
+  drop lin 62
+  drop lin 61
+ 0
+open struct
+  drop lins 63
+ clear
+  drop lins 65
+  drop lins 64
+ 0
+  drop lin 91
+outside ArgumentOutOfRangeException
+  drop lin 93
+  drop lin 92
+insert ArgumentOutOfRangeException
+moved
+ took 1
+  drop lin 95
+optional
+  drop lin 96
+  drop lin 97
+ end
+field
+  drop lin 98
+  drop lin 99
+throwing
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ clear True
+  drop faulty 2
+  drop faulty 1
+  drop faulty 3
+  drop faulty 4
+ removeat True
+  drop faulty 1
+  drop faulty 2
+  drop faulty 3
+  drop faulty 4
+ end True
+derived cleanup
+  drop rel 110
+  drop rel 111
+  drop rel 112
+  drop rel 113
+  drop lin 115
+  drop faulty 2
+  drop faulty 3
+ derived end True
+  drop rel 114
+  drop leaf
 === Type Reflection ===
 [direct] True
 [inferred] Int32 True

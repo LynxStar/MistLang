@@ -1,0 +1,29 @@
+using Standard;
+// with: ../../../../samples/QualifiedArrayStorage/UserList.mist
+
+namespace QualifiedArrayStorage;
+
+public linear class Page
+{
+    public int Number;
+    public Page(int number) { Number = number; }
+    public void Drop() { Console.WriteLine($"Drop {Number}"); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var page = new Page(1);
+        {
+            var loans = new UserList<borrowed Page>();
+            loans.Add(page);
+        }
+        Console.WriteLine(page.Number);
+        var pages = new UserList<owned Page>();
+        pages.Add(page);
+        pages.Add(new Page(2));
+        pages.Add(new Page(3));
+        Console.WriteLine(pages.Capacity());
+    }
+}

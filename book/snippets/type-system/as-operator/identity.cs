@@ -9,7 +9,7 @@ public class Dog
     public Dog(string name)
     {
         this.Name = "";
-        Name = name;
+        this.Name = name;
     }
 }
 
@@ -17,8 +17,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Dog dog = new Snippet.Dog("Rex");
-        Snippet.Dog same = dog;
+        Dog dog = new Dog("Rex");
+        Dog same = dog;
         System.Console.WriteLine(same.Name);
     }
 

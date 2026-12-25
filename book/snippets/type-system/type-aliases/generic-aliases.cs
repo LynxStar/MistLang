@@ -4,11 +4,12 @@ namespace Snippet;
 
 public class GenericBox<T>
 {
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T value;
 
     public GenericBox(T v)
     {
-        this.value = v;
+        MistǀReceiver<T>.Rebind(ref this.value, v);
     }
 
     public string Describe()
@@ -21,8 +22,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.GenericBox<int> boxInt = new Snippet.GenericBox<int>(7);
-        Snippet.GenericBox<string> boxStr = new Snippet.GenericBox<string>("world");
+        GenericBox<int> boxInt = new GenericBox<int>(7);
+        GenericBox<string> boxStr = new GenericBox<string>("world");
     }
 
     public Program()

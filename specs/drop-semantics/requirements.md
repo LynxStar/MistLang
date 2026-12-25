@@ -13,7 +13,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 | Modifier | Drop called... | Owned? | Can alias? | Can forget? | Example |
 |---|---|---|---|---|---|
 | (none) | Only in `with` blocks (0 to many) | No | Yes | Yes | Plain objects with optional cleanup |
-| `affine` | Only in `with` blocks (0 or 1) | Yes | No | Yes (outside `with`) | One-shot tokens |
+| `affine` | At most once, if droppable. Explicitly, at `with` scope exit, or as a field during the containing type's `Drop()` ([Requirement 10](#requirement-10-synthetic-drop-and-field-containment)) | Yes | No | Yes (at ordinary scope exit) | One-shot tokens |
 | `linear` | Always at scope exit (exactly 1) | Yes | No | No | `ValueTask<T>` |
 | `relevant` | Always at scope exit (1+, idempotent) | No | Yes | No | `Task<T>` |
 
@@ -42,7 +42,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 5. THE `relevant` modifier SHALL NOT imply `owned` — relevant types are aliasable.
 6. THE Compiler SHALL reject combining `affine`, `linear`, or `relevant` with each other on the same type (mutually exclusive).
 7. THE Compiler SHALL reject combining `owned` with `relevant` (relevant types must be aliasable).
-8. WHEN a `linear` or `affine` value is a struct, a `ref struct`, or a constructed struct, THE Compiler SHALL apply the same single-holder moves as for a class: initializing or assigning another local, passing to an `owned` parameter, calling a `with owned` receiver, storing into an owned field, returning, and calling `Drop()` consume the value and leave the source binding inaccessible; later reads, writes, passes and member accesses SHALL report `MIST_PA_USE_AFTER_MOVE` at the use, naming whether the value was moved or dropped. A physical copy in the backend is an implementation detail hidden by flow analysis. Neither discipline may be an array element, whatever the shape ([substructural-field-discipline Requirement 1.8](../substructural-field-discipline/requirements.md#requirement-1-discipline-compatible-field-containment)).
+8. WHEN a `linear` or `affine` value is a struct, a `ref struct`, or a constructed struct, THE Compiler SHALL apply the same single-holder moves as for a class: initializing or assigning another local, passing to an `owned` parameter, calling a `with owned` receiver, storing into an owned field, returning, and calling `Drop()` consume the value and leave the source binding inaccessible; later reads, writes, passes and member accesses SHALL report `MIST_PA_USE_AFTER_MOVE` at the use, naming whether the value was moved or dropped. A physical copy in the backend is an implementation detail hidden by flow analysis. An array holding such elements carries their discipline ([substructural-field-discipline Requirement 1.8](../substructural-field-discipline/requirements.md#requirement-1-discipline-compatible-field-containment)).
 
 ### Requirement 2: Drop() Method Declaration
 
@@ -56,9 +56,9 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 4. WHEN a type declares a `Drop()` method, THE Compiler SHALL enforce the type's substructural discipline around calls to that method.
 5. THE Compiler SHALL permit any type (unrestricted, affine, linear, or relevant) to declare a `Drop()` method.
 6. FOR unrestricted types with `Drop()`, THE Compiler SHALL only auto-invoke `Drop()` in `with` blocks — never at scope exit.
-7. FOR affine types, THE Compiler SHALL only auto-invoke `Drop()` in `with` blocks, and SHALL guarantee it is called at most once.
+7. FOR affine values, THE Compiler SHALL guarantee at-most-once invocation of `Drop()`. The `with` family SHALL be the only trigger for automatic `Drop()` at the affine value's own scope exit. Cleanup of droppable affine fields within the containing type's `Drop()` SHALL follow [Requirement 10](#requirement-10-synthetic-drop-and-field-containment).
 8. FOR linear types, THE Compiler SHALL always insert `Drop()` at scope exit if not explicitly called, and SHALL guarantee exactly-once invocation.
-9. FOR relevant types, THE Compiler SHALL always insert `Drop()` at scope exit for every reference, and the `Drop()` implementation MUST be idempotent.
+9. FOR relevant types, each reference that owes cleanup under Requirement 4 SHALL receive `Drop()` at scope exit. The `Drop()` implementation MUST be idempotent.
 
 ### Requirement 3: Drop() Consumes Owned Types
 
@@ -70,22 +70,49 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 2. IF a variable is accessed after `Drop()` has been called on it (and the type is affine or linear), THEN THE Compiler SHALL report a compile-time error (use-after-drop).
 3. WHEN `Drop()` is called on a relevant type, THE Compiler SHALL NOT treat it as consuming — the variable remains accessible (idempotent semantics).
 4. WHEN `Drop()` returns a value on an owned type (affine/linear), THE Compiler SHALL allow the return value to be captured by the caller: `T result = value.Drop();`.
-5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value.
+5. WHEN the compiler auto-inserts `Drop()` at scope exit and `Drop()` returns a non-void type, THE Compiler SHALL discard the return value. A return with its own cleanup obligation is cleaned up in turn, as [exceptions](../exceptions/requirements.md) Requirement 6 amends this rule; an ordinary Result MAY be left unread.
 
 ### Requirement 4: Auto-Drop Insertion at Scope Exit
 
 **User Story:** As a Mist developer, I want the compiler to automatically insert `Drop()` calls for linear and relevant types when they fall out of scope, so that I get deterministic cleanup without manual calls.
+
+#### Fresh relevant receivers (MIST-4417)
+
+When a receiver expression produces a fresh relevant value for a member access or call, the compiler SHALL account for that value like a local of its original type in the enclosing scope. Evaluate the receiver once, in its original place in the evaluation order, and establish the cleanup obligation when construction succeeds. A path that skips construction or leaves before construction succeeds acquires no obligation.
+
+Each evaluation of a loop condition or increment SHALL have its own cleanup scope for fresh relevant receivers. That scope ends when the evaluation completes or exits early, before control enters the body, starts the next evaluation, or leaves the loop. Fresh receivers evaluated in a loop body use that iteration's scope.
+
+The enclosing scope SHALL discharge that obligation once on every exit, including `!` propagation and exceptional exits, unless an existing cleanup contract proves that another scope has taken over that obligation. Apply ordinary local cleanup ordering. A method that was never entered cannot take over cleanup.
+
+Returning or storing an ordinary alias SHALL preserve the original scope's obligation and cleanup point. This includes aliases carried by an interface, array, tuple, optional, union, or Result. A relevant receiver remains aliasable, and any independent cleanup obligations follow the ordinary rules. The compiler SHALL decide this receiver's cleanup from the construction site, the enclosing scope, and any locally proven handoff. It SHALL NOT require a borrow or track where the receiver's aliases escape.
+
+In the following example, `View()` returns an ordinary alias to the fresh receiver. Its receiver has the same cleanup lifetime as `receiver` in the expanded form.
+
+```mist
+var view = new R().View();
+view.Show();
+```
+
+```mist
+var receiver = new R();
+var view = receiver.View();
+view.Show();
+```
 
 #### Acceptance Criteria
 
 1. WHEN a local variable of a **linear** type reaches scope exit without having been explicitly dropped, moved, or returned, THE Compiler SHALL insert a call to `Drop()` at the scope exit point.
 2. WHEN a local variable of a **linear** type has been moved before scope exit, THE Compiler SHALL NOT insert a `Drop()` call (drop elision).
 3. WHEN a local variable of a **linear** type is returned from the method, THE Compiler SHALL NOT insert a `Drop()` call (ownership transferred to caller).
-4. WHEN a local variable of a **relevant** type reaches scope exit, THE Compiler SHALL always insert a `Drop()` call regardless of whether other references exist.
+4. WHEN a local variable holds a constructed **relevant** value at scope exit, THE Compiler SHALL insert `Drop()` regardless of other references. Criteria 9–12 govern construction and pattern bindings.
 5. WHEN a scope has multiple linear/relevant variables, THE Compiler SHALL insert `Drop()` calls in reverse declaration order (last declared, first dropped).
 6. WHEN a linear variable is moved in one branch of a conditional but not another, THE Compiler SHALL insert `Drop()` only in the branches where the variable was not moved.
-7. WHEN a method has multiple exit points (early returns, break, continue), THE Compiler SHALL insert `Drop()` calls for all live linear/relevant variables at each exit point.
-8. THE Compiler SHALL NOT auto-insert `Drop()` for **unrestricted** or **affine** types at scope exit (affine only fires in `with` blocks).
+7. WHEN a method has multiple exit points (early returns, break, continue), THE Compiler SHALL discharge all live linear and relevant cleanup obligations on each exit path.
+8. Outside the `with` cleanup specified in Requirement 5, THE Compiler SHALL NOT insert `Drop()` solely because a local or parameter of an **unrestricted** or **affine** type goes out of scope.
+9. **Construction.** An implicit storage fill, including the fill left by a take, owes no cleanup. Successful construction of a relevant value, including a valid explicit `default(T)`, SHALL establish eligibility for cleanup even when every field is zero. A first successful write to the contents of an untouched relevant struct SHALL establish that eligibility for the enclosing value. Nested relevant fields keep their own state. Reading, borrowing, binding a ref or mutating a separate object through a stored reference does not write the struct.
+10. **Replacement and transfer.** Assignment to a local, field (including a static) or element SHALL end the eligible displaced value once and install the incoming value with its construction state. A skipped store or a failed input evaluation does neither. A transfer carries that state. A by-value copy preserves eligibility and follows its destination's scope rules. A ref alias, including a returned ref, accesses the state of the selected location. Rebinding redirects those accesses. Carrying the state creates no extra cleanup. See [ref-parameters §4.7](../ref-parameters/requirements.md#requirement-4-ref-return-syntax-and-semantics) and [ownership-v3 §8](../ownership-v3/requirements.md#requirement-8-the-exchange-operators).
+11. **Named patterns.** A complete pattern that names a constructed relevant by-value call result SHALL establish one pending release for that evaluation. An unnamed test, a nonmatch or a successful prefix of a failed compound pattern establishes none. A later false condition after a completed match ends the binding on that path. For example, a failed `and` pattern and a matched pattern followed by a false `&&` condition differ in this respect. Matching an existing local or loan preserves its existing cleanup rules. Owned temporaries and independently discarded tasks retain their own rules.
+12. **Guard failure.** In a switch, the binding covers the guard and selected result. If a guard fails and a later test or binding needs the same result, the switch SHALL retain its pending release and pass it to the next matching name. Release once after evaluating the selected bound result, or as soon as the value is no longer needed, before an independent discard fallback. Early and exceptional exits discharge the pending obligation exactly once. Separate call evaluations have independent obligations even when they return the same object. See [switch-expressions §8](../switch-expressions/requirements.md#requirement-8-when-guard-type-checking).
 
 ### Requirement 5: Drop in With Blocks
 
@@ -96,10 +123,13 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 1. WHEN a `with(expr) { ... }` block is used and the expression's type has a `Drop()` method, THE Compiler SHALL insert a `Drop()` call at block exit in addition to the existing ambient-context pop.
 2. WHEN a `with var x = expr` (or `with Type x = expr`) binding's type has a `Drop()` method, THE Compiler SHALL insert a `Drop()` call at the enclosing scope exit, after the context pop.
 3. THE Compiler SHALL preserve the existing ambient-context push/pop semantics unchanged for all `with` forms, applying drop behavior additively only when the bound type has a `Drop()` method.
-4. FOR affine types, THE `with` family SHALL be the only mechanism that triggers `Drop()`; outside `with`, an affine value MAY be forgotten.
+4. WHEN a `with` form installs an owned affine value whose type has a `Drop()` method, THE Compiler SHALL insert exactly one `Drop()` at the corresponding scope exit. Outside a `with` installation, an owned affine local or parameter MAY be forgotten at scope exit or explicitly dropped if its type has a `Drop()` method.
 5. FOR linear types bound by a `with` form, THE `with` block exit SHALL satisfy the linear drop obligation, with no additional auto-drop at the enclosing scope exit.
 6. WHEN `Drop()` returns a non-void value in a `with` context, THE Compiler SHALL discard the return value.
 7. WHEN a type bound by `with` is both a context type and has a `Drop()` method, THE Compiler SHALL emit the context pop and then the `Drop()` call within the same `finally` block (pop before drop).
+8. WHEN a `with` form installs an owned linear or affine value, THE Compiler SHALL release the exact instance it installed, evaluated once before the push and saved, not whatever the source holder names at the pop. Reinitializing the holder inside the scope SHALL NOT change which instance the scope releases; the fresh value SHALL have independent cleanup through the holder's own scope. A `with` over a lease, a `ref`, or a field view SHALL acquire no cleanup obligation, as today.
+9. WHILE a `with` keeps a linear or affine value installed, THE Compiler SHALL refuse at the operation any attempt to consume that value -- `Drop()`, a move to an owned destination, an owned return, or any other move -- and SHALL follow its aliases so another name cannot bypass the restriction. THE Compiler SHALL admit a non-consuming use of the installed value and a lease of it through either the original name or a named `with`/context binding, and SHALL NOT report use-after-move for the installed value solely because it was installed. The internal representation MAY be a scope owner with borrowed access; it is NOT a language-level mandatory move of the source. A second owning installation of the same installed value SHALL be refused; an explicit lease MAY provide a non-owning nested context. Passing the installed value to a plain by-value parameter SHALL be refused; a borrowed, frozen or ref parameter is required.
+10. FOR a relevant value installed by a `with`, THE Compiler SHALL keep its ordinary aliasing and repeated-drop rules and its mandatory original-local scope-exit drop; FOR an unrestricted value, existing behavior SHALL be unchanged.
 
 ### Requirement 6: No Forget Escape Hatch (Linear and Relevant)
 
@@ -109,8 +139,11 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 1. THE Compiler SHALL NOT provide a `forget` function or mechanism that suppresses auto-drop insertion for linear or relevant values.
 2. WHEN a local variable of a linear type reaches scope exit, THE Compiler SHALL guarantee that exactly one of: the value was moved, the value was returned, `Drop()` was explicitly called, or `Drop()` was auto-inserted.
-3. WHEN a local variable of a relevant type reaches scope exit, THE Compiler SHALL guarantee that `Drop()` is inserted (relevant types cannot be moved away from the obligation since they're non-owned).
+3. A local of relevant type SHALL retain the cleanup obligation established by Requirement 4 even if its value was passed on or aliased.
 4. IF a linear or relevant value is assigned to a field, THE containing type SHALL inherit the drop obligation (see Requirement 10: Synthetic Drop).
+5. Passing a plain read of a relevant field by value SHALL leave the field's cleanup obligation with its container, including during `Drop()`. For a reference payload the argument is an alias. Passing that alias alone creates no cleanup obligation for the receiving parameter. A value payload follows the ordinary rules for a by-value copy. Selecting the field through an expression such as `switch` or `??` SHALL preserve these rules. The compiler SHALL determine this from the operation and declared signature without inspecting the callee's body.
+6. An explicit replacement (`field =: value`) SHALL transfer the field's previous contents, construction state, and any cleanup obligation to the expression result. The field SHALL receive the replacement with its own state and obligation. For an optional field, `field =: void` leaves the field empty. When the result is passed by value, the receiving parameter takes over the transferred obligation on call entry. Until then the caller SHALL discharge it if argument evaluation exits early. Existing aliases to a relevant reference remain valid.
+7. A plain read through an automatic getter SHALL follow criterion 5 for the backing slot. Replacement of an auto-property under [ownership-v3 Requirement 8](../ownership-v3/requirements.md#requirement-8-the-exchange-operators) SHALL follow criterion 6. For example, `Take(this.Kept =: void)` empties an eligible optional auto-property and transfers its pending cleanup with the displaced value.
 
 ### Requirement 7: Task<T> as Relevant Type
 
@@ -132,6 +165,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 9.3. THE migration SHALL preserve or correctly supersede the emitter's scope-exit await emission (`EmitScopeExitAwait`) so that auto-dropped tasks are still awaited at scope exit.
 9.4. THE migration SHALL preserve the behavior verified by the existing structured-concurrency tests so that no regression occurs in structured-concurrency scenarios.
 10. THE CSharp_Emitter SHALL emit `await` expressions when emitting auto-drop for `Task<TResult>`.
+11. Cleanup of a named task pattern under Requirement 4 SHALL await the task and propagate failure. This await counts as a suspension for lifetime checking. End completed bindings before a later suspension. If required cleanup would keep a stack-only binding live across an await, the compiler MAY diagnose the lifetime conflict. Preserve any ref alias whose original location can be recovered. An unrecoverable alias live across a cleanup-induced await MAY be refused with `MIST0581`.
 
 ### Requirement 8: ValueTask<T> as Linear Type
 
@@ -158,12 +192,13 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 #### Acceptance Criteria
 
-1. WHEN a linear/affine variable is lent as `readonly ref`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit (lending does not transfer drop responsibility).
-2. WHEN a linear/affine variable is lent as `frozen`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit.
-3. WHEN a linear/affine variable is lent as `borrowed`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit (borrowing is temporary).
-4. WHEN a linear/affine variable is moved to another variable in the same scope, THE Compiler SHALL insert `Drop()` on the destination variable at scope exit (not the source).
-5. WHEN a linear/affine variable is moved to a function parameter, THE Compiler SHALL NOT insert `Drop()` in the caller (drop responsibility transfers with ownership).
-6. WHEN a function receives a linear/affine parameter, THE Compiler SHALL insert `Drop()` at end of function if the parameter was not moved or returned.
+1. WHEN a **linear** variable is lent as `readonly ref`, the owner SHALL retain its cleanup obligation.
+2. WHEN a **linear** variable is lent as `frozen`, the owner SHALL retain its cleanup obligation.
+3. WHEN a **linear** variable is lent as `borrowed`, the owner SHALL retain its cleanup obligation.
+4. WHEN a **linear** value is moved to another variable in the same scope, the destination SHALL take over its cleanup obligation. THE Compiler SHALL insert `Drop()` at scope exit if the destination still holds the value.
+5. WHEN a linear or affine value is moved to a function parameter, THE Compiler SHALL NOT insert `Drop()` for that value in the caller. For a linear value, the cleanup obligation transfers with ownership.
+6. WHEN a method or local function exits while it still owns a **linear** parameter, THE Compiler SHALL insert exactly one `Drop()` for that value.
+7. Lending, moving or passing an **affine** value SHALL create no automatic cleanup obligation at the value's own scope exit. An `owned` affine parameter MAY be forgotten at method or local-function exit. The callee MAY explicitly call `Drop()` if the value's type has that method, or install the value with a `with` form under Requirement 5.
 
 ### Requirement 10: Synthetic Drop and Field Containment
 
@@ -179,6 +214,8 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 6. IF a type explicitly defines its own `Drop()` method, THE Compiler SHALL NOT generate a synthetic implementation — the manual implementation takes precedence.
 7. WHEN a programmer provides a manual `Drop()` on a type with droppable fields, THE Compiler SHALL track which droppable fields have been explicitly dropped within the `Drop()` body. At the end of the `Drop()` body, THE Compiler SHALL insert `Drop()` calls for any droppable fields that were not explicitly dropped by the programmer.
 8. THE drop order for auto-inserted field drops in a manual `Drop()` SHALL be: declaration order for remaining un-dropped fields, inserted at the end of the method body.
+9. A struct that declares or inherits `Drop()`, or has droppable instance storage, SHALL have one effective `Drop()` for the complete struct. Use its declared or inherited `Drop()` body once on the same struct value. A struct without such a body uses synthesized cleanup. The ordinary restriction on redeclaring inherited members applies. A declared or inherited body supplies the effective method's return type.
+10. After the body exits, or immediately if there is no body, the effective `Drop()` SHALL discharge the remaining cleanup obligations for fields and auto-property backing slots. Visit the oldest ancestor first, then each successive derived type, in declaration order within each type. Use each slot's current construction state and outstanding obligation. A slot whose value was explicitly taken owes no cleanup until a new value is installed. An early return, including `!` propagation, SHALL run this cleanup before delivering the return value.
 
 ### Requirement 11: Owned Fields Require Owned Containers
 
@@ -188,7 +225,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 1. IF a non-owned type declares a field of an affine or linear type, THEN THE Compiler SHALL report a compile-time error: "Non-owned type '{TypeName}' cannot contain {affine|linear} field '{FieldName}'. Aliasing the container would violate the single-holder invariant of the field."
 2. THE Compiler SHALL permit owned types (including affine and linear types) to contain affine or linear fields.
-3. THE Compiler SHALL permit any type to contain relevant fields (relevant types are aliasable and idempotent — no invariant violation).
+3. Relevant values are aliasable, so the single-holder rule imposes no restriction on their storage. Relevant fields follow the drop guarantees in the [substructural field-containment matrix](../substructural-field-discipline/requirements.md#requirement-1-discipline-compatible-field-containment). Arrays permit relevant elements under that requirement's separate array rules.
 4. THE Compiler SHALL permit any type to contain unrestricted fields.
 
 ### Requirement 12: Fields Can Only Be Dropped Inside Container's Drop
@@ -222,7 +259,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 1. THE CSharp_Emitter SHALL emit `Drop()` calls as regular method calls at each scope exit point where auto-drop was inserted.
 2. THE CSharp_Emitter SHALL emit `Drop()` calls in reverse declaration order when multiple droppable variables exist in the same scope.
 3. THE CSharp_Emitter SHALL emit `try/finally` blocks around scopes with linear/relevant variables to ensure `Drop()` is called even when exceptions occur.
-4. THE CSharp_Emitter SHALL NOT emit runtime type checks for drop eligibility — all drop insertion is statically determined.
+4. THE CSharp_Emitter SHALL decide the applicable cleanup rule statically. It MAY test the construction state of a specific location at runtime. It SHALL NOT infer construction from payload bits or runtime type. Preserve CLR layout and the construction state through Mist-controlled storage, arguments and returns. Preservation of this state across an opaque CLR round trip is outside the guarantee.
 5. WHEN emitting `Drop()` for `Task<TResult>` or `ValueTask<TResult>`, THE CSharp_Emitter SHALL emit `await` expressions instead of a method call named `Drop`.
 6. WHEN emitting `await expr` in Mist source, THE CSharp_Emitter SHALL emit the C# `await` expression (since `await` desugars to `Drop()` which maps to `await` in C#).
 7. THE substructural modifiers (`affine`, `linear`, `relevant`) SHALL be erased in emitted C# — they have no runtime representation.
@@ -262,6 +299,10 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 3. Each demonstrated pattern SHALL print labeled output to stdout so correctness is observable.
 4. `samples/AllFeatures/Program.mist` SHALL call `DropSemantics.Program.RunDemo()`.
 5. The sample SHALL compile and run without errors.
+
+The `AuthToken` example shows automatic cleanup when a `with` installation ends and
+forgetting a local at ordinary scope exit. Cleanup of droppable affine fields follows
+[Requirement 10](#requirement-10-synthetic-drop-and-field-containment).
 
 #### Proof Code
 
@@ -303,13 +344,13 @@ public linear class LinearBox<T> where T : linear
 {
     T Value;
 
-    public LinearBox(T value)
+    public LinearBox(owned T value)
     {
         this.Value = value;
     }
 
     // PROOF: Drop() returns the contained value — caller can capture it
-    public T Drop()
+    public owned T Drop()
     {
         Console.WriteLine($"  LinearBox.Drop() called, yielding value");
         return Value;
@@ -348,9 +389,9 @@ public relevant class SharedResource
     }
 }
 
-// ─── Affine: at most once, only in with ──────────────────────────────────────
+// ─── Affine: at most once ───────────────────────────────────────────────────
 
-// PROOF: affine class — owned, Drop only fires in with blocks
+// PROOF: an owned affine local drops automatically at exit from its with installation
 public affine class AuthToken
 {
     string Token;
@@ -393,13 +434,13 @@ public linear class Session
 
 public class Sink
 {
-    public static void ConsumeHandle(FileHandle h)
+    public static void ConsumeHandle(owned FileHandle h)
     {
         Console.WriteLine($"  Sink consumed FileHandle({h.GetFd()})");
         // PROOF: Drop() fires here at function exit
     }
 
-    public static FileHandle PassThrough(FileHandle h)
+    public static owned FileHandle PassThrough(owned FileHandle h)
     {
         Console.WriteLine($"  PassThrough FileHandle({h.GetFd()})");
         // PROOF: Drop() NOT called — h is returned (ownership transferred)
@@ -556,7 +597,7 @@ public class Program
         Console.WriteLine($"  DropWhen({early}) leaving");
     }
 
-    public static FileHandle KeepOrReplace(int fd, bool keep)
+    public static owned FileHandle KeepOrReplace(int fd, bool keep)
     {
         var f = new FileHandle(fd);
         if (keep)

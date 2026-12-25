@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,9 +14,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Types;
 
 /// <summary>
-/// Phase 2 builder for concrete types (classes and structs). Resolves the type's
-/// declaration-level information (base types, generics, modifiers) and its member
-/// signatures (fields, properties, methods, etc.) from the stashed AST.
+/// Phase 2 builder for classes and structs.
 /// </summary>
 internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
 {
@@ -29,29 +28,35 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
         castOperatorBuilder = new CastOperatorBuilder(context, scopeResolver, DelegateResolver);
     }
 
-    /// <summary>
-    /// Entry point: resolves the full type definition for a concrete type.
-    /// </summary>
     public void Build(ConcreteType typeDef)
     {
+        SetModifiers(typeDef);
+        BuildWithModifiers(typeDef);
+    }
+
+    internal void BuildWithModifiers(ConcreteType typeDef)
+    {
+        if(IsWithheld(typeDef))
+        {
+            return;
+        }
+
         BuildDeclaration(typeDef);
         BuildMembers(typeDef);
+        foreach(var method in typeDef.MethodsList)
+        {
+            StorageConditionBinder.Bind(method, Context.Diagnostics);
+        }
 
         // After the members, because what a spread reserves can only be compared against names that
         // exist -- and a spread declared last reserves just as much as one declared first.
         SpreadMember.ValidateStems(typeDef, typeDef.DeclarationNode!, Context.Diagnostics);
     }
 
-    /// <summary>
-    /// Resolves declaration-level information: base types, modifiers, constraints.
-    /// </summary>
-    private void BuildDeclaration(ConcreteType typeDef)
+    internal void SetModifiers(ConcreteType typeDef)
     {
-        BaseTypeResolver.Resolve(typeDef.DeclarationNode!, typeDef);
-
         var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
         var modifiers = ModifierBuilder.Build(body.TypeBody, Context.Diagnostics, typeDef.DeclaringType);
-        Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         if(typeDef.NewtypeDeclaration is { } newtypeDeclaration)
         {
@@ -63,11 +68,31 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
         }
 
         typeDef.Modifiers = modifiers;
+    }
+
+    private bool IsWithheld(ConcreteType typeDef)
+    {
+        if(typeDef is not { DeclaringType: ClassType { DisciplineSlot: not null, IsOrdinaryProjection: false } holder, DeclarationNode: BodyTypeTypeDeclarationNode body, Scope: TypeScope scope }
+            || !CopyingMembers.NeedsCopy(holder, body.TypeBody, ScopeResolver))
+        {
+            return false;
+        }
+
+        scope.Copied = CopyingMembers.CopiedSlot(holder);
+        return CopyingMembers.AccessOf(holder) == CopyAccess.Never;
+    }
+
+    private void BuildDeclaration(ConcreteType typeDef)
+    {
+        BaseTypeResolver.Resolve(typeDef.DeclarationNode!, typeDef);
+        var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
+        var modifiers = typeDef.Modifiers;
+        Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         // Refused here rather than left to emission, which drops an intrinsic type and everything it
-        // declares: a user type marked intrinsic vanished, and a call to one of its ordinary members
-        // then failed against generated C#. The member-level marker needs no separate check, the
-        // pairing rule already requiring an intrinsic container (spec Req 5.6, 5.13 and 5.15).
+        // declares, so a call to one of its ordinary members fails against generated C#. The
+        // member-level marker needs no separate check, the pairing rule already requiring an
+        // intrinsic container (spec Req 5.6, 5.13 and 5.15).
         if(modifiers.IsIntrinsic && typeDef.Assembly.Kind != MistAssemblyKind.Standard && typeDef.CloneSource is null)
         {
             Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicReservedForStandard, body.TypeBody, null, new NameValue(typeDef.Name));
@@ -80,32 +105,98 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 .ToDictionary(parameter => parameter.Name, parameter => (TypeParameter)arguments[parameter.Ordinal]);
 
             ConstraintResolver.ResolveRenamed(body.TypeBody.Constraints, targets, typeDef.Scope);
+            if(typeDef is ClassType clone && cloneScope.Source is ClassType { DisciplineSlot: { } sourceSlot }
+                && arguments.ElementAtOrDefault(sourceSlot.Ordinal) is { } argument)
+            {
+                BindCloneDiscipline(clone, argument);
+            }
+
             return;
         }
 
         ConstraintResolver.Resolve(body.TypeBody.Constraints, typeDef.TypeParametersList, typeDef.Scope);
+        if(typeDef is ClassType { DisciplineSlot: { } slot } projected)
+        {
+            var bound = OwnedTypes.DeclaredDiscipline(slot);
+            if(projected.ProjectionSource is null && modifiers.Discipline != SubstructuralDiscipline.None)
+            {
+                Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
+                    new TextValue("the projected slot supplies the class discipline"));
+            }
+
+            if(projected.ProjectionMode == OwnershipKind.ReadonlyRef && !slot.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Class))
+            {
+                slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+            }
+
+            if(!projected.IsOrdinaryProjection && bound is null or SubstructuralDiscipline.Relevant)
+            {
+                var reading = projected.IsUndisciplinedProjection ? TypeParameterConstraintKind.Owned
+                    : projected.ProjectionMode == OwnershipKind.Unrestricted ? TypeParameterConstraintKind.Relevant
+                    : bound == SubstructuralDiscipline.Relevant ? TypeParameterConstraintKind.Linear : TypeParameterConstraintKind.Affine;
+                _ = slot.ConstraintsList.RemoveAll(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Relevant });
+                slot.ConstraintsList.Add(new KeywordConstraint(reading));
+            }
+
+            var declared = OwnedTypes.DeclaredDiscipline(slot);
+            if(CopyingMembers.AccessOf(projected) != CopyAccess.Never && !projected.IsOrdinaryProjection)
+            {
+                CopyingMembers.CopiedSlot(projected).ConstraintsList.AddRange(slot.ConstraintsList.Where(constraint => constraint.Kind is not (TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Relevant)));
+            }
+
+            typeDef.Modifiers = modifiers with { Discipline = declared ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || declared == SubstructuralDiscipline.None };
+        }
     }
 
-    /// <summary>
-    /// Resolves all member signatures for the concrete type.
-    /// </summary>
+    internal static void BindCloneDiscipline(ClassType clone, IMistType argument)
+    {
+        var element = OwnedTypes.Unwrapped(argument);
+        var slot = element as TypeParameter ?? OwnedTypes.ProjectionOrigin(element);
+        clone.ClonedDisciplineSlot = slot is not null && clone.TypeParametersList.Contains(slot) ? slot : null;
+        clone.Modifiers = clone.Modifiers with { Discipline = OwnedTypes.DisciplineOf(element) };
+    }
+
     private void BuildMembers(ConcreteType typeDef)
     {
         var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
 
+        var region = body.TypeBody.Packed is { } packed ? PackedRegionBuilder.Create(packed, true) : null;
+        if(region is not null)
+        {
+            typeDef.PackedRegions.Add(region);
+        }
+
         foreach(var member in body.TypeBody.Members)
         {
-            ResolveMember(member, typeDef);
+            if(member is PackedGroupMemberMemberDeclarationNode group)
+            {
+                var nested = PackedRegionBuilder.Create(group.PackedGroup.Packed, false);
+                typeDef.PackedRegions.Add(nested);
+                foreach(var entry in group.PackedGroup.Members)
+                {
+                    ResolveMember(entry, typeDef);
+                    PackedRegionBuilder.Add(nested, entry, typeDef);
+                }
+            }
+            else
+            {
+                ResolveMember(member, typeDef);
+                if(region is not null)
+                {
+                    PackedRegionBuilder.Add(region, member, typeDef);
+                }
+            }
         }
     }
 
-    /// <summary>
-    /// Dispatches a single member declaration to the appropriate handler.
-    /// </summary>
     private void ResolveMember(MemberDeclarationNode member, ConcreteType typeDef)
     {
         switch(member)
         {
+            case PackedSkipMemberMemberDeclarationNode:
+            case PackedGroupMemberMemberDeclarationNode:
+                break;
+
             case FieldMemberMemberDeclarationNode fieldMember:
                 ResolveField(fieldMember.Field, typeDef);
                 break;
@@ -155,15 +246,12 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Fields
-    // ═══════════════════════════════════════════════════════════════════════
-
     private void ResolveField(FieldDeclarationNode fieldDecl, ConcreteType typeDef)
     {
         var name = fieldDecl.Name.Lexeme;
-        var type = SpreadMember.AggregateType(
-            ScopeResolver.Resolve(fieldDecl.Type, typeDef.Scope), ScopeResolver.Interner);
+        var scope = new MemberScope(typeDef.Scope);
+        var resolution = ScopeResolver.ResolveWithFailure(fieldDecl.Type, scope);
+        var type = SpreadMember.AggregateType(resolution.Type, ScopeResolver.Interner);
         var ownership = ResolveOwnership(fieldDecl.OwnershipSpecifier);
         var modifiers = ModifierBuilder.ForMember(fieldDecl, Context.Diagnostics, typeDef);
 
@@ -179,25 +267,22 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
 
         if(modifiers.IsIntrinsic)
         {
-            // An intrinsic field represents backend-provided storage on a built-in
-            // type. It is only meaningful when public (otherwise nothing outside the
-            // type could observe it) and inside an intrinsic type.
+            // Backend-provided storage, so only meaningful when public: nothing outside the type
+            // could otherwise observe it.
             IntrinsicMemberValidation.Validate(typeDef.IsIntrinsic, typeDef.Name, modifiers.Accessibility == Accessibility.Public, fieldDecl, Context.Diagnostics);
         }
 
         var field = new Field(name, type, ownership, modifiers)
         {
+            TypeIsFailed = resolution.IsFailed,
             DeclaringType = typeDef,
             DeclarationNode = fieldDecl,
+            Scope = scope,
             Initializer = initializer,
         };
         Context.Attributes.Build(fieldDecl.Attributes, field.DeclaredAttributesList, typeDef.Scope);
         typeDef.FieldsList.Add(field);
     }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Default Block
-    // ═══════════════════════════════════════════════════════════════════════
 
     private void ResolveDefaultBlock(DefaultBlockDeclarationNode blockDecl, ConcreteType typeDef)
     {

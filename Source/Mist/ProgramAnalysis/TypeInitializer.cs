@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -8,11 +9,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// A type's static initializers, as the one member the inference keys them by: its static field and
-/// property initializers and its static constructor's body, or an enum's variant values, which the
-/// target builds as static fields. They run as a unit the first time any static field of the type is
-/// read -- and, once the type declares a static constructor, the first time anything of it is used at
-/// all, which is what <see cref="IsPrecise"/> tells a caller.
+/// Inference keys a type's static initialization as one member, including enum values the
+/// target stores as static fields. Field reads trigger it; an explicit static constructor
+/// also makes other uses triggers, as <see cref="IsPrecise"/> records.
 /// </summary>
 internal sealed class TypeInitializer
 {
@@ -36,20 +35,20 @@ internal sealed class TypeInitializer
     {
         switch(node)
         {
-            case FieldReferenceExpression { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } }:
-                yield return new Trigger(declaring, Precise: false, Named: null);
+            case FieldReferenceExpression { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } field }:
+                yield return new Trigger(declaring, Precise: false, Named: null, field.Scope);
                 break;
 
-            case MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } } } access:
-                yield return new Trigger(declaring, Precise: false, Named(access.Receiver));
+            case MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } field } } access:
+                yield return new Trigger(declaring, Precise: false, Named(access.Receiver), field.Scope);
                 break;
 
             case MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: true, DeclaringType: { } declaring } property } } access:
-                yield return new Trigger(declaring, !property.HasBackingStorage, Named(access.Receiver));
+                yield return new Trigger(declaring, !property.HasBackingStorage, Named(access.Receiver), property.Scope);
                 break;
 
             case PropertyReferenceExpression { Property: { Modifiers.IsStatic: true, DeclaringType: { } declaring } property }:
-                yield return new Trigger(declaring, !property.HasBackingStorage, Named: null);
+                yield return new Trigger(declaring, !property.HasBackingStorage, Named: null, property.Scope);
                 break;
 
             case MemberAccessExpression { Member: EnumMemberResult found }:
@@ -60,8 +59,8 @@ internal sealed class TypeInitializer
 
                 break;
 
-            case InvocationExpression { Method: { Modifiers.IsStatic: true, DeclaringType: { } declaring } } call:
-                yield return new Trigger(declaring, Precise: true, Named(ThisTiers.ReceiverOf(call)));
+            case InvocationExpression call when StaticCall(call.Method, Operands.ReceiverOf(call)) is { } trigger:
+                yield return trigger;
                 break;
 
             case NewExpression allocation when allocation.Constructor is not null || PurityJudge.ImplicitConstructorOf(allocation) is not null:
@@ -80,14 +79,21 @@ internal sealed class TypeInitializer
 
                 break;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType target }:
+            case CastExpression { LookupParameterType: not null, TargetType: var looked } when EnumClosings.Declared(looked) is { } target:
                 yield return new Trigger(target, Precise: false, Named: null);
                 break;
 
-            case Expression when DeclaredOperator(node) is { DeclaringType: { } declaring }:
-                yield return new Trigger(declaring, Precise: true, Named: null);
+            case Expression when DeclaredOperator(node) is { DeclaringType: { } declaring } method:
+                yield return new Trigger(declaring, Precise: true, Named: null, method.Scope);
                 break;
         }
+    }
+
+    public static Trigger? StaticCall(Method? method, Expression? receiver)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: { } declaring }
+            ? new Trigger(declaring, Precise: true, Named(receiver), method.Scope)
+            : null;
     }
 
     private static Method? DeclaredOperator(object node)
@@ -95,6 +101,7 @@ internal sealed class TypeInitializer
         return node switch
         {
             BinaryExpression binary => binary.Operator,
+            CompoundAssignmentExpression compound => compound.Operator,
             UnaryExpression unary => unary.Operator,
             CastExpression cast => cast.Operator,
             ImplicitConversionExpression conversion => conversion.Operator,
@@ -172,4 +179,4 @@ internal sealed class TypeInitializer
     }
 }
 
-internal readonly record struct Trigger(MistType Type, bool Precise, IMistType? Named);
+internal readonly record struct Trigger(MistType Type, bool Precise, IMistType? Named, Scope? Member = null);

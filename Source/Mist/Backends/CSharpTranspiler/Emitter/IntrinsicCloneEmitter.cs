@@ -11,12 +11,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// A newtype over an intrinsic Standard type is that type's contract renamed, and the backend owes it an
-/// implementation exactly as it owes one of the source (newtypes spec Requirement 5.2). It already has one to
-/// reuse: the clone holds one backing value in <c>Value</c>, and every intrinsic member forwards to the
-/// source's own, taking the backing value of an argument typed as the newtype and wrapping a result typed as
-/// it. A Mist-bodied member of the source was bound again for the clone and emits as any member does. Boolean's
-/// short-circuiting operators emit as the bitwise ones beside the true and false operators, the only way C#
-/// lets a type of its own take part in them.
+/// implementation exactly as it owes one of the source (newtypes spec Requirement 5.2). The clone holds one
+/// backing value in <c>Value</c>, and every intrinsic member forwards to the source's own. A Mist-bodied
+/// member of the source is bound again for the clone and emits as any member does. Boolean's short-circuiting
+/// operators emit as the bitwise ones beside the true and false operators, the only way C# lets a type of its
+/// own take part in them.
 /// </summary>
 internal static class IntrinsicCloneEmitter
 {
@@ -27,7 +26,7 @@ internal static class IntrinsicCloneEmitter
 
     public static bool Wraps(MemberType? type)
     {
-        return type is ConcreteType { CloneSource.IsIntrinsic: true };
+        return type is ConcreteType { CloneSource.IsSupplied: true };
     }
 
     public static void EmitWrapper(ConcreteType clone, CSharpWriter writer)
@@ -67,6 +66,12 @@ internal static class IntrinsicCloneEmitter
     {
         var clone = (ConcreteType)op.DeclaringType!;
         var operands = op.ParametersList.Select(parameter => Unwrap(parameter, clone)).ToList();
+        if(Counterpart(clone.CloneSource!.EnumerateDelegates(), op.DeclarationNode) is Operator source
+            && IntrinsicCloneArithmetic.Emit(op, source, clone, operands, writer, diagnostics))
+        {
+            return;
+        }
+
         var expression = operands.Count == 1 ? $"{op.Symbol}{operands[0]}" : $"{operands[0]} {op.Symbol} {operands[1]}";
         var parameters = ParameterEmitter.Emit(op.ParametersList, diagnostics);
         var modifiers = MemberModifierEmitter.Emit(op.Modifiers, emitReadonly: false);
@@ -104,7 +109,7 @@ internal static class IntrinsicCloneEmitter
     {
         var clone = (ConcreteType)indexer.DeclaringType!;
         var arguments = indexer.ParametersList.Select(parameter => Unwrap(parameter, clone));
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
         writer.WriteLine($"{MemberModifierEmitter.Emit(indexer.Modifiers, emitReadonly: false)}{TypeNameEmitter.Emit(indexer.Type)} this[{parameters}]");
         writer.WriteLine($"    => {Wrap(indexer.Type, clone, $"Value[{string.Join(", ", arguments)}]")};");

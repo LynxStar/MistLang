@@ -4,13 +4,13 @@ namespace Snippet;
 
 public class Account
 {
-    public Snippet.UserId Owner = ((Snippet.UserId)(1));
+    public UserId Owner = ((UserId)(1));
 
-    public Snippet.UserId Manager { get; set; } = ((Snippet.UserId)(2));
+    public UserId Manager { get; set; } = ((UserId)(2));
 
-    public static Snippet.UserId Guest()
+    public static UserId Guest()
     {
-        return ((Snippet.UserId)(0));
+        return ((UserId)(0));
     }
 
     public Account()
@@ -25,20 +25,20 @@ public class Account
 
 public class Program
 {
-    private static string Describe(Snippet.UserId id)
+    private static string Describe(UserId id)
     {
         return $"user {id}";
     }
 
     public static void Main(string[] args)
     {
-        Snippet.UserId id = ((Snippet.UserId)(7));
-        id = ((Snippet.UserId)(8));
-        Snippet.UserId[] team = new Snippet.UserId[] { ((Snippet.UserId)(10)), ((Snippet.UserId)(11)) };
-        Snippet.Account account = new Snippet.Account();
+        UserId id = ((UserId)(7));
+        id = ((UserId)(8));
+        UserId[] team = new UserId[] { ((UserId)(10)), ((UserId)(11)) };
+        Account account = new Account();
         System.Console.WriteLine($"{Describe(id)} team={team[0]},{team[1]}");
-        System.Console.WriteLine($"owner={account.Owner} manager={account.Manager} guest={Snippet.Account.Guest()}");
-        System.Console.WriteLine(Describe(((Snippet.UserId)(9))));
+        System.Console.WriteLine($"owner={account.Owner} manager={account.Manager} guest={Account.Guest()}");
+        System.Console.WriteLine(Describe(((UserId)(9))));
     }
 
     public Program()

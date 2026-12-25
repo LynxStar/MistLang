@@ -91,7 +91,7 @@ public sealed class OptionalLambdaOverloadTests
         var trials = new LambdaTrials(f.Binding, f.Builder);
         var lambda = new UnboundLambdaExpression(BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))));
 
-        var compared = Assert.IsType<FunctionType>(trials.ComparedType(lambda, left, right));
+        var compared = Assert.IsType<FunctionType>(trials.ComparisonSource(lambda, left, right).Source);
 
         Assert.Same(input, Assert.Single(compared.ParameterTypes));
         Assert.Same(input, compared.ReturnType);

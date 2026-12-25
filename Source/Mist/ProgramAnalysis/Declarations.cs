@@ -7,11 +7,8 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What a declaration says about itself, read uniformly across the kinds that say it differently. The
-/// EFFECTIVE accessibility of a type is the narrowest along its nesting, and of anything structural the
-/// narrowest of what it is built from: a public method returning <c>Box&lt;Hidden&gt;</c> exposes Hidden as
-/// surely as one returning Hidden. Internal and protected are incomparable, as C# has them, so each is
-/// at least as accessible only as itself and private.
+/// Effective accessibility includes enclosing types and structural parts, since signatures
+/// expose both. Internal and protected are incomparable, as in C#; neither admits the other.
 /// </summary>
 internal static class Declarations
 {
@@ -19,6 +16,7 @@ internal static class Declarations
     {
         return type switch
         {
+            TupleNewtype tuple => tuple.NewtypeDeclaration,
             MemberType member => member.DeclarationNode,
             TypeAlias alias => alias.DeclarationNode,
             Newtype newtype => newtype.DeclarationNode,
@@ -41,11 +39,15 @@ internal static class Declarations
 
     public static Accessibility Effective(IMistType type)
     {
-        return type is DeclaredType declared
-            ? Narrowest(
+        if(type is DeclaredType declared)
+        {
+            return Narrowest(
                 ModifiersOf(declared)?.Accessibility ?? Accessibility.Public,
-                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public)
-            : Narrowest(Accessibility.Public, Parts(type).Select(Effective));
+                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public);
+        }
+
+        var enclosing = type is ConstructedType { Enclosing: { } construction } ? Effective(construction) : Accessibility.Public;
+        return Narrowest(enclosing, Parts(type).Select(Effective));
     }
 
     public static IEnumerable<IMistType> Parts(IMistType type)
@@ -60,6 +62,7 @@ internal static class Declarations
             RefinedType refined => [refined.BaseType],
             LiftedType lifted => [lifted.Type],
             UnknownValueType value => [value.Domain],
+            CapturedValue captured => [captured.Domain],
             _ => [],
         };
     }

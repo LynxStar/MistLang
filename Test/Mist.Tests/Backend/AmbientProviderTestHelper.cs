@@ -11,18 +11,13 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Shared helper for AmbientTypeProviderV2 tests. Registers the minimal set of
-/// Standard Library types required for ambient type projection (aliases, delegates,
-/// interfaces, arrays).
-/// </summary>
 internal static class AmbientProviderTestHelper
 {
     /// <summary>
     /// A context that resolves over the runtime directory and <paramref name="besideTheRuntime"/> but
     /// loads nothing until asked: a signature naming a BCL type still reads, and only what a caller loads
-    /// is held. A provider projects every exported type of every assembly it holds, and the runtime's are
-    /// hundreds of megabytes of model that no claim below Tier 5 is about.
+    /// is held. A provider makes a shell for every exported type of every assembly it holds, and the runtime's
+    /// are thousands that no claim below Tier 5 is about.
     /// </summary>
     public static MetadataLoadContext RuntimeResolvingContext(params string[] besideTheRuntime)
     {
@@ -43,18 +38,15 @@ internal static class AmbientProviderTestHelper
     }
 
     /// <summary>
-    /// Registers all Standard Library types needed by AmbientTypeProviderV2 into a
-    /// test ProgramModel. Call this before <c>BuildAndRegister</c> to ensure all
-    /// well-known types can be resolved.
+    /// Call before <c>BuildAndRegister</c>, so every well-known type resolves.
     /// </summary>
     public static void RegisterStandardTypes(ProgramModelClass programModel)
     {
         _ = programModel.GetOrAddNamespace("Standard");
         var scope = new Scope(null);
 
-        // These stubs stand in for stdlib types that TypeBuilder would normally register
-        // from Standard/*.mist, so they are attributed to the standard library assembly
-        // the same way, keeping the fixture faithful to a real compilation.
+        // Attributed to the standard library assembly as TypeBuilder does for Standard/*.mist, so
+        // the fixture matches a real compilation.
         var standard = programModel.AddStandardAssembly();
 
         var readonlyNames = WellKnownTypes.PrimitiveTypes.Select(primitive => primitive.Name)
@@ -66,11 +58,10 @@ internal static class AmbientProviderTestHelper
         {
             type.Assembly = standard;
 
-            // The real Standard declarations carry `intrinsic` (Boolean.mist, Int32.mist, ...),
-            // and construction branches on it -- NewtypeBuilder synthesizes the Value accessor
-            // only for intrinsic sources -- so an unflagged shell would diverge from a real
-            // compilation exactly where a test is trying to observe it. The primitives, String and
-            // Regex carry `readonly` too, which an enum base and a readonly constraint are judged by.
+            // The real Standard declarations carry `intrinsic`, and construction branches on it --
+            // NewtypeBuilder synthesizes the Value accessor only for intrinsic sources. The primitives,
+            // String and Regex carry `readonly` too, which an enum base and a readonly constraint are
+            // judged by.
             if(type is ConcreteType concrete)
             {
                 concrete.Modifiers = concrete.Modifiers with
@@ -84,10 +75,8 @@ internal static class AmbientProviderTestHelper
             _ = programModel.RegisterType(type);
         }
 
-        // Primitive types + structural types (Task, ValueTask, Void, etc.). Each shell keeps
-        // the kind its Standard/*.mist declaration has, because the optional lowering picks
-        // Nullable-versus-null by that kind: String, Regex and the Task family are classes,
-        // the rest are structs.
+        // Each shell keeps the kind its Standard/*.mist declaration has, because the optional
+        // lowering picks Nullable-versus-null by that kind.
         var classKinds = new HashSet<string>(StringComparer.Ordinal)
         {
             WellKnownTypes.String.Name,
@@ -125,25 +114,26 @@ internal static class AmbientProviderTestHelper
                 });
         }
 
-        // Index/Range (ranges feature) are Standard shells needed by ambient projection
-        // but are not part of AllStandardTypes; register them explicitly.
+        // Ambient projection needs Index and Range, which AllStandardTypes omits.
         register(new StructType("Index", "Standard", scope, null, null!));
         register(new StructType("Range", "Standard", scope, null, null!));
 
-        // Interfaces used for interface mapping.
         register(new AbstractType(WellKnownTypes.IEnumerable.Name, WellKnownTypes.IEnumerable.Namespace, scope, null, null));
         register(new AbstractType(WellKnownTypes.IEnumerator.Name, WellKnownTypes.IEnumerator.Namespace, scope, null, null));
 
         // The length-indexed definitions, for CLR T[] → Standard.Array<T, Length> and
-        // System.Span<T> → Standard.Span<T, Length>. Their parameters are declared, not just their
-        // names: each of these deliberately has no Length PROPERTY, the dependent parameter being
-        // the length itself, so a shell without them answers nothing for `x.Length` and diverges
-        // from a real compilation exactly where a test would look.
+        // System.Span<T> → Standard.Span<T, Length>. None has a Length PROPERTY, the dependent
+        // parameter being the length itself, so a shell without its parameters answers nothing
+        // for `x.Length`.
         void registerLengthIndexed(MemberType type, string elementName)
         {
             type.TypeParametersList.Add(new TypeParameter(elementName, 0, type.Scope, type));
             type.TypeParametersList.Add(
-                new TypeParameter("Length", 1, type.Scope, type) { IsDependent = true });
+                new TypeParameter("Length", 1, type.Scope, type)
+                {
+                    IsDependent = true,
+                    Domain = (MistType)programModel.TypesByFQN[WellKnownTypes.Int32.FullyQualifiedName],
+                });
             register(type);
         }
 
@@ -160,14 +150,12 @@ internal static class AmbientProviderTestHelper
 
         RegisterList(programModel, scope, register);
 
-        // Func family (arity 1-17).
         for(var arity = 1; arity <= 17; arity++)
         {
             var commas = arity > 1 ? new string(',', arity - 1) : "";
             register(new ClassType($"Func<{commas}>", "Standard", scope, null, null!));
         }
 
-        // Action family (arity 0-16).
         register(new ClassType("Action", "Standard", scope, null, null!));
         for(var arity = 1; arity <= 16; arity++)
         {

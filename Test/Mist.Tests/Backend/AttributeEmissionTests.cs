@@ -1,288 +1,215 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Attributes written in Mist source, from declaration through to emitted C#.
-/// <para>
-/// ASSERTED HERE RATHER THAN BY samples/Attributes, WHICH CANNOT SEE THIS. That sample proves its
-/// attributes only by compiling -- no reflection, no output line reflecting any of them -- so its
-/// stdout reads identically whether all fourteen are emitted or all fourteen are dropped, which is
-/// what they were before this. The fixture declares its own Attribute base in namespace System so
-/// that the suffix filter has the fully qualified name it tests against, which keeps every case here
-/// free of any CLR assembly load.
-/// </para>
-/// </summary>
-public sealed class AttributeEmissionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class AttributeEmissionTests
 {
-    private readonly ProgramModelClass model;
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
+    private readonly HandBuiltModel model = new();
 
-    public AttributeEmissionTests()
-        : base("MistAttributes_")
+    [Fact]
+    public void AttributesAreEmittedInOrderOnSeparateLines()
     {
-        model = Build(Source, out _);
+        Assert.Equal("[System.MarkAttribute]\n[System.ProxyAttribute]\n", Render(
+            new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []),
+            new DeclaredAttribute(HandBuiltModel.Node(), Type("ProxyAttribute"), [], [])));
     }
 
-    protected override string Fixtures { get; } = "";
-
-    protected override string Preamble { get; } = "";
-
-    private const string Source = """
-        namespace System;
-
-        public class Attribute
-        {
-        }
-
-        public class Range
-        {
-        }
-
-        public class RangeAttribute : Attribute
-        {
-        }
-
-        public class MarkAttribute : Attribute
-        {
-        }
-
-        public class ProxyAttribute : Attribute
-        {
-        }
-
-        public class TypedAttribute<T> : Attribute
-        {
-        }
-
-        public class Box<T>
-        {
-        }
-
-        [Mark]
-        public class OnClass
-        {
-            [Mark]
-            public int Field;
-
-            [Mark]
-            public int Prop { get; }
-
-            [Mark]
-            public int Method([Mark] int given)
-            {
-                return given;
-            }
-
-            [Mark]
-            OnClass()
-            {
-            }
-
-            [Mark]
-            public int this[int index]
-            {
-                get { return index; }
-            }
-        }
-
-        [Mark]
-        public struct OnStruct
-        {
-            public int x;
-        }
-
-        [Mark]
-        public enum OnEnum
-        {
-            First
-        }
-
-        [Mark, Proxy]
-        public class OneList
-        {
-        }
-
-        [Mark]
-        [Proxy]
-        public class TwoLists
-        {
-        }
-
-        public class Args
-        {
-            [Range(0, 100)]
-            public int Scored;
-
-            [Mark(Label = "x")]
-            public int Named;
-
-            [Proxy(int)]
-            public int Primitive;
-
-            [Proxy(Box<int>)]
-            public int Constructed;
-
-            [Typed<int>]
-            public int GenericAttribute;
-        }
-        """;
-
-    private ConcreteType Class(string name)
+    [Fact]
+    public void ParameterAttributesAreEmittedInline()
     {
-        return Assert.IsType<ConcreteType>(model.TypesByFQN[$"System.{name}"], exactMatch: false);
+        var parameter = new Parameter("given", model.Type("Int32"));
+        parameter.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []));
+
+        Assert.Equal("[System.MarkAttribute] int given", ParameterEmitter.Emit([parameter], new DiagnosticBag()));
     }
 
-    /// <summary>
-    /// Newlines are normalized because <see cref="CSharpWriter"/> writes the platform's, and what is
-    /// under test is which attributes reach the output and in what form -- never which bytes end a
-    /// line.
-    /// </summary>
-    private static string Render(IReadOnlyList<DeclaredAttribute> attributes)
+    [Fact]
+    public void AnExtensionMethodsAttributesAreEmittedOnItsCarrierMethod()
+    {
+        var block = Extensions();
+        var method = new Method("Twice", model.Type("Int32"), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        block.MethodsList.Add(method);
+        method.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []));
+
+        var (emitted, refusals) = Emit(block);
+
+        Assert.Empty(refusals.ToImmutableArray());
+        var lines = emitted.Split('\n').Select(line => line.Trim()).ToList();
+        Assert.Equal("public static int Twice(this int self)", lines[lines.IndexOf("[System.MarkAttribute]") + 1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DotNetFlagsOnAnExtensionMemberIsRefused(bool onProperty)
+    {
+        var block = Extensions();
+        var method = new Method("Twice", model.Type("Int32"), [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        var property = new Property("Half", model.Type("Int32"), default) { DeclaringBlock = block, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+        block.MethodsList.Add(method);
+        block.PropertiesList.Add(property);
+        (onProperty ? property.DeclaredAttributesList : method.DeclaredAttributesList).Add(Flags(MistAssemblyKind.Ambient, offset: 13));
+
+        var (_, refusals) = Emit(block);
+
+        AssertRefused(refusals, "This declaration cannot be a flags enum. '[Flags]' applies to .NET enums only.", 13);
+    }
+
+    [Fact]
+    public void PositionalArgumentsKeepTheirOrderBeforeNamedArguments()
+    {
+        var integer = model.Type("Int32");
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), Type("RangeAttribute"),
+            [HandBuiltModel.Literal(integer, 0), HandBuiltModel.Literal(integer, 100)],
+            [("Label", HandBuiltModel.Literal(model.Type("String"), "x"))]);
+
+        Assert.Equal("[System.RangeAttribute(0, 100, Label = \"x\")]\n", Render(attribute));
+    }
+
+    [Fact]
+    public void AFlagsLiteralIsAConstantOfItsMembers()
+    {
+        var targets = HandBuiltModel.Enum("Targets", model.Type("Int32"));
+        targets.IsFlags = true;
+        targets.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
+        var (one, two) = (new EnumMember("One", false, null), new EnumMember("Two", false, null));
+        targets.MembersList.AddRange([one, two]);
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), Type("UsageAttribute"),
+            [literal(member(one), literal(member(two), member(one)))],
+            [("Also", literal())]);
+
+        Assert.Equal("[System.UsageAttribute((Probe.Targets.One | (Probe.Targets.Two | Probe.Targets.One)), Also = (Probe.Targets)0)]\n", Render(attribute));
+
+        FlagsLiteralExpression literal(params Expression[] elements)
+        {
+            return new(HandBuiltModel.Node(), elements, targets);
+        }
+
+        MemberAccessExpression member(EnumMember named)
+        {
+            return new(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), targets), named.Name, targets, member: new EnumMemberResult(named, targets));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "int")]
+    [InlineData(true, "System.Box<int>")]
+    public void ATypeArgumentBecomesTypeof(bool constructed, string expected)
+    {
+        var integer = model.Type("Int32");
+        IMistType type = constructed ? new ConstructedType(Type("Box<>"), [integer]) : integer;
+        var argument = new TypeLiteralExpression(HandBuiltModel.Node(), type, model.Type("Type"));
+
+        Assert.Equal($"[System.ProxyAttribute(typeof({expected}))]\n", Render(new DeclaredAttribute(HandBuiltModel.Node(), Type("ProxyAttribute"), [argument], [])));
+    }
+
+    [Fact]
+    public void AGenericAttributeKeepsItsTypeArgument()
+    {
+        var type = new ConstructedType(Type("TypedAttribute<>"), [model.Type("Int32")]);
+
+        Assert.Equal("[System.TypedAttribute<int>]\n", Render(new DeclaredAttribute(HandBuiltModel.Node(), type, [], [])));
+    }
+
+    [Fact]
+    public void DotNetFlagsOnAMistEnumIsRefusedAtTheAttribute()
+    {
+        var access = HandBuiltModel.Enum("Access", model.Type("Int32"));
+        access.DeclaredAttributesList.Add(Flags(MistAssemblyKind.Ambient, offset: 7));
+        var diagnostics = new DiagnosticBag();
+
+        EnumEmitter.Emit(access, new CSharpWriter(), diagnostics);
+
+        AssertRefused(diagnostics, "A Mist enum cannot be a flags enum. '[Flags]' applies to .NET enums only.", 7);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DotNetFlagsOnAnotherDeclarationIsRefusedOnceHoweverOftenItIsRendered(bool inline)
+    {
+        var attribute = Flags(MistAssemblyKind.Ambient, offset: 11);
+        var diagnostics = new DiagnosticBag();
+
+        for(var copy = 0; copy < 2; copy++)
+        {
+            if(inline)
+            {
+                _ = AttributeEmitter.Inline([attribute], diagnostics);
+            }
+            else
+            {
+                AttributeEmitter.EmitLines([attribute], new CSharpWriter(), diagnostics);
+            }
+        }
+
+        AssertRefused(diagnostics, "This declaration cannot be a flags enum. '[Flags]' applies to .NET enums only.", 11);
+    }
+
+    [Fact]
+    public void AProgramsOwnFlagsAttributeIsEmittedOnAnEnum()
     {
         var writer = new CSharpWriter();
-        AttributeEmitter.EmitLines(attributes, writer, new DiagnosticBag());
+        var diagnostics = new DiagnosticBag();
 
+        AttributeEmitter.EmitLines([Flags(MistAssemblyKind.Self)], writer, diagnostics, onEnum: true);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("[System.FlagsAttribute]\n", writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private ExtensionBlock Extensions()
+    {
+        return new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = model.Type("Int32"), CarrierName = "IntExtensions" };
+    }
+
+    private static (string Emitted, DiagnosticBag Refusals) Emit(ExtensionBlock block)
+    {
+        var writer = new CSharpWriter();
+        var refusals = new DiagnosticBag();
+        var anyEmitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, refusals, ref anyEmitted);
+        return (writer.ToString().ReplaceLineEndings("\n"), refusals);
+    }
+
+    private static DeclaredAttribute Flags(MistAssemblyKind kind, int offset = 0)
+    {
+        var type = new ClassType("FlagsAttribute", "System", null, null, null) { Assembly = new MistAssembly("Declaring", kind) };
+        return new DeclaredAttribute(HandBuiltModel.Node(offset), type, [], []);
+    }
+
+    private static void AssertRefused(DiagnosticBag diagnostics, string message, int offset)
+    {
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0702", refusal.Number.Value);
+        Assert.Equal(message, refusal.Message);
+        Assert.Equal(offset, Assert.IsType<SourceRange>(refusal.Location).Offset);
+    }
+
+    private static ClassType Type(string name)
+    {
+        return new ClassType(name, "System", null, null, null) { Assembly = Source };
+    }
+
+    private static string Render(params DeclaredAttribute[] attributes)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        AttributeEmitter.EmitLines(attributes, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString().ReplaceLineEndings("\n");
-    }
-
-    private string RenderFieldOf(string typeName, string fieldName)
-    {
-        return Render(Class(typeName).FieldsList.Single(field => field.Name == fieldName).DeclaredAttributesList);
-    }
-
-    [Fact]
-    public void ClassDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal("[System.MarkAttribute]\n", Render(Class("OnClass").DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void StructDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal("[System.MarkAttribute]\n", Render(Class("OnStruct").DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void EnumDeclaration_CarriesItsAttribute()
-    {
-        var enumType = Assert.IsType<EnumType>(model.TypesByFQN["System.OnEnum"]);
-
-        Assert.Equal("[System.MarkAttribute]\n", Render(enumType.DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void FieldDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal("[System.MarkAttribute]\n", RenderFieldOf("OnClass", "Field"));
-    }
-
-    [Fact]
-    public void PropertyDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").PropertiesList.Single().DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void MethodDeclaration_CarriesItsAttribute()
-    {
-        var method = Class("OnClass").MethodsList.Single(candidate => candidate.Name == "Method");
-
-        Assert.Equal("[System.MarkAttribute]\n", Render(method.DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void ConstructorDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").ConstructorsList.Single().DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void IndexerDeclaration_CarriesItsAttribute()
-    {
-        Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").IndexersList.Single().DeclaredAttributesList));
-    }
-
-    /// <summary>
-    /// The one target with no line of its own, so it is the one whose emitted form comes from
-    /// <see cref="ParameterEmitter"/> instead.
-    /// </summary>
-    [Fact]
-    public void ParameterDeclaration_CarriesItsAttributeInline()
-    {
-        var method = Class("OnClass").MethodsList.Single(candidate => candidate.Name == "Method");
-
-        Assert.Equal(
-            "[System.MarkAttribute] int given",
-            ParameterEmitter.Emit(method.ParametersList, new DiagnosticBag()));
-    }
-
-    [Fact]
-    public void OneListOfTwo_AndTwoListsOfOne_EmitAlike()
-    {
-        const string expected = "[System.MarkAttribute]\n[System.ProxyAttribute]\n";
-
-        Assert.Equal(expected, Render(Class("OneList").DeclaredAttributesList));
-        Assert.Equal(expected, Render(Class("TwoLists").DeclaredAttributesList));
-    }
-
-    [Fact]
-    public void PositionalArguments_KeepTheirOrder()
-    {
-        Assert.Equal("[System.RangeAttribute(0, 100)]\n", RenderFieldOf("Args", "Scored"));
-    }
-
-    [Fact]
-    public void NamedArgument_KeepsItsName()
-    {
-        Assert.Equal("[System.MarkAttribute(Label = \"x\")]\n", RenderFieldOf("Args", "Named"));
-    }
-
-    [Fact]
-    public void PrimitiveTypeArgument_BecomesTypeof()
-    {
-        Assert.Equal("[System.ProxyAttribute(typeof(int))]\n", RenderFieldOf("Args", "Primitive"));
-    }
-
-    [Fact]
-    public void ConstructedTypeArgument_BecomesTypeof()
-    {
-        Assert.Equal(
-            "[System.ProxyAttribute(typeof(System.Box<int>))]\n",
-            RenderFieldOf("Args", "Constructed"));
-    }
-
-    [Fact]
-    public void GenericAttribute_KeepsItsTypeArgument()
-    {
-        Assert.Equal("[System.TypedAttribute<int>]\n", RenderFieldOf("Args", "GenericAttribute"));
-    }
-
-    /// <summary>
-    /// The written name resolves -- to a class that is not an attribute at all -- so a first-hit-wins
-    /// rule binds it and nothing downstream objects. Both halves are asserted, since the case is only
-    /// a case while the wrong type is genuinely reachable.
-    /// </summary>
-    [Fact]
-    public void WrittenNameThatIsNotAnAttribute_LosesToTheSuffixedOne()
-    {
-        var applied = Assert.Single(Class("Args").FieldsList
-            .Single(field => field.Name == "Scored").DeclaredAttributesList);
-
-        Assert.NotNull(model.TypesByFQN["System.Range"]);
-        Assert.Equal("System.RangeAttribute", applied.AttributeType.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void DeclarationWithNoAttributes_EmitsNothing()
-    {
-        Assert.Equal("", Render(Class("Box<>").DeclaredAttributesList));
     }
 }

@@ -1,0 +1,235 @@
+{
+  "enumeration": {
+    "inputs": [
+      "public class Item0 { }",
+      "public class Item1 { }",
+      "public class Item2 { }",
+      "public class Item3 { }",
+      "public class Item4 { }"
+    ],
+    "lazy": [
+      {
+        "index": 0,
+        "source": "public class Item0 { }",
+        "retained": false
+      },
+      {
+        "index": 1,
+        "source": "public class Item0 { }",
+        "retained": false
+      },
+      {
+        "index": 2,
+        "source": "public class Item1 { }",
+        "retained": false
+      },
+      {
+        "index": 3,
+        "source": "public class Item2 { }",
+        "retained": false
+      },
+      {
+        "index": 4,
+        "source": "public class Item3 { }",
+        "retained": false
+      },
+      {
+        "index": 5,
+        "source": "public class Item4 { }",
+        "retained": false
+      },
+      {
+        "index": 6,
+        "source": "public class Item0 { }",
+        "retained": true
+      },
+      {
+        "index": 7,
+        "source": "public class Item1 { }",
+        "retained": true
+      },
+      {
+        "index": 8,
+        "source": "public class Item2 { }",
+        "retained": true
+      },
+      {
+        "index": 9,
+        "source": "public class Item3 { }",
+        "retained": true
+      },
+      {
+        "index": 10,
+        "source": "public class Item4 { }",
+        "retained": true
+      }
+    ],
+    "eager": [
+      {
+        "index": 0,
+        "source": "public class Item0 { }",
+        "retained": true
+      },
+      {
+        "index": 1,
+        "source": "public class Item1 { }",
+        "retained": true
+      },
+      {
+        "index": 2,
+        "source": "public class Item2 { }",
+        "retained": true
+      },
+      {
+        "index": 3,
+        "source": "public class Item3 { }",
+        "retained": true
+      },
+      {
+        "index": 4,
+        "source": "public class Item4 { }",
+        "retained": true
+      }
+    ],
+    "lazyDiagnostics": [],
+    "eagerDiagnostics": []
+  },
+  "schema": 1,
+  "roslyn": "Microsoft.CodeAnalysis.CSharp, Version=4.12.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35",
+  "emitted": [
+    {
+      "source": "[assembly:System.Reflection.AssemblyVersion(\u00221.0.0.0\u0022)] public class Value { public static int Number =\u003E 1; }",
+      "path": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+      "sha256": "47844b7b206cc8a30a0aea8e3f9683c5d91379f764d1c433f68ca5dd54f8f63d",
+      "assembly": "Identity, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+    },
+    {
+      "source": "[assembly:System.Reflection.AssemblyVersion(\u00222.0.0.0\u0022)] public class Value { public static string Number =\u003E \u0022two\u0022; }",
+      "path": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v2/Identity.dll",
+      "sha256": "f4bf756b69423f42310957842a4a03e40117b1c59e0948c425cd8d100499967c",
+      "assembly": "Identity, Version=2.0.0.0, Culture=neutral, PublicKeyToken=null"
+    }
+  ],
+  "samePathSamePropertiesSameObject": false,
+  "plain": {
+    "source": "public class C { public int Read() =\u003E Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+    "aliases": [],
+    "EmbedInteropTypes": false,
+    "diagnostics": []
+  },
+  "aliasAsPlain": {
+    "source": "public class C { public int Read() =\u003E Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+    "aliases": [
+      "chosen"
+    ],
+    "EmbedInteropTypes": false,
+    "diagnostics": [
+      {
+        "Id": "CS0103",
+        "severity": "Error",
+        "message": "The name \u0027Value\u0027 does not exist in the current context"
+      }
+    ]
+  },
+  "aliasQualified": {
+    "source": "extern alias chosen; public class C { public int Read() =\u003E chosen::Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+    "aliases": [
+      "chosen"
+    ],
+    "EmbedInteropTypes": false,
+    "diagnostics": []
+  },
+  "plainAsQualified": {
+    "source": "extern alias chosen; public class C { public int Read() =\u003E chosen::Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+    "aliases": [],
+    "EmbedInteropTypes": false,
+    "diagnostics": [
+      {
+        "Id": "CS0430",
+        "severity": "Error",
+        "message": "The extern alias \u0027chosen\u0027 was not specified in a /reference option"
+      },
+      {
+        "Id": "CS0234",
+        "severity": "Error",
+        "message": "The type or namespace name \u0027Value\u0027 does not exist in the namespace \u0027chosen\u0027 (are you missing an assembly reference?)"
+      }
+    ]
+  },
+  "embedded": {
+    "source": "public class C { public int Read() =\u003E Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v1/Identity.dll",
+    "aliases": [],
+    "EmbedInteropTypes": true,
+    "diagnostics": [
+      {
+        "Id": "CS1747",
+        "severity": "Error",
+        "message": "Cannot embed interop types from assembly \u0027Identity, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null\u0027 because it is missing the \u0027System.Runtime.InteropServices.GuidAttribute\u0027 attribute."
+      },
+      {
+        "Id": "CS1759",
+        "severity": "Error",
+        "message": "Cannot embed interop types from assembly \u0027Identity, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null\u0027 because it is missing either the \u0027System.Runtime.InteropServices.ImportedFromTypeLibAttribute\u0027 attribute or the \u0027System.Runtime.InteropServices.PrimaryInteropAssemblyAttribute\u0027 attribute."
+      },
+      {
+        "Id": "CS1752",
+        "severity": "Error",
+        "message": "Interop type \u0027Value\u0027 cannot be embedded. Use the applicable interface instead."
+      }
+    ]
+  },
+  "differentVersion": {
+    "source": "public class C { public int Read() =\u003E Value.Number; }",
+    "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/v2/Identity.dll",
+    "aliases": [],
+    "EmbedInteropTypes": false,
+    "diagnostics": [
+      {
+        "Id": "CS0029",
+        "severity": "Error",
+        "message": "Cannot implicitly convert type \u0027string\u0027 to \u0027int\u0027"
+      }
+    ]
+  },
+  "disposal": {
+    "beforeDispose": {
+      "source": "public class C { public int Read() =\u003E Value.Number; }",
+      "file": null,
+      "aliases": [],
+      "EmbedInteropTypes": false,
+      "diagnostics": []
+    },
+    "afterDispose": {
+      "exception": "System.ObjectDisposedException",
+      "Message": "Cannot access a disposed object.\nObject name: \u0027AssemblyMetadata\u0027."
+    }
+  },
+  "replacedPath": {
+    "path": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/replaceable.dll",
+    "oldSnapshot": {
+      "source": "public class C { public int Read() =\u003E Value.Number; }",
+      "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/replaceable.dll",
+      "aliases": [],
+      "EmbedInteropTypes": false,
+      "diagnostics": []
+    },
+    "newSnapshot": {
+      "source": "public class C { public int Read() =\u003E Value.Number; }",
+      "file": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/TestResults/reference2497/control-files-final/replaceable.dll",
+      "aliases": [],
+      "EmbedInteropTypes": false,
+      "diagnostics": [
+        {
+          "Id": "CS0029",
+          "severity": "Error",
+          "message": "Cannot implicitly convert type \u0027string\u0027 to \u0027int\u0027"
+        }
+      ]
+    }
+  }
+}

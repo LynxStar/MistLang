@@ -1,15 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-// Tier 1: SlotLift over hand-built abstracts inheriting `type Element;` -- which slots a derived abstract
-// lifts, in what order, and what its base list, a conformer's base list and a constrained method pass
-// for them.
 [Trait("Tier", "1")]
 public sealed class SlotLiftInheritanceTests
 {
@@ -96,6 +94,95 @@ public sealed class SlotLiftInheritanceTests
         Assert.Equal(["where Output : IShow"], ConstraintEmitter.Lines(TypeEmitter.Parameters(named), liftSlots: false));
     }
 
+    [Theory]
+    [InlineData(false, "where Output : class, Probe.IEq<int>, new()")]
+    [InlineData(true, "where Output : class, Probe.IEq<string>, Probe.IEq<int>, new()")]
+    public void AnInheritedSlotsBound_IsClosedAsTheDerivedInterfaceInheritsItsAbstract(bool twice, string expected)
+    {
+        var equal = Abstract("IEq<>");
+        equal.TypeParametersList.Add(new TypeParameter("K", 0, equal.Scope, equal));
+        var maker = Abstract("IMake<>", "Output");
+        maker.TypeParametersList.Add(new TypeParameter("K", 0, maker.Scope, maker));
+        maker.TypeSlotsList[0].ConstraintsList.AddRange(
+            [new KeywordConstraint(TypeParameterConstraintKind.Class), new TypeConstraint(new ConstructedType(equal, [maker.TypeParametersList[0]])), new ConstructorConstraint([])]);
+        var middle = Abstract("IMiddle<>");
+        middle.TypeParametersList.Add(new TypeParameter("Q", 0, middle.Scope, middle));
+        middle.BaseAbstractTypes.Add(new ConstructedType(maker, [middle.TypeParametersList[0]]));
+        var more = Abstract("IMore", null, new ConstructedType(middle, [built.Type("Int32")]));
+        if(twice)
+        {
+            more.BaseAbstractTypes.Add(new ConstructedType(maker, [built.Type("String")]));
+        }
+
+        Assert.Equal([expected], ConstraintEmitter.Lines(TypeEmitter.Parameters(more), liftSlots: false, inheriting: more));
+        Assert.Equal(["where Output : class, Probe.IEq<K>, new()"], ConstraintEmitter.Lines(TypeEmitter.Parameters(maker), liftSlots: false, inheriting: maker));
+    }
+
+    [Theory]
+    [InlineData(1, "where __associated_0 : class, Probe.IEq<int>, new()")]
+    [InlineData(2, "where __associated_0 : class, Probe.IEq<int>, Probe.IEq<string>, new()")]
+    public void AParameterThatReachesASlotAtTwoClosings_BoundsItsOneParameterByBoth(int closings, string expected)
+    {
+        var equal = Abstract("IEq<>");
+        equal.TypeParametersList.Add(new TypeParameter("K", 0, equal.Scope, equal));
+        var maker = Abstract("IMake<>", "Output");
+        maker.TypeParametersList.Add(new TypeParameter("K", 0, maker.Scope, maker));
+        maker.TypeSlotsList[0].ConstraintsList.AddRange(
+            [new KeywordConstraint(TypeParameterConstraintKind.Class), new TypeConstraint(new ConstructedType(equal, [maker.TypeParametersList[0]])), new ConstructorConstraint([])]);
+        var both = Abstract("IBoth", null, [.. new[] { "Int32", "String" }.Take(closings).Select(key => new ConstructedType(maker, [built.Type(key)]))]);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(both));
+
+        var line = ConstraintEmitter.Lines([parameter], liftSlots: true)[^1];
+
+        Assert.Equal(expected, line.Replace(SlotLift.Name(SlotLift.Synthesized([parameter])[0]), "__associated_0", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("IX", "IY", "IX, IY")]
+    [InlineData("", "IY new", "IY, new()")]
+    [InlineData("class IX", "Dog", "Dog, IX")]
+    [InlineData("Animal", "Dog", "Dog")]
+    [InlineData("IX new", "struct", "struct, IX")]
+    [InlineData("struct IX", "stampable", "unmanaged, IX")]
+    public void SlotsThatShareOneParameter_BoundItByAllTheirConstraints(string first, string second, string expected)
+    {
+        var animal = new ClassType("Animal", "Probe", new Scope(null), null, null);
+        var dog = new ClassType("Dog", "Probe", new Scope(null), null, null) { BaseType = animal };
+        var (x, y) = (Abstract("IX"), Abstract("IY"));
+        var (a, b) = (bounded("IA", first), bounded("IB", second));
+        var both = Abstract("IBoth", null, a, b);
+        var shadowing = bounded("IShadow", second, a);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(both));
+
+        Assert.Equal([$"where E : {expected}"], ConstraintEmitter.Lines(TypeEmitter.Parameters(both), liftSlots: false, inheriting: both));
+        Assert.Equal(sorted(expected), sorted(Assert.Single(ConstraintEmitter.Lines(TypeEmitter.Parameters(shadowing), liftSlots: false, inheriting: shadowing))["where E : ".Length..]));
+        Assert.EndsWith($" : {expected}", ConstraintEmitter.Lines([parameter], liftSlots: true)[^1], StringComparison.Ordinal);
+
+        AbstractType bounded(string name, string constraints, params MistType[] bases)
+        {
+            var type = Abstract(name, "E", bases);
+            type.TypeSlotsList[0].ConstraintsList.AddRange(constraints.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(constraint => (TypeParameterConstraint)(constraint switch
+            {
+                "class" => new KeywordConstraint(TypeParameterConstraintKind.Class),
+                "struct" => new KeywordConstraint(TypeParameterConstraintKind.Struct),
+                "stampable" => new KeywordConstraint(TypeParameterConstraintKind.Stampable),
+                "new" => new ConstructorConstraint([]),
+                "IX" => new TypeConstraint(x),
+                "IY" => new TypeConstraint(y),
+                "Dog" => new TypeConstraint(dog),
+                _ => new TypeConstraint(animal),
+            })));
+            return type;
+        }
+
+        static IEnumerable<string> sorted(string parts)
+        {
+            return parts.Split(", ").Order(StringComparer.Ordinal);
+        }
+    }
+
     [Fact]
     public void AMethodConstrainedToADerivedAbstract_SynthesizesTheInheritedSlot_AndACallSuppliesTheFiller()
     {
@@ -106,7 +193,7 @@ public sealed class SlotLiftInheritanceTests
         var strings = Conformer(named);
 
         Assert.Equal("Probe.INamedBag<Element>", TypeNameEmitter.Emit(SlotLift.Constraint(named)));
-        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([parameter])));
+        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([parameter])).Slot);
         Assert.Same(built.Type("String"), Assert.Single(SlotLift.Fillers([strings], [parameter])));
     }
 

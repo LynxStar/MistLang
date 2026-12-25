@@ -4,6 +4,46 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramAnalysisDiagnostics
 {
+    public static readonly MistDiagnostic AbstractArgumentNeedsExactType = new(
+        DiagnosticNumber.Mint("MIST0649"),
+        Title: "Abstract argument needs an exact construction",
+        Template: "This argument cannot supply the exact construction '{type}' required by the abstract parameter.",
+        Description: "An abstract type argument fixes the runtime construction required by this parameter. A view containing unknown can hold a different construction even when the Mist types agree. Use a value produced with the exact type arguments, or a location declared with the exact type if the parameter is passed by reference.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractRefViewMismatch = new(
+        DiagnosticNumber.Mint("MIST0650"),
+        Title: "Reference type differs from abstract slot",
+        Template: "Method '{method}' cannot implement the abstract slot by reference because the slot requires the exact construction '{type}'.",
+        Description: "The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractReturnNeedsExactType = new(
+        DiagnosticNumber.Mint("MIST0651"),
+        Title: "Abstract return needs an exact construction",
+        Template: "Method '{method}' must return the exact construction '{type}' required by the abstract slot.",
+        Description: "An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractSignatureViewMismatch = new(
+        DiagnosticNumber.Mint("MIST0652"),
+        Title: "Signature type differs from abstract slot",
+        Template: "Member '{member}' uses an unknown view where the abstract slot requires the exact type '{type}'.",
+        Description: "The abstract slot and its implementation must agree on the runtime types used in their signatures. An unknown view in the implementation's signature cannot provide the exact construction required by the slot.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic SwitchNotExhaustive = new(
         DiagnosticNumber.Mint("MIST0148"),
         Title: "Switch not exhaustive",
@@ -17,22 +57,22 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic CastHasNoConversion = new(
         DiagnosticNumber.Mint("MIST0149"),
         Title: "Cast without conversion",
-        Template: "No conversion is defined from '{source}' to '{target}'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.",
+        Template: "No conversion is defined from '{source}' to '{target}'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.{remedy? {remedy}.}",
         Description: "The cast names a target type that the value neither already is nor can reach through a declared cast operator, so there is nothing for the cast to do. Declare a cast operator between the two types, or narrow the value with an 'is' pattern when the target is a subtype.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic EnumCastArgumentMismatch = new(
         DiagnosticNumber.Mint("MIST0150"),
         Title: "Enum cast argument mismatch",
-        Template: "Cannot cast '{source}' to enum '{target}'. A cast to an enum looks up the variant holding a value of its underlying type '{parameter}', and '{source}' does not convert to '{parameter}' implicitly.",
+        Template: "Cannot cast '{source}' to enum '{target}'. A cast to an enum looks up the variant holding a value of its underlying type '{parameter}', and '{source}' does not convert to '{parameter}' implicitly.{remedy? {remedy}.}",
         Description: "Casting to an enum selects the variant whose underlying value matches the operand, so the operand must convert implicitly to the enum's underlying type, and this one does not. Convert the operand to the underlying type first, or cast from a value that already has it.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("parameter", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("parameter", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic CastArgumentMismatch = new(
         DiagnosticNumber.Mint("MIST0151"),
@@ -97,12 +137,32 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic NoImplicitConversion = new(
         DiagnosticNumber.Mint("MIST0157"),
         Title: "No implicit conversion",
-        Template: "Cannot implicitly convert type '{source}' to '{target}'.",
-        Description: "The source type does not convert to the target type implicitly and no explicit cast exists either. Give the expression a value of the target type, or declare a cast operator between the two types.",
+        Template: "Cannot implicitly convert type '{source}' to '{target}'.{remedy? {remedy}.}",
+        Description: "This use requires a conversion that the compiler cannot apply implicitly. A 'ref' or 'out' argument must be a location of exactly the parameter's type. For a by-value conversion, give the expression a value of the target type or declare a cast operator between the two types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
+
+    public static readonly MistDiagnostic ReturnNeedsValue = new(
+        DiagnosticNumber.Mint("MIST0689"),
+        Title: "Return needs a value",
+        Template: "This 'return' gives no value, but the body it leaves must return a value of type '{type}'.",
+        Description: "Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic BreakOutsideLoop = new(
+        DiagnosticNumber.Mint("MIST0694"),
+        Title: "Break outside a loop",
+        Template: "This 'break' has no enclosing loop to exit.",
+        Description: "A 'break' exits the innermost 'while', 'for' or 'foreach' around it in the same body. A lambda, a local function and an async block each start a body of their own, so a 'break' inside one cannot exit a loop outside it. Move the statement into a loop, or use 'return' to leave the body.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: []);
 
     public static readonly MistDiagnostic CastRequired = new(
         DiagnosticNumber.Mint("MIST0158"),
@@ -203,6 +263,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("previousMember", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic EnumValueCycle = new(
+        DiagnosticNumber.Mint("MIST0692"),
+        Title: "Enum value cycle",
+        Template: "The value of enum member '{member}' of '{type}' depends on itself.",
+        Description: "Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic DefaultEntryNotAField = new(
         DiagnosticNumber.Mint("MIST0168"),
         Title: "Default entry not a field",
@@ -273,6 +343,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("declaration", SlotKind.Name), new Slot("constantType", SlotKind.Type), new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic RefinementAdmitsNoValue = new(
+        DiagnosticNumber.Mint("MIST0505"),
+        Title: "Refinement admits no value",
+        Template: "The refinement '{predicate}' on '{declaration}' admits no value of '{type}'.",
+        Description: "No value of the refined type satisfies the predicate, alone or together with the type's own range and the refinement it builds on, so nothing could ever be stored in it. Widen the bounds, or remove the refinement.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("predicate", SlotKind.Name), new Slot("declaration", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic RefinementOverMutableMember = new(
         DiagnosticNumber.Mint("MIST0175"),
         Title: "Refinement reads mutable member",
@@ -306,12 +386,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ConstraintNotSatisfied = new(
         DiagnosticNumber.Mint("MIST0178"),
         Title: "Constraint not satisfied",
-        Template: "Type argument '{argument}' does not satisfy the '{constraint}{constraintDescription}' constraint on type parameter '{parameter}'.",
+        Template: "Type argument '{argument}' does not satisfy the '{constraint}{constraintDescription}' constraint on type parameter '{parameter}'{reason}.",
         Description: "The type argument supplied for a generic parameter lacks a conformance or discipline the parameter's constraint demands. Supply a type that meets the constraint, or relax the constraint on the declaration.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("argument", SlotKind.Type), new Slot("constraint", SlotKind.Optional, SlotKind.Type), new Slot("constraintDescription", SlotKind.Optional, SlotKind.Name), new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("argument", SlotKind.Type), new Slot("constraint", SlotKind.Optional, SlotKind.Type), new Slot("constraintDescription", SlotKind.Optional, SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("reason", SlotKind.Optional, SlotKind.Name)]);
 
     public static readonly MistDiagnostic ConstructorConstraintNotSatisfied = new(
         DiagnosticNumber.Mint("MIST0179"),
@@ -387,7 +467,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0186"),
         Title: "Slot filler not returning owned",
         Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' does not return owned, and a call through the slot hands its caller a value nothing else holds.",
-        Description: "The abstract slot promises an owned result, and a caller through the slot takes the value as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
+        Description: "Either the abstract slot promises an owned result, or the slot is 'IClonable<T>.Clone()' filled for an owned type whose values are not copyable, so its clone must be a fully unique copy. Either way a caller takes the result as something nothing else holds, but the filling member does not return owned. Declare the member's return as owned and make its body produce an owned value.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -407,7 +487,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0188"),
         Title: "Property slot accessor missing",
         Template: "'{type}.{member}' does not implement the '{accessor}' accessor required by abstract type '{abstractType}'.",
-        Description: "The abstract type's property slot declares an accessor that the conforming property does not provide. Add the accessor to the property.",
+        Description: "The abstract type's property slot declares an accessor that the conforming property does not provide, or provides at a narrower access than its own. An 'init' accessor does not provide 'set', and neither does the setter of a readonly struct that stores the value, which only its constructor calls. Add the accessor to the property, or remove its access modifier.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

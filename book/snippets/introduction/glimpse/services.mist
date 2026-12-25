@@ -1,0 +1,26 @@
+using Standard;
+
+namespace Services;
+
+type Positive = int > 0;
+type Port = Positive <= 65535;
+type ServiceName = string `[a-z]+`;
+type Service = Port | ServiceName;
+
+public class Program
+{
+    public static string Describe(Service service)
+    {
+        return service switch
+        {
+            Port port => $"Port {port}",
+            ServiceName name => name
+        };
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Describe(443));
+        Console.WriteLine(Describe("https"));
+    }
+}

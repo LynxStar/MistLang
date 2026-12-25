@@ -8,18 +8,18 @@ internal interface IStringable
 }
 
 internal interface IProducer<Output>
-    where Output : Snippet.IStringable
+    where Output : IStringable
 {
     Output CreateOutput(string msg);
 }
 
 internal class Helpers
 {
-    public static string Describe<T, Output>(T producer)
-        where T : Snippet.IProducer<Output>
-        where Output : Snippet.IStringable
+    public static string Describe<T, __associated_0_0>(T producer)
+        where T : IProducer<__associated_0_0>
+        where __associated_0_0 : IStringable
     {
-        Output output = producer.CreateOutput("test");
+        __associated_0_0 output = producer.CreateOutput("test");
         return output.Stringify();
     }
 

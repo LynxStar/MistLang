@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -11,6 +12,21 @@ namespace Mist.Tests.Backend;
 
 public sealed class CanonicalReflectionTypeTests
 {
+    [Fact]
+    [Trait("Tier", "1")]
+    public void RuntimeDescriptorsWidenToClrMemberInfoOnly()
+    {
+        var descriptor = new ClassType("Type", "Standard", null, null, null)
+        {
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+        var member = new ClassType("MemberInfo", "System.Reflection", null, null, null);
+        Assert.False(ConversionRelation.IsImplicit(descriptor, member));
+        member.ClrMetadataName = "System.Reflection.MemberInfo";
+        Assert.True(ConversionRelation.IsImplicit(descriptor, member));
+        Assert.False(ConversionRelation.IsImplicit(member, descriptor));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Int32")]

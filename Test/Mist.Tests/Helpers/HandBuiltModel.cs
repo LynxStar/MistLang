@@ -2,9 +2,11 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -39,9 +41,33 @@ internal sealed class HandBuiltModel
         return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType };
     }
 
+    public static ClassType OwnedClass(string name, MistType? baseType = null)
+    {
+        return new ClassType(name, "Probe", new Scope(null), null, null) { BaseType = baseType, Modifiers = new MemberModifiers { IsOwned = true } };
+    }
+
+    public static StructType OwnedStruct(string name)
+    {
+        return new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsOwned = true } };
+    }
+
     public static StructType Struct(string name)
     {
         return new StructType(name, "Probe", new Scope(null), null, null);
+    }
+
+    public StructType NewtypeComparedWith(IMistType other)
+    {
+        var newtype = Struct("Wrapped");
+        newtype.CloneSource = Struct("Point");
+        newtype.CloneSourceType = newtype.CloneSource;
+        newtype.OperatorsList.Add(new Operator(
+            OperatorKind.EqualEqual, Type("Boolean"), [new Parameter("left", newtype), new Parameter("right", other)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = newtype,
+        });
+
+        return newtype;
     }
 
     public static EnumType Enum(string name, IMistType underlying)
@@ -90,24 +116,41 @@ internal sealed class HandBuiltModel
     public AnalysisContext Context(
         IProgramAnalyzer analyzer, DiagnosticBag diagnostics, object? root = null,
         IReadOnlyList<MistType>? types = null, MistType? owner = null, object? member = null,
-        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null)
+        IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
     {
         var bodies = root is null ? Array.Empty<SourceRoot>() : [new SourceRoot(root, owner, MistAssembly.Synthetic, member)];
-        var nodes = bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).ToList();
+        return Context(analyzer, diagnostics, bodies, types, extensions, failures, graphs);
+    }
+
+    public AnalysisContext Context(
+        IProgramAnalyzer analyzer, DiagnosticBag diagnostics, IReadOnlyList<SourceRoot> bodies,
+        IReadOnlyList<MistType>? types = null, IReadOnlyList<ExtensionBlock>? extensions = null, ExpressionFailures? failures = null, FlowGraphs? graphs = null)
+    {
+        var nodes = new List<object>();
         var roots = new Dictionary<object, SourceRoot>(ReferenceEqualityComparer.Instance);
-        var assignments = new Dictionary<object, AssignmentExpression>(ReferenceEqualityComparer.Instance);
-        foreach(var node in nodes)
+        var assignments = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var (body, node) in bodies.SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root).Select(node => (body, node))))
         {
-            roots[node] = bodies[0];
+            nodes.Add(node);
+            roots[node] = body;
             if(node is AssignmentExpression assignment)
             {
                 assignments[assignment.Target] = assignment;
+            }
+            else if(node is CompoundAssignmentExpression compound)
+            {
+                assignments[compound.Target] = compound;
+            }
+
+            foreach(var written in Exchanges.Written(node))
+            {
+                assignments[written] = (Expression)node;
             }
         }
 
         return new AnalysisContext(Model, new AnalysisScope(types ?? [], bodies, extensions ?? [], []), nodes, roots, assignments,
             new HashSet<string>(StringComparer.Ordinal) { "hand-built.mist" }, diagnostics, analyzer.Id, CloneConversionRefusals.None,
-            failures: failures);
+            failures: failures, graphs: graphs);
     }
 
     public IReadOnlyList<Diagnostic> Analyze(
@@ -116,6 +159,13 @@ internal sealed class HandBuiltModel
     {
         var diagnostics = new DiagnosticBag();
         analyzer.Analyze(Context(analyzer, diagnostics, root, types, owner, member, extensions));
+        return diagnostics.ToImmutableArray();
+    }
+
+    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, IReadOnlyList<SourceRoot> bodies, IReadOnlyList<MistType>? types = null)
+    {
+        var diagnostics = new DiagnosticBag();
+        analyzer.Analyze(Context(analyzer, diagnostics, bodies, types));
         return diagnostics.ToImmutableArray();
     }
 }

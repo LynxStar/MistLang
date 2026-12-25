@@ -9,17 +9,10 @@ using ParameterModifier = Mist.ProgramModel.Model.Enums.ParameterModifier;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
-/// <summary>
-/// Projects CLR method/constructor/indexer parameters into Mist Parameter instances.
-/// Shared by all member projectors to ensure consistent filtering (pointer types,
-/// unresolvable types).
-/// </summary>
 internal static class ParameterProjector
 {
     /// <summary>
-    /// Projects CLR parameters into Mist Parameter instances.
-    /// Returns null if any parameter has a pointer type or resolves to an error/not-projected type,
-    /// indicating the owning member should be skipped entirely.
+    /// Null when any parameter cannot be projected, which skips the owning member.
     /// </summary>
     public static List<Parameter>? Project(ParameterInfo[] clrParams, Scope scope, AmbientTypeResolver resolver)
     {
@@ -31,6 +24,7 @@ internal static class ParameterProjector
     {
         var parameters = new List<Parameter>(clrParams.Length);
         unresolvable = null;
+        var trusted = clrParams is [{ Member.DeclaringType: { } declaring }, ..] ? ClrReadonlyMembers.Of(declaring) : null;
 
         foreach(var param in clrParams)
         {
@@ -51,11 +45,16 @@ internal static class ParameterProjector
                 return null;
             }
 
-            var projected = new Parameter(param.Name ?? "", paramType, BuildModifier(param))
+            var modifier = BuildModifier(param);
+            var projected = new Parameter(param.Name ?? "", paramType, modifier)
             {
                 IsFlattened = IsParams(param) && ParamsCollection.ElementOf(paramType) is not null,
                 HasNativeDefault = HasDefault(param),
                 ClrDeclaresNullable = ClrNullability.ParameterIsNullable(param),
+                ClrLeavesNull = modifier.Direction == ByRefDirection.Out && ClrNullability.OutMayBeNull(param),
+                IsClrProjected = true,
+                Reading = trusted?.ReadingOf(param) ?? ArgumentReading.Unknown,
+                ClrHidesAttribute = ClrAttributes.AnyUnreadable(param.GetCustomAttributesData()),
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);
             parameters.Add(projected);
@@ -70,7 +69,7 @@ internal static class ParameterProjector
         const string paramCollection = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
         return !parameter.ParameterType.IsByRef
-            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName is paramArray or paramCollection);
+            && ClrAttributes.Contain(parameter.GetCustomAttributesData(), paramArray, paramCollection);
     }
 
     /// <summary>
@@ -84,37 +83,28 @@ internal static class ParameterProjector
     }
 
     /// <summary>
-    /// Builds the parameter modifier from CLR metadata. CLR carries no ownership tier, so the tier
-    /// is always <see cref="OwnershipKind.Unrestricted"/>.
-    /// <para>
-    /// IsReadonly FOLLOWS THE DIRECTION rather than being decided beside it, so the two cannot
-    /// disagree. It used to be read straight off the <c>In</c> metadata flag, which is set by a
-    /// mutable <c>[In] ref</c> as readily as by a genuine <c>in</c>, and that made every COM-style
-    /// interop parameter look readonly.
-    /// </para>
+    /// The CLR carries no ownership tier. IsReadonly FOLLOWS THE DIRECTION rather than being decided
+    /// beside it, so the two cannot disagree.
     /// </summary>
-    private static ParameterModifier BuildModifier(ParameterInfo parameter)
+    internal static ParameterModifier BuildModifier(ParameterInfo parameter)
     {
         var isRef = parameter.ParameterType.IsByRef;
         var direction = DirectionOf(parameter, isRef);
 
         return new ParameterModifier(
-            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction);
+            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction, IsScoped(parameter) || (isRef && PredatesReferringResults(parameter.Member)));
     }
 
     /// <summary>
     /// The calling convention a by-ref parameter demands, which the metadata flags alone do not give.
     /// <para>
-    /// THE In FLAG IS NOT READONLY-NESS. It is set by a genuine <c>in</c>, by <c>ref readonly</c>,
-    /// and equally by <c>[In] ref</c> and <c>[In, Out] ref</c> -- interop annotations on a parameter
-    /// that stays an ordinary mutable <c>ref</c>. Reading the flag as readonly marks 43 such COM
-    /// parameters in the WindowsDesktop reference pack readonly, and each then takes the wrong
-    /// keyword. Only a readonly MARKER settles it: the compiler emits IsReadOnly for <c>in</c> and
-    /// RequiresLocation for <c>ref readonly</c>, and neither appears on a mutable ref.
+    /// THE In FLAG IS NOT READONLY-NESS. <c>in</c> and <c>ref readonly</c> set it, and so do <c>[In] ref</c>
+    /// and <c>[In, Out] ref</c>, which stay mutable. Only a readonly MARKER settles it: the compiler emits
+    /// IsReadOnly for <c>in</c> and RequiresLocation for <c>ref readonly</c>.
     /// </para>
     /// <para>
-    /// Out is tested first and excludes In, because <c>[In, Out] ref</c> sets both flags and is a
-    /// <c>ref</c>: an out parameter is the one whose caller value is not live, which that is not.
+    /// Out is tested first and excludes In, because <c>[In, Out] ref</c> sets both flags and its caller
+    /// value is live, which an out parameter's is not.
     /// </para>
     /// </summary>
     private static ByRefDirection DirectionOf(ParameterInfo parameter, bool isRef)
@@ -133,10 +123,8 @@ internal static class ParameterProjector
     }
 
     /// <summary>
-    /// The two markers that mean a by-ref parameter genuinely cannot be written through:
-    /// <c>IsReadOnly</c> for C# <c>in</c>, and <c>RequiresLocation</c> for <c>ref readonly</c>.
-    /// Both arrive as required custom modifiers or as attributes depending on the compiler that
-    /// produced the assembly, so both surfaces are checked.
+    /// Both readonly markers arrive as required custom modifiers or as attributes depending on the
+    /// compiler that produced the assembly, so both surfaces are checked.
     /// </summary>
     internal static bool IsReadonlyRef(ParameterInfo? result)
     {
@@ -156,21 +144,24 @@ internal static class ParameterProjector
             }
         }
 
-        foreach(var attribute in parameter.GetCustomAttributesData())
-        {
-            if(attribute.AttributeType.FullName is isReadOnly or requiresLocation)
-            {
-                return true;
-            }
-        }
+        return ClrAttributes.Contain(parameter.GetCustomAttributesData(), isReadOnly, requiresLocation);
+    }
 
-        return false;
+    internal static bool IsScoped(ParameterInfo parameter)
+    {
+        return ClrAttributes.Contain(parameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.ScopedRefAttribute");
     }
 
     /// <summary>
-    /// Checks whether a CLR type involves pointers (unsafe types that cannot
-    /// be represented in Mist).
+    /// C# reads a method by the ref-safety rules its module was compiled under. A module without the attribute predates
+    /// the rule that a ref struct result may refer to what a by-ref parameter names, so that parameter counts as scoped.
     /// </summary>
+    private static bool PredatesReferringResults(MemberInfo? member)
+    {
+        return member is ConstructorInfo or MethodInfo { ReturnType.IsByRef: false }
+            && !ClrAttributes.Contain(member.Module.GetCustomAttributesData(), "System.Runtime.CompilerServices.RefSafetyRulesAttribute");
+    }
+
     private static bool HasPointerType(Type type)
     {
         return type.IsPointer || (type.IsByRef && type.GetElementType()!.IsPointer);

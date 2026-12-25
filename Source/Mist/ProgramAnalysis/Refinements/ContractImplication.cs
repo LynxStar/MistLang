@@ -35,7 +35,7 @@ internal static class ContractImplication
 
         if(target is RefinedType refined)
         {
-            if(LiteralPredicates.IsRefused(refined) || Contains(source, refined))
+            if(LiteralPredicates.IsRefused(refined) || IncludesRefinement(source, refined))
             {
                 return true;
             }
@@ -61,8 +61,8 @@ internal static class ContractImplication
 
         if(!HasRefinement(source) && !HasRefinement(target))
         {
-            return source is not TypeParameter and not UnknownType and not UnknownValueType
-                && target is not TypeParameter and not UnknownType and not UnknownValueType
+            return source is not TypeParameter and not UnknownType and not UnknownValueType and not CapturedValue
+                && target is not TypeParameter and not UnknownType and not UnknownValueType and not CapturedValue
                 && ConversionClassifier.Classify(source, target) is ConversionKind.Identity or ConversionKind.Implicit;
         }
 
@@ -99,9 +99,8 @@ internal static class ContractImplication
         return source is null ? target is null : target is not null && InvariantRefinement(source, target, symbols);
     }
 
-    // A conjunction of intervals and named bounds implies another when its values fit and every bound demanded
-    // is supplied over the same symbol, as strictly or more: no arithmetic relates two symbols (refinement-types
-    // Requirement 13.4), so `< Count` never meets `<= Count - 1`, and a domain no value inhabits implies anything.
+    // Refinement-types Requirement 13.4 forbids arithmetic between symbolic bounds: implication needs
+    // the same symbol with equal or greater strictness. An empty domain implies anything.
     private static bool Implies(IMistType source, Admitted values, IMistType target, Requirement required, SymbolCorrespondence symbols)
     {
         if(values.IsSubsetOf(Admitted.Nothing))
@@ -126,6 +125,7 @@ internal static class ContractImplication
     {
         return (supplied, demanded) switch
         {
+            ({ Operand: not null }, _) or (_, { Operand: not null }) => false,
             ({ Member: { } left, Receiver: null }, { Member: { } right, Receiver: null }) => symbols.SameMember(left, right),
             ({ Member: { } left, Receiver: { } through }, { Member: { } right, Receiver: { } other }) =>
                 ReferenceEquals(left, right) && symbols.SameReceiver(through, other),
@@ -153,17 +153,17 @@ internal static class ContractImplication
         return (left is LiftedType lifted ? lifted.Type : left).FullyQualifiedName == right.FullyQualifiedName;
     }
 
-    private static bool Contains(IMistType source, RefinedType target)
+    public static bool IncludesRefinement(IMistType source, RefinedType target)
     {
         return source switch
         {
-            TypeAlias { AliasedType: { } aliased } => Contains(aliased, target),
+            TypeAlias { AliasedType: { } aliased } => IncludesRefinement(aliased, target),
             RefinedType refined =>
                 (ReferenceEquals(refined.Declaration, target.Declaration)
                     && SameClosing(refined.Closing, target.Closing)
                     && ConversionClassifier.Classify(Requirement.Unrefined(refined), Requirement.Unrefined(target)) == ConversionKind.Identity
                     && InvariantRefinement(refined.BaseType, target.BaseType, SymbolCorrespondence.None))
-                || Contains(refined.BaseType, target),
+                || IncludesRefinement(refined.BaseType, target),
             _ => false,
         };
     }
@@ -175,7 +175,7 @@ internal static class ContractImplication
                 || (Requirement.ValuesOf(pair.Value) is { } supplied && Lengths.Exact(supplied) is not null && supplied.Equals(Requirement.ValuesOf(other)))));
     }
 
-    private static bool HasRefinement(IMistType type)
+    internal static bool HasRefinement(IMistType type)
     {
         return type switch
         {

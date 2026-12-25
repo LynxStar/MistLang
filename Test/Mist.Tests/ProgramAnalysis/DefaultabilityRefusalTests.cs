@@ -17,6 +17,100 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class DefaultabilityRefusalTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructedDefaultRefusesAStorageRefinementThatExcludesZero(bool allocation)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var refine = new HandBuiltRefinements();
+        var positive = refine.Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var closed = GenericDefaultShapes.Construct(shapes.Box(isStruct: true), positive);
+        fragment.Root = DeclarationFragments.Returning(allocation
+            ? new NewExpression(HandBuiltModel.Node(30), closed, [], null, [], [])
+            : new DefaultExpression(DeclarationFragments.At<DefaultExpressionPrimaryNode>(30), closed));
+
+        var finding = Assert.Single(fragment.Run(new DefaultabilityAnalyzer()));
+
+        Assert.Equal("MIST0180", finding.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefusedRefinementZeroIsReportedOnceAndNotAgainByItsHolders(bool throughBase)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var positive = new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var refused = shapes.Type("Refused");
+        if(throughBase)
+        {
+            refused.BaseType = GenericDefaultShapes.Construct(shapes.Box(), positive);
+        }
+        else
+        {
+            _ = GenericDefaultShapes.Slot(refused, "Held", positive);
+        }
+
+        var holder = shapes.Type("Holder");
+        _ = GenericDefaultShapes.Slot(holder, "Held", refused);
+        shapes.Type("Derived").BaseType = refused;
+        fragment.Root = Defaults(holder);
+
+        var finding = Assert.Single(fragment.Run(new DefaultabilityAnalyzer()));
+
+        Assert.Equal(throughBase ? "MIST0182" : "MIST0287", finding.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnObjectInitializerThatAssignsTheRefusedSlotIsAdmitted(bool assignsIt)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var positive = new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var box = shapes.Box(isStruct: true);
+        var other = GenericDefaultShapes.Slot(box, "Other", shapes.Integer);
+        var assigned = assignsIt ? box.FieldsList[0] : other;
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(40), assigned.Name, HandBuiltModel.Literal(shapes.Integer, 4L), assigned.Type,
+            member: new FieldResult(assigned, box, []));
+        fragment.Root = DeclarationFragments.Returning(
+            new NewExpression(HandBuiltModel.Node(30), GenericDefaultShapes.Construct(box, positive), [], null, [entry], []));
+
+        Assert.Equal(assignsIt ? 0 : 1, fragment.Run(new DefaultabilityAnalyzer()).Count);
+    }
+
+    [Fact]
+    public void StorageWithAReportedTypeFailure_DoesNotAddADefaultabilityError()
+    {
+        var fragment = new DeclarationFragments();
+        var holder = Counter(fragment, "constructorless", name: "Holder");
+        var connection = Counter(fragment, "argument-taking-constructor", name: "Connection");
+        holder.FieldsList.Add(new Field("badField", ErrorType.Instance, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            TypeIsFailed = true,
+            DeclarationNode = HandBuiltModel.Node(30),
+        });
+        holder.PropertiesList.Add(new Property("BadProperty", ErrorType.Instance, DeclarationFragments.Public)
+        {
+            TypeIsFailed = true,
+            Getter = new PropertyAccessor { IsAuto = true },
+            DeclarationNode = HandBuiltModel.Node(40),
+        });
+        holder.FieldsList.Add(new Field("link", connection, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(50),
+        });
+
+        var finding = Assert.Single(fragment.Run(new DefaultabilityAnalyzer()));
+
+        Assert.Equal("MIST0181", finding.Number.Value);
+        Assert.Equal(51, finding.Position().Start.Column);
+    }
+
     [Fact]
     public void DefaultWhoseTypeAlreadyFailed_DoesNotCascade()
     {
@@ -116,6 +210,80 @@ public sealed class DefaultabilityRefusalTests
             Assert.Contains("'default' constraint", finding.Message, StringComparison.Ordinal);
             Assert.Equal(56, finding.Position().Start.Column);
         });
+    }
+
+    [Theory]
+    [InlineData(0L, 0)]
+    [InlineData(1L, 1)]
+    public void ADefaultConstraintIsHeldAgainstTheRefinementsItsArgumentStores(long least, int expected)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var argument = GenericDefaultShapes.Construct(shapes.Box(isStruct: true), new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThanOrEqual, least));
+        var factory = fragment.Class("Factory");
+        var create = DeclarationFragments.Method(factory, "Create", shapes.Integer);
+        var parameter = DeclarationFragments.Parameter(create, factory.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        fragment.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            create, [argument], TypeSubstitution.Empty.With(parameter, argument), HandBuiltModel.Node(55));
+
+        var findings = fragment.Run(new ConstraintAnalyzer());
+
+        Assert.Equal(Enumerable.Repeat("MIST0178", expected), findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("intrinsic", false, true)]
+    [InlineData("intrinsic", true, true)]
+    [InlineData("non-negative", true, true)]
+    [InlineData("positive", false, false)]
+    [InlineData("positive", true, false)]
+    [InlineData("unmarked-enum", false, false)]
+    [InlineData("unmarked-enum", true, false)]
+    [InlineData("union-without-void", false, false)]
+    [InlineData("union-without-void", true, false)]
+    [InlineData("abstract", false, false)]
+    [InlineData("abstract", true, false)]
+    [InlineData("parameter", false, false)]
+    [InlineData("parameter", true, false)]
+    [InlineData("default-parameter", true, true)]
+    public void ADefaultOfATupleIsRefusedWhereADefaultOfItsElementIs(string element, bool inTuple, bool admitted)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        IMistType type = element switch
+        {
+            "non-negative" => new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThanOrEqual, 0L),
+            "positive" => new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L),
+            "unmarked-enum" => HandBuiltModel.Enum("Bare", shapes.Integer),
+            "union-without-void" => new UnionType([shapes.Integer, shapes.String]),
+            "abstract" => new AbstractType("Thing", "Probe", new Scope(null), null, null),
+            "parameter" or "default-parameter" => GenericDefaultShapes.Parameter(shapes.Type("Maker"), defaultConstrained: element == "default-parameter"),
+            _ => shapes.Integer,
+        };
+        fragment.Root = DeclarationFragments.Returning(new DefaultExpression(
+            DeclarationFragments.At<DefaultExpressionPrimaryNode>(30), inTuple ? fragment.Built.Interner.GetOrCreateTupleType([shapes.Integer, type]) : type));
+
+        Assert.Equal(admitted ? [] : ["MIST0180"], fragment.Run(new DefaultabilityAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(0L, 0)]
+    [InlineData(1L, 1)]
+    public void ADefaultConstraintIsHeldAgainstEachElementOfATuple(long least, int expected)
+    {
+        var fragment = new DeclarationFragments();
+        var shapes = new GenericDefaultShapes(fragment.Types);
+        var argument = fragment.Built.Interner.GetOrCreateTupleType(
+            [shapes.Integer, new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThanOrEqual, least)]);
+        var factory = fragment.Class("Factory");
+        var create = DeclarationFragments.Method(factory, "Create", shapes.Integer);
+        var parameter = DeclarationFragments.Parameter(create, factory.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        fragment.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            create, [argument], TypeSubstitution.Empty.With(parameter, argument), HandBuiltModel.Node(55));
+
+        Assert.Equal(Enumerable.Repeat("MIST0178", expected), fragment.Run(new ConstraintAnalyzer()).Select(finding => finding.Number.Value));
     }
 
     [Theory]

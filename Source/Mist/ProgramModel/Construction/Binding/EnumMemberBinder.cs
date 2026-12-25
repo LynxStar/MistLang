@@ -13,16 +13,21 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// values takes its base from them first -- their one type, or the union of their types (enums spec,
 /// Requirement 3.1 and 3.2) -- so the written values bind with no target, the base being what they decide.
 /// <para>
-/// Synthesizing rather than leaving the gap for emission to fill is what keeps the answer in one
-/// place. A backend that re-derived an omitted value would be reimplementing the inference rules,
-/// and a backend that re-emitted a WRITTEN value from the syntax would be reading a source the model
-/// has already resolved -- so neither is asked to.
+/// Synthesizing rather than leaving the gap for emission keeps the answer in one place: a backend
+/// that re-derived an omitted value would reimplement the inference rules, and one that re-emitted a
+/// WRITTEN value from the syntax would read a source the model has already resolved.
 /// </para>
 /// </summary>
 internal static class EnumMemberBinder
 {
     public static void BindAll(EnumType enumType, BuilderContext context)
     {
+        if(enumType.Packing is not null)
+        {
+            PackedEnumBinder.Bind(enumType, context);
+            return;
+        }
+
         var underlying = enumType.UnderlyingType ??= InferredBase(enumType, context);
 
         if(underlying is ErrorType)
@@ -61,18 +66,30 @@ internal static class EnumMemberBinder
     private static IMistType InferredBase(EnumType enumType, BuilderContext context)
     {
         var written = new List<IMistType>();
+        var repeated = false;
 
         foreach(var member in enumType.MembersList)
         {
-            member.Value = BodyBinder.BindInitializer(member.Value, null, enumType.Scope, context);
+            var value = BodyBinder.BindInitializer(member.Value, null, enumType.Scope, context);
 
-            if(member.Value?.Type is { } type and not ErrorType)
+            if(ReferenceEquals(value?.Type, enumType))
+            {
+                // Left unbound: another member's value names no type of its own, and BindAll converts it to the base.
+                repeated = true;
+                continue;
+            }
+
+            member.Value = value;
+
+            if(value?.Type is { } type and not ErrorType)
             {
                 written.Add(type);
             }
         }
 
-        return written.Count == 0 ? ErrorType.Instance : context.ProgramModel.TypeInterner.GetOrCreateUnionType(written);
+        return written.Count > 0 ? context.ProgramModel.TypeInterner.GetOrCreateUnionType(written)
+            : repeated ? context.Resolver.LookupWellKnown(WellKnownTypes.Byte)
+            : ErrorType.Instance;
     }
 
     private static Expression? Infer(

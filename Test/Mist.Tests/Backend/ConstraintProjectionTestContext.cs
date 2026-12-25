@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -41,9 +42,9 @@ internal sealed class ConstraintProjectionTestContext
 
     public AmbientTypeResolver Resolver { get; }
 
-    public void Project()
+    public void Project(IReadOnlySet<Assembly>? upFront = null)
     {
-        AmbientTypeProviderV2.ProjectTypes(Shells, ClrTypes, Resolver, Aliases);
+        AmbientTypeProviderV2.ProjectTypes(Shells, ClrTypes, Resolver, Aliases, upFront);
     }
 
     public MemberType Type(Type clrType)

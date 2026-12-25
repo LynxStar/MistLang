@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -19,6 +19,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\NumericParsing.cs" LogicalName="Mist.Runtime.NumericParsing.cs" />
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\ArrayOperations.cs" LogicalName="Mist.Runtime.ArrayOperations.cs" />
+    <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedAccess.cs" LogicalName="Mist.Runtime.PackedAccess.cs" />
+    <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedReflection.cs" LogicalName="Mist.Runtime.PackedReflection.cs" />
+    <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PackedBits.cs" LogicalName="Mist.Runtime.PackedBits.cs" />
     <EmbeddedResource Include="Backends\CSharpTranspiler\Runtime\PosixLocale.cs" LogicalName="Mist.Runtime.PosixLocale.cs" />
   </ItemGroup>
 
@@ -45,6 +48,7 @@
     <AdditionalFiles Include="Grammar\tokens\keywords.storm" />
     <AdditionalFiles Include="Grammar\tokens\operators.storm" />
     <AdditionalFiles Include="Grammar\tokens\literals.storm" />
+    <AdditionalFiles Include="Grammar\rules\patterns.storm" />
   </ItemGroup>
 
 </Project>

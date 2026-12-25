@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -25,6 +27,20 @@ public sealed class DisciplinedValueLifetimeTests
 
             return cases;
         }
+    }
+
+    [Fact]
+    public void AnArrayLiteralTakesOverTheReleaseOfItsEntries()
+    {
+        var f = new LifetimeFragments();
+        var source = f.Local("source");
+        var array = new ConstructedType(f.Model.Type("Array<,>"), [f.Token, new LiftedType(f.Int32, 1L)]);
+        var destination = f.Local("destination", array);
+        var literal = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [Ref(source)], array);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(f.Token)), Declare(destination, literal)));
+
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(destination));
     }
 
     [Theory]
@@ -69,36 +85,19 @@ public sealed class DisciplinedValueLifetimeTests
     [InlineData("ref-struct")]
     [InlineData("constructed-struct")]
     [InlineData("class")]
-    public void AnAffineScopeGuardsAConditionalDropWithoutCreatingAnAutomaticRelease(string shape)
+    public void AnAffineLoanKeepsTheWithRelease(string shape)
     {
         var f = new LifetimeFragments();
-        var source = f.Local("source", f.DisciplinedValue(shape, SubstructuralDiscipline.Affine));
-        var drop = Drop(source);
-        var scope = With(Ref(source), HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(drop)))));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(source.Type)), scope));
-
-        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
-        Assert.Equal((source, LifetimeRelease.Guarded), Assert.NotNull(plan.ReleaseAt(scope)));
-        Assert.True(plan.NeedsFlag(source));
-        Assert.Equal([new LifetimeMark(source, Owned: false)], plan.MarksAfter(((MemberAccessExpression)drop.Receiver).Receiver));
-    }
-
-    [Fact]
-    public void AnAffineConditionalCallKeepsItsScopeGuardWhenTheReceiverMayBeAbsent()
-    {
-        var f = new LifetimeFragments();
-        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Affine);
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Affine);
         var source = f.Local("source", type);
-        var handed = Ref(source);
-        var take = new Method("Take", f.Void, [Owned("value", type)], default) { DeclaringType = f.Box };
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Ref(f.Local("box", f.Box)), take.Name, f.Void);
-        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [handed], f.Void, take, [type]);
-        var scope = With(Ref(source), HandBuiltModel.Block(Run(call)));
+        var passed = Ref(source);
+        var keep = new Method("Keep", f.Void, [Owned("value", type, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var scope = With(Ref(source), HandBuiltModel.Block(Run(f.Call(keep, passed))));
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(type)), scope));
 
+        Assert.Null(plan.ReleaseAt(scope));
+        Assert.Empty(plan.MarksAfter(passed));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
-        Assert.True(plan.NeedsFlag(source));
-        Assert.Equal([new LifetimeMark(source, Owned: false, call)], plan.MarksAfter(handed));
     }
 
     [Theory]
@@ -106,19 +105,15 @@ public sealed class DisciplinedValueLifetimeTests
     [InlineData("ref-struct")]
     [InlineData("constructed-struct")]
     [InlineData("class")]
-    [Trait("Regression", "MIST-122")]
-    public void AnAffinePlainParameterPassKeepsTheExistingWithRelease(string shape)
+    public void AFreshAffineValueBoundByAWithIsReleasedByThatScopeAlone(string shape)
     {
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Affine);
-        var source = f.Local("source", type);
-        var passed = Ref(source);
-        var keep = new Method("Keep", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var scope = With(Ref(source), HandBuiltModel.Block(Run(f.Call(keep, passed))));
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(type)), scope));
+        var bound = new LocalVariable("bound", type) { IsContextBound = true };
+        var scope = With(Fresh(type), HandBuiltModel.Block(), bound);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(scope));
 
-        Assert.Equal((source, LifetimeRelease.AtExit), Assert.NotNull(plan.ReleaseAt(scope)));
-        Assert.Empty(plan.MarksAfter(passed));
-        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
+        Assert.Equal<(object, LifetimeRelease)?>((bound, LifetimeRelease.AtExit), plan.ReleaseAt(scope));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(bound));
     }
 }

@@ -73,11 +73,11 @@ Purity is judged against the reference a scope holds, not the object behind it. 
 ### Example
 
 ```mist
-intrinsic public class List<T>
+public class List<T>                                     // bodies left out
 {
-    intrinsic public pure List();                        // a fresh, empty list
-    intrinsic public local readonly int Count { get; }   // reads only this list, writes nothing
-    intrinsic public local void Add(T item);             // touches only this list
+    public pure List();                                  // a fresh, empty list
+    public local readonly int Count { get; }             // reads only this list, writes nothing
+    public local void Add(T item);                       // touches only this list
 }
 
 pure int Seeded()
@@ -164,6 +164,7 @@ int Count(List<int> xs)
 3. A Local_Member SHALL call only Pure_Members, and Local_Members and Local_Readonly_Members on its Own_Instance or on what it creates. It SHALL perform no input or output and read no static that is not a Stable_Field.
 4. A local function or lambda declared `local` SHALL treat what it captured as its Own_Instance. What it writes through a captured reference is its own only if the enclosing scope owns what that reference points at; THE Compiler SHALL judge that where the local function or lambda is called, against the enclosing scope's ownership.
 5. A Local_Readonly_Member SHALL keep criteria 1 to 4 and SHALL write nothing, its Own_Instance included.
+6. The Own_Instance includes the element storage of a private array field of a class when every store creates its array for the instance and no use can expose the array or an element location. An alias that can only read the elements through checked Mist bodies and private storage preserves the proof. Intrinsic `Array.FromSource` growth back into the same field also preserves it. The proof gives no ownership of mutable objects stored in the elements.
 
 ### Requirement 6: No Side Effects in a Pure Scope
 
@@ -191,15 +192,19 @@ int Count(List<int> xs)
 1. WHEN a member is declared `readonly`, `local`, `local readonly` or `pure`, THE Compiler SHALL check its body against the corresponding requirements and SHALL report an error at each operation that breaks them, naming the operation and the rule.
 2. WHEN a member with a Mist body declares none of them, THE Compiler SHALL infer the strongest promise its body keeps.
 3. THE Compiler SHALL infer over the whole program as a greatest fixpoint: every member with a Mist body starts with every promise, loses each one its body breaks or that a callee has lost, and the process repeats until nothing changes. Recursive members therefore keep a promise when nothing else takes it away.
-4. WHEN an abstract member declares a promise, every implementation SHALL keep it. WHEN it declares none, it SHALL be inferred to keep exactly the promises every implementation in the program keeps.
+4. WHEN an abstract member declares a promise, every implementation SHALL keep it. WHEN it declares none, it SHALL be inferred to keep exactly the promises every implementation in the program keeps. Criteria 5–7 define which implementations count for the unmarked `IClonable<T>.Clone()` slot. Requirement 9 still governs implementations outside Mist.
+5. The inferred promises of that slot SHALL be the intersection of the published promises of every explicit implementation, including unused ones, and every automatically derived implementation that can participate in dispatch. Mentioning a type alone does not establish dispatch. A reachable receiver from a default value, initializer, accessor, generic substitution, implicit call or callable value can establish it.
+6. A definitely overwritten delegate target SHALL be excluded from a later invocation through that location unless another path or saved value still reaches it. A by-value copy retains the targets at the copy point. Aliases and captures by reference observe writes to shared storage. Recursive invocations SHALL propagate changed inputs and effects until stable.
+7. Where dispatch remains uncertain after bounded analysis, THE Compiler SHALL include all compatible possibilities it cannot exclude. Failure to infer a type argument is insufficient proof of impossibility. The receiver requirement in [ownership-v3 §6.8](../ownership-v3/requirements.md#requirement-6-clone) applies independently of purity to both declared and inferred receiver levels.
+8. A member written `local` on a `@discipline` class SHALL keep the declaration on its ordinary projection. Other projections SHALL publish `local` only when their projected bodies prove it. An element cleanup that can call an effectful or unknown `Drop` prevents that projection from publishing `local`. Any accompanying `readonly` declaration remains a requirement. WHEN the ordinary projection does not declare the member, or the class has none, THE Compiler SHALL report an error at each operation that breaks the written `local` on every projection that declares the member.
 
 ### Requirement 9: Members Without a Mist Body
 
 #### Acceptance Criteria
 
-1. A member with no Mist body -- intrinsic, CLR-projected or extern -- SHALL keep a promise only when its Mist declaration states it. The compiler cannot see what such a member touches, so one that states nothing SHALL be treated as touching anything and performing input or output.
-2. A CLR member with no Mist declaration SHALL keep no promise. To use one from a readonly, local or pure scope, Standard declares it as an intrinsic with its promise, or the program wraps it in a member of its own.
-3. THE Standard declarations SHALL state the promise of each member they declare that keeps one: the primitive types' and `String`'s operations as `pure`, `Regex` matching as `pure`, and for any collection Standard declares, its constructors `pure`, its read-only members `local readonly`, and its adding and removing members `local`. Standard declares `List<T>` as such an intrinsic over the CLR list, with a pure constructor, so a constructorless type may hold one (defaultability Requirement 6).
+1. A member with no Mist body -- intrinsic, CLR-projected or extern -- SHALL keep a promise only when its Mist declaration states it, or for a CLR member's `readonly`, as criterion 2 says. The compiler cannot see what such a member touches, so one that states nothing SHALL be treated as touching anything and performing input or output, except where criterion 2 leaves a getter open.
+2. A CLR member with no Mist declaration SHALL keep no `local` or `pure` promise, and SHALL keep `readonly` only as [`readonly-contexts`](../readonly-contexts/requirements.md) Requirement 21 says. That requirement leaves open whether a CLR getter that keeps no `readonly` promise may be read through a readonly view. To use a member from a scope that refuses it, Standard declares it as an intrinsic with its promise, or the program wraps it in a member of its own.
+3. THE Standard declarations SHALL state the promise of each member they declare that keeps one: the primitive types' and `String`'s operations as `pure`, `Regex` matching as `pure`, and for any collection Standard declares, its constructors `pure`, its read-only members `local readonly`, and its adding and removing members `local`. Standard writes `List<T>` in Mist and states these promises on it, with a pure constructor, so a constructorless type may hold one (defaultability Requirement 6).
 
 ### Requirement 10: Diagnostics
 
@@ -207,6 +212,7 @@ int Count(List<int> xs)
 
 1. WHEN a declared promise is broken, THE Compiler SHALL report an error at the offending operation naming it, the promise, and the rule: the field written, the static read, the member called and the promise it lacks.
 2. WHEN a readonly, local or pure scope makes a call the tables do not admit, THE Compiler SHALL report an error naming the member, the promise it keeps, and what the call would need -- an owned receiver, a `frozen` input, or a stronger promise.
+3. WHEN an implementation prevents the Clone slot from keeping a required promise, name the slot and the implementation. Distinguish an established dispatch, an explicit implementation and a compatible candidate retained because dispatch remains unresolved. For the last case, explain what the compiler could not exclude.
 
 ### Requirement 11: Amendment to Readonly Contexts
 
@@ -315,29 +321,21 @@ public local class Counter
     }
 }
 
-// PROOF: a pure scope may change what it owns -- a list it built, a Counter it created; `owned` on
-// those bindings states what a local fresh at every assignment already is -- and may read a list it
-// holds frozen, lent from an owned binding. The loan ends with the call, so the owner adds again and
-// the next loan reads the new count.
+// PROOF: a pure scope may change what it owns -- a list it built, a Counter it created.
 public class CoreDemo
 {
     public static pure int Seeded()
     {
-        owned var l = new List<int>();
+        var l = new List<int>();
         l.Add(1);
         l.Add(2);
         l.Add(3);
         return l.Count;
     }
 
-    public static pure int Size(frozen List<int> xs)
-    {
-        return xs.Count;
-    }
-
     public static pure int Counted(int a, int b)
     {
-        owned var c = new Counter(10);
+        var c = new Counter(10);
         c.Add(a);
         c.Add(b);
         return c.Count;
@@ -346,12 +344,6 @@ public class CoreDemo
     public static void Run()
     {
         Console.WriteLine($"[core] Seeded()={Seeded()}");
-        owned var xs = new List<int>();
-        xs.Add(4);
-        xs.Add(5);
-        Console.WriteLine($"[core] Size(xs)={Size(xs)}");
-        xs.Add(6);
-        Console.WriteLine($"[core] Size(xs) after Add={Size(xs)}");
         Console.WriteLine($"[core] Counted(3, 4)={Counted(3, 4)}");
     }
 }
@@ -360,12 +352,10 @@ public class CoreDemo
 **Expected output:**
 ```
 [core] Seeded()=3
-[core] Size(xs)=2
-[core] Size(xs) after Add=3
 [core] Counted(3, 4)=17
 ```
 
 ## Deferred
 
-1. **A default that cannot fail.** A default is data, and it should not be able to fail. But Mist has no promise that a computation cannot fail, no notion of a total or panic-free member, so no rule can require it yet. Until Mist has such a promise, a default may fail the way any pure expression may (dividing by zero is pure). Because it is pure, it fails the same way every time it is taken. Once Mist gains such a promise, defaults should require it.
+1. **A default that cannot fail.** A default is data, and it should not be able to fail. But Mist has no promise that a computation cannot fail, no notion of a total or panic-free member, so no rule can require it yet. Until Mist has such a promise, a default may fail the way any pure expression may. Arithmetic is no longer such a case: under [exceptions](../exceptions/requirements.md) Requirement 4, a division not proven safe is a Result value. Because it is pure, it fails the same way every time it is taken. Once Mist gains such a promise, defaults should require it.
 2. **Promises on enums and newtypes.** `readonly` is admitted on an enum and a newtype, and `local`, `local readonly` and `pure` probably should be too. Deferred by Arthur on 2026-09-27 until the purity work is done, to keep it from growing; until then they are a placement error there (Requirement 15.1).

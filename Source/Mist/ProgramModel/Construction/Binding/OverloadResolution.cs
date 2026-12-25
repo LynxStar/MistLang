@@ -1,6 +1,10 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -8,10 +12,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Chooses which overload a call or an index selects, in three stages: filter by arity, keep the
-/// candidates every argument can reach, then take the best of those. Reporting a failed choice belongs
-/// to <see cref="OverloadFailure"/>; the applicability and betterness rules stay here, since they are
-/// what <see cref="Select"/> does rather than a separate concern it consults.
+/// Chooses which overload a call or an index selects: filter by arity, keep the candidates every
+/// argument can reach, then take the best of those. Reporting a failed choice belongs to
+/// <see cref="OverloadFailure"/>.
 /// <para>
 /// <see cref="ConversionRelation"/> is partial and documents the obligation that comes with it: it may
 /// narrow and rank, never refuse. That bars selection from reading an eliminated candidate as proof
@@ -32,10 +35,19 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// rather than for being wrong.
 /// </para>
 /// </summary>
-internal static class OverloadResolution
+internal static partial class OverloadResolution
 {
     /// <param name="typeArguments">
     /// Null means infer. Empty is not the same: it admits only non-generic candidates.
+    /// </param>
+    /// <param name="erasesLengths">
+    /// False for a caller that leaves an unresolved choice to C#, which reads every sized array without its length.
+    /// </param>
+    /// <param name="retypesArrays">
+    /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
+    /// </param>
+    /// <param name="judgesLone">
+    /// True for a caller that binds nothing to the answer, so that no later check sees whether the arguments suit a lone candidate.
     /// </param>
     public static OverloadChoice<T> Select<T>(
         IReadOnlyList<T> candidates,
@@ -46,16 +58,25 @@ internal static class OverloadResolution
         IReadOnlyList<bool>? argumentIsRef = null,
         IReadOnlyDictionary<T, IReadOnlyList<ConstructedType>>? paths = null,
         ILambdaTrials? lambdas = null,
-        IContextualExpressionTrials? contextual = null)
+        IContextualExpressionTrials? contextual = null,
+        Func<IMistType, IMistType>? constructTask = null,
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
+        ISlotInference? slots = null,
+        IMistType? sourceReceiver = null,
+        bool erasesLengths = true,
+        bool retypesArrays = false,
+        bool judgesLone = false,
+        IReadOnlyList<TypeParameter>? callerConditions = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
 
         TypeSubstitution substitutionFor(T candidate)
         {
-            return paths is { } reached && reached.TryGetValue(candidate, out var path)
+            var substitution = paths is { } reached && reached.TryGetValue(candidate, out var path)
                 ? TypeSubstitution.ForPath(receiver, path, interner)
                 : receiverSubstitution;
+            return substitution.WithAssociatedTypes(sourceReceiver, candidate, interner);
         }
 
         var byArity = new List<T>();
@@ -79,7 +100,7 @@ internal static class OverloadResolution
         if(typeArguments is not null)
         {
             var byTypeArity = byArity.FindAll(
-                candidate => candidate.TypeParametersList.Count == typeArguments.Count);
+                candidate => candidate.TypeParametersList.Count == (statedFor?.Invoke(candidate) ?? typeArguments).Count);
 
             if(byTypeArity.Count == 0)
             {
@@ -97,7 +118,8 @@ internal static class OverloadResolution
 
         foreach(var candidate in byArity)
         {
-            var substitution = Close(candidate, arguments, substitutionFor(candidate), typeArguments, interner, lambdas, out var conflict);
+            var substitution = Close(
+                candidate, arguments, substitutionFor(candidate), statedFor?.Invoke(candidate) ?? typeArguments, interner, lambdas, constructTask, slots, out var conflict);
 
             if(substitution is null)
             {
@@ -107,23 +129,50 @@ internal static class OverloadResolution
             else
             {
                 closed.Add(new Applicant<T>(
-                    candidate, substitution, CallForm.Of(ValuePack.Expand(candidate.ParametersList, substitution, interner), arguments)));
+                    candidate, substitution, FormOf(candidate, substitution, arguments, interner, retypesArrays),
+                    StatedTypeArity: typeArguments?.Count, RetypesArrays: retypesArrays));
             }
         }
 
-        closed = WithoutHidden(closed, interner);
+        var inapplicable = closed.Where(candidate => candidate.Method is Method method
+            && BreaksOverload(method, candidate.Substitution, closed.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, callerConditions)).ToList();
+        if(inapplicable.Count > 0)
+        {
+            closed = [.. closed.Except(inapplicable)];
+            if(closed.Count == 0)
+            {
+                return new OverloadChoice<T>
+                {
+                    Selected = null,
+                    Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)],
+                    RefusedEnum = inapplicable.Select(candidate => RefusedEnum((candidate.Method as Method)!, candidate.Substitution, interner)).FirstOrDefault(refusal => refusal is not null),
+                };
+            }
+        }
+
+        closed = WithoutDeferred(closed, arguments, interner, candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
+        closed = WithoutRefusedRivals(WithoutHidden(closed, interner), interner);
 
         if(closed.Count == 0)
         {
-            return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict };
+            return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict, RefusedEnum = refusedGroup() };
         }
 
-        if(closed.Count == 1)
+        if(closed.Count == 1 && !judgesLone)
         {
             return Winner(closed[0]);
         }
 
-        var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual));
+        var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
+
+        if(erasesLengths && arguments.Any(argument => HasLength(argument.Type, interner)))
+        {
+            closed = closed.ConvertAll(candidate => applicable.Contains(candidate) || DropsKeptLength(candidate, applicable, arguments, interner)
+                ? candidate
+                : ErasingLengths(candidate, arguments, interner));
+            applicable = closed.FindAll(candidate => applicable.Contains(candidate)
+                || (candidate.ErasesLengths && IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask)));
+        }
 
         if(applicable.Count == 0)
         {
@@ -131,10 +180,19 @@ internal static class OverloadResolution
             // itself rather than evidence against one of them, so where those arguments leave exactly
             // one, it is chosen and binding the lambda against it reports what is wrong with the body.
             return (lambdas is not null || contextual is not null)
-                && closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas: null, contextual: null)) is [var only]
+                && closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas: null, contextual: null, constructTask: null)) is [var only]
                     ? Winner(only)
-                    : new OverloadChoice<T> { Selected = null, Unresolvable = Methods(closed) };
+                    : new OverloadChoice<T>
+                    {
+                        Selected = null,
+                        Unresolvable = Methods(closed),
+                        RefusedEnum = refusedGroup(),
+                        FailedEarlier = contextual is not null && closed.Exists(
+                            candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual.AdmittingPriorFailures, constructTask)),
+                    };
         }
+
+        applicable = ExtensionRanking.MostSpecific(applicable, candidate => candidate.Method as Method, interner);
 
         if(applicable.Count == 1)
         {
@@ -143,15 +201,72 @@ internal static class OverloadResolution
 
         var maximal = Maximal(applicable, arguments, interner, lambdas);
 
-        if(maximal.Count == 1 || !AreDistinguishable(Methods(maximal)))
+        if(ExtensionRanking.HasRival(Methods(maximal), interner)
+            && maximal.FindAll(candidate => candidate.Method is not Method method || AdmitsConstraints(method, candidate.Substitution.Extend(method.BlockClosing), interner)) is { Count: > 0 } admitted)
+        {
+            maximal = admitted;
+        }
+
+        var tied = Methods(maximal);
+        if(maximal.Count == 1
+            || (!AreDistinguishable(tied) && !ExtensionRanking.HasRival(tied, interner) && DefaultOverloads.TiedClosings(tied).Count < 2))
         {
             return Winner(maximal[0]);
         }
 
-        return new OverloadChoice<T> { Selected = null, Ambiguous = Methods(maximal) };
+        return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
+
+        EnumBoundRefusal? refusedGroup()
+        {
+            var taught = from candidate in open
+                         let substitution = Close(candidate, arguments, substitutionFor(candidate), typeArguments: null, interner, lambdas, constructTask, slots: null, out _, admitsRefusedEnum: true)
+                         where substitution is not null
+                         select new Applicant<T>(candidate, substitution, FormOf(candidate, substitution, arguments, interner, retypesArrays));
+            return RefusedGroup(closed.Concat(taught), arguments,
+                (candidate, admit) => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admit));
+        }
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default)
+    internal static bool AdmitsConstraintOverload(
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+    {
+        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner, callerConditions);
+    }
+
+    internal static bool BreaksOverload(
+        Method method, TypeSubstitution substitution, IEnumerable<(IOverload Method, TypeSubstitution Substitution)> candidates, TypeInterner interner,
+        IReadOnlyList<TypeParameter>? callerConditions = null)
+    {
+        return !AdmitsConstraintOverload(method, substitution, interner, callerConditions)
+            || (candidates.Any(rival => (InheritedConditions.SetApart(method, rival.Method) || InheritedConditions.ApartFromDefault(method, rival.Method))
+                    && OverloadSignature.Of(method, substitution, interner) == OverloadSignature.Of(rival.Method, rival.Substitution, interner))
+                && !AdmitsConstraints(method, substitution, interner, callerConditions));
+    }
+
+    private static bool AdmitsConstraints(
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+    {
+        return method.DeclarationNode is null
+            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner, callerConditions));
+    }
+
+    internal static bool AdmitsCondition(
+        Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
+    {
+        if(parameter is { EnclosingParameter.ProjectedOwnership: OwnershipKind.Owned, ConstraintsList: [{ Kind: TypeParameterConstraintKind.Owned }] })
+        {
+            return true;
+        }
+
+        var argument = substitution.Apply(parameter.EnclosingParameter ?? parameter, interner);
+        argument = callerConditions?.FirstOrDefault(condition => ReferenceEquals(condition.EnclosingParameter, argument)) ?? argument;
+        var closing = new TypeArgumentClosing(parameter, argument, method.DeclarationNode!, substitution);
+        return parameter.ConstraintsList.All(constraint => (argument is TypeParameter
+            ? ConstraintEntailment.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)
+            : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
+    }
+
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false)
         where T : class, IOverload;
 
     /// <summary>
@@ -191,9 +306,12 @@ internal static class OverloadResolution
                 hidden = i != j
                     && keys[i] == keys[j]
                     && ((closed[i].Method.DeclaringType is AbstractType && Derives(closed[j].Method.DeclaringType, closed[i].Method.DeclaringType))
-                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType))
+                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !InheritedConditions.SetApart(closed[i].Method, closed[j].Method))
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
+                            && !ExtensionRanking.AreRivals(closed[i].Method, closed[j].Method, interner)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 
@@ -204,6 +322,84 @@ internal static class OverloadResolution
         }
 
         return kept;
+    }
+
+    internal static List<Method> WithoutRefusedRivals(
+        List<Method> candidates, Func<Method, TypeSubstitution> substitutionOf, TypeInterner interner)
+    {
+        var closed = candidates.ConvertAll(method => new Applicant<Method>(method, substitutionOf(method)));
+
+        return WithoutRefusedRivals(closed, interner).ConvertAll(applicant => applicant.Method);
+    }
+
+    /// <summary>
+    /// Slots of unrelated abstracts that one call reaches at one signature compete only where the call meets their
+    /// constraints. A tie that is left keeps the slot lookup found first, which Stage 5 refuses, except between defaults
+    /// that carry their closings.
+    /// </summary>
+    private static List<Applicant<T>> WithoutRefusedRivals<T>(List<Applicant<T>> closed, TypeInterner interner)
+        where T : class, IOverload
+    {
+        var slots = closed.Where(applicant => applicant.Method is Method { DeclaringType: AbstractType, Modifiers.IsStatic: false })
+            .Select(applicant => (Applicant: applicant, Method: (applicant.Method as Method)!)).ToList();
+
+        if(slots.Count < 2 || !slots.Exists(slot => OverloadSignature.Conditions(slot.Method).Any()))
+        {
+            return closed;
+        }
+
+        var signatures = slots.ConvertAll(slot => OverloadSignature.Of(slot.Method, slot.Applicant.Substitution, interner));
+        var admitted = slots.ConvertAll(slot => MeetsConstraints(slot.Method, slot.Applicant.Substitution, interner));
+        var refused = new HashSet<Applicant<T>>(ReferenceEqualityComparer.Instance);
+
+        for(var i = 0; i < slots.Count; i++)
+        {
+            for(var j = 0; j < slots.Count; j++)
+            {
+                if(i != j && signatures[i] is not null && signatures[i] == signatures[j] && AreSeparateSlots(slots[i].Method, slots[j].Method)
+                    && (admitted[i] == admitted[j] ? j < i && StandsFor(slots[j].Method, slots[i].Method, admitted[i]) : admitted[j]))
+                {
+                    _ = refused.Add(slots[i].Applicant);
+                }
+            }
+        }
+
+        return refused.Count == 0 ? closed : closed.FindAll(applicant => !refused.Contains(applicant));
+    }
+
+    private static bool MeetsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
+    {
+        return method.DeclarationNode is not { } node || method.TypeParametersList.TrueForAll(parameter => ConstraintAnalyzer.Admits(
+            new TypeArgumentClosing(parameter, substitution.Apply(parameter, interner), node, substitution), interner, FlowGraphs.Shared.Clones));
+    }
+
+    private static bool AreSeparateSlots(Method left, Method right)
+    {
+        return ReferenceEquals(Declared(left), Declared(right))
+            || (!ReferenceEquals(left.DeclaringType, right.DeclaringType) && !Related(left.DeclaringType, right.DeclaringType));
+    }
+
+    private static bool StandsFor(Method first, Method later, bool admitted)
+    {
+        return first.ConstraintOverloadName is null && later.ConstraintOverloadName is null
+            && (!admitted || first.DefaultClosing is null || later.DefaultClosing is null)
+            && OverloadSignature.Of(first, TypeSubstitution.Empty, interner: null) == OverloadSignature.Of(later, TypeSubstitution.Empty, interner: null);
+    }
+
+    private static Method Declared(Method method)
+    {
+        return method.DefaultDeclaration ?? method.ConstraintDeclaration ?? method;
+    }
+
+    internal static bool Related(MemberType? left, MemberType? right)
+    {
+        return Derives(left, right) || Derives(right, left);
+    }
+
+    private static bool DifferentDefaultClosings(IOverload left, IOverload right)
+    {
+        return left is Method { DefaultClosing: { } first } && right is Method { DefaultClosing: { } second }
+            && !ContextKeys.Same(first, second);
     }
 
     private static bool Derives(MemberType? derived, MemberType? ancestor)
@@ -272,9 +468,6 @@ internal static class OverloadResolution
         return applicants.ConvertAll(applicant => applicant.Method);
     }
 
-    /// <summary>
-    /// Null if any of the candidate's own type parameters went undetermined.
-    /// </summary>
     private static TypeSubstitution? Close<T>(
         T candidate,
         IReadOnlyList<Expression> arguments,
@@ -282,7 +475,10 @@ internal static class OverloadResolution
         IReadOnlyList<IMistType>? typeArguments,
         TypeInterner interner,
         ILambdaTrials? lambdas,
-        out TypeArgumentConflict? conflict)
+        Func<IMistType, IMistType>? constructTask,
+        ISlotInference? slots,
+        out TypeArgumentConflict? conflict,
+        bool admitsRefusedEnum = false)
         where T : class, IOverload
     {
         conflict = null;
@@ -293,7 +489,7 @@ internal static class OverloadResolution
         }
 
         var own = typeArguments is null
-            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict))
+            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict, constructTask, slots, admitsRefusedEnum))
             : TypeSubstitution.ForMethod(candidate, typeArguments)
             ;
 
@@ -303,14 +499,11 @@ internal static class OverloadResolution
     }
 
     /// <summary>
-    /// The candidates no other candidate beats. One means a winner; several mean a tie.
-    /// <para>
     /// Every candidate is compared against every other rather than against a running winner, because
     /// betterness is a partial order: A can beat the incumbent without beating the candidate it never
     /// met. A running scan would leave beaten candidates in the reported tie -- one <c>int</c> against
     /// <c>decimal</c>, <c>float</c> and <c>double</c> would name all three, though <c>float</c> beats
     /// <c>double</c>.
-    /// </para>
     /// </summary>
     private static List<Applicant<T>> Maximal<T>(
         List<Applicant<T>> applicable, IReadOnlyList<Expression> arguments, TypeInterner interner, ILambdaTrials? lambdas)
@@ -342,32 +535,29 @@ internal static class OverloadResolution
 
     /// <summary>
     /// Whether the tied candidates can be told apart in a message. They cannot when two render
-    /// identically, which means <see cref="ConversionRelation.IsIdentity"/> failed to separate types
-    /// that a fully qualified name does not distinguish -- a lifted value's type among them. Refusing
-    /// a call on that basis would report a tie between two signatures the user sees as one, so the
-    /// call is bound instead.
+    /// identically and neither a parameter nor a constraint names two declarations that only share a simple name, which means
+    /// <see cref="ConversionRelation.IsIdentity"/> failed to separate types that a fully qualified name
+    /// does not distinguish -- a lifted value's type among them. Refusing a call on that basis would
+    /// report a tie between two signatures the user sees as one, so the call is bound instead.
     /// </summary>
     private static bool AreDistinguishable<T>(List<T> tied)
         where T : class, IOverload
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return !OverloadFailure.PrintAlike(tied).Any(alike => alike.Index().Any(
+            candidate => alike.Take(candidate.Index).Any(earlier => !TakeDistinctDeclarations(earlier, candidate.Item))));
+    }
 
-        foreach(var candidate in tied)
-        {
-            if(!seen.Add(OverloadFailure.DescribeSignatures(new[] { candidate })))
-            {
-                return false;
-            }
-        }
-
-        return true;
+    private static bool TakeDistinctDeclarations(IOverload left, IOverload right)
+    {
+        return left.ParametersList.Zip(right.ParametersList).Any(pair => DistinctDeclarations.Among(pair.First.Type, pair.Second.Type))
+            || InheritedConditions.SetApart(left, right)
+            || (OverloadFailure.SpellsConditions(left) && !OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right)));
     }
 
     /// <summary>
     /// PASSING MODE IS PART OF APPLICABILITY, not decoration on top of it. A <c>ref</c> argument and a
     /// by-value one are different arguments even when their types agree, so a by-ref and a by-value
-    /// overload of one name are only distinguishable here. Without this both bound to the by-value
-    /// candidate, and a program calling either printed the by-value answer with no diagnostic.
+    /// overload of one name are only distinguishable here.
     /// <para>
     /// The modes must MATCH rather than merely be compatible: C# refuses a by-value argument to a
     /// <c>ref</c> parameter (CS1620) as firmly as the reverse, and Mist's own grammar makes the call
@@ -385,27 +575,28 @@ internal static class OverloadResolution
         IReadOnlyList<bool>? argumentIsRef,
         TypeInterner interner,
         ILambdaTrials? lambdas,
-        IContextualExpressionTrials? contextual)
+        IContextualExpressionTrials? contextual,
+        Func<IMistType, IMistType>? constructTask,
+        Action<EnumBoundRefusal>? admitRefusal = null)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
         {
+            var parameters = candidate.Method.ParametersList;
+            var declared = parameters[ValuePack.SlotOf(parameters, arguments.Count, i)];
             if(argumentIsRef is not null
                 && i < argumentIsRef.Count
-                && argumentIsRef[i] != candidate.Method.ParametersList[ValuePack.SlotOf(candidate.Method.ParametersList, arguments.Count, i)].Modifier.IsRef)
+                && argumentIsRef[i] != declared.Modifier.IsRef)
             {
                 return false;
             }
 
             var parameter = ParameterType(candidate, i, arguments, interner);
 
-            // A method group has no type to convert FROM, so applicability is the conversion itself:
-            // whether one of its overloads is the function this parameter asks for. Asked here because
-            // it is the only question that can tell two arity-matching candidates apart when the
-            // argument is a group -- which is the whole reason the group was left unsettled.
+            // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
             {
-                if(!MethodGroupConversion.Accepts(group, parameter, interner))
+                if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask, admitRefusal))
                 {
                     return false;
                 }
@@ -433,7 +624,32 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter))
+            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
+            {
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask) { AdmitRefusal = admitRefusal },
+                    targetIsFailed: lambdas is null && declared.IsFailed))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if(TakesElements(arguments[i], parameter, interner, candidate.RetypesArrays))
+            {
+                continue;
+            }
+
+            if(arguments[i] is ArrayLiteralExpression { HasNoCommonType: true })
+            {
+                return false;
+            }
+
+            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
+                && !OwesSlotProof(arguments[i].Type, parameter, interner)
+                && !(candidate.ErasesLengths && !declared.Modifier.IsRef && ErasesLength(arguments[i].Type, parameter, interner))
+                && !(arguments[i] is TupleLiteralExpression literal
+                    && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
             {
                 return false;
             }
@@ -443,12 +659,20 @@ internal static class OverloadResolution
     }
 
     /// <summary>
-    /// Whether <paramref name="left"/> beats <paramref name="right"/>: no argument converts worse to
-    /// it, and at least one converts better. Both are already applicable, so this only orders them.
-    /// <para>
-    /// A tie no argument separates is settled by <see cref="BeatsOnSignature"/>.
-    /// </para>
+    /// A closing that differs only by <see cref="ConversionClassifier.AgreesUpToProof"/> applies, as it does to
+    /// a lone candidate. Declining it here would let a second overload change which member a call reaches, and
+    /// would set aside a member taking its own type's closing wherever the receiver's slot is read as a capture
+    /// (Requirement 7.6). A closing that only erases a value, a sized array for an unsized one, owes no proof
+    /// and is left to <see cref="ErasingLengths"/>.
     /// </summary>
+    private static bool OwesSlotProof(IMistType argument, IMistType parameter, TypeInterner interner)
+    {
+        var from = ConversionClassifier.Normalized(ConversionRelation.Unrefined(argument), interner);
+        var to = ConversionClassifier.Normalized(ConversionRelation.Unrefined(parameter), interner);
+
+        return ConversionClassifier.AgreesUpToProof(from, to) && !ConversionClassifier.AgreesUpToUnknownValues(from, to);
+    }
+
     private static bool IsBetter<T>(
         Applicant<T> left, Applicant<T> right, IReadOnlyList<Expression> arguments, TypeInterner interner, ILambdaTrials? lambdas)
         where T : class, IOverload
@@ -459,11 +683,17 @@ internal static class OverloadResolution
         {
             var leftParameter = ParameterType(left, i, arguments, interner);
             var rightParameter = ParameterType(right, i, arguments, interner);
-            var argument = arguments[i] is UnboundLambdaExpression lambda && lambdas is not null
-                ? lambdas.ComparedType(lambda, leftParameter, rightParameter)
-                : arguments[i].Type;
+            var comparison = arguments[i] switch
+            {
+                TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
+                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
+                var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
+            };
 
-            var comparison = CompareConversions(argument, leftParameter, rightParameter);
+            if(comparison == 0 && (left.ErasesLengths || right.ErasesLengths || left.RetypesArrays))
+            {
+                comparison = CompareErasures(arguments[i].Type, leftParameter, rightParameter, interner);
+            }
 
             if(comparison > 0)
             {
@@ -480,157 +710,13 @@ internal static class OverloadResolution
     }
 
     /// <summary>
-    /// The tiebreak between candidates no argument separates: A PARAMETER FIXED AT THE DECLARATION BEATS
-    /// ONE THE RECEIVER'S TYPE ARGUMENT SUPPLIES. `this[int i]` takes an int in every instantiation,
-    /// where `this[K key]` takes whatever that instantiation gives K, so at K = int the two coincide and
-    /// the fixed one is the narrower intent. Fixed all the way down, so `Take(int[])` beats `Take(K[])`;
-    /// and a candidate declaring no type parameters of its own is settled first, before the parameters
-    /// are compared at all. Neither side is fixed in `Take(A)` beside `Take(B)`, nor in `Take(K, int)`
-    /// beside `Take(int, K)`, which stay ambiguous.
-    /// <para>
-    /// ONLY ON IDENTICAL CLOSED PARAMETER TYPES, which is what keeps this a tiebreak rather than a second
-    /// ranking: without that gate one position's genericity would settle a tie in another, and
-    /// `Take(short, int)` would beat a generic `Take(uint, T)` for a byte argument, though
-    /// method-overloading Requirement 3.3 gives a signed and an unsigned target no preference. Refusing
-    /// the coinciding pair instead left neither callable, no cast telling them apart, since the cast's
-    /// own type is what they already share.
-    /// </para>
-    /// </summary>
-    private static bool BeatsOnSignature<T>(
-        Applicant<T> left, Applicant<T> right, IReadOnlyList<Expression> arguments, TypeInterner interner)
-        where T : class, IOverload
-    {
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(!ConversionRelation.IsIdentity(ParameterType(left, i, arguments, interner), ParameterType(right, i, arguments, interner)))
-            {
-                return false;
-            }
-        }
-
-        if((left.Method.TypeParametersList.Count > 0) == (right.Method.TypeParametersList.Count > 0)
-            && CallForm.Prefer(left.Form, right.Form) is var form and not 0)
-        {
-            return form < 0;
-        }
-
-        return MoreSpecificSignature(left.Method, right.Method, arguments.Count);
-    }
-
-    internal static bool MoreSpecificSignature(IOverload left, IOverload right, int count)
-    {
-        var leftIsGeneric = left.TypeParametersList.Count > 0;
-        var rightIsGeneric = right.TypeParametersList.Count > 0;
-
-        if(leftIsGeneric != rightIsGeneric)
-        {
-            return rightIsGeneric;
-        }
-
-        var moreSpecificSomewhere = false;
-
-        for(var i = 0; i < count; i++)
-        {
-            var leftSlot = ValuePack.SlotOf(left.ParametersList, count, i);
-            var rightSlot = ValuePack.SlotOf(right.ParametersList, count, i);
-            var comparison = CompareSpecificity(left.ParametersList[leftSlot].Type, right.ParametersList[rightSlot].Type);
-
-            if(comparison > 0)
-            {
-                return false;
-            }
-
-            if(comparison < 0)
-            {
-                moreSpecificSomewhere = true;
-            }
-        }
-
-        return moreSpecificSomewhere;
-    }
-
-    private static int CompareSpecificity(IMistType left, IMistType right)
-    {
-        var leftIsOpen = left is ITypeParameter;
-        var rightIsOpen = right is ITypeParameter;
-
-        if(leftIsOpen != rightIsOpen)
-        {
-            return leftIsOpen ? 1 : -1;
-        }
-
-        if(leftIsOpen)
-        {
-            return 0;
-        }
-
-        if(left is IConstructedType leftConstructed
-            && right is IConstructedType rightConstructed
-            && ConversionRelation.IsIdentity(leftConstructed.Definition, rightConstructed.Definition))
-        {
-            return CompareParts(leftConstructed.TypeArguments, rightConstructed.TypeArguments);
-        }
-
-        if(left is ITupleType leftTuple && right is ITupleType rightTuple)
-        {
-            return CompareParts(leftTuple.ElementTypes, rightTuple.ElementTypes);
-        }
-
-        if(OptionalUnion.InnerType(left) is { } leftInner && OptionalUnion.InnerType(right) is { } rightInner)
-        {
-            return CompareSpecificity(leftInner, rightInner);
-        }
-
-        if(left is IFunctionType leftFunction && right is IFunctionType rightFunction)
-        {
-            return CompareParts(WithResult(leftFunction), WithResult(rightFunction));
-        }
-
-        return 0;
-    }
-
-    private static List<IMistType> WithResult(IFunctionType function)
-    {
-        var parts = new List<IMistType>(function.ParameterTypes) { function.ReturnType };
-
-        return parts;
-    }
-
-    private static int CompareParts(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
-    {
-        if(left.Count != right.Count)
-        {
-            return 0;
-        }
-
-        var leftIsMoreSpecific = false;
-        var rightIsMoreSpecific = false;
-
-        for(var i = 0; i < left.Count; i++)
-        {
-            var comparison = CompareSpecificity(left[i], right[i]);
-            leftIsMoreSpecific |= comparison < 0;
-            rightIsMoreSpecific |= comparison > 0;
-        }
-
-        if(leftIsMoreSpecific == rightIsMoreSpecific)
-        {
-            return 0;
-        }
-
-        return leftIsMoreSpecific ? -1 : 1;
-    }
-
-    /// <summary>
     /// Which of two parameter types is the better destination for the same argument. Negative for
     /// <paramref name="left"/>, positive for <paramref name="right"/>, zero when neither is better.
     /// <para>
     /// Exact beats converted. Otherwise the narrower target wins, established by asking which CONTAINS
-    /// the other rather than which is reachable from it -- see <see cref="ConversionRelation.IsWithin"/>.
-    /// Two mutually uncontained targets tie, which is what an ambiguous call is made of, and DIVERGES
-    /// FROM CLASSIC where a user-declared operator between them resolves the call instead. A signed and
-    /// an unsigned integral target tie too, with no preference between them, as classic reports them
-    /// (method-overloading Requirement 3.3).
+    /// the other rather than which is reachable from it -- see <see cref="ConversionRelation.IsNarrower"/>.
+    /// Two mutually uncontained targets tie, even where a user-declared operator converts between them,
+    /// and so do a signed and an unsigned integral target (method-overloading Requirement 3.3).
     /// </para>
     /// </summary>
     internal static int CompareConversions(IMistType argument, IMistType left, IMistType right)
@@ -648,8 +734,8 @@ internal static class OverloadResolution
             return leftIsExact ? -1 : 1;
         }
 
-        var leftToRight = ConversionRelation.IsWithin(left, right);
-        var rightToLeft = ConversionRelation.IsWithin(right, left);
+        var leftToRight = ConversionRelation.IsNarrower(left, right);
+        var rightToLeft = ConversionRelation.IsNarrower(right, left);
 
         return leftToRight == rightToLeft ? 0 : leftToRight ? -1 : 1;
     }
@@ -662,6 +748,6 @@ internal static class OverloadResolution
         var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
         var target = ValuePack.ElementOf(parameter) is { } element && candidate.Form.Expanded ? element : parameter.Type;
 
-        return candidate.Substitution.Apply(target, interner);
+        return ClrInboundLifting.Parameter(parameter, target, arguments is null || index >= arguments.Count ? null : arguments[index].Type, interner);
     }
 }

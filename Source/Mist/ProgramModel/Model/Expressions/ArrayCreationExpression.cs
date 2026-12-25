@@ -1,11 +1,9 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
 
-/// <summary>
-/// An array creation expression (<c>new T[size]</c>).
-/// </summary>
 internal sealed class ArrayCreationExpression(
     SyntaxNode node,
     IMistType elementType,
@@ -14,7 +12,11 @@ internal sealed class ArrayCreationExpression(
 {
     public IMistType ElementType { get; } = elementType;
 
+    public bool ElementTypeIsFailed { get; init; }
+
     public Expression Size { get; } = size;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public override IMistType Type { get; } = type;
 }

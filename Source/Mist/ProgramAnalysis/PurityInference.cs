@@ -1,5 +1,10 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Handling;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -14,6 +19,8 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
     public static Promise All => new(true, true, true);
 
     public bool Readonly { get; init; } = Readonly || Pure;
+
+    public bool RequiresFrozenReceiver { get; init; }
 
     public string Display => this switch
     {
@@ -31,55 +38,106 @@ internal readonly record struct Promise(bool Readonly, bool Local, bool Pure)
 
     public Promise Meet(Promise other)
     {
-        return new(Readonly && other.Readonly, Local && other.Local, Pure && other.Pure);
+        return new(Readonly && other.Readonly, Local && other.Local, Pure && other.Pure)
+        {
+            RequiresFrozenReceiver = RequiresFrozenReceiver || other.RequiresFrozenReceiver,
+        };
     }
 
     public Promise Join(Promise other)
     {
-        return new(Readonly || other.Readonly, Local || other.Local, Pure || other.Pure);
+        return new(Readonly || other.Readonly, Local || other.Local, Pure || other.Pure)
+        {
+            RequiresFrozenReceiver = RequiresFrozenReceiver || other.RequiresFrozenReceiver,
+        };
     }
 }
 
 /// <summary>
-/// Requirement 8's greatest fixpoint over every body in scope, as the purity design's 'PurityInference'
-/// lays it out. Readonly is never judged here -- it is <see cref="ReadonlyInference"/>'s answer -- but
-/// that answer admits a call to a local member on an owned receiver (Requirement 11), so it is asked
-/// afresh each round with the round's local answers, and the last round's inference is the one every
-/// caller reads. A declared promise is trusted whatever the body does, since the analyzer reports the
-/// body and a caller refused on top of that would be a second complaint. An abstract member that
-/// declares nothing keeps what every implementation in scope keeps, a default body meeting the members
-/// that replace it -- unless the CLR can implement it too, a projected interface's or Standard's
-/// enumerables', whose implementers the meet never sees, so it keeps only what it declares. Reached
-/// through a slot, an implementation that reads a context the slot does not declare is neither pure
-/// nor local, since that input is one the slot's caller never supplies. A body first met as a callee,
-/// such as a clone's, joins the fixpoint then. A constructor's roots are its body and the instance
-/// initializers it runs, which one chaining to a sibling constructor leaves to that one; a type's
-/// implicit constructor is a member here too, keyed by the type: its body is the type's instance
-/// initializers, and an allocation through it is a call to it.
+/// Purity Requirement 8 uses a greatest fixed point. Rebuild <see cref="ReadonlyInference"/>
+/// each round with that round's local answers (Requirement 11), and expose the final round.
+/// Trust declared promises: the analyzer judges their bodies, so rejecting callers too would
+/// duplicate findings. Undeclared abstract promises meet all implementations and default
+/// bodies, except CLR-projectable slots and Standard enumerables whose implementers are unseen.
+/// An implementation's extra ambient inputs erase pure/local promises through its slot.
+/// Discovered callees join the fixed point. Constructors include the initializers they run;
+/// sibling chains delegate them. Implicit constructors key by type and use its initializers.
 /// </summary>
-internal sealed partial class PurityInference(AnalysisContext context)
+internal sealed partial class PurityInference(
+    AnalysisScope seeded, TypeInterner interner, CloneDerivation? clones = null, Signatures? signatures = null,
+    IReadOnlySet<object>? constructorDeclarations = null)
 {
     private readonly Dictionary<object, Promise> inferred = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, List<object>> roots = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, object> memberOfRoot = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, object> closureOf = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, object> enclosingOf = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<(object Scope, ScopeKind Kind), Origins> origins = [];
+    private readonly Dictionary<(object Scope, ScopeKind Kind, bool ExternalThis), Origins> origins = [];
     private readonly Dictionary<PropertyAccessor, AccessorOwner> accessors = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IReadOnlyList<object>> implementations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ConcreteType, List<ConformanceAnalyzer.Filler>> fillers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
+    private readonly Queue<Action> pendingBodies = new();
+    private readonly IReadOnlySet<object> constructors = constructorDeclarations ?? ConstructorSignatures.Declarations(seeded.Types, seeded.Bodies.Select(root => root.Root));
+    private readonly ConstructorSignatures publishedConstructors = constructorDeclarations is null ? FlowGraphs.Shared.Constructors : ConstructorSignatures.Empty;
+    private Func<object, bool> constructorRetention = _ => false;
     private ReadonlyInference readonlyInference = new();
     private bool built;
     private bool running;
     private bool dirty;
 
-    public FormattingCallbacks Formatting { get; } = new();
+    public PurityInference(AnalysisContext context)
+        : this(context.Program, context.Model.TypeInterner, context.Model.Clones)
+    {
+    }
+
+    public FormattingCallbacks Formatting { get; } = new(interner);
+
+    public HandlingSignatures Handling => field ??= new HandlingSignatures(this, Clones);
+
+    public HandlingPromises Promises => field ??= new HandlingPromises(seeded, this);
+
+    private CloneDerivation Clones { get; } = clones ?? new CloneDerivation(seeded.Types);
 
     public Promise Of(object member)
     {
         return Settled(() => Answer(member));
+    }
+
+    public Promise AsWritten(object member, MemberType projection)
+    {
+        var declaration = member is Method { SourceDeclaration: { } source } ? source : member;
+        var published = Of(declaration);
+
+        return declaration switch
+        {
+            Method method when ReferenceEquals(method.DeclaringType, projection) => published.Join(Promise.Declared(method.Modifiers)),
+            PropertyAccessor accessor when OwnerOf(accessor) is { } owner && ReferenceEquals(owner.DeclaringType, projection) =>
+                published.Join(Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers)),
+            _ => published,
+        };
+    }
+
+    public bool KeepsAllocation(object member)
+    {
+        if(publishedConstructors.Of(member) is { } published)
+        {
+            return published.KeepsReceiver;
+        }
+
+        var declaration = ConstructorSignatures.DeclarationOf(member);
+        return constructorRetention(declaration) || DeclaredOf(declaration).Pure || Inferred(declaration).Pure;
+    }
+
+    public ConstructorSignatures PublishConstructors()
+    {
+        Prepare();
+        return new ConstructorSignatures(constructors.ToDictionary(
+            constructor => constructor,
+            constructor => new ConstructorSignature(KeepsAllocation(constructor), Answer(constructor)),
+            ReferenceEqualityComparer.Instance));
     }
 
     public bool IsReadonly(Method method)
@@ -97,15 +155,21 @@ internal sealed partial class PurityInference(AnalysisContext context)
         return Settled(() => readonlyInference.IsReadonlyGetter(indexer));
     }
 
-    private T Settled<T>(Func<T> query)
+    public void Prepare()
     {
         if(!built)
         {
             built = true;
+            constructorRetention = ThisEscapes.ConstructorRetention(constructors.Where(constructor => publishedConstructors.Of(constructor) is null)
+                .ToHashSet(ReferenceEqualityComparer.Instance));
             Seed();
             Settle();
         }
+    }
 
+    private T Settled<T>(Func<T> query)
+    {
+        Prepare();
         var answer = query();
 
         while(dirty && !running)
@@ -117,54 +181,19 @@ internal sealed partial class PurityInference(AnalysisContext context)
         return answer;
     }
 
-    private void Settle()
+    private bool ConstructorIsReadonly(object constructor)
     {
-        running = true;
-        settled.Clear();
-        var changed = true;
-
-        while(changed || dirty)
-        {
-            changed = false;
-            dirty = false;
-            readonlyInference = new ReadonlyInference(Answer, Formatting);
-
-            foreach(var member in inferred.Keys.ToList())
-            {
-                var current = inferred[member];
-
-                if(current.Readonly && !ReadonlyBy(member))
-                {
-                    current = new Promise(false, current.Local, false);
-                    changed = true;
-                }
-
-                if(current.Pure && Refused(member, ScopeKind.Pure))
-                {
-                    current = current with { Pure = false };
-                    changed = true;
-                }
-
-                if(current.Local && Refused(member, current.Readonly ? ScopeKind.LocalReadonly : ScopeKind.Local))
-                {
-                    current = current with { Local = false };
-                    changed = true;
-                }
-
-                inferred[member] = current;
-            }
-        }
-
-        running = false;
+        return publishedConstructors.Of(constructor)?.Promise.Readonly
+            ?? (ConstructorSignatures.Declared(constructor).Readonly || Inferred(ConstructorSignatures.DeclarationOf(constructor)).Readonly);
     }
 
-    private bool Refused(object member, ScopeKind kind)
+    private bool Refused(object member, ScopeKind kind, bool externalThis = false)
     {
         var description = ScopeDescription.Of(kind, closureOf.TryGetValue(member, out var closure) ? closure : member);
 
         if(closure is not null)
         {
-            return PurityJudge.Judge(closure, kind, description, OriginsFor(closure, kind), Answer).Any();
+            return PurityJudge.Judge(closure, kind, description, OriginsFor(closure, kind, externalThis), Answer).Any();
         }
 
         if(member is Constructor or ConcreteType && PurityJudge.JudgeChain(member, kind, description, Answer) is not null)
@@ -172,26 +201,27 @@ internal sealed partial class PurityInference(AnalysisContext context)
             return true;
         }
 
-        return roots[member].Exists(root => PurityJudge.Judge(root, kind, description, OriginsFor(root, kind), Answer).Any());
+        return roots[member].Exists(root => PurityJudge.Judge(root, kind, description, OriginsFor(root, kind, externalThis), Answer).Any());
     }
 
-    private Origins OriginsFor(object scope, ScopeKind kind)
+    private Origins OriginsFor(object scope, ScopeKind kind, bool externalThis)
     {
-        if(origins.TryGetValue((scope, kind), out var known))
+        if(origins.TryGetValue((scope, kind, externalThis), out var known))
         {
             return known;
         }
 
+        Reads(scope);
         var made = scope switch
         {
             LambdaExpression lambda when enclosingOf.TryGetValue(lambda, out var outer) =>
-                new Origins(lambda, lambda, kind, OriginsFor(outer, kind), capturesAreInputs: kind is ScopeKind.Pure),
+                new Origins(lambda, lambda, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
             LocalFunctionStatement function when enclosingOf.TryGetValue(function, out var outer) =>
-                new Origins(function, function.Function, kind, OriginsFor(outer, kind), capturesAreInputs: kind is ScopeKind.Pure),
-            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind),
+                new Origins(function, function.Function, kind, OriginsFor(outer, kind, externalThis), capturesAreInputs: kind is ScopeKind.Pure),
+            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, keepsReceiver: KeepsAllocation, signatures: signatures, assumeExternalThis: externalThis),
         };
 
-        origins[(scope, kind)] = made;
+        origins[(scope, kind, externalThis)] = made;
         return made;
     }
 
@@ -207,8 +237,14 @@ internal sealed partial class PurityInference(AnalysisContext context)
             return Answer(declaration);
         }
 
+        if(member is Constructor or ConcreteType && publishedConstructors.Of(member) is { } published)
+        {
+            return published.Promise;
+        }
+
         if(inferred.TryGetValue(member, out var current))
         {
+            Reads(member);
             var declared = DeclaredOf(member);
             var kept = declared.Join(current);
 
@@ -235,7 +271,10 @@ internal sealed partial class PurityInference(AnalysisContext context)
             _ => Promise.None,
         };
 
-        if(!running && !dirty)
+        Reads(member);
+
+        // Recursive bodiless answers are provisional until the outermost promise finishes.
+        if(!running && !dirty && answeringBodiless.Count == 0)
         {
             settled[member] = answer;
         }
@@ -245,82 +284,131 @@ internal sealed partial class PurityInference(AnalysisContext context)
 
     private Promise Discover(Method method, object body)
     {
-        Register(method, body);
-
-        if(method is Constructor constructor)
+        Schedule(method, () =>
         {
-            foreach(var argument in constructor.ChainArgumentsList)
+            if(method is Constructor constructor)
             {
-                Register(constructor, argument);
+                RegisterConstructor(constructor, body);
             }
-
-            RegisterInitializers(constructor);
-        }
+            else
+            {
+                Register(method, body);
+            }
+        });
 
         return Answer(method);
     }
 
     private Promise Discover(PropertyAccessor accessor)
     {
-        if(accessor.Body is { } body)
+        Schedule(accessor, () =>
         {
-            Register(accessor, body);
-        }
+            if(accessor.Body is { } body)
+            {
+                Register(accessor, body);
+            }
 
-        if(accessor.ExpressionBody is { } expression)
-        {
-            Register(accessor, expression);
-        }
+            if(accessor.ExpressionBody is { } expression)
+            {
+                Register(accessor, expression);
+            }
+        });
 
         return Answer(accessor);
     }
 
     private Promise Discover(ConcreteType type)
     {
-        if(!roots.ContainsKey(type))
+        Schedule(type, () =>
         {
             roots[type] = [];
-            _ = inferred.TryAdd(type, Promise.All);
-            dirty = true;
-
             foreach(var initializer in ImplicitConstructorInitializers(type))
             {
                 Register(type, initializer);
             }
-        }
+        });
 
         return Answer(type);
     }
 
     private Promise Discover(TypeInitializer initializer)
     {
-        if(!roots.ContainsKey(initializer))
+        Schedule(initializer, () =>
         {
             roots[initializer] = [];
-            _ = inferred.TryAdd(initializer, Promise.All);
-            dirty = true;
-
             foreach(var root in initializer.Initializers())
             {
                 Register(initializer, root);
             }
-        }
+        });
 
         return Answer(initializer);
     }
 
+    private void Schedule(object member, Action register)
+    {
+        if(!inferred.TryAdd(member, Promise.All))
+        {
+            return;
+        }
+
+        dirty = true;
+        Changed(member);
+        if(running)
+        {
+            // Discover signatures during a proof and enter their bodies between rounds.
+            pendingBodies.Enqueue(register);
+        }
+        else
+        {
+            register();
+        }
+    }
+
     private Promise Bodiless(Method method)
+    {
+        if(!answeringBodiless.Add(method))
+        {
+            return method.IsDerivedClone ? CopyPromise : Promise.All;
+        }
+
+        try
+        {
+            return PromiseWithoutBody(method);
+        }
+        finally
+        {
+            _ = answeringBodiless.Remove(method);
+        }
+    }
+
+    private Promise PromiseWithoutBody(Method method)
     {
         if(method is CastOperator { CopiesClone: true })
         {
             return Promise.All;
         }
 
+        if(method is { IsDerivedClone: true, DeclaringType: ConcreteType derived })
+        {
+            return Derived(derived);
+        }
+
         var declared = Promise.Declared(method.Modifiers);
 
         if(method.DeclaringType is AbstractType abstractType && !method.Modifiers.IsStatic && declared == Promise.None && !ClrImplements(abstractType, method.Modifiers))
         {
-            return ImplementationsOf(method, abstractType).Select(filler => Through(method, filler)).Aggregate(Promise.All, (left, right) => left.Meet(right));
+            var promise = Promise.All;
+            foreach(var filler in ImplementationsOf(method, abstractType))
+            {
+                promise = promise.Meet(Through(method, filler));
+                if(promise == Promise.None)
+                {
+                    break;
+                }
+            }
+
+            return promise;
         }
 
         return declared;
@@ -333,6 +421,11 @@ internal sealed partial class PurityInference(AnalysisContext context)
 
     private Promise Through(Method slot, object filler)
     {
+        if(filler is ConcreteType receiver)
+        {
+            return SynthesizedDrop(slot, receiver);
+        }
+
         var kept = Answer(filler);
 
         return filler is Method implementation
@@ -343,7 +436,7 @@ internal sealed partial class PurityInference(AnalysisContext context)
 
     private Promise Bodiless(PropertyAccessor accessor)
     {
-        if(!accessors.TryGetValue(accessor, out var owner))
+        if(OwnerOf(accessor) is not { } owner)
         {
             return Promise.None;
         }
@@ -388,10 +481,11 @@ internal sealed partial class PurityInference(AnalysisContext context)
     {
         return member switch
         {
-            Method method => Promise.Declared(method.Modifiers),
-            PropertyAccessor accessor => accessors.TryGetValue(accessor, out var owner) ? Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers) : Promise.None,
+            Method method => Promise.Declared(ProjectionLocality.Declared(method.Modifiers, method.DeclaringType)),
+            PropertyAccessor accessor => OwnerOf(accessor) is { } owner
+                ? Promise.Declared(ProjectionLocality.Declared(accessor.OwnModifiers ?? owner.Modifiers, owner.DeclaringType)) : Promise.None,
             LambdaExpression lambda => Promise.Declared(new MemberModifiers { IsPure = lambda.IsPure, IsReadonly = lambda.IsPure, IsLocal = lambda.IsLocal }),
-            ConcreteType type => new Promise(type.Modifiers.IsReadonly || type.Modifiers.IsPure, false, type.Modifiers.IsPure),
+            ConcreteType type => ConstructorSignatures.Declared(type),
             _ => Promise.None,
         };
     }
@@ -401,7 +495,7 @@ internal sealed partial class PurityInference(AnalysisContext context)
         return member switch
         {
             Method method => readonlyInference.IsReadonly(method),
-            PropertyAccessor accessor => accessors.TryGetValue(accessor, out var owner) && ReadonlyAccessor(accessor, owner),
+            PropertyAccessor accessor => OwnerOf(accessor) is { } owner && ReadonlyAccessor(accessor, owner),
             LambdaExpression lambda => lambda.IsPure || readonlyInference.IsReadonly(lambda),
             ConcreteType type => readonlyInference.IsReadonly(type),
             TypeInitializer initializer => readonlyInference.IsReadonly(initializer),

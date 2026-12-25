@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,19 +22,16 @@ internal sealed partial class PurityFragments
     {
         return name switch
         {
-            "owned-binding-initialized-from-an-unrestricted-reference" => OwnedBindingInitializedFrom(OwnershipKind.Unrestricted),
+            "owned-binding-initialized-from-a-borrowed-reference" => OwnedBindingInitializedFrom(OwnershipKind.Borrowed),
             "owned-binding-initialized-from-a-frozen-reference" => OwnedBindingInitializedFrom(OwnershipKind.Frozen),
             "owned-binding-reassigned-from-an-external" => OwnedBindingReassignedFromAnExternal(),
             "owned-binding-moved-from-an-owned-binding" => OwnedBindingMovedFromAnOwnedBinding(),
-            "owned-method-parameter-fed-an-unrestricted-reference" => OwnedMethodParameterFedAnUnrestrictedReference(),
-            "owned-constructor-parameter-fed-an-unrestricted-reference" => OwnedConstructorParameterFed(Input("ext", box)),
-            "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFed(Input("f", box, OwnershipKind.Frozen)),
-            "owned-constructor-parameter-fed-a-plain-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
+            "owned-method-parameter-fed-a-borrowed-reference" => OwnedMethodParameterFedABorrowedReference(),
+            "owned-constructor-parameter-fed-a-borrowed-reference" => OwnedConstructorParameterFed(OwnershipKind.Borrowed),
+            "owned-constructor-parameter-fed-a-frozen-reference" => OwnedConstructorParameterFed(OwnershipKind.Frozen),
+            "owned-constructor-parameter-fed-an-inferred-owner" => OwnedConstructorParameterFedALocal(OwnershipKind.Unrestricted),
             "owned-constructor-parameter-fed-an-owned-local" => OwnedConstructorParameterFedALocal(OwnershipKind.Owned),
-            "owned-field-initializer-aliases-a-static" => OwnedFieldInitializer(unownedCall: false),
-            "owned-field-initializer-aliases-an-unowned-return" => OwnedFieldInitializer(unownedCall: true),
-            "default-entry-aliases-a-static-into-an-owned-field" => DefaultEntryAliasesAStaticIntoAnOwnedField(),
-            "unmarked-method-stores-an-unrestricted-parameter-in-an-owned-field" => UnmarkedMethodStoresAnUnrestrictedParameterInAnOwnedField(),
+            "unmarked-method-stores-a-borrowed-parameter-in-an-owned-field" => UnmarkedMethodStoresABorrowedParameterInAnOwnedField(),
             "ref-local-over-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: true),
             "write-through-a-ref-returning-call-on-a-frozen-receiver" => RefReturningCall(OwnershipKind.Frozen, throughLocal: false),
             "ref-local-over-a-ref-returning-call-on-an-owned-receiver" => RefReturningCall(OwnershipKind.Owned, throughLocal: true),
@@ -42,7 +40,6 @@ internal sealed partial class PurityFragments
             "pure-method-stores-a-readonly-class-holding-an-owned-mutable-field" => PureMethodStoresAReadonlyClass(Holding(ownedBox: true)),
             "pure-method-stores-a-readonly-class-with-a-settable-property" => PureMethodStoresAReadonlyClass(Settable()),
             "pure-method-stores-a-readonly-class-of-stable-values" => PureMethodStoresAReadonlyClass(Holding(ownedBox: false)),
-            "owned-return-of-a-static-readonly-class-holding-an-owned-mutable-field" => OwnedReturnOfAStaticReadonlyClass(),
             "pure-method-allocates-a-defaultable-type-chaining-to-an-impure-base" => AllocatesADefaultableTypeChainingToAnImpureBase(new PurityAnalyzer(), PureStatic),
             "readonly-method-allocates-a-defaultable-type-chaining-to-an-impure-base" => AllocatesADefaultableTypeChainingToAnImpureBase(new ReadonlyAnalyzer(), ReadonlyStatic),
             "pure-method-reads-a-static-whose-initializer-is-impure" => PureMethodReadsAStaticInitializedBy(impure: true),
@@ -78,94 +75,90 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> OwnedBindingInitializedFrom(OwnershipKind tier)
     {
+        var (box, n) = OwnedBox();
         var ext = Input("ext", box, tier);
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, Ref(ext, 37)),
             new ExpressionStatement(Assign(Access(Ref(b), n), Literal(integer, 1L))),
             new ReturnStatement(Access(Ref(b), n), integer)), ext);
-        return Judge(new OwnershipAnalyzer(), bump);
+        return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
     private IReadOnlyList<Diagnostic> OwnedBindingReassignedFromAnExternal()
     {
-        var ext = Input("ext", box);
+        var (box, n) = OwnedBox();
+        var ext = Input("ext", box, OwnershipKind.Borrowed);
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
             new ExpressionStatement(Assign(Ref(b), Ref(ext, 37))),
             new ReturnStatement(Access(Ref(b), n), integer)), ext);
-        return Judge(new OwnershipAnalyzer(), bump);
+        return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
     private IReadOnlyList<Diagnostic> OwnedBindingMovedFromAnOwnedBinding()
     {
+        var (box, n) = OwnedBox();
         var a = new LocalVariable("a", box) { Ownership = OwnershipKind.Owned };
         var b = new LocalVariable("b", box) { Ownership = OwnershipKind.Owned };
         var make = Method(probe, "Make", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(a, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
             new LocalDeclarationStatement(b, Ref(a)),
             new ReturnStatement(Access(Ref(b), n), integer)));
-        return Judge(new OwnershipAnalyzer(), make);
+        return Judge(new OwnershipCheckAnalyzer(), make);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedMethodParameterFedAnUnrestrictedReference()
+    private IReadOnlyList<Diagnostic> OwnedMethodParameterFedABorrowedReference()
     {
+        var (box, n) = OwnedBox();
         var kept = Input("b", box, OwnershipKind.Owned);
         var keep = Method(probe, "Keep", integer, PureStatic, Returning(Access(Ref(kept), n)), kept);
-        var ext = Input("ext", box);
+        var ext = Input("ext", box, OwnershipKind.Borrowed);
         var bump = Method(probe, "Bump", integer, PureStatic, Returning(Call(keep, null, 0, Ref(ext, 37))), ext);
-        return Judge(new OwnershipAnalyzer(), bump);
+        return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFed(LocalVariable source)
+    private IReadOnlyList<Diagnostic> OwnedConstructorParameterFed(OwnershipKind tier)
     {
-        var (holder, constructor) = OwningHolder();
+        var (box, _) = OwnedBox();
+        var source = Input("source", box, tier);
+        var (holder, constructor) = OwningHolder(box);
         var h = new LocalVariable("h", holder);
         var bump = Method(probe, "Bump", integer, PureStatic, HandBuiltModel.Block(
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [Ref(source, 37)], constructor, [], [box])),
             new ReturnStatement(Literal(integer, 1L), integer)), source);
-        return Judge(new OwnershipAnalyzer(), bump);
+        return Judge(new OwnershipCheckAnalyzer(), bump);
     }
 
     private IReadOnlyList<Diagnostic> OwnedConstructorParameterFedALocal(OwnershipKind tier)
     {
-        var (holder, constructor) = OwningHolder();
+        var (box, _) = OwnedBox();
+        var (holder, constructor) = OwningHolder(box);
         var b = new LocalVariable("b", box) { Ownership = tier };
         var h = new LocalVariable("h", holder);
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(b, new NewExpression(Node(), box, [], box.ConstructorsList[0], [], [])),
             new LocalDeclarationStatement(h, new NewExpression(Node(), holder, [Ref(b, 37)], constructor, [], [box]))));
-        return Judge(new OwnershipAnalyzer(), main);
+        return Judge(new OwnershipCheckAnalyzer(), main);
     }
 
-    private IReadOnlyList<Diagnostic> OwnedFieldInitializer(bool unownedCall)
+    private IReadOnlyList<Diagnostic> UnmarkedMethodStoresABorrowedParameterInAnOwnedField()
     {
-        var holder = HandBuiltModel.Class("Holder");
-        var shared = Field(holder, "Shared", box, isStatic: true, isReadonly: true);
-        var peek = Method(holder, "Peek", box, PureStatic, Returning(StaticRead(shared)));
-        var inner = Field(holder, "Inner", box, ownership: OwnershipKind.Owned);
-        inner.Initializer = unownedCall ? Call(peek, null, 37) : StaticRead(shared, 37);
-        _ = PureConstructor(holder);
-        return model.Analyze(new OwnershipAnalyzer(), inner.Initializer, [holder], holder, inner);
-    }
-
-    private IReadOnlyList<Diagnostic> DefaultEntryAliasesAStaticIntoAnOwnedField()
-    {
-        var holder = HandBuiltModel.Class("Holder");
-        var shared = Field(holder, "Shared", box, isStatic: true, isReadonly: true);
-        _ = Field(holder, "Inner", box, ownership: OwnershipKind.Owned);
-        holder.DefaultBlock = new DefaultBlock([new DefaultValueEntry("Inner", StaticRead(shared, 37))], new DefaultBlockDeclarationNode());
-        return model.Analyze(new OwnershipAnalyzer(), types: [holder]);
-    }
-
-    private IReadOnlyList<Diagnostic> UnmarkedMethodStoresAnUnrestrictedParameterInAnOwnedField()
-    {
-        var node = HandBuiltModel.Class("Node");
+        var (box, _) = OwnedBox();
+        var node = HandBuiltModel.OwnedClass("Node");
         var slot = Field(node, "B", box, ownership: OwnershipKind.Owned);
-        var x = Input("x", box);
+        var x = Input("x", box, OwnershipKind.Borrowed);
         var take = Method(node, "Take", unit, Public, HandBuiltModel.Block(new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), slot), Ref(x, 37)))), x);
-        return Judge(new OwnershipAnalyzer(), take);
+        return Judge(new OwnershipCheckAnalyzer(), take);
+    }
+
+    private (ClassType Box, Field Count) OwnedBox()
+    {
+        var owned = HandBuiltModel.OwnedClass("Box");
+        var count = Field(owned, "N", integer);
+        _ = PureConstructor(owned);
+        return (owned, count);
     }
 
     private IReadOnlyList<Diagnostic> RefReturningCall(OwnershipKind tier, bool throughLocal)
@@ -251,21 +244,6 @@ internal sealed partial class PurityFragments
             new ExpressionStatement(Assign(Access(Ref(h), slot), Ref(ext, 37))),
             new ReturnStatement(Literal(integer, 1L), integer)), ext);
         return Judge(new PurityAnalyzer(), bump);
-    }
-
-    private IReadOnlyList<Diagnostic> OwnedReturnOfAStaticReadonlyClass()
-    {
-        var wrap = Holding(ownedBox: true);
-        var registry = HandBuiltModel.Class("Registry");
-        var shared = Field(registry, "Shared", wrap, isStatic: true, isReadonly: true);
-        var get = new Method("Get", wrap, [], PureStatic)
-        {
-            DeclaringType = registry,
-            ReturnOwnership = OwnershipKind.Owned,
-            Body = Returning(StaticRead(shared, 37)),
-        };
-        registry.MethodsList.Add(get);
-        return Judge(new OwnershipAnalyzer(), get);
     }
 
     private IReadOnlyList<Diagnostic> AllocatesADefaultableTypeChainingToAnImpureBase(IProgramAnalyzer analyzer, MemberModifiers modifiers)
@@ -420,9 +398,9 @@ internal sealed partial class PurityFragments
         return Judge(analyzer, make);
     }
 
-    private (ClassType Holder, Constructor Constructor) OwningHolder()
+    private static (ClassType Holder, Constructor Constructor) OwningHolder(ClassType box)
     {
-        var holder = HandBuiltModel.Class("Holder");
+        var holder = HandBuiltModel.OwnedClass("Holder");
         var inner = Field(holder, "Inner", box, ownership: OwnershipKind.Owned);
         var taken = Input("inner", box, OwnershipKind.Owned);
         var constructor = new Constructor("Holder", holder, [taken.Parameter!], Pure)

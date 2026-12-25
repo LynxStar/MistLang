@@ -354,9 +354,17 @@ This is NOT the same as the method body being in a readonly context. The method 
 
 #### Call-Site Checking
 
-The `TypeCheckerAnalyzer` validates at call sites:
-- If the argument's type is a readonly type (`IsReadonly == true`), the corresponding parameter MUST be marked `readonly`.
-- If the argument's type is mutable, either parameter kind is acceptable.
+An argument is judged by where its value came from and not by its type (Requirements 14.5 and 22):
+- A value that a readonly parameter or local holds, or that is reached from it, is accepted where the parameter is written `readonly`, or where the callee's recorded signature says its body leaves that parameter unchanged.
+- Any other value is accepted by either parameter kind.
+
+#### Following the Value
+
+`ProgramAnalysis/Handling` answers one question the receiver rules cannot: which readonly variables a value may have come from. `HeldValues` runs over the flow graph, so a local holds what the paths to its use may have put there. `HandlingCheck` then asks the existing receiver rules (`ReadonlyLocalReceivers`, over `PurityInference`) whether a use changes the value, passing them the followed receiver in place of the written one. `Changeability` leaves out values that nothing can change.
+
+What a body does with its parameters is recorded as a `HandlingSignature`: each parameter it changes, stores or passes on, each parameter its result may come from, and each parameter it may leave in its own instance. The last is harmless where the caller follows that instance, which is a new object or a struct of the caller's own, and counts as a store everywhere else. Within a member, what it leaves in its instance is kept per field and without regard to order, because an object under construction can already be reached from elsewhere. The signature names the field too, both for what a member changes in its own instance and for what it moves there from another field. A method called on the same instance is judged by those links: a constructor that keeps its readonly parameter in one field may call a method that changes only what another field holds. Where the field is not known, as in a store through a reference or through an extension's receiver, the whole instance stands for it. A method that runs on the instance where no call is written counts the same way: a method group where it is taken, a getter or an indexer that a pattern or an index from the end reads, a `Clone`, and the `GetEnumerator` of a loop. Where the enumerator keeps the object, or more than one part of it, a loop may move anything among those parts. What the body itself, or a constructor it chains to, did with a part of the instance where it is not followed may be in any field. So may a value the body lets code reach that the check cannot follow. The signature names those values as well: a value made ambient by `with`, one a scope drops on exit, one a list or an anonymous object compares, and the child of any kind of node the check does not name. A member that reads a changeable value from context may have been given anything, so its caller judges later calls against everything its instance holds. Where a constructor's own methods move values between its fields, or a body uses `with`, the body is judged a second time in the order it runs, and that pass also knows what each field holds at each point. That pass follows a function the body runs as well: what a lambda, a local function or a method group leaves in the fields and the locals counts where the body runs it, not where it is written. What the function itself reads, changes and returns is judged the same way: by what the fields and locals hold at each run of it. A function handed to a method of the program that runs it is judged by what the fields hold where that method runs it. A function kept where the pass does not follow it, as in an array, a tuple, a field, an object, a method's result or other code, may run at any later call or not at all, so from then on each call takes away what the function would, and never adds to it. Several such functions may run in any order and any number of times, so what they take away is worked out until it no longer changes. The body of a function that no known run reaches is judged only by what a field holds at every point after the function is handed on: refusing on what it holds at some of them would refuse a program that runs the function before the field is linked. Those points go on past the end of the run that handed it on, in every body around that run, and they count what the fields hold at each place inside a later call where code the pass does not follow may run. So a function that a lambda saves or returns may change a field that the constructor resets before running it. A field that a reference names is not followed between fields at all. Only the second pass gives a value offered by `with` to a callee that reads it, so a valid store or change that comes before the block stays valid. The signature names what a member takes from context as a source, like a parameter: a clause's own value, and also what is ambient for a type that the member neither names in a clause nor offers around the call that reads it. So a method with no clause carries what the methods it calls do with the value (structured-context Requirement 10). A caller fills each such source from the nearest block around the call that offers that type, else from its own clause, else from what is ambient for itself. A local function takes what is ambient where it is called, so the blocks around its declaration do not count. A lambda or a method group likewise takes what is ambient at each run of it that the pass knows: a call of a local that may hold it, a run by a Mist method it is handed to, under what that method offers around the run, and a call of one of the few .NET members that run a function before they return. A function that runs nowhere the pass knows takes nothing, because it may run under another block or never, and such programs are valid. So a function run from a field, an array or a method's result is not judged. The pass solves a function once in each round for each run of it and each state it can see, the fields it can reach included, and repeats the rounds until none finds more, so functions that call one another settle and cost no more than the calls written. A function run only because it was handed over earlier does not see which others were, and a body whose functions meet very many states has the last of them joined, so handing out many functions stays cheap. That state leaves out a local no function shares with another, and a run in blocks that offer nothing a nearer block does not is the run around it. The `Drop` at the end of a `with` block, inherited or not, is judged by the field of the dropped object that holds the value, so a guard may still change what is its own. What that `Drop` reads from context is what is ambient around the block, because the block no longer offers its own value then, and the `Drop` of a local is judged the same way where its scope ends. A signature is proved from the member's own body and the signatures of what it calls. Every signature starts empty and only grows, so recursive members settle on a least fixed point. An entry can be conditional on a type parameter, and is then judged where a call closes it.
+
+A .NET member has no signature. Its list entry (`ClrReadonlyMembers`) marks a parameter it only reads as `ArgumentReading.Elements` or `ArgumentReading.Text`, and `ForeignReads` then asks the argument's own type whether reading it runs code the program could supply, and which elements the member may keep. An intrinsic member of Standard states the same in its own declaration by writing the parameter `readonly`: `Text` where the parameter is `unknown`, as `Console.WriteLine`'s is, and `Elements` otherwise.
 
 ### 7. Generic Constraints Integration
 
@@ -380,9 +388,15 @@ For each type parameter T with constraints:
 
 #### Member Access on Constrained Type Parameters
 
-When the `ReadonlyAnalyzer` encounters member access on a value of type `T` where `T` has a readonly constraint:
-- All member access is treated as if the receiver is in a readonly context
-- Non-readonly methods/getters on `T` are prohibited
+When `T` has a readonly constraint, a generic body cannot change a value of type `T` (Requirement 12.3). The readonly receiver rules hold such a value as they hold a readonly parameter, with the same diagnostics:
+- Assigning a field of `T`, running a setter of `T`, or handing a field of `T` to a `ref` that writes it or whose use is not seen is prohibited
+- Writing through a returned `ref` that is known to name a field of `T` is prohibited where the write is. Returning a field of `T` by `ref` is not, since the caller may only read it. `ReturnedNames` answers from the bodies that return the `ref`, so a `ref` member of `T` that lends a static or a field of another object can be written through
+- Running a member of `T` that is known to change the value it runs on is prohibited. A readonly class can inherit such a member from a class that is not readonly, and a class bound reaches it
+- Any other member of `T` can be called, whether or not it is declared readonly. `ValueWrites` answers whether a member that is not readonly changes its value, or only logs, counts in a static or changes another object
+- A member that writes through what another member returns changes its value when a body that is known may return the value itself, or the argument that holds it. `ReturnedNames` answers this too, so writing to a new object a member returns is allowed. A generic body does not follow what a member of `T` returns by value
+- An abstract member, a member of `object` and another .NET member are not known, so they can be called, and which other types implement an abstract member never matters
+- A local that held the value counts as the value only where it may still hold it (`ValueFlow`, on the shared flow framework)
+- A struct stored in `T` is part of its value, and an object a field of `T` refers to is not
 
 When `T` has a mutable constraint (or no constraint):
 - Normal member access rules apply
@@ -456,6 +470,18 @@ The `readonly` keyword in block position (`readonly { ... }`) will be highlighte
 ## Data Models
 
 ### Diagnostic IDs
+
+Requirement 22 reports these:
+
+| ID | Reported at | When |
+|---|---|---|
+| `MIST0710` | the call or write | A readonly variable's value is changed through another name |
+| `MIST0711` | the argument | It is passed to code that may change or store it |
+| `MIST0712` | the stored value | It is stored in a field, a static or an element |
+| `MIST0713` | the call | A generic member's readonly variable is closed with a type that can change |
+| `MIST0714` | the answering parameter | An answer to an abstract member does not keep its `readonly` parameter |
+
+The original identifiers were:
 
 | ID | Severity | Message Template |
 |---|---|---|
@@ -599,7 +625,7 @@ stateDiagram-v2
 
 ### Property 16: Generic Readonly Constraint Member Access
 
-*For any* generic body where a type parameter `T` has a `readonly` constraint, accessing non-readonly members on a value of type `T` SHALL produce errors; where `T` has a `mutable` constraint, accessing non-readonly members SHALL be permitted.
+*For any* generic body where a type parameter `T` has a `readonly` constraint, changing a value of type `T`, by an assignment, a setter, a returned `ref` known to name its storage or a member known to change it, SHALL produce errors, and any other member access SHALL NOT; where `T` has a `mutable` constraint, changing it SHALL be permitted.
 
 **Validates: Requirements 11.3, 11.4**
 

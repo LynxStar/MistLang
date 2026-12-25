@@ -22,20 +22,24 @@ public class Account
 
     public string Summary()
     {
-        return System.FormattableString.Invariant($"Account({Name}, balance={Balance})");
+        return System.FormattableString.Invariant($"Account({this.Name}, balance={this.Balance})");
     }
 }
 
 public class ThisTierInferenceDemo
 {
-    public static void Run()
+    public static void Report(Account a)
     {
-        Snippet.Account acct = new Snippet.Account("Alice", 100);
+        System.Console.WriteLine($"frozen summary={a.Summary()}");
+    }
+
+    public static void Main()
+    {
+        Account acct = new Account("Alice", 100);
         System.Console.WriteLine($"summary={acct.Summary()}");
         acct.Deposit(50);
         System.Console.WriteLine($"after deposit={acct.Summary()}");
-        Snippet.Account shared = new Snippet.Account("Bob", 200);
-        System.Console.WriteLine($"shared summary={shared.Summary()}");
+        Report(acct);
     }
 
     public ThisTierInferenceDemo()

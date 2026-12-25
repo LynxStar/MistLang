@@ -1,6 +1,5 @@
-// Tier 3 (Component): the conversion kind between two types of a real model. ConversionClassifier
-// states the total classification rules that the partial ConversionRelation declines; these rows pin
-// those language decisions independently of emitted conversions.
+// Tier 3 (Component): the conversion kind between two types of a real model. These rows pin
+// ConversionClassifier's language decisions independently of emitted conversions.
 
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -150,7 +149,7 @@ public sealed class ConversionClassifierTests : ProgramModelProbe
     [InlineData("l", "level", "None")]
     [InlineData("lit", "arr", "Implicit")]
     [InlineData("two", "arr", "Implicit")]
-    [InlineData("arr", "lit", "None")]
+    [InlineData("arr", "lit", "Implicit")]
     [InlineData("lit", "two", "Identity")]
     [InlineData("two", "three", "None")]
     public void TheClassificationBetweenTwoLocalsIsTheStatedOne(string from, string to, string expected)

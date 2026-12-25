@@ -1,4 +1,6 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Resolution;
@@ -29,6 +31,13 @@ internal static class SelfConstruction
         }
 
         return interner.GetOrCreateConstructedType(definition, arguments);
+    }
+
+    public static IMistType In(Scope scope, MemberType definition, TypeInterner interner)
+    {
+        var self = Of(definition, interner);
+        return AccessSite.Conditions(scope).FirstOrDefault(condition => ReferenceEquals(condition, (definition as ClassType)?.CopiedSlot)) is { EnclosingParameter: { } slot } copied
+            ? TypeSubstitution.ForParameters([slot], [copied]).Apply(self, interner) : self;
     }
 
     private static LiftedType PackSlot(TypeParameter pack, TypeInterner interner)

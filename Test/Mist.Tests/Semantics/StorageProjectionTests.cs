@@ -1,7 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -12,8 +16,28 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class StorageProjectionTests
 {
-    [Fact]
-    public void ClosedPackProjectionRetainsItsAggregateAndElement()
+    [Theory]
+    [InlineData("Item1")]
+    [InlineData("Slot1")]
+    public void ABareOpenProjectionUsesTheConstructedInstance(string name)
+    {
+        var (bundle, pack, _) = Bundle();
+        _ = PropertyPack(bundle, pack);
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), NullAmbientTypeProvider.Instance);
+        var body = new BindingContext(new BodyScope(new MethodScope(bundle.Scope)), null);
+
+        var bound = IdentifierBinder.BindIdentifier(BindingFragments.Identifier(name), body, context);
+
+        var access = Assert.IsType<MemberAccessExpression>(bound);
+        _ = Assert.IsType<ThisExpression>(access.Receiver);
+        Assert.Same(pack.ElementAt(0), access.Type);
+    }
+
+    [Theory]
+    [InlineData("Item1", 0, "Int32")]
+    [InlineData("Item2", 1, "String")]
+    public void ClosedPackProjectionRetainsItsAggregateAndElement(string name, int index, string type)
     {
         var (bundle, _, aggregate) = Bundle();
         var model = new HandBuiltModel();
@@ -21,11 +45,128 @@ public sealed class StorageProjectionTests
         var receiver = new ConstructedType(bundle,
             [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), model.Type("String")]))]);
 
-        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item2", context));
+        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, name, context));
 
         Assert.Same(aggregate, result.Field.StorageSource);
-        Assert.Equal(1, result.Field.StorageElementIndex);
-        Assert.Same(model.Type("String"), result.Field.Type);
+        Assert.Equal(index, result.Field.StorageElementIndex);
+        Assert.Same(model.Type(type), result.Field.Type);
+    }
+
+    [Fact]
+    public void ClosedPropertyPackProjectionRetainsItsAggregateAndElement()
+    {
+        var (bundle, pack, _) = Bundle();
+        var aggregate = PropertyPack(bundle, pack);
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), model.Type("String")]))]);
+
+        var result = Assert.IsType<PropertyResult>(SpreadProjection.Find(receiver, bundle, "Slot2", context));
+
+        Assert.Same(aggregate, result.Property.StorageSource);
+        Assert.Equal(1, result.Property.StorageElementIndex);
+        Assert.Same(model.Type("String"), result.Property.Type);
+    }
+
+    [Fact]
+    public void FixedArityPropertyProjectionRetainsItsAggregateAndElement()
+    {
+        var (bundle, pack, _) = Bundle();
+        pack.PackLength = 2;
+        var aggregate = PropertyPack(bundle, pack);
+
+        var result = Assert.IsType<PropertyResult>(TypeMemberLookup.Find(bundle,
+            LookupRequest.Member("Slot2", MemberVisibility.InstanceOnly, null)));
+
+        Assert.Same(aggregate, result.Property.StorageSource);
+        Assert.Equal(1, result.Property.StorageElementIndex);
+        Assert.Same(pack.ElementAt(1), result.Property.Type);
+    }
+
+    [Theory]
+    [InlineData("Item1", "Int32")]
+    [InlineData("Item2", null)]
+    public void AnElementOfAnOpenPackHasTheElementsOwnType(string name, string? closed)
+    {
+        var (bundle, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), new SpreadType(pack)]))]);
+
+        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, name, context));
+        var read = TypeSubstitution.ForMember(receiver, result, interner: null).Apply(result.Field.Type, interner: null);
+
+        Assert.Same(closed is null ? pack.ElementAt(0) : model.Type(closed), read);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnElementIsCountedThroughAnOpenPackOnlyWhereItComesLast(bool followed, bool counted)
+    {
+        var (_, inherited, _) = Bundle();
+        var (_, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        IMistType[] written = followed ? [new SpreadType(pack), model.Type("Int32")] : [new SpreadType(pack)];
+        var closing = TypeSubstitution.Empty.With(inherited, new LiftedType(model.Type("Type"), new TypePackValue(written)));
+
+        Assert.Same(counted ? pack.ElementAt(1) : inherited.ElementAt(1), closing.Apply(inherited.ElementAt(1), interner: null));
+    }
+
+    [Fact]
+    public void AnElementKeepsTheSpreadWhereMoreFollowsIt()
+    {
+        var (bundle, pack, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([new SpreadType(pack), model.Type("Boolean")]))]);
+
+        var field = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item1", context)).Field;
+
+        Assert.Same(pack, Assert.IsType<SpreadType>(field.Type).Operand);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnElementOfAPlainTupleHasTheElementsOwnTypeOnlyWhereThePackComesLast(bool followed, bool known)
+    {
+        var (_, pack, _) = Bundle();
+        IMistType spread = new SpreadType(pack);
+        var tuple = new TupleType(followed ? [spread, new HandBuiltModel().Type("Boolean")] : [spread]);
+
+        Assert.Same(known ? pack.ElementAt(0) : spread, SpreadProjection.OneOf(tuple, tuple.PositionalFields[0]));
+    }
+
+    [Fact]
+    public void ClosedPackProjectionDoesNotAnswerToALeadingZero()
+    {
+        var (bundle, _, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32")]))]);
+
+        Assert.Null(SpreadProjection.Find(receiver, bundle, "Item01", context));
+    }
+
+    [Fact]
+    public void AnExplicitLeadingZeroNameDoesNotCollideWithASpread()
+    {
+        var (bundle, pack, _) = Bundle();
+        pack.PackLength = 2;
+        var declared = new Field("Item01", ErrorType.Instance, default, DeclarationFragments.Public);
+        bundle.FieldsList.Add(declared);
+        var diagnostics = new DiagnosticBag();
+
+        SpreadMember.ValidateStems(bundle, HandBuiltModel.Node(), diagnostics);
+        var found = TypeMemberLookup.Find(bundle, LookupRequest.Member("Item01", MemberVisibility.InstanceOnly, null));
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Same(declared, Assert.IsType<FieldResult>(found).Field);
     }
 
     [Fact]
@@ -40,6 +181,17 @@ public sealed class StorageProjectionTests
         Assert.Same(aggregate, result.Field.StorageSource);
         Assert.Equal(1, result.Field.StorageElementIndex);
         Assert.Same(pack.ElementAt(1), result.Field.Type);
+    }
+
+    private static Property PropertyPack(StructType bundle, TypeParameter pack)
+    {
+        var aggregate = new Property("Slot", new TupleType([new SpreadType(pack)]),
+            new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = bundle,
+        };
+        bundle.PropertiesList.Add(aggregate);
+        return aggregate;
     }
 
     private static (StructType Bundle, TypeParameter Pack, Field Aggregate) Bundle()

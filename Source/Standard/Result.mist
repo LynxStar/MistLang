@@ -1,0 +1,66 @@
+namespace Standard;
+
+public type True = bool true;
+public type False = bool false;
+public type Result<T> = Result<T, Error>;
+
+public sealed @discipline class Result<@discipline T, E>
+{
+    public T | E Value { get; private set; }
+    public bool IsSuccess { get; private set; }
+
+    private Result(T value) with @discipline(value)
+    {
+        Value = value;
+        IsSuccess = true;
+    }
+
+    private Result(E error, bool failed)
+    {
+        Value = error;
+        IsSuccess = false;
+    }
+
+    public static Result<T, E> Success(T value)
+    {
+        return new Result<T, E>(value);
+    }
+
+    public static Result<T, E> Failure(E error)
+    {
+        return new Result<T, E>(error, true);
+    }
+}
+
+public sealed @discipline class ResultSuccess<@discipline T>
+{
+    public readonly T Payload;
+
+    public ResultSuccess(T payload) with @discipline(payload)
+    {
+        Payload = payload;
+    }
+}
+
+public sealed class ResultFailure<E>
+{
+    public readonly E Payload;
+
+    public ResultFailure(E payload)
+    {
+        Payload = payload;
+    }
+}
+
+<T> extension(T payload)
+{
+    public ResultSuccess<T> AsSuccess()
+    {
+        return new ResultSuccess<T>(payload);
+    }
+
+    public ResultFailure<T> AsFailure()
+    {
+        return new ResultFailure<T>(payload);
+    }
+}

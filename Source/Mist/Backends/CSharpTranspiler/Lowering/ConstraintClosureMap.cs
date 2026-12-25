@@ -1,8 +1,11 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -26,12 +29,10 @@ internal sealed class ConstraintClosureMap
     {
         var map = new ConstraintClosureMap();
 
-        foreach(var closure in model.ConstructorConstraintClosures.Closures)
+        foreach(var closure in model.ConstructorConstraintClosures.Closures.Concat(SlotConstructorClosures.Of(model)))
         {
             var definition = Definition(closure.TypeArgument);
 
-            // Only a Mist declaration can be given an interface it did not ask for. Reported here
-            // because this is the point where the backend learns it cannot express the program.
             if(definition is null || !definition.Assembly.HasMistSource)
             {
                 diagnostics.ReportAtNodeTyped(
@@ -44,7 +45,25 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, Declared(definition, closure.TypeArgument, closure.Closed)));
+            var selected = definition is ConcreteType concrete
+                ? ConstructorConstraintSelection.Find(concrete, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType), closure.Closed, interner: null)
+                : null;
+            if(AsyncConstruction.Applies(selected))
+            {
+                AsyncMemberPosition.Refuse(closure.Node, "a synchronous constructor constraint", diagnostics);
+                continue;
+            }
+
+            if(ConstructorConstraintInterfaces.IsConfined(closure.Signature))
+            {
+                continue;
+            }
+
+            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected,
+                closure.Bounds, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType))
+            {
+                Parameters = [.. closure.Parameters],
+            });
         }
 
         return map;
@@ -52,7 +71,19 @@ internal sealed class ConstraintClosureMap
 
     public IReadOnlyList<ConstructorWitness> For(MemberType type)
     {
-        return byDefinition.TryGetValue(type, out var witnesses) ? witnesses : [];
+        return byDefinition.TryGetValue(type, out var witnesses) ? witnesses.FindAll(witness => !witness.Parameters.TrueForAll(ClosingWitnesses.IsUnanswered)) : [];
+    }
+
+    /// <summary>
+    /// The parameters whose constraint no C# interface can answer, because a type closing them has two constructors for
+    /// one interface that some closing of the type makes the same (CS0695), as <c>Tw(X)</c> and <c>Tw(int)</c> are.
+    /// </summary>
+    public IEnumerable<TypeParameter> Unanswered()
+    {
+        return byDefinition.Values.SelectMany(witnesses => witnesses.SelectMany((left, i) => witnesses.Skip(i + 1)
+            .Where(right => ConstructorConstraintInterfaces.InterfaceName(left.Signature) == ConstructorConstraintInterfaces.InterfaceName(right.Signature)
+                && InheritedAbstracts.UnifyApart([.. left.Factory.Zip(right.Factory)]))
+            .SelectMany(right => left.Parameters.Concat(right.Parameters))));
     }
 
     private void Add(MemberType definition, ConstructorWitness witness)
@@ -63,8 +94,12 @@ internal sealed class ConstraintClosureMap
             byDefinition[definition] = witnesses;
         }
 
-        if(!witnesses.Any(existing => Same(existing.Factory, witness.Factory)
-            && ConstructorConstraintInterfaces.InterfaceName(existing.Signature) == ConstructorConstraintInterfaces.InterfaceName(witness.Signature)))
+        if(witnesses.Find(existing => SameFactory(existing, witness)
+            && ConstructorConstraintInterfaces.InterfaceName(existing.Signature) == ConstructorConstraintInterfaces.InterfaceName(witness.Signature)) is { } same)
+        {
+            same.Parameters.AddRange(witness.Parameters);
+        }
+        else
         {
             witnesses.Add(witness);
         }
@@ -76,29 +111,13 @@ internal sealed class ConstraintClosureMap
             && !left.Where((type, i) => type.FullyQualifiedName != right[i].FullyQualifiedName).Any();
     }
 
-    /// <summary>
-    /// The parameter types of the constructor a closure selects, as its own declaration writes them: a
-    /// constructed generic closes through its definition, whose factory can name only the definition's
-    /// parameters. Selected as the constraint rule admits one, by identity once the closure substitutes
-    /// them; the closed signature where no constructor is written.
-    /// </summary>
-    private static IReadOnlyList<IMistType> Declared(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
+    public static bool SameFactory(ConstructorWitness left, ConstructorWitness right)
     {
-        var substitution = TypeSubstitution.ForReceiver(typeArgument as ConstructedType);
-
-        return (definition as ConcreteType)?.ConstructorsList.Find(constructor =>
-            !constructor.Modifiers.IsStatic
-            && constructor.Modifiers.Accessibility == Accessibility.Public
-            && constructor.ParametersList.Count == closed.Count
-            && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same))
-            ?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closed;
+        return left.Factory.Count == right.Factory.Count
+            && left.Factory.Zip(right.Factory).All(pair => pair.First.FullyQualifiedName == pair.Second.FullyQualifiedName
+                || TypeIdentity.DiffersAtMostInTupleNames(pair.First, pair.Second));
     }
 
-    /// <summary>
-    /// The declaration a closure lands on. A constructed generic closes through its own definition,
-    /// since that is the only thing with a base list to extend.
-    /// </summary>
     private static MemberType? Definition(IMistType typeArgument)
     {
         return typeArgument switch
@@ -112,7 +131,14 @@ internal sealed class ConstraintClosureMap
 
 /// <param name="Signature">The declaration's, which names the interface.</param>
 /// <param name="Closed">The same signature as a closing use fills it.</param>
-internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared)
+internal sealed record ConstructorWitness(
+    IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null,
+    IReadOnlyList<IMistType>? Bounds = null, TypeSubstitution? Closing = null)
 {
-    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) => ConstructorConstraintInterfaces.IsOpen(type) ? Declared[i] : Closed[i])];
+    public List<TypeParameter> Parameters { get; init; } = [];
+
+    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
+        !ConstructorConstraintInterfaces.IsOpen(type) ? AppliedSlotLifts.Erased(type) ?? Closed[i]
+            : AppliedSlotLifts.Erased(type) is null || Bounds is null ? Declared[i]
+            : AppliedSlotConstraints.Spelling(Declared[i], Closing ?? TypeSubstitution.Empty, Bounds[i], interner: null) ?? Declared[i])];
 }

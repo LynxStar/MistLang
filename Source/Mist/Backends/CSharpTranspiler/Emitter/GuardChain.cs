@@ -5,7 +5,7 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A chain of <c>&amp;&amp;</c> or of <c>||</c> split into guards, a new guard starting at each link that needs
+/// A logical-and or logical-or chain split into guards, a new guard starting at each link that needs
 /// statements run ahead of it, so those statements run only once every link before them has decided the chain
 /// is not yet settled. The guards nest -- or, in a loop condition, break out one at a time -- rather than
 /// storing each link's value in a boolean, because a pattern variable an earlier link binds must still read as
@@ -20,13 +20,14 @@ internal static class GuardChain
             : [expression];
     }
 
-    public static List<List<Expression>> Split(Expression chain, BinaryOperatorKind kind = BinaryOperatorKind.LogicalAnd)
+    public static List<List<Expression>> Split(Expression chain, BinaryOperatorKind kind = BinaryOperatorKind.LogicalAnd,
+        Func<Expression, bool>? startsScope = null)
     {
         var guards = new List<List<Expression>>();
 
         foreach(var link in Links(chain, kind))
         {
-            if(guards.Count == 0 || !UnitHoisting.Plan(link).IsEmpty)
+            if(guards.Count == 0 || startsScope?.Invoke(link) == true || !UnitHoisting.Plan(link).IsEmpty)
             {
                 guards.Add([]);
             }
@@ -37,7 +38,7 @@ internal static class GuardChain
         return guards;
     }
 
-    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics, Action? beforeBreak = null)
     {
         foreach(var guard in guards)
         {
@@ -45,10 +46,19 @@ internal static class GuardChain
 
             using(writer.Block())
             {
+                beforeBreak?.Invoke();
                 writer.WriteLine("break;");
             }
 
             writer.WriteBlankLine();
+        }
+    }
+
+    public static void EmitSkips(List<List<Expression>> guards, string label, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        foreach(var guard in guards)
+        {
+            writer.WriteLine($"if (!({Test(guard, BinaryOperatorKind.LogicalAnd, writer, diagnostics)})) goto {label};");
         }
     }
 
@@ -129,7 +139,7 @@ internal static class GuardChain
         {
             return string.Join(
                 kind is BinaryOperatorKind.LogicalAnd ? " && " : " || ",
-                guard.Select(link => BodyEmitter.RenderAt(link, BodyEmitter.GetPrecedence(kind), diagnostics)));
+                guard.Select(link => BodyEmitter.RenderCondition(link, BodyEmitter.GetPrecedence(kind), diagnostics)));
         }
         finally
         {

@@ -12,7 +12,7 @@ public interface IGreetable
     }
 }
 
-public class FriendlyDog : Snippet.IGreetable
+public class FriendlyDog : IGreetable
 {
     private string dogName;
 
@@ -24,7 +24,7 @@ public class FriendlyDog : Snippet.IGreetable
 
     public string Name()
     {
-        return dogName;
+        return this.dogName;
     }
 
     public string Greet()

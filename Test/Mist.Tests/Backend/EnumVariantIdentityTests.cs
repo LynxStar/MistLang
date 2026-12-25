@@ -1,63 +1,56 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which of an enum's two emitted lookup chains reads identity and which reads the value.
-/// <para>
-/// THE SAMPLE WITNESSES THE NAMES BUT NOT THE PAIRING. AllFeaturesV2 goes red if ToString stops
-/// naming the right variant, so that half is guarded; nothing there can tell whether the conversion
-/// operator still matches on the VALUE, which it must -- it is handed a value and has nothing else
-/// to go on. Getting that one wrong the other way would make every conversion return null, and the
-/// two chains sit four lines apart.
-/// </para>
+/// AllFeaturesV2 witnesses the names but not the pairing <see cref="EnumEmitter"/> documents: nothing there
+/// tells whether the conversion operator still matches on the value.
 /// </summary>
-public sealed class EnumVariantIdentityTests : ProgramModelProbe
+[Trait("Tier", "1")]
+public sealed class EnumVariantIdentityTests
 {
-    public EnumVariantIdentityTests()
-        : base("MistEnumIdentity_")
-    {
-    }
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
 
-    protected override string Fixtures { get; } = """
-        public readonly struct Discarding
+    private static string Emit(string enumName)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var type = new EnumType(enumName, "Probe", null, null, null) { Assembly = Source, UnderlyingType = integer };
+
+        if(enumName == "Corner")
         {
-            public Discarding(int x)
+            var discarding = HandBuiltModel.Struct("Discarding");
+            discarding.Assembly = Source;
+            var constructor = new Constructor("Discarding", discarding, [new Parameter("x", integer)], default)
             {
-            }
+                DeclaringType = discarding,
+                Body = HandBuiltModel.Block(),
+            };
+            discarding.ConstructorsList.Add(constructor);
+            type.UnderlyingType = discarding;
+            type.MembersList.Add(new EnumMember("First", false,
+                new NewExpression(HandBuiltModel.Node(), discarding, [HandBuiltModel.Literal(integer, 1L)], constructor, [], [integer])));
+            type.MembersList.Add(new EnumMember("Second", false,
+                new NewExpression(HandBuiltModel.Node(), discarding, [HandBuiltModel.Literal(integer, 2L)], constructor, [], [integer])));
         }
-
-        public enum Corner : Discarding
+        else
         {
-            First = new Discarding(1),
-            Second = new Discarding(2)
+            type.MembersList.Add(new EnumMember("Low", false, HandBuiltModel.Literal(integer, 1L)));
+            type.MembersList.Add(new EnumMember("High", false, HandBuiltModel.Literal(integer, 2L)));
         }
 
-        public enum Rank : int
-        {
-            Low = 1,
-            High = 2
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private string Emit(string enumName)
-    {
-        var model = BuildModel(statement: "", extraTypes: "", extraPreamble: "", out var buildDiagnostics);
-        Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsType<EnumType>(model.TypesByFQN[$"Probe.{enumName}"]);
-        var emitDiagnostics = new DiagnosticBag();
+        var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
 
-        EnumEmitter.Emit(type, writer, emitDiagnostics);
+        EnumEmitter.Emit(type, writer, diagnostics);
 
-        Assert.Empty(emitDiagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
     }
 
@@ -78,7 +71,7 @@ public sealed class EnumVariantIdentityTests : ProgramModelProbe
 
     private static string ToStringBody(string emitted)
     {
-        return Section(emitted, "public override string ToString()", "return Value.ToString(");
+        return Section(emitted, "public override string ToString()", "};");
     }
 
     private static string ConversionBody(string emitted)
@@ -87,37 +80,34 @@ public sealed class EnumVariantIdentityTests : ProgramModelProbe
     }
 
     [Theory]
-    [InlineData("Corner", "First")]
-    [InlineData("Corner", "Second")]
-    [InlineData("Rank", "Low")]
-    [InlineData("Rank", "High")]
-    public void AVariantIsNamedByWhichSingletonItIs(string enumName, string variant)
+    [InlineData("Corner", "_ => \"First\"")]
+    [InlineData("Corner", "1 => \"Second\"")]
+    [InlineData("Rank", "_ => \"Low\"")]
+    [InlineData("Rank", "1 => \"High\"")]
+    public void AVariantIsNamedByItsNumber(string enumName, string named)
     {
-        Assert.Contains(
-            $"ReferenceEquals(this, {enumName}.{variant})) return \"{variant}\";",
-            ToStringBody(Emit(enumName)));
+        Assert.Contains($"{named},", ToStringBody(Emit(enumName)));
     }
 
     /// <summary>
     /// Two variants of Corner hold equal values, because Discarding keeps nothing it is constructed
-    /// with. Reading the value to pick a name answers First for both, which is the whole defect this
-    /// pins -- and it is invisible unless a base type throws its arguments away, since Mist otherwise
-    /// refuses two variants with the same value outright.
+    /// with, so reading the value to pick a name answers First for both. Only such a base type
+    /// allows it: Mist otherwise refuses two variants with the same value.
     /// </summary>
     [Fact]
     public void NamingNeverConsultsTheValue()
     {
-        Assert.DoesNotContain("Equals(Value,", ToStringBody(Emit("Corner")));
-        Assert.DoesNotContain("Equals(Value,", ToStringBody(Emit("Rank")));
+        Assert.DoesNotContain("Value", ToStringBody(Emit("Corner")));
+        Assert.DoesNotContain("Value", ToStringBody(Emit("Rank")));
     }
 
     [Theory]
-    [InlineData("Corner", "First")]
-    [InlineData("Rank", "Low")]
-    public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant)
+    [InlineData("Corner", "First", "!.Value")]
+    [InlineData("Rank", "Low", "")]
+    public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant, string held)
     {
         Assert.Contains(
-            $"if(Equals(value, {enumName}.{variant}.Value)) return {enumName}.{variant};",
+            $"if(Equals(value, Probe.{enumName}.{variant}\u03bbHeld{held})) return Probe.{enumName}.{variant};",
             ConversionBody(Emit(enumName)));
     }
 }

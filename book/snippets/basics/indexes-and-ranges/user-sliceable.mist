@@ -1,8 +1,6 @@
 using Standard;
 
-// Shelf has a Range indexer, so a range is handed to it whole. Tape has no Range indexer, so a range
-// reaches its Slice(int, int) as the start and the length, decoded against its Length. A list pattern's
-// slice goes through the same member.
+// A bound list slice and bracket access both call the receiver's Range indexer.
 public class Shelf
 {
     private string[4] books = ["Dune", "Emma", "Ivanhoe", "Kim"];
@@ -27,6 +25,7 @@ public class Shelf
     {
         get
         {
+            range.GetOffsetAndLength(books.Length);
             return books[range];
         }
     }
@@ -42,9 +41,13 @@ public class Tape
         }
     }
 
-    public string Slice(int start, int length)
+    public string this[Range range]
     {
-        return $"start={start} length={length}";
+        get
+        {
+            var offsets = range.GetOffsetAndLength(Length);
+            return $"start={offsets.Offset} length={offsets.Length}";
+        }
     }
 }
 

@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -16,20 +18,31 @@ internal sealed class AnalysisContext(
     AnalysisScope scope,
     IReadOnlyList<object> nodes,
     IReadOnlyDictionary<object, SourceRoot> roots,
-    IReadOnlyDictionary<object, AssignmentExpression> assignedBy,
+    IReadOnlyDictionary<object, Expression> assignedBy,
     IReadOnlySet<string> sourcePaths,
     DiagnosticBag diagnostics,
     string analyzerId,
     IReadOnlyDictionary<CastOperator, ConversionRefusal> conversionRefusals,
     AnalysisModel? scopedModel = null,
     AnalysisScope? program = null,
-    ExpressionFailures? failures = null)
+    ExpressionFailures? failures = null,
+    FlowGraphs? graphs = null,
+    SlotRefinements? refinements = null,
+    PurityInference? purity = null)
 {
+    private readonly FlowGraphs graphs = graphs ?? FlowGraphs.Shared;
+
     private readonly ExpressionFailures failures = failures ?? new();
 
     private readonly DiagnosticBag diagnostics = Announce(diagnostics);
 
+    private readonly HashSet<SyntaxNode> reported = new(ReferenceEqualityComparer.Instance);
+
     public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(model, scope, sourcePaths);
+
+    public PurityInference Purity => field ??= purity ?? new PurityInference(this);
+
+    public SlotRefinements Refinements { get; } = refinements ?? new();
 
     /// <summary>
     /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls reads
@@ -58,6 +71,8 @@ internal sealed class AnalysisContext(
 
     public IReadOnlyDictionary<CastOperator, ConversionRefusal> ConversionRefusals { get; } = conversionRefusals;
 
+    public bool HasErrors => diagnostics.HasErrors;
+
     private static DiagnosticBag Announce(DiagnosticBag diagnostics)
     {
         diagnostics.Stage = PipelineStage.Analysis;
@@ -65,19 +80,32 @@ internal sealed class AnalysisContext(
     }
 
     /// <summary>
-    /// The type whose declaration a body node sits inside, or null for top-level statements, an
-    /// extension block, or a node that was never walked. What a rule about ACCESS needs and the node
-    /// cannot say: a body reaches its type only through a scope chain, which is the binder's, not the
-    /// model's.
+    /// The model has no binder scope chain. Use the walked root's owner; top-level statements,
+    /// extension blocks and unwalked nodes have none.
     /// </summary>
     public MistType? OwnerOf(object node)
     {
         return roots.TryGetValue(node, out var root) ? root.Owner : null;
     }
 
+    public FlowGraph GraphOf(SourceRoot root)
+    {
+        return GraphOf(root.Root);
+    }
+
+    public FlowGraph GraphOf(object root)
+    {
+        return graphs.GraphOf(root);
+    }
+
     public object? MemberOf(object node)
     {
         return roots.TryGetValue(node, out var root) ? root.Member : null;
+    }
+
+    public Scope? ScopeOf(object node)
+    {
+        return roots.TryGetValue(node, out var root) ? root.Scope : null;
     }
 
     public object? RootOf(object node)
@@ -94,16 +122,21 @@ internal sealed class AnalysisContext(
     /// Answered from the assignment holding the node as its target, and read for everything else. The
     /// model records no direction on an expression that can be a target -- see
     /// <see cref="PropertyReferenceExpression"/> -- so this is the one place it is derived, and a
-    /// <c>??=</c> target is both, since it is read before it is written.
+    /// <c>??=</c> or compound target is both, since it is read before it is written.
     /// </summary>
     public AccessDirection DirectionOf(object node)
     {
-        if(!assignedBy.TryGetValue(node, out var assignment))
+        if(!assignedBy.TryGetValue(node, out var assignment) || StorageLocations.ReturnedReference(node) is not null)
         {
             return AccessDirection.Read;
         }
 
-        return assignment.IsCoalescing ? AccessDirection.ReadWrite : AccessDirection.Write;
+        return AssignmentDirection(assignment);
+    }
+
+    public static AccessDirection AssignmentDirection(Expression assignment)
+    {
+        return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;
     }
 
     public bool IsInSource(SyntaxNode node)
@@ -129,7 +162,28 @@ internal sealed class AnalysisContext(
             return;
         }
 
+        _ = reported.Add(at);
         diagnostics.ReportAtNodeTyped(descriptor, at, analyzerId, args);
+    }
+
+    /// <summary>
+    /// A newtype's scope holds its source's declaration and its own, so <see cref="Report"/> drops a finding at a with
+    /// block written for the newtype. Only a finding that leaves the block without a valid C# implementation is made here.
+    /// </summary>
+    public void ReportAtConformance(MistDiagnostic descriptor, ConformanceDeclaration conformance, params ReadOnlySpan<SlotValue> args)
+    {
+        if(scope.Boundary is not null && !Types.Contains(conformance.ConformingType))
+        {
+            return;
+        }
+
+        _ = reported.Add(conformance.DeclarationNode);
+        diagnostics.ReportAtNodeTyped(descriptor, conformance.DeclarationNode, analyzerId, args);
+    }
+
+    public bool HasReported(SyntaxNode at)
+    {
+        return reported.Contains(at);
     }
 
     public void ReportRelated(

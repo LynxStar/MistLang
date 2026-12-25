@@ -5,9 +5,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model;
 
-/// <summary>
-/// A resolved retroactive conformance declaration.
-/// </summary>
 internal sealed class ConformanceDeclaration(
     IMistType conformingType,
     IMistType abstractType,
@@ -33,6 +30,8 @@ internal sealed class ConformanceDeclaration(
 
     internal SyntaxNode DeclarationNode { get; } = declarationNode;
 
+    internal MistAssembly? Assembly { get; init; }
+
     IReadOnlyList<IMemberMapping> IConformanceDeclaration.Mappings => Mappings;
 }
 
@@ -54,8 +53,15 @@ internal sealed class MethodMapping(Method source, Method target, IMistType decl
 {
     public Method Source { get; } = source;
 
+    /// <summary>The slot with the abstract's arguments applied, which is a copy of <see cref="DeclaredSlot"/> when they change it.</summary>
     public Method Target { get; } = target;
+
+    public Method DeclaredSlot { get; init; } = target;
+
+    public MappedMethodDispatch? Dispatch { get; init; }
 }
+
+internal sealed record MappedMethodDispatch(IMistType Receiver, bool CastResult, Method? OpenSlot = null);
 
 internal sealed class PropertyMapping(Property source, Property target, IMistType declarer)
     : MemberMapping(source.Name, target.Name, declarer)

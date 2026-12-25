@@ -8,9 +8,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Types;
 
 /// <summary>
-/// Base class for Phase 2 builders that resolve member-bearing types (classes,
-/// structs, abstracts). Provides shared infrastructure for base type resolution,
-/// property building, and common modifier helpers.
+/// Phase 2 base for the member-bearing types: classes, structs and abstracts.
 /// </summary>
 internal abstract class MemberTypeBuilder
 {
@@ -38,7 +36,7 @@ internal abstract class MemberTypeBuilder
     {
         Context = context;
         ScopeResolver = scopeResolver;
-        BaseTypeResolver = new BaseTypeResolver(context, scopeResolver);
+        BaseTypeResolver = context.Bases;
         ConstraintResolver = new ConstraintResolver(context, scopeResolver);
         var accessorBuilder = new AccessorBuilder(context);
         ParameterBuilder = new ParameterBuilder(scopeResolver, context.Attributes, context.Diagnostics);
@@ -48,10 +46,6 @@ internal abstract class MemberTypeBuilder
         MethodBuilder = new MethodBuilder(context, scopeResolver, DelegateResolver, ConstraintResolver);
         OperatorBuilder = new OperatorBuilder(context, scopeResolver, DelegateResolver);
     }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Entry points
-    // ═══════════════════════════════════════════════════════════════════════
 
     /// <summary>
     /// Records the method just resolved on its assembly if it has the shape of an entry point.
@@ -74,9 +68,7 @@ internal abstract class MemberTypeBuilder
     }
 
     /// <summary>
-    /// Whether a method has the shape of an entry point: <c>static</c>, named <c>Main</c>,
-    /// at most one parameter, returning void or int. Accessibility does not participate --
-    /// a non-public <c>Main</c> is a valid entry point.
+    /// Accessibility does not participate: a non-public <c>Main</c> is a valid entry point.
     /// </summary>
     private static bool IsEntryPoint(Method method)
     {
@@ -95,13 +87,6 @@ internal abstract class MemberTypeBuilder
             or "Standard.Int32";
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Maps an optional <see cref="OwnershipSpecifierNode"/> to an <see cref="OwnershipKind"/>.
-    /// </summary>
     internal static OwnershipKind ResolveOwnership(OwnershipSpecifierNode? specifier)
     {
         return specifier switch
@@ -122,9 +107,7 @@ internal abstract class MemberTypeBuilder
     /// ONLY A LOCAL DECLARATION REACHES HERE WITH A REF. Every other rule carrying an ownership
     /// specifier -- a method's return, a field -- puts <c>Modifier*</c> ahead of it, and
     /// <c>Modifier</c> admits <c>ref</c> and matches greedily, so the token is taken as a modifier
-    /// and surfaces on <see cref="MemberModifiers.IsRef"/> instead. Both ref spellings
-    /// answer true regardless, since a local's greedy <c>readonly</c> token splits
-    /// <c>readonly ref</c> into a modifier plus a bare specifier rather than the combined node.
+    /// and surfaces on <see cref="MemberModifiers.IsRef"/> instead.
     /// </para>
     /// </summary>
     internal static bool IsRefSpecifier(OwnershipSpecifierNode? specifier)

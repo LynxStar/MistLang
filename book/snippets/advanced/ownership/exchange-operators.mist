@@ -1,0 +1,91 @@
+using Standard;
+
+namespace Snippet;
+
+public owned class Node
+{
+    public int Value;
+    public Node? Next;
+
+    public Node(int value, owned Node? next)
+    {
+        this.Value = value;
+        this.Next = next;
+    }
+}
+
+public owned class Stack
+{
+    Node? head;
+
+    public void Push(int value)
+    {
+        owned Node? rest := this.head;
+        this.head = new Node(value, rest);
+    }
+
+    public int? Pop()
+    {
+        owned Node? top := this.head;
+        if (top is Node node)
+        {
+            this.head :=: node.Next;
+            return node.Value;
+        }
+
+        return void;
+    }
+}
+
+public owned class Page
+{
+    public int Number;
+
+    public Page(int number)
+    {
+        this.Number = number;
+    }
+}
+
+public owned class Logger
+{
+    Page current;
+    int pages;
+
+    public Logger()
+    {
+        this.current = new Page(1);
+        this.pages = 1;
+    }
+
+    public owned Page Rotate()
+    {
+        this.pages = this.pages + 1;
+        return this.current =: new Page(this.pages);
+    }
+
+    public int Current()
+    {
+        return this.current.Number;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var stack = new Stack();
+        stack.Push(1);
+        stack.Push(2);
+        stack.Push(3);
+        Console.WriteLine($"popped {stack.Pop()}, then {stack.Pop()}");
+
+        var log = new Logger();
+        var finished = log.Rotate();
+        Console.WriteLine($"finished page {finished.Number}, writing page {log.Current()}");
+
+        int[] slots = [10, 20];
+        slots[0] :=: slots[1];
+        Console.WriteLine($"swapped: {slots[0]}, {slots[1]}");
+    }
+}

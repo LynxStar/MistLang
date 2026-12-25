@@ -5,18 +5,16 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// What a member produces, read off its own returns rather than its declared type, as refinement-types
-/// Requirement 18 lifts it: `int Count { get { return 9; } }` produces `int 9` wherever it is read. Beside
-/// <see cref="ReadonlyInference"/> and for its reason -- a member proves its own signature, and a use asks
-/// the signature and never the body -- so a return that reads another member reads that member's lift,
-/// making this a fixed point over the call graph. Only a constant or a refined value lifts; what the flow
-/// narrowed does not, so the lift is exactly what the returned expressions' types already say.
+/// Refinement-types Requirement 18 lifts constant and refined returns, including other members' lifts,
+/// into a member's inferred signature. As with <see cref="ReadonlyInference"/>, uses read that signature;
+/// flow narrowing contributes nothing beyond the returned expressions' types.
 /// </summary>
-internal sealed class LiftedReturns
+internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
 {
     private readonly Dictionary<object, Admitted?> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> settling = new(ReferenceEqualityComparer.Instance);
@@ -28,6 +26,7 @@ internal sealed class LiftedReturns
             InvocationExpression { Method: { Modifiers.IsAsync: false } method } => Lift(method, method.Body, method.ReturnType),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => Of(property),
             PropertyReferenceExpression { Property: var property } => Of(property),
+            ExtensionPropertyAccessExpression { Property: var property } => Of(property),
             IndexExpression { Indexer: { } indexer } => Lift(indexer, Root(indexer.Getter), indexer.Type),
             _ => null,
         };
@@ -77,7 +76,7 @@ internal sealed class LiftedReturns
     {
         var values = root is Expression body
             ? [body]
-            : FlowGraphBuilder.Build(root).Blocks
+            : (graphOf ?? FlowGraphs.Shared.GraphOf)(root).Blocks
                 .SelectMany(block => block.Steps)
                 .Select(step => step.Node is ReturnStatement { Value: { } value } ? value : null)
                 .OfType<Expression>()
@@ -101,7 +100,7 @@ internal sealed class LiftedReturns
         }
 
         lifted = lifted.And(Requirement.OfType(declared)?.Values ?? Admitted.Everything);
-        return lifted.IsEverything ? null : lifted;
+        return lifted.Intervals.IsEmpty || lifted.IsEverything ? null : lifted;
     }
 
     public Admitted? Produced(Expression value)
@@ -114,6 +113,12 @@ internal sealed class LiftedReturns
         if(value is ImplicitConversionExpression { Operator: null } conversion && Requirement.IsIntegral(Requirement.Unrefined(conversion.Type)))
         {
             return Produced(conversion.Operand);
+        }
+
+        if(value is MemberAccessExpression read && Rules.SlotReads.Parameter(read) is { } slot && Rules.SlotReads.Argument(read, slot) is LiftedType closed
+            && Requirement.ValuesOf(closed) is { } held)
+        {
+            return held;
         }
 
         var typed = Requirement.ValuesOf(value.Type);

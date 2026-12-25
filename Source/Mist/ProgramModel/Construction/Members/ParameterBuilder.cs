@@ -11,10 +11,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Resolves parameter lists from AST nodes into <see cref="Parameter"/> instances.
-/// Shared by indexers, methods, constructors, and operators.
-/// </summary>
 internal sealed class ParameterBuilder
 {
     private readonly ScopeResolver scopeResolver;
@@ -71,6 +67,11 @@ internal sealed class ParameterBuilder
             }
         }
 
+        if(scope is MemberScope member)
+        {
+            member.Parameters = parameters;
+        }
+
         return parameters;
     }
 
@@ -84,27 +85,40 @@ internal sealed class ParameterBuilder
         var resolution = ResolveParameterType(param, scope);
 
         var isReadonly = param.Modifier is not null;
-        var isRef = param.RefModifier is not null;
+        var isSlotBorrow = param.OwnershipSpecifier is SlotBorrowSpecifierParameterOwnershipSpecifierNode;
+        var written = (param.OwnershipSpecifier as WrittenOwnershipSpecifierParameterOwnershipSpecifierNode)?.Specifier;
+        var ownership = isSlotBorrow ? OwnershipKind.Borrowed : MemberTypeBuilder.ResolveOwnership(written);
+        var isRef = param.RefModifier is not null || isSlotBorrow;
+        var type = resolution.Type;
+        if(ownership == OwnershipKind.Unrestricted && type is QualifiedType { ReferentType: TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } referent })
+        {
+            type = referent;
+            var projected = ParameterModifier.ForQualification(referent.ProjectedOwnership.Value);
+            ownership = projected.Ownership;
+            isRef |= projected.IsRef;
+            isReadonly |= projected.IsReadonly;
+        }
+        else if(ownership == OwnershipKind.Unrestricted && type is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
+        {
+            ownership = OwnershipKind.Owned;
+        }
 
-        // For a Mist parameter the direction follows from what was written, since the language has
-        // one by-ref spelling and `readonly ref` is the only readonly one. It is recorded anyway so
-        // that a call site reads the same field whether the callee was declared here or projected.
+        // A Mist parameter's direction follows from the other two flags. It is recorded anyway so that
+        // a call site reads the same field whether the callee was declared here or projected.
         var modifier = new ParameterModifier(
             IsReadonly: isReadonly,
             IsRef: isRef,
-            // Read from the specifier rather than left at the default: an `owned` parameter is the
-            // promise a caller has to honour, and a call site that cannot see it hands over a value
-            // someone else still holds. See OwnedProvenance.
-            Ownership: MemberTypeBuilder.ResolveOwnership(param.OwnershipSpecifier),
+            Ownership: ownership,
             Direction: !isRef
                 ? ByRefDirection.None
                 : isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
 
-        var parameter = new Parameter(name, resolution.Type, modifier)
+        var parameter = new Parameter(name, type, modifier)
         {
             IsFlattened = param.ParamsModifier is not null,
             IsFailed = resolution.IsFailed,
             DeclarationNode = param,
+            RefPrecedesOwnership = param.RefModifier is not null && ownership != OwnershipKind.Unrestricted,
         };
         attributeBuilder.Build(param.Attributes, parameter.DeclaredAttributesList, scope);
 

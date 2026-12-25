@@ -11,7 +11,7 @@ public class Program
 {
     public static pure int Turned(int by)
     {
-        owned var dial = new Dial();
+        var dial = new Dial();
         dial.Level = 4;
         dial.Level = dial.Level + by;
         return dial.Level;

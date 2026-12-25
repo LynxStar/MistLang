@@ -26,15 +26,21 @@ internal static class ConstantArithmetic
             && Fold(division.Right) is { Value: var divisor } && divisor == 0;
     }
 
+    public static Int128? Value(Expression expression)
+    {
+        return Fold(expression) is { Overflowed: false, Value: var value } ? value : null;
+    }
+
     private static (Int128 Value, bool Overflowed)? Fold(Expression expression)
     {
         return expression switch
         {
+            LiteralExpression { Value: char character } => (character, false),
             LiteralExpression literal => IntegralConstant.Of(literal.Value) is { } value ? (value, false) : null,
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negation when IsBuiltIn(negation.Operator)
                 => Fold(negation.Operand) is { } operand ? Checked(-operand.Value, operand.Overflowed, negation) : null,
             BinaryExpression binary when IsBuiltIn(binary.Operator) => Arithmetic(binary),
-            CastExpression cast when cast.Operator is null or { Modifiers.IsIntrinsic: true } && IntegralConstant.IsIntegral(cast.Type)
+            CastExpression cast when cast.Operator is null or { IsSupplied: true } && IntegralConstant.IsIntegral(cast.Type)
                 => Fold(cast.Operand) is { } operand ? Checked(operand.Value, operand.Overflowed, cast) : null,
             ImplicitConversionExpression conversion when IntegralConstant.IsIntegral(conversion.Type) => Fold(conversion.Operand),
             _ => ClrConstant.Of(expression) is { } stored && IntegralConstant.Of(stored.Value) is { } value ? (value, false) : null,
@@ -69,6 +75,6 @@ internal static class ConstantArithmetic
 
     private static bool IsBuiltIn(Operator? declared)
     {
-        return declared is null or { Modifiers.IsIntrinsic: true };
+        return declared is null or { IsSupplied: true };
     }
 }

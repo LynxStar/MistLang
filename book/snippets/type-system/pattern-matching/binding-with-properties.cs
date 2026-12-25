@@ -13,7 +13,7 @@ public class Shape
     public string Kind { get; }
 }
 
-public class Circle : Snippet.Shape
+public class Circle : Shape
 {
     public Circle(int radius) : base("circle")
     {
@@ -28,9 +28,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Shape shape = new Snippet.Circle(8);
+        Shape shape = new Circle(8);
         {
-            if (shape is Snippet.Circle c)
+            if (shape is Circle c)
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"Narrowed to Circle, radius = {c.Radius}"));
                 if (c is { Radius: > 5 })

@@ -9,18 +9,18 @@ public class Animal
     public Animal(string name)
     {
         this.Name = "";
-        Name = name;
+        this.Name = name;
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
     public Dog(string name, string breed) : base(name)
     {
         this.Breed = "";
-        Breed = breed;
+        this.Breed = breed;
     }
 }
 
@@ -28,8 +28,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Dog dog = new Snippet.Dog("Buddy", "Poodle");
-        Snippet.Animal widened = ((Snippet.Animal)dog);
+        Dog dog = new Dog("Buddy", "Poodle");
+        Animal widened = ((Animal)dog);
         System.Console.WriteLine(widened.Name);
     }
 

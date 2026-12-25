@@ -10,7 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 1: one open constraint decision, the forwarded parameter and the requirement built directly.
 [Trait("Tier", "1")]
 public sealed class ConstraintEntailmentTests
 {
@@ -18,6 +17,33 @@ public sealed class ConstraintEntailmentTests
     private const string RefusedConstructor = "MIST0179";
 
     private readonly HandBuiltModel built = new();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABaseClassBoundGuaranteesTheClassKeyword(bool generic)
+    {
+        var forwarded = Parameter("U");
+        var @base = HandBuiltModel.Class(generic ? "Base<>" : "Base");
+        if(generic)
+        {
+            _ = DeclarationFragments.Parameter(@base, @base.Scope, "Item");
+        }
+
+        IMistType bound = generic ? built.Interner.GetOrCreateConstructedType(@base, [built.Type("Int32")]) : @base;
+        forwarded.ConstraintsList.Add(new TypeConstraint(bound));
+
+        Assert.Null(Judge(Closing(Parameter("T"), forwarded), new KeywordConstraint(TypeParameterConstraintKind.Class)));
+    }
+
+    [Fact]
+    public void AnEnumBoundDoesNotGuaranteeTheClassKeyword()
+    {
+        var forwarded = Parameter("U");
+        forwarded.ConstraintsList.Add(new TypeConstraint(new ClassType("Enum", "System", new Scope(null), null, null)));
+
+        Assert.Equal(Refused, Judge(Closing(Parameter("T"), forwarded), new KeywordConstraint(TypeParameterConstraintKind.Class)));
+    }
 
     [Theory]
     [InlineData(TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Class, null)]
@@ -186,6 +212,37 @@ public sealed class ConstraintEntailmentTests
         Assert.Equal(declaredOnTheOther ? null : Refused, Judge(Closing(parameter, forwarded), new TypeConstraint(shown)));
     }
 
+    [Theory]
+    [InlineData("its base", null)]
+    [InlineData("an interface of its base", null)]
+    [InlineData("an unrelated interface", Refused)]
+    public void RefinedBoundReachesWhatItsBaseReaches(string required, string? expected)
+    {
+        var comparable = Abstract("IComparable");
+        var text = built.Type("String");
+        text.BaseAbstractTypes.Add(comparable);
+        var forwarded = Parameter("U");
+        forwarded.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Refined(text, "NonEmpty")));
+        MistType wanted = required switch
+        {
+            "its base" => text,
+            "an interface of its base" => comparable,
+            _ => Abstract("IShow"),
+        };
+
+        Assert.Equal(expected, Judge(Closing(Parameter("T"), forwarded), new TypeConstraint(wanted)));
+    }
+
+    [Fact]
+    public void BaseBoundDoesNotReachARefinementOfIt()
+    {
+        var text = built.Type("String");
+        var forwarded = Parameter("U");
+        forwarded.ConstraintsList.Add(new TypeConstraint(text));
+
+        Assert.Equal(Refused, Judge(Closing(Parameter("T"), forwarded), new TypeConstraint(HandBuiltModel.Refined(text, "NonEmpty"))));
+    }
+
     [Fact]
     public void EachRequirementIsJudgedOnItsOwn()
     {
@@ -209,11 +266,12 @@ public sealed class ConstraintEntailmentTests
     [InlineData("new(), new(int)", null)]
     [InlineData("new(), new(int), new(bool)", null)]
     [InlineData("struct, new(int)", null)]
+    [InlineData("stampable, new(int)", null)]
     [InlineData("new(int)", RefusedConstructor)]
     [InlineData("struct", RefusedConstructor)]
     [InlineData("new(string)", RefusedConstructor)]
     [InlineData("none", RefusedConstructor)]
-    public void EveryRequiredConstructorMustBeDeclaredOrImpliedByStruct(string offered, string? expected)
+    public void EveryRequiredConstructorMustBeDeclaredOrImpliedByAValueTypeBound(string offered, string? expected)
     {
         var parameter = Parameter("T");
         parameter.ConstraintsList.Add(new ConstructorConstraint([]));
@@ -226,6 +284,10 @@ public sealed class ConstraintEntailmentTests
             {
                 case "struct":
                     forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                    break;
+
+                case "stampable":
+                    forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
                     break;
 
                 case "none":
@@ -243,14 +305,16 @@ public sealed class ConstraintEntailmentTests
         Assert.Equal(expected, Judge(closing, parameter.ConstraintsList[0]) ?? Judge(closing, parameter.ConstraintsList[1]));
     }
 
-    [Fact]
-    public void StructDoesNotEntailAParameterizedConstructor()
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct)]
+    [InlineData(TypeParameterConstraintKind.Stampable)]
+    public void AValueTypeBoundDoesNotEntailAParameterizedConstructor(TypeParameterConstraintKind bound)
     {
         var parameter = Parameter("T");
         var required = new ConstructorConstraint([built.Type("Int32")]);
         parameter.ConstraintsList.Add(required);
         var forwarded = Parameter("U");
-        forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        forwarded.ConstraintsList.Add(new KeywordConstraint(bound));
 
         Assert.Equal(RefusedConstructor, Judge(Closing(parameter, forwarded), required));
     }
@@ -270,6 +334,34 @@ public sealed class ConstraintEntailmentTests
         var closing = Closing(parameter, forwarded, TypeSubstitution.Empty.With(sibling, forwardedSibling));
 
         Assert.Equal(sameParameter ? null : RefusedConstructor, Judge(closing, required));
+    }
+
+    [Theory]
+    [InlineData(true, true, null)]
+    [InlineData(true, false, RefusedConstructor)]
+    [InlineData(false, true, null)]
+    [InlineData(false, false, Refused)]
+    public void ASlotOffersItsConstraintOverTheSiblingReadThroughTheSameReceiver(bool constructs, bool sameReceiver, string? expected)
+    {
+        var pair = Abstract("IPair");
+        var key = new TypeSlot("Key", 0, pair.Scope, pair);
+        var made = new TypeSlot("Made", 1, pair.Scope, pair);
+        pair.TypeSlotsList.AddRange([key, made]);
+        var keyed = Abstract("IKeyed<>");
+        _ = DeclarationFragments.Parameter(keyed, keyed.Scope, "Value");
+        made.ConstraintsList.Add(over(key));
+        var receiver = Parameter("T");
+        var parameter = Parameter("Y");
+        var sibling = Parameter("X", 1);
+        var closing = Closing(parameter, new AssociatedType(receiver, made, pair, []),
+            TypeSubstitution.Empty.With(sibling, new AssociatedType(sameReceiver ? receiver : Parameter("T"), key, pair, [])));
+
+        Assert.Equal(expected, Judge(closing, over(sibling)));
+
+        TypeParameterConstraint over(TypeParameter named)
+        {
+            return constructs ? new ConstructorConstraint([named]) : new TypeConstraint(built.Interner.GetOrCreateConstructedType(keyed, [named]));
+        }
     }
 
     [Fact]

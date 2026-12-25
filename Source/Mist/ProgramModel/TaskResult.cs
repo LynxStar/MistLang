@@ -6,9 +6,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel;
 
 /// <summary>
-/// What a task type produces, shared by the binder and the backend. A task is EXACTLY a construction
-/// of Standard's Task or ValueTask over one argument; anything else answers null, including a type
-/// that merely resembles one.
+/// A task is EXACTLY a construction of Standard's Task or ValueTask over one argument, never a type that
+/// merely resembles one.
 /// </summary>
 internal static class TaskResult
 {
@@ -20,9 +19,32 @@ internal static class TaskResult
             ;
     }
 
+    /// <summary>
+    /// The CLR's non-generic Task and ValueTask are projected before Standard's aliases resolve, so a
+    /// CLR member's type can still be the alias when a body binds. An alias to a task under any other name stays itself.
+    /// </summary>
+    public static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: ConstructedType aliased }
+            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
+            ? aliased
+            : type;
+    }
+
     public static bool IsTask(IMistType type)
     {
         return Of(type) is not null;
+    }
+
+    public static bool Awaits(IMistType type)
+    {
+        return IsTask(type) || (UnionMembers.Of(type) is { } members && members.Any(Awaits));
+    }
+
+    public static bool IsValueTask(IMistType type)
+    {
+        return type is ConstructedType { TypeArguments.Count: 1 } constructed
+            && string.Equals(constructed.Definition.FullyQualifiedName, WellKnownTypes.ValueTaskGeneric.FullyQualifiedName, StringComparison.Ordinal);
     }
 
     /// <summary>

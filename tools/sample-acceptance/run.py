@@ -151,6 +151,8 @@ def referenced_paths(entry):
             if not path:
                 continue
             target = os.path.normpath(os.path.join(REPO_ROOT, entry["path"], path))
+            if target.endswith(".csproj") and os.path.isfile(target):
+                target = os.path.dirname(target)
             out.append(os.path.relpath(target, REPO_ROOT))
     return out
 

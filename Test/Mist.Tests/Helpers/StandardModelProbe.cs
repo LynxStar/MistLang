@@ -20,8 +20,7 @@ namespace Mist.Tests.Helpers;
 internal static class StandardModelProbe
 {
     /// <summary>
-    /// Wraps <paramref name="statements"/> in a probe method, builds the model alongside Standard's own
-    /// sources, and hands back both. The default provider supplies Standard's signature dependencies;
+    /// Standard needs an Exception.Message shell even when the probe projects no foreign assemblies;
     /// callers judging CLR declarations supply their own provider.
     /// </summary>
     public static ProgramModelClass Build(
@@ -74,7 +73,7 @@ internal static class StandardModelProbe
             },
             options,
             buildDiagnostics,
-            new StandardReflectionAmbient(ambient ?? new StandardContractAmbient()));
+            new StandardInteropAmbient(ambient));
 
         diagnostics = buildDiagnostics.ToImmutableArray();
         return Assert.IsType<ProgramModelClass>(model);

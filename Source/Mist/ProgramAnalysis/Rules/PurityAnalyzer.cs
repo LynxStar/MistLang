@@ -7,19 +7,15 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The declared promises, judged: every body whose member says pure, local or local readonly, every
-/// lambda that is pure, local or of a pure function type, every local function that declares one, every
-/// settled method group of pure function type, and -- purity Requirement 12.1 -- every field initializer
-/// and default entry of a defaultable type, as a pure scope with no inputs. Those initializers are
-/// judged at the type alone, never again as roots of a constructor or an allocation that runs them,
-/// where a second complaint would be the same mistake twice. An initializer that IS a lambda is a
-/// closure of the initializer's scope, judged where it converts like any other. An inferred promise is
-/// never reported (Requirement 3): a member that declares nothing is consulted only as a callee,
-/// through <see cref="PurityInference"/>.
+/// Defaultable-type initializers and default entries are pure scopes with no inputs (purity Requirement 12.1).
+/// Judge them at the type alone to avoid repeating the refusal at constructors or allocations. A lambda
+/// initializer remains a closure judged at conversion. Inferred promises are consulted only for callees
+/// through <see cref="PurityInference"/>, never reported as declarations (Requirement 3).
 /// </summary>
 internal sealed class PurityAnalyzer : IProgramAnalyzer
 {
@@ -32,13 +28,17 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
     private sealed class Walk(AnalysisContext context)
     {
-        private readonly PurityInference inference = new(context);
+        private readonly PurityInference inference = context.Purity;
         private readonly Dictionary<(object Scope, ScopeKind Kind), Origins> origins = [];
         private readonly Dictionary<object, object> enclosingOf = new(ReferenceEqualityComparer.Instance);
         private readonly List<object> closures = [];
+        private readonly List<(object Closure, ScopeDescription Scope, IReadOnlySet<object> Refused)> pureClosures = [];
+        private readonly HashSet<object> reported = new(ReferenceEqualityComparer.Instance);
 
         public void Run()
         {
+            inference.Prepare();
+
             foreach(var root in context.Bodies)
             {
                 Collect(root.Root, root.Root);
@@ -55,9 +55,17 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                 }
             }
 
+            JudgeProjectedDeclarations();
+
             foreach(var closure in closures)
             {
                 JudgeClosure(closure);
+            }
+
+            foreach(var (closure, scope, refused) in pureClosures)
+            {
+                Report(CapturedTupleWrites.Of(closure, ScopesAround(closure)).Where(read => !refused.Contains(read) && reported.Add(read))
+                    .Select(read => PurityJudge.CaptureChanges(read, scope)));
             }
 
             foreach(var reference in context.Nodes.OfType<FunctionReferenceExpression>())
@@ -92,7 +100,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
             foreach(var initializer in PurityInference.ImplicitConstructorInitializers(type))
             {
-                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, new Origins(initializer, type, ScopeKind.Pure), inference.Of));
+                var origins = new Origins(initializer, type, ScopeKind.Pure, keepsReceiver: inference.KeepsAllocation);
+                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, origins, inference.Of, inference.RefusingCloneImplementation));
             }
 
             if(PurityJudge.JudgeChain(type, ScopeKind.Pure, scope, inference.Of) is { } chain)
@@ -155,23 +164,54 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeProjectedDeclarations()
+        {
+            foreach(var declaration in context.Bodies.Select(Written).OfType<WrittenPromise>()
+                .Where(written => written is { Owner: ClassType { DisciplineSlot: not null, CloneSource: null }, Syntax: not null })
+                .GroupBy(written => (written.Syntax, written.IsSetter)))
+            {
+                if(declaration.All(written => ProjectionLocality.IsProven(written.Owner)) && KindOf(declaration.First().Modifiers) is { } kind and not ScopeKind.Pure)
+                {
+                    JudgeProjectedDeclaration([.. declaration], kind);
+                }
+            }
+        }
+
+        // Element cleanup or element storage can break the promise on some projections. An operation refused on all of them breaks the declaration itself.
+        private void JudgeProjectedDeclaration(IReadOnlyList<WrittenPromise> projections, ScopeKind kind)
+        {
+            var refused = projections.Select(projection => PurityJudge.Judge(
+                projection.Root.Root, kind, ScopeDescription.Of(kind, projection.Root.Member), OriginsFor(projection.Root.Root, kind),
+                member => inference.AsWritten(member, projection.Owner!), inference.RefusingCloneImplementation).ToList()).ToList();
+
+            Report(refused[0].Where(finding => refused.TrueForAll(others => others.Exists(other => ReferenceEquals(other.At, finding.At)))));
+        }
+
         private static ScopeKind? KindOf(SourceRoot root)
+        {
+            return Written(root) is { } written ? KindOf(ProjectionLocality.Declared(written.Modifiers, written.Owner)) : null;
+        }
+
+        private static WrittenPromise? Written(SourceRoot root)
         {
             return root.Member switch
             {
-                Method method => KindOf(method.Modifiers),
+                Method method => new WrittenPromise(root, method.Modifiers, method.DeclaringType, method.DeclarationNode, IsSetter: false),
                 Property property when PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) is { } accessor =>
-                    KindOf(accessor.OwnModifiers ?? property.Modifiers),
+                    new WrittenPromise(root, accessor.OwnModifiers ?? property.Modifiers, property.DeclaringType, property.DeclarationNode, ReferenceEquals(accessor, property.Setter)),
                 Indexer indexer when PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) is { } accessor =>
-                    KindOf(accessor.OwnModifiers ?? indexer.Modifiers),
+                    new WrittenPromise(root, accessor.OwnModifiers ?? indexer.Modifiers, indexer.DeclaringType, indexer.DeclarationNode, ReferenceEquals(accessor, indexer.Setter)),
                 _ => null,
             };
         }
+
+        private sealed record WrittenPromise(SourceRoot Root, MemberModifiers Modifiers, MemberType? Owner, SyntaxNode? Syntax, bool IsSetter);
 
         private static ScopeKind? KindOf(MemberModifiers modifiers)
         {
             return modifiers switch
             {
+                { IsIntrinsic: true } => null,
                 { IsPure: true } => ScopeKind.Pure,
                 { IsLocal: true, IsReadonly: true } => ScopeKind.LocalReadonly,
                 { IsLocal: true } => ScopeKind.Local,
@@ -182,7 +222,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         private void JudgeRoot(SourceRoot root, ScopeKind kind)
         {
             var scope = ScopeDescription.Of(kind, root.Member);
-            Report(PurityJudge.Judge(root.Root, kind, scope, OriginsFor(root.Root, kind), inference.Of));
+            Report(PurityJudge.Judge(root.Root, kind, scope, OriginsFor(root.Root, kind), inference.Of, inference.RefusingCloneImplementation));
 
             if(root.Member is not Constructor constructor || !ReferenceEquals(constructor.Body, root.Root))
             {
@@ -193,7 +233,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             {
                 foreach(var initializer in PurityInference.InstanceInitializers(constructor))
                 {
-                    Report(PurityJudge.Judge(initializer, kind, scope, new Origins(initializer, constructor, kind), inference.Of));
+                    var origins = new Origins(initializer, constructor, kind, keepsReceiver: inference.KeepsAllocation);
+                    Report(PurityJudge.Judge(initializer, kind, scope, origins, inference.Of, inference.RefusingCloneImplementation));
                 }
             }
 
@@ -208,14 +249,43 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             switch(closure)
             {
                 case LambdaExpression lambda when LambdaKind(lambda) is { } kind:
-                    Report(PurityJudge.Judge(lambda, kind, ScopeDescription.Lambda(kind), OriginsFor(lambda, kind), inference.Of));
+                    ReportClosure(lambda, kind, ScopeDescription.Lambda(kind));
                     break;
 
                 case LocalFunctionStatement function when KindOf(function.Function.Modifiers) is { } kind:
-                    Report(PurityJudge.Judge(
-                        function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name), OriginsFor(function, kind), inference.Of));
+                    ReportClosure(function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name));
                     break;
             }
+        }
+
+        private void ReportClosure(object closure, ScopeKind kind, ScopeDescription scope)
+        {
+            var findings = PurityJudge.Judge(closure, kind, scope, OriginsFor(closure, kind), inference.Of, inference.RefusingCloneImplementation).ToList();
+            Report(findings);
+
+            if(kind is ScopeKind.Pure)
+            {
+                var about = findings.SelectMany(finding => finding.About).ToList();
+                reported.UnionWith(about);
+                pureClosures.Add((closure, scope, about.SelectMany(BodyWalker.DescendantsAndSelf).ToHashSet(ReferenceEqualityComparer.Instance)));
+            }
+        }
+
+        private List<object> ScopesAt(Expression expression)
+        {
+            var closure = closures.FindLast(closure => BodyWalker.DescendantsAndSelf(closure).Contains(expression));
+            return closure is null ? context.RootOf(expression) is { } root ? [root] : [] : [closure, .. ScopesAround(closure)];
+        }
+
+        private List<object> ScopesAround(object closure)
+        {
+            var scopes = new List<object>();
+            for(var outer = enclosingOf.GetValueOrDefault(closure); outer is not null; outer = enclosingOf.GetValueOrDefault(outer))
+            {
+                scopes.Add(outer is SourceRoot source ? source.Root : outer);
+            }
+
+            return scopes;
         }
 
         private static ScopeKind? LambdaKind(LambdaExpression lambda)
@@ -238,7 +308,9 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type), new NameValue(promise.Display));
             }
-            else if(reference.Method.DeclaredThisTier == ThisTier.Frozen && reference.Receiver is { } receiver && !Origins.IsUnchangeable(receiver.Type))
+            else if(reference.Receiver is { } receiver && Origins.ReceiverLevel(reference.Method) == ThisTier.Frozen
+                && (reference.Method.DeclaredThisTier is not null || promise.RequiresFrozenReceiver) && !Origins.IsUnchangeable(receiver.Type)
+                && OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
@@ -267,6 +339,14 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type),
                     new NameValue($"pure only once the static initializers of '{declaring.Name}' have run, and a call through the function value can be the first use of the type"));
+            }
+            else if(!reference.Method.Modifiers.IsPure && LocalFunctionReads.Entered(reference) is not null
+                && CapturedTupleWrites.Of(reference, ScopesAt(reference)).FirstOrDefault() is { Local: var captured })
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
+                    new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type),
+                    new NameValue($"pure only until captured variable '{captured.Name}' is written, which can happen after this conversion"));
             }
         }
 
@@ -308,9 +388,12 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
         private void JudgeDefault(Expression root, object? member, ScopeDescription scope, ConcreteType type)
         {
-            var noInputs = new Origins(root, member, ScopeKind.Pure);
+            var noInputs = new Origins(root, member, ScopeKind.Pure, keepsReceiver: inference.KeepsAllocation);
 
-            foreach(var finding in PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of))
+            var findings = PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of, inference.RefusingCloneImplementation)
+                .DistinctBy(finding => (finding.At, finding.Descriptor.Number, DiagnosticRenderer.Render(finding.Descriptor, [.. finding.Args])));
+
+            foreach(var finding in findings)
             {
                 context.ReportWrapped(
                     ProgramAnalysisDiagnostics.DefaultNotConsistent, finding,
@@ -329,8 +412,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             {
                 LambdaExpression lambda => new Origins(lambda, lambda, kind, OriginsFor(enclosingOf[lambda], kind), capturesAreInputs: kind is ScopeKind.Pure),
                 LocalFunctionStatement function => new Origins(function, function.Function, kind, OriginsFor(enclosingOf[function], kind), capturesAreInputs: kind is ScopeKind.Pure),
-                SourceRoot source => new Origins(source.Root, source.Member, kind),
-                _ => new Origins(scope, context.MemberOf(scope), kind),
+                SourceRoot source => new Origins(source.Root, source.Member, kind, keepsReceiver: inference.KeepsAllocation),
+                _ => new Origins(scope, context.MemberOf(scope), kind, keepsReceiver: inference.KeepsAllocation),
             };
 
             origins[(scope, kind)] = made;

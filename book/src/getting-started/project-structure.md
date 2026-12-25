@@ -67,7 +67,7 @@ For example, given the directory layout above with `namespace_root` defaulting t
 To use `Player` from `Program.mist`, you add a `using` declaration:
 
 ```mist
-{{#include ../../snippets/getting-started/project-structure-using.mist}}
+{{#include ../../snippets/basics/namespaces/using-declarations.mist:2}}
 ```
 
 ## Multi-Project Builds with `[[references]]`

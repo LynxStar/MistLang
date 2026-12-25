@@ -11,13 +11,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What a value or a reference may outlive, answered as the frame storage it refers to -- stackalloc
-/// memory, a local, a parameter passed by value, a struct member's receiver -- or null when nothing ties
-/// it to the frame; and where a stored ref struct would outlive the frame, with why. The scopes are C#'s
-/// ref-safety contexts, which the emitted program is judged by: a call's ref struct result is as narrow as
-/// the narrowest ref struct it is given or reference it is lent, and a ref struct local keeps the scope its
-/// declaration gave it whatever is assigned later, which is why a local declared from a heap value, or
-/// from nothing, may not take a stackalloc-backed one. A parameter's value belongs to its caller.
+/// These scopes follow emitted C# ref-safety: ref-struct results inherit the narrowest lent
+/// input, while a local keeps its declaration's scope across assignments. Null means no frame
+/// tie; parameter values belong to their caller.
 /// </summary>
 internal static class FrameScopes
 {
@@ -33,10 +29,14 @@ internal static class FrameScopes
                 => Held(access.Receiver, locals),
             ExtensionPropertyAccessExpression extension => Held(extension.Receiver, locals),
             InvocationExpression call when RefStructs.Is(call.Type)
-                => Narrowest([Held(ThisTiers.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             NewExpression creation when RefStructs.Is(creation.Type)
                 => Narrowest([.. Lent(creation.Arguments, creation.Constructor?.ParametersList, locals),
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
+            BinaryExpression { Operator: { } op } binary when RefStructs.Is(binary.Type)
+                => Narrowest([.. Lent([binary.Left, binary.Right], op.ParametersList, locals)]),
+            UnaryExpression { Operator: { } op } unary when RefStructs.Is(unary.Type)
+                => Narrowest([.. Lent([unary.Operand], op.ParametersList, locals)]),
             IndexExpression index when RefStructs.Is(index.Type) => Narrowest([Held(index.Receiver, locals), Held(index.Index, locals)]),
             ImplicitConversionExpression conversion => Value(conversion.Operand, locals),
             CastExpression cast => Value(cast.Operand, locals),
@@ -44,6 +44,7 @@ internal static class FrameScopes
             SwitchExpression switched => Narrowest([.. switched.Arms.Select(arm => Value(arm.Result, locals))]),
             CoalesceExpression coalesce => Narrowest([Value(coalesce.Left, locals), Value(coalesce.Right, locals)]),
             AssignmentExpression { IsCoalescing: false } assignment => Value(assignment.Value, locals),
+            ReplaceExpression replace => Value(replace.Slot, locals),
             _ => null,
         };
     }
@@ -55,16 +56,16 @@ internal static class FrameScopes
             LocalReferenceExpression { Local: { Parameter: { } parameter } local } => parameter.Modifier.IsRef ? null : $"parameter '{local.Name}'",
             LocalReferenceExpression { Local: { IsRef: true } local } => locals.TryGetValue(local, out var frame) ? frame.Referent : null,
             LocalReferenceExpression { Local: var local } => $"local '{local.Name}'",
-            ThisExpression self => ThisTiers.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
-            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when ThisTiers.IsValue(owner) => Receiver(owner),
-            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when ThisTiers.IsValue(owner) => Receiver(owner),
+            ThisExpression self => OwnedTypes.IsValue(self.Type) ? Receiver(self.Type) : "'this'",
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
+            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => Receiver(owner),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
-                when ThisTiers.IsValue(Requirement.Unrefined(access.Receiver.Type)) => Referent(access.Receiver, locals),
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Referent(access.Receiver, locals),
             IndexExpression index when IsSpan(index.Receiver.Type) => Value(index.Receiver, locals),
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
             InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => Narrowest([Held(ThisTiers.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } access => Held(access.Receiver, locals),
             ImplicitConversionExpression { Operator: null } conversion => Referent(conversion.Operand, locals),
             _ => null,
@@ -98,17 +99,33 @@ internal static class FrameScopes
         return value is not null && RefStructs.Is(value.Type) ? Value(value, locals) : null;
     }
 
+    private static string? LentReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
+    {
+        return call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } } && Operands.ReceiverOf(call) is { } receiver
+            ? ReferenceReceivers.Temporary(call) ?? Referent(receiver, locals)
+            : null;
+    }
+
+    private static string? HeldReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
+    {
+        return call.Signature is { ClrReceiver: { IsRef: false, IsScoped: true } } ? null : Held(Operands.ReceiverOf(call), locals);
+    }
+
     private static IEnumerable<string?> Lent(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(parameters is not null && i < parameters.Count && parameters[i].Modifier.IsRef)
+            var modifier = parameters is not null && i < parameters.Count ? parameters[i].Modifier : default;
+            if(modifier is { IsRef: true, IsScoped: false })
             {
                 yield return Referent(arguments[i], locals);
             }
 
-            yield return Held(arguments[i], locals);
+            if(modifier is { IsRef: true } or { IsScoped: false })
+            {
+                yield return Held(arguments[i], locals);
+            }
         }
     }
 
@@ -122,7 +139,7 @@ internal static class FrameScopes
         return $"the receiver 'this' of struct '{TypeDisplay.Mist(owner)}'";
     }
 
-    private static bool IsSpan(IMistType type)
+    internal static bool IsSpan(IMistType type)
     {
         return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name }
             && (name == WellKnownTypes.Span.FullyQualifiedName || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName);

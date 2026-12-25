@@ -1,73 +1,121 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Emits the members <c>default(T)</c> resolves through: an initializer holding each field's default,
-/// and a factory returning an instance built from it. See <see cref="DefaultSynthesis"/> for which
-/// types get them and why the sentinel exists.
+/// See <see cref="DefaultSynthesis"/> for which types get these members and why the sentinel exists.
 /// </summary>
 internal static class DefaultEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         using var witnessing = DefaultWitnesses.Witnessing(type);
-        var self = TypeEmitter.EmitTypeName(type);
+        var self = TypeEmitter.EmitOwnName(type);
         var name = TypeEmitter.CleanName(type);
         var sentinel = DefaultSynthesis.UsesSentinel(type);
         var witnesses = DefaultWitnesses.FactoryNames(type);
         // The marker argument is TYPED rather than a bare `default`, which converts to every
         // one-parameter constructor and so leaves the call ambiguous on any type declaring one.
         var marker = $"default({DefaultSynthesis.MarkerType})";
+        var routed = SlotRoutes.Carried(type);
+        var access = UnwitnessedConstructor.Hidden(type, "public ");
+        var hidden = SlotRoutes.HiddenNames(routed).ToList();
+        var hiddenParameters = SlotRoutes.HiddenParameters(routed).ToList();
+        var baseValues = type is ClassType && type.BaseType is { } baseClosing ? BodyEmitter.BaseSlotValues(baseClosing, diagnostics) : [];
         var chain = DefaultSynthesis.ChainsToBaseSentinel(type)
-            ? $" : base({string.Join(", ", DefaultSynthesis.BaseWitnesses(type).Prepend(sentinel ? "marker" : marker))})"
-            : "";
+            ? $" : base({string.Join(", ", baseValues.Concat(DefaultSynthesis.BaseWitnesses(type).Prepend(sentinel ? "marker" : marker)))})"
+            : baseValues.Count > 0 ? $" : base({string.Join(", ", baseValues)})" : "";
 
         if(sentinel && !DefaultSynthesis.NeedsSentinel(type))
         {
             SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine($"public {name}() : this({string.Join(", ", DefaultWitnesses.CompatibilityArguments(type, factory: true).Prepend(marker))})");
+            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
+            writer.WriteLine($"{access}{name}({string.Join(", ", hiddenParameters)}) : this({string.Join(", ", hidden.Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true).Prepend(marker)))})");
             using(writer.Block())
             {
             }
 
             SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine($"public {name}({string.Join(", ", DefaultWitnesses.FactoryParameters(type))}) : this({string.Join(", ", witnesses.Prepend(marker))})");
+            writer.WriteLine($"{access}{name}({string.Join(", ", hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)))}) : this({string.Join(", ", hidden.Concat(witnesses.Prepend(marker)))})");
             using(writer.Block())
             {
             }
         }
 
         SeparateMember(writer, ref anyEmitted);
-
-        if(sentinel)
+        if(!sentinel)
         {
-            var parameters = DefaultWitnesses.FactoryParameters(type).Prepend($"{DefaultSynthesis.MarkerType} marker");
-            writer.WriteLine($"{DefaultSynthesis.SentinelAccessibility(type)} {name}({string.Join(", ", parameters)}){chain}");
+            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
+        }
+
+        var tracks = ConstructionLowering.TracksStructFields(type);
+        var runtime = tracks ? ConstructionLowering.Runtime() : null;
+        var call = ConstructionLowering.CallParameter;
+        var constructorParameters = hiddenParameters.Concat(sentinel
+            ? DefaultWitnesses.FactoryParameters(type).Prepend($"{DefaultSynthesis.MarkerType} marker") : []).ToArray();
+        var factoryParameters = hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)).ToArray();
+        var arguments = hidden.Concat(sentinel ? witnesses.Prepend(marker) : []).ToArray();
+        var visibility = sentinel ? DefaultSynthesis.SentinelAccessibility(type) : access.TrimEnd();
+        if(runtime is not null)
+        {
+            var forwarded = hidden.Concat(sentinel ? witnesses.Prepend("marker") : []).Prepend($"default({runtime}.Call)");
+            writer.WriteLine($"{visibility} {name}({string.Join(", ", constructorParameters)}) : this({string.Join(", ", forwarded)})");
+            using(writer.Block())
+            {
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"private {name}({string.Join(", ", constructorParameters.Prepend($"{runtime}.Call {call}"))}){chain}");
         }
         else
         {
-            writer.WriteLine($"public {name}(){chain}");
+            writer.WriteLine($"{visibility} {name}({string.Join(", ", constructorParameters)}){chain}");
         }
 
         using(writer.Block())
         {
+            ValueRouteEmitter.EmitAssignments(type, writer);
             DefaultWitnesses.EmitAssignments(type, writer);
-            EmitAssignments(DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics);
+            if(runtime is not null)
+            {
+                BodyEmitter.EmitConstructionReceiver(type, call, $"{runtime}.State.NewValue()",
+                    initializeFields: !StructFieldInitializers.Deferred(type), writer, emitBody);
+            }
+            else
+            {
+                emitBody(null);
+            }
         }
 
         SeparateMember(writer, ref anyEmitted);
         var hiding = HidesInheritedFactory(type) ? "new " : "";
-        writer.WriteLine($"public {hiding}static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", DefaultWitnesses.FactoryParameters(type))})");
+        writer.WriteLine($"public {hiding}static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", factoryParameters)})");
         using(writer.Block())
         {
-            var arguments = sentinel ? string.Join(", ", witnesses.Prepend(marker)) : "";
-            writer.WriteLine($"return new {self}({arguments});");
+            writer.WriteLine($"return new {self}({string.Join(", ", arguments)});");
+        }
+
+        if(runtime is not null)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", factoryParameters.Prepend($"{runtime}.Call {call}"))})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return new {self}({string.Join(", ", arguments.Prepend(call))});");
+            }
+        }
+
+        void emitBody(string? state)
+        {
+            StructFieldInitializers.Emit(type, state, writer, diagnostics);
+            EmitAssignments(type, DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics, state);
         }
     }
 
@@ -109,36 +157,43 @@ internal static class DefaultEmitter
 
     private static IEnumerable<string> FactorySignature(ConcreteType type)
     {
-        return DefaultWitnesses.Of(type).Select(parameter => $"System.Func<{TypeNameEmitter.Emit(parameter)}>")
+        return DefaultWitnesses.Of(type).Select(parameter => $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(parameter)}>")
             .Concat(ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(type)).Select(parameter => parameter[..parameter.LastIndexOf(' ')]));
     }
 
     public static void EmitImplicitConstruction(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var name = TypeEmitter.CleanName(type);
-        var parameters = DefaultWitnesses.FactoryParameters(type);
+        var routed = SlotRoutes.Carried(type);
+        var access = UnwitnessedConstructor.Hidden(type, "public ");
+        var parameters = SlotRoutes.HiddenParameters(routed).Concat(DefaultWitnesses.FactoryParameters(type)).ToList();
         SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine($"public {name}() : this({string.Join(", ", DefaultWitnesses.CompatibilityArguments(type, factory: true))})");
+        UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
+        writer.WriteLine($"{access}{name}({string.Join(", ", SlotRoutes.HiddenParameters(routed))}) : this({string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true)))})");
         using(writer.Block())
         {
         }
 
         SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine($"public {name}({string.Join(", ", parameters)})");
+        writer.WriteLine($"{access}{name}({string.Join(", ", parameters)})");
         using(writer.Block())
         {
+            ValueRouteEmitter.EmitAssignments(type, writer);
             DefaultWitnesses.EmitAssignments(type, writer);
             using var witnessing = DefaultWitnesses.Witnessing(type);
-            EmitAssignments(DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics);
+            EmitAssignments(type, DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics);
         }
     }
 
-    private static void EmitAssignments(List<DefaultAssignment> assignments, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitAssignments(ConcreteType type, List<DefaultAssignment> assignments, CSharpWriter writer, DiagnosticBag diagnostics, string? receiverState = null)
     {
+        using var within = BodyEmitter.Within(type);
+
         foreach(var assignment in assignments)
         {
             var (slot, value, binding) = assignment;
             using var through = TypeEmitter.Substituting(assignment.Path);
+            using var reached = UnsafeReach.Within(DefaultWitnesses.Declaring(slot), value);
 
             if(binding is not null)
             {
@@ -149,18 +204,33 @@ internal static class DefaultEmitter
             // FieldEmitter and PropertyEmitter write the initializer onto the declaration, and C# runs
             // initializers in every constructor that does not chain to another -- this one included -- so
             // the slot already holds it here, and assigning it again would run the initializer twice.
-            if(value is not null && ReferenceEquals(value, slot.Initializer) && !DefaultWitnesses.Deferred(value))
+            if(value is not null && ReferenceEquals(value, slot.Initializer) && !DefaultWitnesses.Deferred(value, DefaultWitnesses.Declaring(slot)))
             {
                 continue;
             }
 
             if(value is not null)
             {
-                BodyEmitter.EmitSequenced(value, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics);
+                var state = receiverState is not null && StructFieldInitializers.StateKey(slot) is { } key
+                    ? $"{ConstructionLowering.Runtime()}.State.Field(ref {receiverState}, {key})"
+                    : ConstructionLowering.InstanceInitializerState(slot);
+                EmitValue(value, $"this.{BackingStorage.Slot(slot)}", writer, diagnostics, state is null ? null : slot.Type, state);
                 continue;
             }
 
-            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {DefaultSynthesis.StorageZero(slot.Type)!};");
+            if(PackedStorage.Region(slot.Member) is not null && (!DeclaredZero.DeclaresWithin(slot.Type) || !Defaultability.HasZero(TypeNameEmitter.Closed(slot.Type))))
+            {
+                continue;
+            }
+
+            var zero = DefaultSynthesis.StorageZero(slot.Type) ?? StorageStamping.Declared(slot.Type);
+            if(zero is null)
+            {
+                EmissionDiagnostics.Report(diagnostics, "storage default", TypeDisplay.Mist(slot.Type), slot.DeclarationNode);
+                zero = "default";
+            }
+
+            writer.WriteLine($"this.{BackingStorage.Slot(slot)} = {zero};");
         }
     }
 
@@ -180,10 +250,17 @@ internal static class DefaultEmitter
 
         foreach(var nested in binding.NestedEntries.OfType<DefaultValueEntry>())
         {
-            BodyEmitter.EmitSequenced(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)} = ", writer, diagnostics);
+            EmitValue(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)}", writer, diagnostics);
         }
 
         writer.WriteLine($"this.{BackingStorage.Slot(field)} = {local};");
+    }
+
+    private static void EmitValue(
+        Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null, string? construction = null)
+    {
+        StatementHost.EmitInPlace(value, writer, diagnostics,
+            () => BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction));
     }
 
     private static void SeparateMember(CSharpWriter writer, ref bool anyEmitted)

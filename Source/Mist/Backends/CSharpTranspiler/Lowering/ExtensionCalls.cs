@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -22,6 +23,11 @@ internal static class ExtensionCalls
             && method.DeclaringBlock?.ResolvedReceiverType is UnknownType;
     }
 
+    public static IMistType? Extended(Method method)
+    {
+        return method.Modifiers.IsStatic ? null : (method.SourceDeclaration ?? method).DeclaringBlock?.ResolvedReceiverType;
+    }
+
     public static string? Carrier(Method? method)
     {
         if(method is not { DeclaringBlock: { DeclarationNode: not null } block }
@@ -31,6 +37,13 @@ internal static class ExtensionCalls
             return null;
         }
 
-        return string.IsNullOrEmpty(block.NamespaceName) ? block.CarrierName : $"{IdentifierSpelling.Qualified(block.NamespaceName)}.{block.CarrierName}";
+        return TypeNames.Of(block.NamespaceName, block.CarrierName);
+    }
+
+    public static string? HeldCarrier(Method? method, IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter>? parameters)
+    {
+        return method?.DeclaringBlock is { } block && UnionSpecialization.MethodDeclaring(parameters) is { DeclaringType: null } copied
+            && UnionSpecialization.HolderOf(copied, [.. arguments.TakeLast(UnionSpecialization.ParametersOf(copied).Count).Select(TypeNameEmitter.Closed)]) is { } holder
+            ? $"{TypeNameEmitter.Emit(holder)}.{block.CarrierName}" : null;
     }
 }

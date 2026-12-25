@@ -6,28 +6,16 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 /// <summary>
-/// Projects CLR custom attributes onto Mist model entities.
-/// Resolves attribute classes through the <see cref="AmbientTypeResolver"/> and
-/// preserves positional and named metadata arguments. An attribute whose type cannot
-/// be resolved is reported by the resolver and omitted, consistent with how the
-/// ambient provider handles every other unresolvable type.
+/// An attribute whose type cannot be resolved is omitted without a diagnostic, as
+/// <see cref="AmbientTypeResolver"/> treats every unresolvable type.
 /// </summary>
 internal static class AttributeProjector
 {
-    /// <summary>
-    /// Projects custom attributes from a CLR member onto the target attribute list.
-    /// </summary>
     public static void Project(MemberInfo member, List<AttributeData> target, Scope scope, AmbientTypeResolver resolver)
     {
         ProjectAttributes(member.GetCustomAttributesData(), target, scope, resolver);
     }
 
-    /// <summary>
-    /// Projects custom attributes from a CLR parameter, plus the <c>[Out]</c> calling-convention
-    /// marker. <c>[Out]</c> is the only convention synthesized here: in/ref/readonly are already
-    /// captured by the parameter's ParameterModifier, and out is the one form the modifier cannot
-    /// distinguish from a plain ref.
-    /// </summary>
     public static void Project(ParameterInfo parameter, List<AttributeData> target, Scope scope, AmbientTypeResolver resolver)
     {
         ProjectAttributes(parameter.GetCustomAttributesData(), target, scope, resolver);

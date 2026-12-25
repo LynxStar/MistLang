@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -9,28 +10,18 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A type parameter forwarded into a constrained one, judged by what it DECLARES rather than by any
-/// closing it stands in for: an open argument is a promise kept at every closing of the forwarding
-/// declaration, so a requirement holds only where that declaration already entails it. A type
-/// constraint is entailed by a declared bound that is the required type, one whose bases reach it, or
-/// one that is itself a parameter whose bounds do, the walk cut at a parameter already entered and at
-/// a depth no declared inheritance reaches. A keyword is entailed only by the same keyword, under the
-/// lattice the closed judgment uses -- linear is affine and relevant, stampable is struct -- because a
-/// type bound may be met through an implicit conversion and so promises no shape. Every constructor
-/// constraint must hold of every closing, since the body may call each one, so each required signature
-/// is met only by the same declared signature, or by struct where it is parameterless. Stampable
-/// and default keep the direct rule <see cref="ConstraintAnalyzer.Decide"/> holds for an open
-/// argument, since stampability through a bound is what its spec forbids. Types are compared by
-/// identity after the closing's substitution, a parameter by reference and a construction by its
-/// parts, never by a name two declarations can share.
+/// Forwarding promises every closing satisfies the required constraints, so only declared bounds count.
+/// A base class bound guarantees reference shape, while an interface can also admit value types. Every constructor signature
+/// must hold because the body may call each one. Stampable and default use <see cref="ConstraintAnalyzer.Decide"/>;
+/// stampability cannot follow through a bound. Compare substituted types structurally, with parameter
+/// identity, because distinct declarations may share a name. Each search path visits a declaration
+/// once, so cyclic bases terminate even when substitution keeps growing their type arguments.
 /// </summary>
 internal static class ConstraintEntailment
 {
-    private const int Depth = 64;
-
-    public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner)
+    public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
     {
-        if(closing.Argument is not TypeParameter offered
+        if(closing.Argument is not TypeParameter { HasInvalidConstraints: false } offered
             || ConstraintAnalyzer.Closed(declared, closing.Closing, interner) is not { } required)
         {
             return null;
@@ -38,7 +29,7 @@ internal static class ConstraintEntailment
 
         if(declared.Kind is TypeParameterConstraintKind.Stampable or TypeParameterConstraintKind.Default)
         {
-            return ConstraintAnalyzer.Decide(closing, declared, interner);
+            return ConstraintAnalyzer.Decide(closing, declared, interner, clones ?? new CloneDerivation([]));
         }
 
         if(offered.ConstraintsList.Exists(constraint => ConstraintAnalyzer.Closed(constraint, TypeSubstitution.Empty, interner) is null))
@@ -46,16 +37,7 @@ internal static class ConstraintEntailment
             return null;
         }
 
-        var entailed = required switch
-        {
-            TypeConstraint typed => Guarantees(
-                offered, ConversionClassifier.Normalized(typed.ConstraintType, interner), interner, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance), Depth),
-            ConstructorConstraint constructor => GuaranteesConstructor(offered, constructor.ParameterTypes, interner),
-            KeywordConstraint keyword => GuaranteesKeyword(offered, keyword.Kind),
-            _ => true,
-        };
-
-        if(entailed)
+        if(Entails(offered, required, interner))
         {
             return null;
         }
@@ -65,20 +47,67 @@ internal static class ConstraintEntailment
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
     }
 
-    private static bool Guarantees(TypeParameter offered, IMistType required, TypeInterner interner, HashSet<TypeParameter> entered, int depth)
+    internal static bool Entails(TypeParameter offered, TypeParameterConstraint required, TypeInterner interner)
+    {
+        return offered.HasInvalidConstraints || required switch
+        {
+            TypeConstraint typed => Guarantees(
+                offered, ConversionClassifier.Normalized(typed.ConstraintType, interner), interner),
+            ConstructorConstraint constructor => GuaranteesConstructor(offered, constructor.ParameterTypes, interner),
+            KeywordConstraint keyword => GuaranteesKeyword(offered, keyword.Kind),
+            _ => true,
+        };
+    }
+
+    private static bool Guarantees(TypeParameter offered, IMistType required, TypeInterner interner)
     {
         if(required is UnknownType)
         {
             return true;
         }
 
-        if(!entered.Add(offered))
+        var active = new HashSet<IMistType>(ReferenceEqualityComparer.Instance) { offered };
+        var pending = new Stack<(IMistType Type, bool Leaving)>();
+        foreach(var bound in Offered(offered, interner).OfType<TypeConstraint>())
         {
-            return false;
+            pending.Push((bound.ConstraintType, false));
         }
 
-        return Offered(offered, interner).OfType<TypeConstraint>()
-            .Any(bound => Reaches(bound.ConstraintType, required, interner, entered, depth));
+        while(pending.TryPop(out var step))
+        {
+            if(step.Leaving)
+            {
+                _ = active.Remove(step.Type);
+                continue;
+            }
+
+            var current = ConversionClassifier.Normalized(step.Type, interner);
+            if(Same(current, required))
+            {
+                return true;
+            }
+
+            var declaration = current is ConstructedType constructed ? constructed.Definition : current;
+            if(!active.Add(declaration))
+            {
+                continue;
+            }
+
+            pending.Push((declaration, true));
+            var bounds = current switch
+            {
+                TypeParameter parameter => Offered(parameter, interner).OfType<TypeConstraint>().Select(bound => bound.ConstraintType),
+                RefinedType refined => [refined.BaseType],
+                _ => ConversionRelation.Bases(current),
+            };
+
+            foreach(var bound in bounds)
+            {
+                pending.Push((bound, false));
+            }
+        }
+
+        return false;
     }
 
     private static IEnumerable<TypeParameterConstraint> Offered(TypeParameter offered, TypeInterner interner)
@@ -88,42 +117,28 @@ internal static class ConstraintEntailment
         return offered.ConstraintsList.Select(constraint => ConstraintAnalyzer.Closed(constraint, element, interner)).OfType<TypeParameterConstraint>();
     }
 
-    private static bool Reaches(IMistType offered, IMistType required, TypeInterner interner, HashSet<TypeParameter> entered, int depth)
-    {
-        offered = ConversionClassifier.Normalized(offered, interner);
-
-        if(Same(offered, required))
-        {
-            return true;
-        }
-
-        if(depth == 0)
-        {
-            return false;
-        }
-
-        return offered switch
-        {
-            TypeParameter bound => Guarantees(bound, required, interner, entered, depth - 1),
-            RefinedType refined => Reaches(refined.BaseType, required, interner, entered, depth - 1),
-            _ => ConversionRelation.Bases(offered).Any(baseType => Reaches(baseType, required, interner, entered, depth - 1)),
-        };
-    }
-
     private static bool GuaranteesConstructor(TypeParameter offered, IReadOnlyList<IMistType> required, TypeInterner interner)
     {
-        return (required.Count == 0 && Declares(offered, TypeParameterConstraintKind.Struct))
+        return (required.Count == 0 && GuaranteesKeyword(offered, TypeParameterConstraintKind.Struct))
             || Offered(offered, interner).OfType<ConstructorConstraint>().Any(offer => SameSignature(offer.ParameterTypes, required, interner));
     }
 
-    private static bool GuaranteesKeyword(TypeParameter offered, TypeParameterConstraintKind required)
+    internal static bool GuaranteesKeyword(TypeParameter offered, TypeParameterConstraintKind required)
     {
         return Declares(offered, required) || required switch
         {
+            TypeParameterConstraintKind.Class => offered.ConstraintsList.Exists(IsBaseClassBound),
             TypeParameterConstraintKind.Struct => Declares(offered, TypeParameterConstraintKind.Stampable),
+            TypeParameterConstraintKind.Copied => !OwnedTypes.ConstrainedOwned(offered) && offered.ProjectedOwnership is null or OwnershipKind.Unrestricted,
             TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant => Declares(offered, TypeParameterConstraintKind.Linear),
             _ => false,
         };
+    }
+
+    private static bool IsBaseClassBound(TypeParameterConstraint constraint)
+    {
+        return constraint is TypeConstraint { ConstraintType: ClassType or ConstructedType { Definition: ClassType } } typed
+            && typed.ConstraintType.FullyQualifiedName is not ("System.Object" or "System.ValueType" or "System.Enum");
     }
 
     private static bool Declares(TypeParameter parameter, TypeParameterConstraintKind kind)
@@ -150,6 +165,9 @@ internal static class ConstraintEntailment
             (INamedTupleType named, _) => Same(named.Underlying, right),
             (_, INamedTupleType named) => Same(left, named.Underlying),
             (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index,
+            (AssociatedType first, AssociatedType second) => first.Receiver.IsSameParameter(second.Receiver)
+                && ReferenceEquals(first.Slot, second.Slot) && SameAll(first.Arguments, second.Arguments),
+            (TypeParameter first, TypeParameter second) => first.IsSameParameter(second),
             (TypeParameter, _) or (_, TypeParameter) => false,
             (UnknownType, UnknownType) => true,
             (ConstructedType first, ConstructedType second) => Same(first.Definition, second.Definition)

@@ -7,7 +7,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Collections.Generic.Dictionary<string, int> dict = new System.Collections.Generic.Dictionary<string, int>();
+        Dictionary<string, int> dict = new Dictionary<string, int>();
         dict.Add("hello", 42);
         if (dict.ContainsKey("hello"))
         {

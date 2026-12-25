@@ -5,8 +5,7 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Model.Expressions;
 
 /// <summary>
-/// A member access expression (<c>receiver.memberName</c>). The <see cref="Type"/>
-/// is the type of the accessed member (field type, property type, or method return type).
+/// <see cref="Type"/> is the accessed member's type, a method's being its return type.
 /// </summary>
 internal sealed class MemberAccessExpression(
     SyntaxNode node,
@@ -18,9 +17,6 @@ internal sealed class MemberAccessExpression(
     LookupResult? member = null,
     bool isFailed = false) : Expression(node)
 {
-    /// <summary>
-    /// The expression whose member is being accessed.
-    /// </summary>
     public Expression Receiver { get; } = receiver;
 
     /// <summary>
@@ -30,8 +26,15 @@ internal sealed class MemberAccessExpression(
     public bool IsConditional { get; } = isConditional;
 
     /// <summary>
-    /// The name of the member being accessed.
+    /// Converting an owning projection moves the whole projection, which this read of its payload stands for. The same
+    /// member written in source moves nothing, so a field is still never left empty by naming it.
     /// </summary>
+    public bool MovesReceiver { get; init; }
+
+    public IMistType? BoundReceiverType { get; init; }
+
+    public IMistType? PresentType { get; init; }
+
     public string MemberName { get; } = memberName;
 
     /// <summary>
@@ -46,7 +49,7 @@ internal sealed class MemberAccessExpression(
     /// What the name resolved to -- a field, a property, an enum variant -- with the type it was found on.
     /// Recorded because the expression otherwise keeps only the NAME, and a rule judging the access, as
     /// accessibility does, would have to resolve it a second time and could disagree with the binder.
-    /// Null where the access resolved no member of its own: a spread element, a callee.
+    /// A callee retains the lookup when its method was reached through an inherited construction.
     /// </summary>
     public LookupResult? Member { get; } = member;
 
@@ -59,4 +62,6 @@ internal sealed class MemberAccessExpression(
     /// said would swallow the only diagnostic an unknown receiver gets.
     /// </summary>
     public bool IsFailed { get; } = isFailed;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 }

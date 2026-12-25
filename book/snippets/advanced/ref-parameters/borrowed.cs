@@ -22,13 +22,13 @@ public class Pair
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Pair({X}, {Y})");
+        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
     }
 }
 
 public class Program
 {
-    public static void MutateBorrowed(Snippet.Pair p)
+    public static void MutateBorrowed(Pair p)
     {
         p.SetX(999);
         System.Console.WriteLine($"mutated={p.Describe()}");
@@ -36,7 +36,7 @@ public class Program
 
     public static void Main()
     {
-        Snippet.Pair p = new Snippet.Pair(1, 2);
+        Pair p = new Pair(1, 2);
         MutateBorrowed(p);
         System.Console.WriteLine($"owner after={p.Describe()}");
     }

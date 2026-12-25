@@ -17,7 +17,7 @@ The two operators are:
    - `..` — full range
    Either bound may itself be an index-from-end expression, for example `1..^1` (trim one element from each end) and `^3..` (last three elements).
 
-When a `System.Range` value is used in an element-access position on a **sliceable** target, the range operator performs slicing; when a `System.Index` value is used in an element-access position, it performs index-from-end (or direct) element access. Sliceable targets are arrays, `Span<T>` / `ReadOnlySpan<T>`, `string`, and countable types that expose a `Length` or `Count` together with either a `Range` indexer or a `Slice(int, int)` method. Slicing an array produces a new array; slicing a span produces a view over the same backing memory; slicing a string produces a new string.
+When a `System.Range` value is used in an element-access position on a **sliceable** target, the range operator performs slicing; when a `System.Index` value is used in an element-access position, it performs index-from-end (or direct) element access. Sliceable targets are arrays, `Span<T>` / `ReadOnlySpan<T>`, `string`, and types with a `Range` indexer. The CLR ambient provider also exposes the C# implicit range protocol for imported types with a compatible `Length` or `Count` and `Slice(int, int)` pair. Slicing an array produces a new array; slicing a span produces a view over the same backing memory; slicing a string produces a new string.
 
 ### Pattern Matching (List and Slice Patterns)
 
@@ -42,7 +42,7 @@ This spec also covers **list patterns** and **slice patterns** in pattern-matchi
 - **Element_Access**: The postfix expression form `receiver[argument]` (the grammar's `IndexSuffix`), where `argument` is an expression evaluated to select or slice from `receiver`.
 - **Countable_Type**: A type that exposes an integer-typed `Length` property or an integer-typed `Count` property, allowing an Index_Value to be resolved to a concrete offset.
 - **Indexable_Type**: A Countable_Type that also exposes an indexer accepting an integer argument (for example arrays, `Span<T>`, `ReadOnlySpan<T>`, and `string`).
-- **Sliceable_Type**: A Countable_Type from which a contiguous sub-sequence can be produced using a Range_Value. This includes arrays, `Span<T>`, `ReadOnlySpan<T>`, `string`, and any Countable_Type that exposes either a `Range`-accepting indexer or a `Slice(int, int)` method.
+- **Sliceable_Type**: A type that accepts a Range_Value in brackets through a built-in slice, a declared Range indexer, or the implicit slice protocol projected from a CLR type. Binding a slice within a list pattern additionally requires the receiver to be countable.
 - **Inclusive_Start**: The property that the start bound of a Range_Value selects the element at that offset.
 - **Exclusive_End**: The property that the end bound of a Range_Value selects up to, but not including, the element at that offset.
 - **Compile_Time_Type**: The static type of an expression as determined by the Compiler during type checking.
@@ -151,7 +151,7 @@ This spec also covers **list patterns** and **slice patterns** in pattern-matchi
 2. WHEN a Range_Value is used as the argument of an Element_Access whose receiver is an array type, THE Type_Checker SHALL accept the Element_Access and set its Compile_Time_Type to the same array type.
 3. WHEN a Range_Value is used as the argument of an Element_Access whose receiver is `Span<T>` or `ReadOnlySpan<T>`, THE Type_Checker SHALL accept the Element_Access and set its Compile_Time_Type to the receiver's span type.
 4. WHEN a Range_Value is used as the argument of an Element_Access whose receiver is `string`, THE Type_Checker SHALL accept the Element_Access and set its Compile_Time_Type to `string`.
-5. WHEN a Range_Value is used as the argument of an Element_Access whose receiver is a Sliceable_Type exposing a `Range`-accepting indexer or a `Slice(int, int)` method, THE Type_Checker SHALL accept the Element_Access and set its Compile_Time_Type to the slice result type declared by that indexer or method.
+5. WHEN a Range_Value is used as the argument of an Element_Access whose receiver is a Sliceable_Type exposing an explicit Range indexer or a projected CLR slice, THE Type_Checker SHALL set the Compile_Time_Type to the result type of the selected member. An applicable explicit indexer takes precedence.
 6. IF an Index_Value is used as the argument of an Element_Access whose receiver is not an Indexable_Type, THEN THE Type_Checker SHALL emit a diagnostic error naming the receiver type and stating that index-from-end access requires a countable, indexable receiver.
 7. IF a Range_Value is used as the argument of an Element_Access whose receiver is not a Sliceable_Type, THEN THE Type_Checker SHALL emit a diagnostic error naming the receiver type and stating that range slicing requires a sliceable receiver.
 
@@ -180,6 +180,9 @@ This spec also covers **list patterns** and **slice patterns** in pattern-matchi
 6. WHEN an Element_Access slices a `Span<T>` or `ReadOnlySpan<T>`, THE Compiler SHALL produce a span that is a view over the same backing memory as the receiver.
 7. WHEN an Element_Access slices a `string`, THE Compiler SHALL produce a new string containing the selected characters.
 
+8. WHEN an Element_Access slices an array, span, or string, THE Compiler SHALL require proof of `0 <= start <= end <= Length` after resolving from-end offsets. It SHALL report `MIST0274` when it can prove a violation and `MIST0275` when the slice is unproven.
+9. A successful `Range.GetOffsetAndLength(length)` call SHALL establish that the given range fits that length on the continuing path. THE Standard library SHALL expose the CLR-backed Range constructor, endpoints, factories and checked offset conversion, and the CLR-backed Index constructor, endpoints, factories and offset conversion.
+
 ### Requirement 11: C# Code Emission
 
 **User Story:** As a Mist developer, I want the transpiled C# to use native `System.Index`, `System.Range`, and slicing, so that the compiled output has the same behavior and performance as hand-written C# 8.0.
@@ -190,7 +193,7 @@ This spec also covers **list patterns** and **slice patterns** in pattern-matchi
 2. WHEN the Emitter emits a Range_Expression, THE Emitter SHALL emit the corresponding C# range expression preserving the present and absent bounds (`<start>..<end>`, `<start>..`, `..<end>`, or `..`).
 3. WHEN the Emitter emits an Element_Access whose argument is an Index_Value, THE Emitter SHALL emit a C# element-access expression `<receiver>[<indexArgument>]`.
 4. WHEN the Emitter emits an Element_Access whose argument is a Range_Value, THE Emitter SHALL emit a C# element-access expression `<receiver>[<rangeArgument>]`, relying on the C# compiler's built-in slicing lowering for arrays, spans, and strings.
-5. WHEN the Emitter emits an Element_Access whose argument is a Range_Value on a Sliceable_Type that exposes a `Slice(int, int)` method but no `Range`-accepting indexer, THE Emitter SHALL emit C# that produces the equivalent slice through that type's supported slicing member.
+5. WHEN the Emitter emits an Element_Access whose argument is a Range_Value on a CLR Sliceable_Type whose implicit range operation is projected through `Slice(int, int)`, THE Emitter SHALL emit C# that produces the equivalent slice through that type's supported slicing member.
 6. THE Emitter SHALL emit Index_Expression and Range_Expression operands with parentheses where required to preserve evaluation order and operator precedence.
 
 ### Requirement 12: Diagnostics for Invalid Uses

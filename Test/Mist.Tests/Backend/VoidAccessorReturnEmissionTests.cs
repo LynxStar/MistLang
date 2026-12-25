@@ -82,7 +82,7 @@ public sealed class VoidAccessorReturnEmissionTests
     {
         var setter = new PropertyAccessor { Body = Block(new ReturnStatement(null, null)) };
 
-        var emitted = Emit(writer => AccessorEmitter.Emit(setter, isSetter: true, isReadonly: false, writer, new DiagnosticBag()));
+        var emitted = Emit(writer => AccessorEmitter.Emit(setter, new Property("Value", unit, Public) { DeclaringType = holder }, isSetter: true, isReadonly: false, writer, new DiagnosticBag()));
 
         Assert.Contains("return;", emitted);
         Assert.DoesNotContain("Standard.Void.Instance", emitted);

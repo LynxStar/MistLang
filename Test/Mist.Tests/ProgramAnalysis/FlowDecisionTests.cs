@@ -192,7 +192,7 @@ public sealed class FlowDecisionTests : ProgramModelProbe
     [InlineData("public class A { public Dog owner; public Dog other; public A(bool flag) { owner = new Dog(\"a\"); if(flag) { other = owner; return; } other = new Dog(\"b\"); } }")]
     [InlineData("public class A { public Dog owner; }")]
     [InlineData("public struct S { public Dog held; public S(Dog d) { Console.WriteLine(\"before\"); held = d; } }")]
-    [InlineData("public class A<T> { public T item; public int count; public A() { count = 0; } }")]
+    [InlineData("public class A<T> where T : default { public T item; public int count; public A() { count = 0; } }")]
     [InlineData("public class A<params TArgs> { public TArgs... Item; public A(params TArgs values) { Item... = values...; } }")]
     [InlineData("public class A { public Dog owner; public A() { this.owner = new Dog(\"a\"); } }")]
     public void AConstructorClassicAdmits_IsAdmitted(string types)
@@ -233,8 +233,6 @@ public sealed class FlowDecisionTests : ProgramModelProbe
     {
         AssertSilent(statement);
     }
-
-    // ── Harness ─────────────────────────────────────────────────────────
 
     private void AssertSilent(string statement, string extraTypes = "")
     {

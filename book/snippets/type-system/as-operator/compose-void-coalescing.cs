@@ -9,29 +9,29 @@ public class Animal
     public Animal(string name)
     {
         this.Name = "";
-        Name = name;
+        this.Name = name;
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
     public Dog(string name, string breed) : base(name)
     {
         this.Breed = "";
-        Breed = breed;
+        this.Breed = breed;
     }
 }
 
-public class Cat : Snippet.Animal
+public class Cat : Animal
 {
     public int Lives;
 
     public Cat(string name, int lives) : base(name)
     {
         this.Lives = default(int);
-        Lives = lives;
+        this.Lives = lives;
     }
 }
 
@@ -39,8 +39,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Animal animal = new Snippet.Cat("Luna", 7);
-        Snippet.Dog dog = (animal as Snippet.Dog) ?? new Snippet.Dog("Default", "Unknown");
+        Animal animal = new Cat("Luna", 7);
+        Dog dog = (animal as Dog) ?? new Dog("Default", "Unknown");
         System.Console.WriteLine($"{dog.Name}, {dog.Breed}");
     }
 

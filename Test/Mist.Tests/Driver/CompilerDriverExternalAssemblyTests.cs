@@ -120,8 +120,8 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
     {
         public void BuildAndRegister(ProgramModelClass programModel)
         {
-            new StandardContractAmbient(provider).BuildAndRegister(programModel);
-            StandardReflectionAmbient.RegisterDependencies(programModel);
+            provider.BuildAndRegister(programModel);
+            StandardInteropAmbient.Register(programModel);
         }
 
         public Type? FindClrType(string fullName)

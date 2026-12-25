@@ -1,0 +1,296 @@
+using Standard;
+
+namespace StandardList;
+
+public linear class Lin { public int Id; public Lin(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop lin {this.Id}"); } }
+public affine class Aff { public int Id; public Aff(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop aff {this.Id}"); } }
+public relevant class Rel { public int Id; public Rel(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop rel {this.Id}"); } }
+public owned class Own { public int Id; public Own(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop own {this.Id}"); } }
+public class Plain { public int Id; public Plain(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop plain {this.Id}"); } }
+public linear struct LinS { public int Id; public LinS(int id) { this.Id = id; } public void Drop() { Console.WriteLine($"  drop lins {this.Id}"); } }
+
+public linear class Faulty
+{
+    private int id;
+    public Faulty(int id) { this.id = id; }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop faulty {this.id}");
+        if (this.id == 2) { _ = System.Convert.ToInt32("fault"); }
+    }
+}
+
+public class Program
+{
+    public static void Main() { RunDemo(); }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Standard List ===");
+        Stored(); Indexed(); Asynchronous();
+        Lins(); Affs(); Rels(); Plains(); Structs(); Loans(); Empty(); Nested(); Replaced(); Grown();
+        Console.WriteLine("open lin"); Open<Lin>(new Lin(60), new Lin(61), new Lin(62));
+        Console.WriteLine("open struct"); Open<LinS>(new LinS(63), new LinS(64), new LinS(65));
+        Console.WriteLine($"outside {Outside()}");
+        Console.WriteLine($"insert {InsertOutside()}");
+        Console.WriteLine("moved"); Take(Make());
+        Console.WriteLine("optional"); Optional();
+        Console.WriteLine("field"); Fielded();
+        Throwing();
+        DerivedCleanup();
+        RecursiveList();
+    }
+
+    private static void Stored()
+    {
+        var xs = new List<int> { 3, 1 };
+        var same = xs;
+        System.Object seen = xs;
+        Console.WriteLine($"stored in {seen.GetType().Namespace}.{seen.GetType().Name}, same {xs == same}, other {xs != new List<int>()}");
+        Console.WriteLine($"clr list {seen is System.Collections.Generic.List<int>}, clr sum {System.Linq.Enumerable.Sum(xs)}");
+        System.Runtime.InteropServices.CollectionsMarshal.SetCount<int>(xs, 1);
+        Console.WriteLine($"after the clr shortened it {same.Count}");
+        List<string> words = System.Linq.Enumerable.ToList<string>(["b", "a"]);
+        words.Sort();
+        foreach (var word in words) { Console.WriteLine($" {word}"); }
+        var own = new Queue(); own.Add(5);
+        Console.WriteLine($"derived {own.Count} {own.Newest()}");
+    }
+
+    private static void Indexed()
+    {
+        var xs = new List<int> { 7, 8 };
+        if (xs.Count > 1) { Console.WriteLine($"from the end {xs[^1]} {xs[^2]}"); xs[^1] = 9; }
+        if (xs.Count > 0) { xs[^1] += 1; }
+        for (var i = 0; i < xs.Count; i += 1) { Console.WriteLine($" {i}: {xs[i]}"); }
+    }
+
+    private static async int Slow(int x) { return x; }
+
+    private static async void Asynchronous()
+    {
+        Console.WriteLine("async");
+        var xs = new List<Lin>();
+        var one = await Slow(101); xs.Add(new Lin(one)); var two = await Slow(102); xs.Add(new Lin(two));
+        xs.RemoveAt(0);
+        var left = await Slow(xs.Count); Console.WriteLine($" count {left}");
+    }
+
+    private static void Lins()
+    {
+        Console.WriteLine("lin");
+        var xs = new List<Lin>();
+        xs.Add(new Lin(1)); xs.Add(new Lin(2)); xs.Add(new Lin(3)); xs.Insert(0, new Lin(4));
+        Console.WriteLine($" count {xs.Count}");
+        xs.RemoveAt(1);
+        xs.Reverse();
+        Console.WriteLine(" clear"); xs.Clear(); xs.Clear();
+        xs.Add(new Lin(5));
+        Console.WriteLine(" end");
+    }
+
+    private static void Affs()
+    {
+        Console.WriteLine("aff");
+        var xs = new List<Aff>();
+        xs.Add(new Aff(11)); xs.Add(new Aff(12)); xs.Add(new Aff(13));
+        xs.RemoveAt(0);
+        Console.WriteLine(" clear"); xs.Clear();
+        xs.Add(new Aff(14));
+        Console.WriteLine(" end");
+    }
+
+    private static void Rels()
+    {
+        Console.WriteLine("rel");
+        var xs = new List<Rel>();
+        var a = new Rel(21);
+        xs.Add(a); xs.Add(a); xs.Add(new Rel(22)); xs.Insert(1, new Rel(23));
+        Console.WriteLine(" contains");
+        Console.WriteLine($" {xs.Contains(a)} {xs.IndexOf(a)} {xs.Count}");
+        Console.WriteLine(" remove");
+        Console.WriteLine($" {xs.Remove(a)}");
+        Console.WriteLine(" removeat"); xs.RemoveAt(0);
+        Console.WriteLine(" set"); if (xs.Count > 0) { xs[0] = new Rel(24); }
+        Console.WriteLine(" get"); if (xs.Count > 0) { var got = xs[0]; Console.WriteLine($" got {got.Id}"); }
+        Console.WriteLine(" find"); { var found = xs.FindAll(r => r.Id > 0); Console.WriteLine($" found {found.Count}"); }
+        Console.WriteLine(" foreach"); foreach (var r in xs) { Console.WriteLine($" item {r.Id}"); }
+        Console.WriteLine(" each"); xs.ForEach(r => { Console.WriteLine($" each {r.Id}"); });
+        Console.WriteLine(" array"); { var held = xs.ToArray(); Console.WriteLine($" array {held.Length}"); }
+        Console.WriteLine(" addrange"); xs.AddRange(xs); Console.WriteLine($" {xs.Count}");
+        Console.WriteLine(" clear"); xs.Clear(); xs.Clear();
+        xs.Add(new Rel(25));
+        var alias = xs;
+        Console.WriteLine(" end");
+    }
+
+    private static void Plains()
+    {
+        Console.WriteLine("plain");
+        var p = new Plain(31);
+        var xs = new List<Plain>();
+        xs.Add(p); xs.Add(new Plain(32)); xs.RemoveAt(1); xs.Clear();
+        Console.WriteLine(" owned");
+        owned var ys = new List<Own>();
+        ys.Add(new Own(33)); ys.Add(new Own(34)); ys.RemoveAt(0); ys.Add(new Own(35)); ys.Clear(); ys.Add(new Own(36));
+        Console.WriteLine(" end");
+    }
+
+    private static void Structs()
+    {
+        Console.WriteLine("struct");
+        var xs = new List<LinS>();
+        xs.Add(new LinS(41)); xs.Add(new LinS(42)); xs.Insert(0, new LinS(43)); xs.RemoveAt(0); xs.Clear(); xs.Add(new LinS(44));
+        Console.WriteLine(" end");
+    }
+
+    private static void Loans()
+    {
+        Console.WriteLine("loans");
+        var page = new Lin(51);
+        var held = new LinS(52);
+        {
+            var xs = new List<borrowed Lin>(); xs.Add(page);
+            Console.WriteLine($" {xs.Count}");
+        }
+        {
+            var xs = new List<readonly ref Lin>(); xs.Add(page); xs.Add(page); xs.RemoveAt(0); xs.Clear(); xs.Add(page);
+            Console.WriteLine($" {xs.Count}");
+        }
+        Console.WriteLine(" end");
+    }
+
+    private static void Empty()
+    {
+        Console.WriteLine("empty"); var xs = new List<Lin>(); xs.Clear(); xs.Clear(); Console.WriteLine($" {xs.Count}");
+    }
+
+    private static void Nested()
+    {
+        Console.WriteLine("nested");
+        var outer = new List<List<Lin>>();
+        var inner = new List<Lin>(); inner.Add(new Lin(71)); inner.Add(new Lin(72));
+        outer.Add(inner);
+        var second = new List<Lin>(); second.Add(new Lin(73));
+        outer.Add(second);
+        outer.RemoveAt(0);
+        Console.WriteLine(" end");
+    }
+
+    private static void Replaced()
+    {
+        Console.WriteLine("replaced");
+        var xs = new List<Lin>(); xs.Add(new Lin(81)); xs.Add(new Lin(82));
+        Console.WriteLine(" end");
+    }
+
+    private static void Grown()
+    {
+        Console.WriteLine("grown");
+        var xs = new List<Lin>();
+        for (var i = 0; i < 9; i += 1) { xs.Add(new Lin(900 + i)); }
+        Console.WriteLine($" {xs.Count}");
+    }
+
+    private static void Open<T>(owned T a, owned T b, owned T c) where T : linear
+    {
+        var xs = new List<owned T>();
+        xs.Add(a); xs.Add(b); xs.Insert(0, c); xs.RemoveAt(1);
+        Console.WriteLine(" clear"); xs.Clear(); xs.Clear();
+        Console.WriteLine($" {xs.Count}");
+    }
+
+    private static string Outside() { return System.Exception.Catch(RemoveBad) switch { int n => $"{n}", System.Exception e => e.GetType().Name }; }
+    private static int RemoveBad() { var xs = new List<Lin>(); xs.Add(new Lin(91)); xs.RemoveAt(4); return 1; }
+    private static string InsertOutside() { return System.Exception.Catch(InsertBad) switch { int n => $"{n}", System.Exception e => e.GetType().Name }; }
+    private static int InsertBad() { var xs = new List<Lin>(); xs.Add(new Lin(92)); xs.Insert(5, new Lin(93)); return 1; }
+
+    private static owned List<Lin> Make() { var xs = new List<Lin>(); xs.Add(new Lin(95)); return xs; }
+    private static void Take(owned List<Lin> xs) { Console.WriteLine($" took {xs.Count}"); }
+    private static void Optional()
+    {
+        var xs = new List<Lin?>(); xs.Add(new Lin(96)); xs.Add(void); xs.RemoveAt(0); xs.Add(new Lin(97)); xs.Clear();
+        Console.WriteLine(" end");
+    }
+    private static void Fielded() { var h = new Holder(); h.Put(new Lin(98)); h.Put(new Lin(99)); }
+
+    private static void Throwing()
+    {
+        Console.WriteLine("throwing");
+        Console.WriteLine($" clear {Failed(ClearThrowing)}");
+        Console.WriteLine($" removeat {Failed(RemoveThrowing)}");
+        Console.WriteLine($" end {Failed(EndThrowing)}");
+    }
+
+    private static bool Failed(func<int> run) { return System.Exception.Catch(run) is System.Exception; }
+    private static owned List<Faulty> Faults() { var xs = new List<Faulty>(); xs.Add(new Faulty(1)); xs.Add(new Faulty(2)); xs.Add(new Faulty(3)); xs.Add(new Faulty(4)); return xs; }
+    private static int ClearThrowing() { var xs = Faults(); xs.Clear(); return 0; }
+    private static int RemoveThrowing() { var xs = Faults(); xs.RemoveAt(1); return 0; }
+    private static int EndThrowing() { var xs = Faults(); return xs.Count; }
+
+    private static void DerivedCleanup()
+    {
+        Console.WriteLine("derived cleanup");
+        var xs = new RelevantShelf();
+        xs.Add(new Rel(110));
+        xs.Trim();
+        xs.Add(new Rel(111));
+        if (xs.Count > 0) { xs[0] = new Rel(112); }
+        System.Action clear = xs.Clear;
+        clear();
+        xs.Add(new Rel(113));
+        ClearShelf<RelevantShelf>(xs);
+        xs.Add(new Rel(114));
+        Console.WriteLine($" derived end {Failed(EndDerived)}");
+    }
+
+    private static void ClearShelf<L>(L xs) where L : List<Rel> { xs.Clear(); }
+
+    private static owned List<Faulty> AsBase()
+    {
+        var xs = new FaultyShelf();
+        xs.Add(new Faulty(2));
+        xs.Add(new Faulty(3));
+        return xs;
+    }
+
+    private static int EndDerived() { var xs = AsBase(); return xs.Count; }
+
+    private static void RecursiveList()
+    {
+        var tree = new Branch();
+        tree.Add(new Leaf());
+    }
+}
+
+public linear class Holder
+{
+    private List<Lin> items;
+    public Holder() { this.items = new List<Lin>(); }
+    public void Put(owned Lin lin) { this.items.Add(lin); }
+}
+
+public class Queue : List<int>
+{
+    public int Newest() { var held = this.ToArray(); if (held.Length > 0) { return held[^1]; } return 0; }
+}
+
+public relevant class RelevantShelf : List<Rel>
+{
+    public RelevantShelf() : base() { }
+    public void Trim() { RemoveAt(0); }
+}
+
+public linear class FaultyShelf : List<Faulty>
+{
+    private Lin marker;
+    public FaultyShelf() : base() { this.marker = new Lin(115); }
+}
+
+public relevant class Branch : List<Branch> { public Branch() : base() { } }
+
+public relevant class Leaf : Branch
+{
+    public Leaf() : base() { }
+    public void Drop() { Console.WriteLine("  drop leaf"); }
+}

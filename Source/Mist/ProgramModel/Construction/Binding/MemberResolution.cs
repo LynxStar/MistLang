@@ -23,8 +23,7 @@ internal static class MemberResolution
         LookupResult Found, ConstructedType? Constructed, bool Reported);
 
     /// <param name="type">
-    /// The type as written at the use site. Members are declared on the generic DEFINITION, so that
-    /// is what the lookup runs against, and the construction is handed back because it supplies the
+    /// The type as written at the use site. Its construction is handed back because it supplies the
     /// arguments any answer has to be substituted against.
     /// </param>
     /// <param name="callSite">
@@ -51,13 +50,18 @@ internal static class MemberResolution
             return new MemberLookup(new NotFoundResult(), null, Reported: false);
         }
 
-        var found = TypeMemberLookup.Find(declaring, LookupRequest.Member(memberName, visibility, node));
+        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node));
         HiddenMember? hidden = null;
         var closedWithUnknown = constructed is not null && UnknownViews.IsClosedWithUnknown(constructed);
 
         if(closedWithUnknown && found is MethodGroupResult declaredGroup)
         {
             found = (LookupResult?)UnknownViews.Filter(declaredGroup, constructed!, context, out hidden) ?? new NotFoundResult();
+        }
+
+        if(callSite is not null && found is MethodGroupResult declaredMethods)
+        {
+            found = Reached(declaredMethods, type, memberName, visibility, callSite, context);
         }
 
         // Ahead of extensions and behind declared members, which is where a projection belongs: it
@@ -91,9 +95,25 @@ internal static class MemberResolution
         }
 
         var reported = (found is not NotFoundResult || reportMissing)
+            && !(found is NotFoundResult && memberName == "Clone"
+                && visibility == MemberVisibility.InstanceOnly && CloneDerivation.IsInMist(declaring))
             && Report(found, declaring, receiver, memberName, node, context, hidden);
 
         return new MemberLookup(found, constructed, reported);
+    }
+
+    private static LookupResult Reached(
+        MethodGroupResult declared, IMistType type, string memberName, MemberVisibility visibility, Scope callSite, BuilderContext context)
+    {
+        var reachable = ReceiverAccess.Reachable(declared.Methods, method => method.Modifiers, type, callSite);
+
+        if(reachable.Count > 0)
+        {
+            return reachable.Count == declared.Methods.Count ? declared : new MethodGroupResult(reachable, declared.Paths);
+        }
+
+        return ExtensionLookup.Find(type, memberName, visibility, callSite, allowProperties: false, context.ProgramModel)
+            is MethodGroupResult { Methods.Count: > 0 } ? new NotFoundResult() : declared;
     }
 
     public static MemberLookup ResolveExtensionMethods(
@@ -107,12 +127,20 @@ internal static class MemberResolution
 
     // A refinement is a nominal SUBTYPE of what it refines, so its members are that type's. The
     // predicate says which VALUES the type admits, never which members they answer to. An alias
-    // named in expression position, `Task.Yield()`, is likewise its aliased type's.
-    private static IMistType Answering(IMistType type)
+    // named in expression position, `Task.Yield()`, is likewise its aliased type's, and a slot's
+    // value, which a read such as `arr.Length` is typed by, is its domain's.
+    internal static IMistType Answering(IMistType type)
     {
         var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
 
-        return unaliased is RefinedType refined ? refined.BaseType : unaliased;
+        return unaliased switch
+        {
+            RefinedType refined => refined.BaseType,
+            LiftedType lifted => lifted.Type,
+            UnknownValueType unknown => unknown.Domain,
+            CapturedValue captured => captured.Domain,
+            _ => unaliased,
+        };
     }
 
     internal readonly record struct StorageLookup(IMistType? Type, LookupResult Found)
@@ -131,7 +159,7 @@ internal static class MemberResolution
     /// </para>
     /// </summary>
     public static StorageLookup ResolveStorage(
-        IMistType type, string memberName, SyntaxNode node, BuilderContext context)
+        IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
         var (found, constructed, reported) = Resolve(type, memberName, MemberVisibility.InstanceAndStatic, node, context);
 
@@ -142,18 +170,22 @@ internal static class MemberResolution
             _ => null,
         };
 
-        return new StorageLookup(
-            memberType is null
-                ? null
-                : ClrInboundLifting.Close(
-                    found,
-                    TypeSubstitution
-                        .ForMember(constructed, found, context.ProgramModel.TypeInterner)
-                        .Apply(memberType, context.ProgramModel.TypeInterner),
-                    context.Resolver.LookupWellKnown(WellKnownTypes.Void),
-                    context.ProgramModel.TypeInterner),
-            found)
-        { Reported = reported };
+        if(memberType is null)
+        {
+            return new StorageLookup(null, found) { Reported = reported };
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        var closing = TypeSubstitution.ForMember(constructed, found, interner, type);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
+        var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
+            context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
+        return new StorageLookup(result, found) { Reported = reported };
+    }
+
+    internal static string StorageName(LookupResult found, string written)
+    {
+        return found is FieldResult { DeclaringType: TupleNewtype, Field: { } field } ? field.Name : written;
     }
 
     internal static bool IsStaticStorage(LookupResult found)
@@ -167,9 +199,14 @@ internal static class MemberResolution
         {
             FieldResult field => new[] { Symbol(field.DeclaringType, field.Field.Name, $"field '{Qualified(field.DeclaringType, field.Field.Name)}'") },
             PropertyResult property => [Symbol(property.DeclaringType, property.Property.Name, $"property '{Qualified(property.DeclaringType, property.Property.Name)}'")],
+            ExtensionPropertyResult extension =>
+                [new SymbolValue($"{extension.Block.CarrierName}.{extension.Property.Name}", $"property '{extension.Block.NamespaceName}.{extension.Property.Name}'")],
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
             TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
+            VariableResult { Variable: { IsReceiver: true } receiver } =>
+                [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
+            VariableResult variable => [Symbol(null, variable.Variable.Name, $"variable '{variable.Variable.Name}'")],
             _ => [new SymbolValue(candidate.GetType().Name, candidate.ToString() ?? "")],
         })]);
     }
@@ -197,10 +234,9 @@ internal static class MemberResolution
     /// <see cref="NotFoundResult"/> is a refusal already spoken for on a type that answers members and
     /// a silence on one that does not.
     /// <para>
-    /// Suppressed when the type is itself unresolved, because a type that already failed has already
-    /// been reported on: every access through it would otherwise add a second error saying so -- one
-    /// mistake, a cascade of complaints. An unknown receiver is silent here for the opposite reason --
-    /// nothing has said anything yet, and refusing it is Stage 5's.
+    /// Suppressed when the type is itself unresolved, because that failure is already reported and every
+    /// access through it would otherwise repeat it. An unknown receiver is silent here for the opposite
+    /// reason -- nothing has said anything yet, and refusing it is Stage 5's.
     /// </para>
     /// </summary>
     private static bool Report(

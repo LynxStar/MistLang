@@ -1,6 +1,8 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,9 +11,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-/// <summary>
-/// Binds literal expressions (integer, string, bool, float, char, hex, array).
-/// </summary>
 internal static class LiteralBinder
 {
     internal static Expression BindIntegerLiteral(SyntaxNode node, string lexeme, BuilderContext context)
@@ -77,7 +76,6 @@ internal static class LiteralBinder
     internal static Expression BindStringLiteral(
         SyntaxNode node, string lexeme, BuilderContext context, IMistType? targetType = null)
     {
-        // Strip surrounding quotes to get the string value.
         var value = lexeme.Length >= 2 ? lexeme[1..^1] : lexeme;
 
         // The shorthand: a quoted pattern where a regex is expected IS a regex literal, and binding
@@ -118,30 +116,45 @@ internal static class LiteralBinder
 
     /// <summary>
     /// Raw text as a string literal's body: the two characters a reader of that body would
-    /// otherwise take for syntax.
+    /// otherwise take for syntax, and every character C# ends a line at, which that body cannot hold.
     /// </summary>
     internal static string Quoted(string raw)
     {
-        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"")
+            .Replace("\r", "\\r").Replace("\n", "\\n")
+            .Replace("\u0085", "\\u0085").Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
     }
 
     /// <summary>
-    /// Binds a tuple literal (<c>(42, "text")</c>, <c>(x: 3, y: 4)</c>). Each element binds against the
-    /// corresponding element of the target tuple, so an element flows into an <c>unknown</c> slot or
-    /// widens numerically exactly as it would in an assignment. A target of another arity supplies no
-    /// element target at all, since it says nothing about what any one element should be.
+    /// Each element binds against the corresponding element of the target tuple, so an element flows
+    /// into an <c>unknown</c> slot or widens numerically exactly as it would in an assignment. A target
+    /// of another arity supplies no element target at all, since it says nothing about what any one
+    /// element should be.
     /// </summary>
     internal static Expression BindTupleLiteral(
-        TupleLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+        TupleLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context,
+        Func<ExpressionNode, Expression>? bindElement = null)
     {
-        var targetElements = (ctx.TargetType as ITupleType)?.ElementTypes;
+        var interner = context.ProgramModel.TypeInterner;
         var elements = new List<Expression>();
         var elementNames = new List<string?>();
+        var recoveredThrough = 0;
 
         var elementNodes = GrammarRepetition.TwoLeadsAndRepeated(
             node.First, node.Rest, node.TupleLiteralElements);
 
-        var targets = targetElements?.Count == elementNodes.Count ? targetElements : null;
+        var target = ctx.TargetType;
+        var targets = target is null ? null : TupleLiteralConversion.Slots(elementNodes.Count, target, interner);
+        var result = ResultTypes.Of(target);
+        var settlesDeferredElements = bindElement is null && target is not null && targets is null
+            && (TupleLiteralConversion.HasSlots(elementNodes.Count, target, interner)
+                || (result is not null && (TupleLiteralConversion.HasSlots(elementNodes.Count, result.Success, interner)
+                    || TupleLiteralConversion.HasSlots(elementNodes.Count, result.Error, interner)))
+                || CastOperatorSelection.HasImplicitTupleParameter(target, elementNodes.Count, interner));
+        if(settlesDeferredElements)
+        {
+            bindElement = element => ArgumentBinder.BindTupleElement(element, ctx, context, deferOtherContexts: false);
+        }
 
         for(var i = 0; i < elementNodes.Count; i++)
         {
@@ -160,48 +173,126 @@ internal static class LiteralBinder
                 continue;
             }
 
-            using(ctx.PushTargetType(targets?[i]))
+            var slot = targets?[i];
+            var slotFailed = targets is not null
+                && (ctx.TupleTargetElements?[i].IsFailed ?? PriorFailure.InTypeSlot(slot, ctx.TargetTypeIsFailed));
+            using(ctx.PushTargetType(slot, slotFailed))
             {
-                elements.Add(ImplicitConversions.At(
-                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner));
+                var bound = BindLiteralElement(value, ctx, context, ref recoveredThrough, bindElement);
+                elements.Add(TupleArgumentConversion.IsDeferred(bound)
+                    ? bound
+                    : ImplicitConversions.At(bound, slot, interner, (ctx.Scope, context)));
             }
         }
 
-        var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType(
-            elements.ConvertAll(element => element.Type));
+        var tuple = Tuple(node, elements, elementNames, targets is not null, ctx, context);
+        return settlesDeferredElements && target is not null && TupleArgumentConversion.IsDeferred(tuple)
+            ? SettleTupleValue(tuple, target, ctx, context)
+            : TupleLiteralSlots.Entering(tuple, target, interner);
+    }
 
-        return new TupleLiteralExpression(node, elements, elementNames, tupleType) { IsTargetTyped = targets is not null };
+    internal static Expression SettleTupleValue(
+        TupleLiteralExpression tuple, IMistType target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var trials = ArgumentBinder.TupleTrials(ctx, context);
+        var site = (ctx.Scope, context);
+        if(ResultTypes.Of(target) is { } result && result.Select(tuple, interner, trials) is { } selected)
+        {
+            var payload = SettleTuple(tuple, result.PayloadType(selected), ctx, context, targetIsFailed: targetIsFailed);
+            return result.Construct(payload, selected, interner, site);
+        }
+
+        var called = CastOperatorSelection.Implicit(tuple, target, interner, trials: trials);
+        if(called.Count == 0)
+        {
+            return SettleTuple(tuple, target, ctx, context, targetIsFailed: targetIsFailed);
+        }
+
+        var parameter = called.Count == 1 ? called[0].Parameter : null;
+        var operand = SettleTuple(tuple, parameter, ctx, context, losslessOnly: true);
+        return ImplicitConversions.Apply(operand, target, interner, site, called);
+    }
+
+    internal static TupleLiteralExpression SettleTuple(
+        TupleLiteralExpression tuple, IMistType? target, BindingContext ctx, BuilderContext context, bool losslessOnly = false, bool targetIsFailed = false)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        IMistType? constituent = null;
+        if(target is not null && ConversionClassifier.Normalized(target, interner) is UnionType
+            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner))
+        {
+            var trials = ArgumentBinder.TupleTrials(ctx, context);
+            constituent = losslessOnly ? CastOperatorSelection.LosslessTupleTarget(tuple, target, interner, trials)
+                : TupleArgumentConversion.Target(tuple, target, interner, trials);
+        }
+
+        var slots = (constituent ?? target) is { } slotType ? TupleLiteralConversion.Slots(tuple, slotType, interner) : null;
+        var elements = tuple.Elements.Select((element, i) =>
+        {
+            var slot = slots?[i];
+            var slotFailed = PriorFailure.InTypeSlot(slot, targetIsFailed);
+            return element switch
+            {
+                UnboundLambdaExpression lambda => LambdaTrials.BindAgainst(
+                    lambda, slotFailed || TupleArgumentConversion.NeedsLambdaTarget(lambda, slot, interner) ? slot : null, ctx, context, slotFailed),
+                UnboundContextualExpression contextual => ContextualExpressionTrials.BindAgainst(contextual, slot, ctx, context, slotFailed),
+                MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, slot ?? ErrorType.Instance, context, ctx.Scope),
+                TupleLiteralExpression nested when !losslessOnly && slot is not null && TupleArgumentConversion.IsDeferred(nested)
+                    => SettleTupleValue(nested, slot, ctx, context, slotFailed),
+                TupleLiteralExpression nested when TupleArgumentConversion.IsDeferred(nested) => SettleTuple(nested, slot, ctx, context, losslessOnly, slotFailed),
+                _ => element,
+            };
+        }).ToArray();
+        var settled = Tuple(tuple.Node, elements, tuple.ElementNames, isTargetTyped: false, ctx, context);
+
+        return constituent is null ? settled
+            : ImplicitConversions.AtTupleElements(settled, target!, interner, (ctx.Scope, context), constituent, losslessOnly);
+    }
+
+    internal static TupleLiteralExpression Tuple(
+        SyntaxNode node, IReadOnlyList<Expression> elements, IReadOnlyList<string?> names, bool isTargetTyped,
+        BindingContext ctx, BuilderContext context)
+    {
+        var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]);
+        if(!elements.Any(TupleArgumentConversion.IsDeferred))
+        {
+            context.ProgramModel.CompositeApplications.Record(CompositeKind.Tuple, tupleType.ElementTypes, node, ctx.Scope, fromLiteral: true);
+        }
+
+        return new TupleLiteralExpression(node, elements, names, tupleType) { IsTargetTyped = isTargetTyped };
     }
 
     /// <summary>
-    /// Binds an array literal, empty (<c>[]</c>) or not (<c>[a, b, c]</c>).
-    /// <para>
-    /// The element type comes from the target type when the surrounding construct
-    /// supplies an array type (<c>int[] x = [1, 2];</c>), and otherwise from the common
-    /// type of the elements (<c>var x = [1, 2];</c>). An empty literal has no elements to
-    /// infer from, which is why it is the only form that requires a target type.
-    /// </para>
+    /// The element type comes from an array target type, and otherwise from the common type of the
+    /// elements. An empty literal has no elements to infer from, which is why it is the only form that
+    /// requires a target type.
     /// </summary>
-    internal static Expression BindArrayLiteral(ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+    internal static Expression BindArrayLiteral(
+        ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context, bool mayLackType = false)
     {
+        if(FlagsBinder.Expected(ctx, context) is { } flags)
+        {
+            return FlagsBinder.BindLiteral(node, flags, ctx, context);
+        }
+
         var targetElementType = ArrayElementType(ctx.TargetType);
         var elements = new List<Expression>();
+        var recoveredThrough = 0;
 
-        // Elements are bound against the target ELEMENT type, not the array target
-        // itself: element `1` is an int, not an int[]. When there is no array target the
-        // push clears whatever outer target was in effect, so a nested literal infers
-        // from its own elements instead of inheriting an unrelated one.
+        // With no array target the push clears whatever outer target was in effect, so a nested literal
+        // infers from its own elements instead of inheriting an unrelated one.
         if(node.Elements is { } list)
         {
-            using(ctx.PushTargetType(targetElementType))
+            using(ctx.PushTargetType(targetElementType, PriorFailure.InTypeSlot(targetElementType, ctx.TargetTypeIsFailed)))
             {
-                var interner = context.ProgramModel.TypeInterner;
-
-                elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(list.First, ctx, context), targetElementType, interner));
-
-                foreach(var expression in list.Expressions)
+                foreach(var expression in list.Expressions.Prepend(list.First))
                 {
-                    elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(expression, ctx, context), targetElementType, interner));
+                    var bound = BindLiteralElement(expression, ctx, context, ref recoveredThrough,
+                        element => (mayLackType && targetElementType is null ? ArrayArguments.Bind(element, ctx, context) : null)
+                            ?? ExpressionBinder.BindExpression(element, ctx, context));
+                    var target = targetElementType is null ? null : BorrowedElements.EntryTarget(targetElementType, bound);
+                    elements.Add(ImplicitConversions.At(bound, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
                 }
             }
         }
@@ -215,13 +306,29 @@ internal static class LiteralBinder
 
         if(elementType is null && elements.Count > 0)
         {
-            elementType = CommonElementType(elements, node, context);
+            elementType = elements.Exists(element => element is ArrayLiteralExpression { HasNoCommonType: true })
+                ? null
+                : CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
+
+            if(elementType is null && mayLackType && !elements.Exists(PriorFailure.Of))
+            {
+                return new ArrayLiteralExpression(node, ErrorType.Instance, elements, context.Resolver.ConstructArray(ErrorType.Instance, elements.Count))
+                {
+                    HasNoCommonType = true,
+                };
+            }
+
+            if(elementType is null)
+            {
+                ReportNoCommonType(elements, node, context);
+            }
+
             if(elementType is null || elements.All(PriorFailure.Of))
             {
                 return new ErrorExpression(node, elements);
             }
 
-            elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner));
+            elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
         }
 
         if(elementType is null)
@@ -230,17 +337,28 @@ internal static class LiteralBinder
             return new ErrorExpression(node);
         }
 
-        // A literal's length is statically known: it is the element count.
         var arrayType = context.Resolver.ConstructArray(elementType, elements.Count);
         return new ArrayLiteralExpression(node, elementType, elements, arrayType) { IsTargetTyped = targetElementType is not null };
     }
 
-    /// <summary>
-    /// The element type of <paramref name="type"/> when it is an array, otherwise null.
-    /// Used to turn an array target type into the element target its elements bind
-    /// against, and to supply the element type for <c>[]</c>, which has none of its own.
-    /// </summary>
-    private static IMistType? ArrayElementType(IMistType? type)
+    internal static Expression BindLiteralElement(ExpressionNode node, BindingContext ctx, BuilderContext context,
+        ref int recoveredThrough, Func<ExpressionNode, Expression>? bindElement = null)
+    {
+        if(node.Span.Start < recoveredThrough)
+        {
+            return new ErrorExpression(node);
+        }
+
+        var bound = bindElement is null ? ExpressionBinder.BindExpression(node, ctx, context) : bindElement(node);
+        if(bound is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
+        {
+            recoveredThrough = end;
+        }
+
+        return bound;
+    }
+
+    internal static IMistType? ArrayElementType(IMistType? type)
     {
         if(type is ConstructedType constructed
             && constructed.Definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName
@@ -252,15 +370,9 @@ internal static class LiteralBinder
         return null;
     }
 
-    private static IMistType? CommonElementType(List<Expression> elements, SyntaxNode node, BuilderContext context)
+    internal static void ReportNoCommonType(IReadOnlyList<Expression> elements, SyntaxNode node, BuilderContext context)
     {
-        var common = CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
-        if(common is null)
-        {
-            var (first, other) = CommonTypeInference.Disagreement(elements);
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ArrayLiteralNoCommonElementType, node, null, DiagnosticSnapshot.Type(first, first.Name), DiagnosticSnapshot.Type(other, other.Name));
-        }
-
-        return common;
+        var (first, other) = CommonTypeInference.Disagreement(elements);
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ArrayLiteralNoCommonElementType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
     }
 }

@@ -10,10 +10,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Types;
 
-/// <summary>
-/// Phase 2 builder for newtypes. Resolves modifiers and the source type reference
-/// from the <c>new T</c> annotation on the declaration.
-/// </summary>
 internal sealed class NewtypeBuilder
 {
     private readonly BuilderContext context;
@@ -25,16 +21,14 @@ internal sealed class NewtypeBuilder
         this.scopeResolver = scopeResolver;
     }
 
-    /// <summary>
-    /// Resolves the newtype's modifiers and source type reference.
-    /// </summary>
     public void Build(Newtype typeDef)
     {
         var decl = typeDef.DeclarationNode;
         var modifiers = ModifierBuilder.Build(decl, context.Diagnostics, typeDef.DeclaringType);
 
         typeDef.Modifiers = modifiers;
-        typeDef.SourceType = scopeResolver.Resolve(decl.SourceType, typeDef.Scope);
+        typeDef.SourceType = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(
+            typeDef, typeDef.Scope, target: null, () => scopeResolver.Resolve(decl.SourceType, typeDef.Scope));
 
         if(typeDef.SourceType is ConcreteType { IsIntrinsic: true } intrinsicSource)
         {
@@ -51,14 +45,24 @@ internal sealed class NewtypeBuilder
         }
     }
 
+    public void RejectCycles(IEnumerable<Newtype> newtypes)
+    {
+        foreach(var cyclic in NewtypeSourceCycles.Find(newtypes))
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NewtypeSourceNotSupported,
+                cyclic.DeclarationNode, null, DiagnosticSnapshot.Type(cyclic.SourceType!));
+            cyclic.SourceType = ErrorType.Instance;
+        }
+    }
+
     private static bool IsUnsupported(IMistType? source)
     {
         return source switch
         {
             null or ErrorType or Newtype or ITupleType => false,
             TypeAlias { AliasedType: { } aliased } => IsUnsupported(aliased),
-            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } => !NewtypeCloner.Cloneable(body.TypeBody.Modifiers),
-            ConstructedType { Definition: ConcreteType definition } => IsUnsupported(definition),
+            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } => !NewtypeCloner.Cloneable(body),
+            ConstructedType constructed => IsUnsupported(constructed.Definition),
             _ => true,
         };
     }

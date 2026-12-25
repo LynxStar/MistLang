@@ -6,13 +6,8 @@ using Mist.Driver.Contracts;
 namespace Mist.Tests.Driver;
 
 /// <summary>
-/// Tier 1: the dependency set a compilation resolves is the union over every manifest in it.
-/// <para>
-/// A REFERENCED project's declarations are invisible to every stdout baseline until they are
-/// missing, and then the failure is an unresolved type three stages later. The version rule is
-/// pinned here because no sample declares one package twice: the highest version declared wins,
-/// whichever manifest declared it, because a declared version is a floor.
-/// </para>
+/// Held here because no stdout baseline shows either rule: a referenced declaration that is dropped surfaces only
+/// as an unresolved type three stages later, and no sample declares one package at two versions.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ProjectDependencyUnionTests
@@ -119,6 +114,28 @@ public sealed class ProjectDependencyUnionTests
         var composed = ProjectDependencyUnion.Apply(root, [referenced]);
 
         Assert.Equal([$"Newtonsoft.Json {expected}"], Describe(composed.Packages));
+    }
+
+    [Fact]
+    public void HigherVersionWithDifferentCasing_ReplacesTheFirstDeclarationInPlace()
+    {
+        var root = Root(packages:
+        [
+            new NuGetPackageReference("Root.Package", "1.0.0"),
+            new NuGetPackageReference("Newtonsoft.Json", "12.0.1"),
+        ]);
+        var first = Referenced("First", packages: [new NuGetPackageReference("First.Package", "2.0.0")]);
+        var second = Referenced("Second", packages:
+        [
+            new NuGetPackageReference("Second.Package", "3.0.0"),
+            new NuGetPackageReference("newtonsoft.json", "13.0.3"),
+        ]);
+
+        var composed = ProjectDependencyUnion.Apply(root, [first, second]);
+
+        Assert.Equal(
+            ["Root.Package 1.0.0", "newtonsoft.json 13.0.3", "First.Package 2.0.0", "Second.Package 3.0.0"],
+            Describe(composed.Packages));
     }
 
     [Fact]

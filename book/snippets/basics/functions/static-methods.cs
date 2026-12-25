@@ -8,18 +8,18 @@ public class Counter
 
     public Counter()
     {
-        totalCreated = totalCreated + 1;
+        Counter.totalCreated = Counter.totalCreated + 1;
     }
 
     public static int GetTotalCreated()
     {
-        return totalCreated;
+        return Counter.totalCreated;
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Counter c1 = new Snippet.Counter();
-        Snippet.Counter c2 = new Snippet.Counter();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total: {Snippet.Counter.GetTotalCreated()}"));
+        Counter c1 = new Counter();
+        Counter c2 = new Counter();
+        System.Console.WriteLine(System.FormattableString.Invariant($"Total: {Counter.GetTotalCreated()}"));
     }
 }

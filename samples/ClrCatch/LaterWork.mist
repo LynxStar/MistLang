@@ -1,0 +1,40 @@
+using Standard;
+using System;
+using System.Collections.Generic;
+using ClrCatchFixture;
+
+namespace ClrCatch;
+
+public class LaterWork
+{
+    public static int DisposeResource(LateResource resource)
+    {
+        resource.Dispose();
+        return 0;
+    }
+
+    public static int DisposeAfterCreation()
+    {
+        return Exception.Catch(Boundary.CreateResource) switch
+        {
+            LateResource resource => DisposeResource(resource),
+            _ => -1
+        };
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine(Exception.Catch(Boundary.Deferred) switch
+        {
+            IEnumerable<int> items => $"deferred={Program.Describe(Exception.Catch(Boundary.Advance, items))}",
+            _ => "unreachable"
+        });
+        Console.WriteLine($"disposal={Program.Describe(Exception.Catch(DisposeAfterCreation))}");
+        var completed = Exception.Catch(Boundary.Finish);
+        Console.WriteLine(completed switch
+        {
+            Exception error => "unreachable",
+            _ => "void=success"
+        });
+    }
+}

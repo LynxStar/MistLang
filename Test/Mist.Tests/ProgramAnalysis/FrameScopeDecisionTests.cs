@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -84,6 +86,21 @@ public sealed class FrameScopeDecisionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnaryOperatorResultCarriesTheFrameOfItsOperand(bool stackBacked)
+    {
+        var operand = f.NewHolder(FrameFragments.Ref(stackBacked ? stack : heap));
+        var op = new Operator(
+            OperatorKind.Minus, f.Holder, [new Parameter("value", f.Holder)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Holder };
+        var value = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, operand, f.Holder) { Operator = op };
+
+        Assert.Equal(stackBacked ? FrameScopes.StackMemory : null, FrameScopes.Value(value, locals));
+    }
+
+    [Theory]
     [InlineData("local", "local 'x'")]
     [InlineData("value-parameter", "parameter 'p'")]
     [InlineData("struct-local-field", "local 's'")]
@@ -127,6 +144,80 @@ public sealed class FrameScopeDecisionTests
         };
 
         Assert.Null(FrameScopes.Referent(reference, locals));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, "temporary", "the result of 'Make'")]
+    [InlineData(ByRefDirection.Ref, "ref-parameter", null)]
+    [InlineData(ByRefDirection.Ref, "selection", "a computed value")]
+    [InlineData(ByRefDirection.None, "selection", null)]
+    [InlineData(ByRefDirection.None, "local", null)]
+    [InlineData(ByRefDirection.None, "temporary", null)]
+    public void AClrExtensionsReferenceMayPointIntoAReceiverItTakesByReference(ByRefDirection direction, string shape, string? expected)
+    {
+        Expression receiver = shape switch
+        {
+            "local" => FrameFragments.Ref(FrameFragments.Local("s", f.Point)),
+            "ref-parameter" => FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true)),
+            "selection" => FrameFragments.Select(FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true))),
+            _ => FrameFragments.Call(new Method("Make", f.Point, [], new MemberModifiers { IsStatic = true }), null, 0),
+        };
+
+        Assert.Equal(expected, FrameScopes.Referent(FrameFragments.Call(f.ClrExtension(direction), receiver, 0), locals));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, false, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, false, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, false, "temporary", "the result of 'Make'")]
+    [InlineData(ByRefDirection.Ref, true, "local", null)]
+    [InlineData(ByRefDirection.In, true, "temporary", null)]
+    [InlineData(ByRefDirection.Ref, false, "ref-parameter", null)]
+    [InlineData(ByRefDirection.None, false, "local", null)]
+    public void AClrExtensionsSpanMayReferToAReceiverItTakesByReference(ByRefDirection direction, bool isScoped, string shape, string? expected)
+    {
+        Expression receiver = shape switch
+        {
+            "local" => FrameFragments.Ref(FrameFragments.Local("s", f.Point)),
+            "ref-parameter" => FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true)),
+            _ => FrameFragments.Call(new Method("Make", f.Point, [], new MemberModifiers { IsStatic = true }), null, 0),
+        };
+        var view = new Method("View", f.Span, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = f.ClrExtension(direction).ClrReceiver!.Value with { IsScoped = isScoped },
+        };
+
+        Assert.Equal(expected, FrameScopes.Value(FrameFragments.Call(view, receiver, 0), locals));
+    }
+
+    [Theory]
+    [InlineData("struct by ref", false, "local 's'")]
+    [InlineData("struct by ref", true, null)]
+    [InlineData("struct by in", false, "local 's'")]
+    [InlineData("struct by in", true, null)]
+    [InlineData("span by value", false, FrameScopes.StackMemory)]
+    [InlineData("span by value", true, null)]
+    [InlineData("span by ref", true, FrameScopes.StackMemory)]
+    [InlineData("span receiver by value", false, FrameScopes.StackMemory)]
+    [InlineData("span receiver by value", true, null)]
+    public void AResultRefersToNothingAScopedParameterWasHanded(string handed, bool isScoped, string? expected)
+    {
+        var direction = handed switch
+        {
+            "struct by ref" or "span by ref" => ByRefDirection.Ref,
+            "struct by in" => ByRefDirection.In,
+            _ => ByRefDirection.None,
+        };
+        var isSpan = handed.StartsWith("span", StringComparison.Ordinal);
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction, isScoped);
+        var given = FrameFragments.Ref(isSpan ? stack : FrameFragments.Local("s", f.Point));
+        var call = handed == "span receiver by value"
+            ? FrameFragments.Call(new Method("Fresh", f.Span, [], new MemberModifiers { IsClrProjected = true }) { ClrReceiver = modifier }, given, 0)
+            : FrameFragments.Call(new Method("Fresh", f.Span, [new Parameter("c", given.Type, modifier)], new MemberModifiers { IsStatic = true }), null, 0, given);
+
+        Assert.Equal(expected, FrameScopes.Value(call, locals));
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -19,6 +20,36 @@ public sealed class ConstructorStorageDefaultsDecisionTests
     private readonly HandBuiltModel model = new();
 
     [Theory]
+    [InlineData("direct")]
+    [InlineData("alias")]
+    [InlineData("tuple")]
+    [InlineData("ordinary")]
+    [InlineData("default-binding")]
+    public void MissingFieldDefault_IdentifiesAClosingThatNeedsItsOwnValue(string shape)
+    {
+        var slots = new HandBuiltSlots();
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Struct("Ring<>"), "N", slots.Int);
+        var refined = slots.Closed(ring, new RefinementArgument(slots.Int, slots.ZeroOrPositive, contract: null));
+        var type = shape switch
+        {
+            "alias" => (IMistType)new TypeAlias("RS", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = refined },
+            "tuple" => model.Interner.GetOrCreateTupleType([refined, slots.Int]),
+            "ordinary" => HandBuiltModel.Class("Ordinary"),
+            _ => refined,
+        };
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", type, OwnershipKind.Unrestricted, Public));
+        if(shape == "default-binding")
+        {
+            owner.DefaultBlock = new DefaultBlock(
+                [new DefaultBindingEntry("Item", refined, [], new DefaultTypeBindingDefaultFieldInitializerNode())], new DefaultBlockDeclarationNode());
+        }
+
+        Assert.Same(shape is "ordinary" or "default-binding" ? ProgramAnalysisDiagnostics.FieldHasNoDefault : ProgramAnalysisDiagnostics.NotDefaultable,
+            DefaultabilityAnalyzer.MissingStorageDefault(owner, Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
     [InlineData("intrinsic", true)]
     [InlineData("class", true)]
     [InlineData("struct", true)]
@@ -30,12 +61,51 @@ public sealed class ConstructorStorageDefaultsDecisionTests
     [InlineData("nondefaultable", false)]
     [InlineData("non-negative", true)]
     [InlineData("positive", false)]
+    [InlineData("tuple-of-class", true)]
+    [InlineData("tuple-of-designated-enum", true)]
+    [InlineData("tuple-of-non-negative", true)]
+    [InlineData("tuple-of-tuple-of-struct", true)]
+    [InlineData("tuple-of-unmarked-enum", false)]
+    [InlineData("tuple-of-nondefaultable", false)]
+    [InlineData("tuple-of-positive", false)]
+    [InlineData("tuple-of-tuple-of-positive", false)]
     public void ConstructorEntry_UsesTheSlotsSemanticDefault(string shape, bool defaulted)
     {
         var owner = HandBuiltModel.Class("Holder");
         owner.FieldsList.Add(new Field("Item", Shaped(shape), OwnershipKind.Unrestricted, Public));
 
         Assert.Equal(defaulted, StorageDefaults.HasConstructorDefault(Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OwnerDefault_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HolderWithTypeFailure(failed);
+
+        Assert.Equal(failed, Defaultability.StorageHasDefault(owner, Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConstructorEntry_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HolderWithTypeFailure(failed);
+
+        Assert.Equal(failed, StorageDefaults.HasConstructorDefault(Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RefinementZero_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", Shaped("positive"), OwnershipKind.Unrestricted, Public) { TypeIsFailed = failed });
+
+        Assert.Equal(!failed, StorageDefaults.ZeroRefused(owner, Assert.Single(InstanceStorage.Of(owner))));
     }
 
     [Theory]
@@ -73,8 +143,21 @@ public sealed class ConstructorStorageDefaultsDecisionTests
         Assert.False(StorageDefaults.HasConstructorDefault(slot));
     }
 
+    private static ClassType HolderWithTypeFailure(bool failed)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", ErrorType.Instance, OwnershipKind.Unrestricted, Public) { TypeIsFailed = failed });
+        return owner;
+    }
+
     private IMistType Shaped(string shape)
     {
+        const string tupleOf = "tuple-of-";
+        if(shape.StartsWith(tupleOf, StringComparison.Ordinal))
+        {
+            return model.Interner.GetOrCreateTupleType([Shaped("intrinsic"), Shaped(shape[tupleOf.Length..])]);
+        }
+
         var integer = model.Type("Int32");
         integer.Modifiers = Public with { IsIntrinsic = true };
         var need = HandBuiltModel.Class("Need");

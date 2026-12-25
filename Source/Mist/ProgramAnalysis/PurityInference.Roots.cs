@@ -13,7 +13,7 @@ internal sealed partial class PurityInference
 {
     private void Seed()
     {
-        foreach(var type in context.Types.OfType<MemberType>())
+        foreach(var type in seeded.Types.OfType<MemberType>())
         {
             foreach(var property in type.PropertiesList)
             {
@@ -26,7 +26,7 @@ internal sealed partial class PurityInference
             }
         }
 
-        foreach(var block in context.Extensions)
+        foreach(var block in seeded.Extensions)
         {
             foreach(var property in block.PropertiesList)
             {
@@ -36,7 +36,7 @@ internal sealed partial class PurityInference
             shadowed.UnionWith(block.MethodsList.Where(RunsTheObjectsOwn));
         }
 
-        foreach(var root in context.Bodies)
+        foreach(var root in seeded.Bodies)
         {
             object? member = root.Member switch
             {
@@ -47,22 +47,37 @@ internal sealed partial class PurityInference
                 _ => null,
             };
 
-            if(member is not null && !(member is Method extension && shadowed.Contains(extension)))
+            if(member is Constructor built && ReferenceEquals(built.Body, root.Root))
+            {
+                RegisterConstructor(built, root.Root);
+            }
+            else if(member is not null && !(member is Method extension && shadowed.Contains(extension)))
             {
                 Register(member, root.Root);
             }
+        }
 
-            if(member is Constructor built && ReferenceEquals(built.Body, root.Root))
+        foreach(var constructor in constructors)
+        {
+            if(publishedConstructors.Of(constructor) is not null)
             {
-                RegisterInitializers(built);
+                continue;
+            }
+
+            if(constructor is Constructor { Body: { } body } method)
+            {
+                _ = Discover(method, body);
+            }
+            else if(constructor is ConcreteType type)
+            {
+                _ = Discover(type);
             }
         }
     }
 
     /// <summary>
-    /// An extension member the target never calls: C# binds a call spelled on an instance to the
-    /// object's own member before any extension, and every object has these, so the body written here
-    /// is not what runs and the member keeps only what it declares (Requirement 9.1).
+    /// C# prefers Object's own members to these extensions, so their bodies do not run through
+    /// instance calls; Requirement 9.1 permits only their declared promises.
     /// </summary>
     private static bool RunsTheObjectsOwn(Method method)
     {
@@ -110,8 +125,14 @@ internal sealed partial class PurityInference
         return null;
     }
 
-    private void RegisterInitializers(Constructor constructor)
+    private void RegisterConstructor(Constructor constructor, object body)
     {
+        Register(constructor, body);
+        foreach(var argument in constructor.ChainArgumentsList)
+        {
+            Register(constructor, argument);
+        }
+
         foreach(var initializer in InstanceInitializers(constructor))
         {
             Register(constructor, initializer);
@@ -135,12 +156,14 @@ internal sealed partial class PurityInference
         memberOfRoot[root] = member;
         dirty = true;
         _ = inferred.TryAdd(member, Promise.All);
+        Changed(member);
+        Changed(root);
         Collect(root, root);
     }
 
     private object? OriginsMember(object? member)
     {
-        return member is PropertyAccessor accessor && accessors.TryGetValue(accessor, out var owner)
+        return member is PropertyAccessor accessor && OwnerOf(accessor) is { } owner
             ? (object?)owner.Property ?? owner.Indexer
             : member;
     }
@@ -154,16 +177,12 @@ internal sealed partial class PurityInference
             switch(child)
             {
                 case LambdaExpression lambda:
-                    enclosingOf[lambda] = scope;
-                    closureOf[lambda] = lambda;
-                    _ = inferred.TryAdd(lambda, Promise.All);
+                    Enclose(lambda, lambda, scope);
                     Collect(lambda, lambda);
                     break;
 
                 case LocalFunctionStatement function:
-                    enclosingOf[function] = scope;
-                    closureOf[function.Function] = function;
-                    _ = inferred.TryAdd(function.Function, Promise.All);
+                    Enclose(function.Function, function, scope);
                     Collect(function, function);
                     break;
 
@@ -174,10 +193,40 @@ internal sealed partial class PurityInference
         }
     }
 
+    private void Enclose(object member, object closure, object scope)
+    {
+        if(enclosingOf.TryGetValue(closure, out var known) && ReferenceEquals(known, scope))
+        {
+            return;
+        }
+
+        enclosingOf[closure] = scope;
+        closureOf[member] = closure;
+        _ = inferred.TryAdd(member, Promise.All);
+        Changed(member);
+        Changed(closure);
+    }
+
     private void NoteAccessed(object node)
     {
         switch(node)
         {
+            case NewExpression allocation when PurityJudge.ConstructorOf(allocation) is { } constructor
+                && publishedConstructors.Of(constructor) is null:
+                switch(constructor)
+                {
+                    case Constructor { Body: { } body } method when !inferred.ContainsKey(method.SourceDeclaration ?? method):
+                        var declared = method.SourceDeclaration as Constructor ?? method;
+                        _ = Discover(declared, declared.Body ?? body);
+                        break;
+
+                    case ConcreteType type when !roots.ContainsKey(type):
+                        _ = Discover(type);
+                        break;
+                }
+
+                break;
+
             case PropertyReferenceExpression reference:
                 Note(reference.Property);
                 break;
@@ -243,12 +292,12 @@ internal sealed partial class PurityInference
     {
         if(property.Getter is { } getter)
         {
-            accessors[getter] = new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: false, property, null);
+            Note(getter, new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: false, property, null));
         }
 
         if(property.Setter is { } setter)
         {
-            accessors[setter] = new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: true, property, null);
+            Note(setter, new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: true, property, null));
         }
     }
 
@@ -256,12 +305,21 @@ internal sealed partial class PurityInference
     {
         if(indexer.Getter is { } getter)
         {
-            accessors[getter] = new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: false, null, indexer);
+            Note(getter, new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: false, null, indexer));
         }
 
         if(indexer.Setter is { } setter)
         {
-            accessors[setter] = new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: true, null, indexer);
+            Note(setter, new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: true, null, indexer));
+        }
+    }
+
+    private void Note(PropertyAccessor accessor, AccessorOwner owner)
+    {
+        if(!accessors.TryGetValue(accessor, out var known) || known != owner)
+        {
+            accessors[accessor] = owner;
+            Changed(accessor);
         }
     }
 }

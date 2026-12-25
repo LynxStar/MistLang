@@ -11,9 +11,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 internal static class ObjectInitializerBinder
 {
     /// <summary>
-    /// Empty for a block that assigns nothing AND for no block at all. The two are not
-    /// distinguished because C# reads them identically, so a third state would buy the model
-    /// nothing that anything downstream could act on.
+    /// Empty for a block that assigns nothing AND for no block at all: C# reads them identically, so
+    /// nothing downstream could act on a third state.
     /// </summary>
     internal static IReadOnlyList<ObjectInitializerAssignment> Bind(
         PropertyInitializerBlockNode? block,
@@ -52,28 +51,29 @@ internal static class ObjectInitializerBinder
         }
 
         var memberName = named.Name.Lexeme;
-        var lookup = ResolveTarget(type, memberName, named, context);
+        var lookup = ResolveTarget(type, memberName, named, ctx.Scope, context);
         var (target, found) = lookup;
+        var typeIsFailed = target is not null && AssignmentTargets.HasFailedMemberType(found);
 
         Expression value;
 
-        using(ctx.PushTargetType(target))
+        using(ctx.PushTargetType(target, typeIsFailed))
         {
             value = ExpressionBinder.BindExpression(named.Value, ctx, context);
         }
 
         value = OwnedProvenance.At(
+            context.ProgramModel.Clones,
             OwnedProvenance.OwnershipOf(found),
-            ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner));
+            ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context))!, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
 
-        bound.Add(new ObjectInitializerAssignment(named, memberName, value, target, member: found) { IsTargetFailed = lookup.Reported });
+        bound.Add(new ObjectInitializerAssignment(named, MemberResolution.StorageName(found, memberName), value, target, member: found) { IsTargetFailed = lookup.Reported });
     }
 
     /// <summary>
-    /// A COLLECTION element: <c>{ 1, 2 }</c>, which names no member and stands for a call to
-    /// <c>Add</c>. The overload is resolved HERE even though emission writes the element back as C#
-    /// initializer syntax and lets Roslyn resolve Add again -- otherwise the model would have chosen
-    /// nothing, and an element matching no Add would reach the generated file to fail there.
+    /// A COLLECTION element names no member and stands for a call to <c>Add</c>. The overload is resolved
+    /// HERE even though emission writes the element back as C# initializer syntax for Roslyn to resolve
+    /// again, so an element matching no Add is refused by the model rather than in the generated file.
     /// </summary>
     private static void AddElement(
         PropertyAssignmentNode assignment,
@@ -118,10 +118,13 @@ internal static class ObjectInitializerBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
+        var arguments = choice.Selected.TypeParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter, interner));
+        context.ProgramModel.ConstructorConstraintClosures.RecordMethod(choice.Selected, arguments, choice.Substitution, assignment, ctx.Scope);
+
         var parameterTypes = choice.Selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
 
         bound.Add(new ObjectInitializerAssignment(
-            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner)[0], targetType: null, choice.Selected)
+            assignment, memberName: null, ImplicitConversions.AtParameters([value], choice.Selected, parameterTypes, interner, (ctx.Scope, context))[0], targetType: null, choice.Selected)
         {
             AddParameterTypes = parameterTypes,
         });
@@ -144,9 +147,9 @@ internal static class ObjectInitializerBinder
             : null;
     }
 
-    private static MemberResolution.StorageLookup ResolveTarget(IMistType type, string memberName, SyntaxNode node, BuilderContext context)
+    private static MemberResolution.StorageLookup ResolveTarget(IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
-        var lookup = MemberResolution.ResolveStorage(type, memberName, node, context);
+        var lookup = MemberResolution.ResolveStorage(type, memberName, node, boundIn, context);
 
         if(lookup.Type is null)
         {
@@ -158,9 +161,8 @@ internal static class ObjectInitializerBinder
 
     /// <summary>
     /// Tested for the kinds that DO exist and cannot be assigned, rather than for the absence of the
-    /// two that can. Resolving to nothing and resolving ambiguously are reported by
-    /// <see cref="MemberResolution"/> already, and a negative test would claim a member is not
-    /// storage when the real complaint is that there are two of it.
+    /// two that can: <see cref="MemberResolution"/> already reports a missing or ambiguous member, and a
+    /// negative test would call an ambiguous member not storage.
     /// </summary>
     private static bool ReportNotStorage(
         LookupResult found, IMistType type, string memberName, SyntaxNode node, BuilderContext context)

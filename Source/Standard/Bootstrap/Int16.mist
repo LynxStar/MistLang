@@ -5,6 +5,9 @@ intrinsic public readonly owned struct Int16 : IClonable<Int16>
     intrinsic public static readonly Int16 MinValue;
     intrinsic public static readonly Int16 MaxValue;
     intrinsic public string ToString(System.IFormatProvider? provider);
+    public type Nonzero = Int16 not 0;
+    public type QuotientDividend = Int16 not (>= -32768 and <= -32768);
+    public type QuotientDivisor = Int16 not (>= -1 and <= -1);
 
     // IClonable base case — value-type identity copy (Requirement 8.6)
     intrinsic public pure owned Int16 Clone();
@@ -13,8 +16,9 @@ intrinsic public readonly owned struct Int16 : IClonable<Int16>
     intrinsic public pure static Int16 operator +(Int16 a, Int16 b);
     intrinsic public pure static Int16 operator -(Int16 a, Int16 b);
     intrinsic public pure static Int16 operator *(Int16 a, Int16 b);
-    intrinsic public pure static Int16 operator /(Int16 a, Int16 b);
-    intrinsic public pure static Int16 operator %(Int16 a, Int16 b);
+
+    intrinsic public pure static Result<Int16, DivisionError> operator /(Int16 a, Int16 b);
+    intrinsic public pure static Result<Int16, DivisionError> operator %(Int16 a, Int16 b);
 
     // Comparison operators — Requirement 3.2
     intrinsic public pure static Boolean operator <(Int16 a, Int16 b);
@@ -27,10 +31,156 @@ intrinsic public readonly owned struct Int16 : IClonable<Int16>
     // Unary negation — Requirement 3.3
     intrinsic public pure static Int16 operator -(Int16 a);
 
-    // Implicit widening conversions
     intrinsic public pure static implicit operator Int32(Int16 value);
     intrinsic public pure static implicit operator Int64(Int16 value);
     intrinsic public pure static implicit operator Single(Int16 value);
     intrinsic public pure static implicit operator Double(Int16 value);
     intrinsic public pure static implicit operator Decimal(Int16 value);
+
+    public static Result<Int16, E> operator +<E>(Result<Int16, E> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av + bv)!;
+    }
+
+    public static Result<Int16, E> operator +<E>(Int16 a, Result<Int16, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Int16, E | F> operator +<E, F>(Result<Int16, E> a, Result<Int16, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Int16, E> operator -<E>(Result<Int16, E> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av - bv)!;
+    }
+
+    public static Result<Int16, E> operator -<E>(Int16 a, Result<Int16, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Int16, E | F> operator -<E, F>(Result<Int16, E> a, Result<Int16, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Int16, E> operator *<E>(Result<Int16, E> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av * bv)!;
+    }
+
+    public static Result<Int16, E> operator *<E>(Int16 a, Result<Int16, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Int16, E | F> operator *<E, F>(Result<Int16, E> a, Result<Int16, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Int16, Error> operator /(Result<Int16, Error> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, Error> operator /(Int16 a, Result<Int16, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, Error> operator /(Result<Int16, Error> a, Result<Int16, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, E | DivisionError> operator /<E>(Result<Int16, E> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, E | DivisionError> operator /<E>(Int16 a, Result<Int16, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, E | F | DivisionError> operator /<E, F>(Result<Int16, E> a, Result<Int16, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Int16, Error> operator %(Result<Int16, Error> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<Int16, Error> operator %(Int16 a, Result<Int16, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Int16, Error> operator %(Result<Int16, Error> a, Result<Int16, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Int16, E | DivisionError> operator %<E>(Result<Int16, E> a, Int16 b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<Int16, E | DivisionError> operator %<E>(Int16 a, Result<Int16, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Int16, E | F | DivisionError> operator %<E, F>(Result<Int16, E> a, Result<Int16, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
 }

@@ -14,6 +14,8 @@ internal static class FieldReceiver
     [ThreadStatic]
     private static Frame? holders;
 
+    public static ConcreteType? HoldingType => holders?.Source;
+
     public static IDisposable Holding(ConcreteType source, string spelling, IEnumerable<Field> fields)
     {
         var outer = holders;
@@ -21,11 +23,15 @@ internal static class FieldReceiver
         return new Scope(outer);
     }
 
+    public static ConcreteType? Emitting => holders?.Source;
+
+    public static string? EmittingName => holders?.Spelling;
+
     public static string Of(Field field)
     {
-        if(ReceiverSpelling.Carries || field.DeclaringType is not { } declaring)
+        if((ReceiverSpelling.Carries && !ReceiverSpelling.HasCell) || field.DeclaringType is not { } declaring)
         {
-            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic);
+            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic, field.Name);
         }
 
         return (field.Modifiers.IsStatic ? Holder(declaring, field) : ReceiverSpelling.This) + ".";
@@ -33,6 +39,11 @@ internal static class FieldReceiver
 
     private static string Holder(MemberType declaring, Field field)
     {
+        if(UnsafeReach.EnclosingOwner(declaring) is { } enclosing)
+        {
+            return TypeNameEmitter.EmitNamed(enclosing);
+        }
+
         for(var frame = holders; frame is not null; frame = frame.Outer)
         {
             if(frame.Fields.Contains(field))
@@ -42,7 +53,7 @@ internal static class FieldReceiver
 
             if(frame.Source.BaseType is { } baseType && UnsafeReach.DerivesFrom(baseType, declaring))
             {
-                return TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, baseType));
+                return TypeNameEmitter.EmitNamed(UnsafeReach.ClosedOwner(declaring, baseType));
             }
         }
 

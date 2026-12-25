@@ -14,22 +14,22 @@ public class Lease
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({Id}) released"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({this.Id}) released"));
     }
 }
 
 public class Pair
 {
-    private Snippets.Lease First;
-    private Snippets.Lease Second;
+    private Lease First;
+    private Lease Second;
     private bool Early;
 
     public Pair(bool early)
     {
         this.Early = default(bool);
-        First = new Snippets.Lease(1);
-        Second = new Snippets.Lease(2);
-        Early = early;
+        this.First = new Lease(1);
+        this.Second = new Lease(2);
+        this.Early = early;
     }
 
     public void Drop()
@@ -39,9 +39,9 @@ public class Pair
         {
             try
             {
-                if (Early)
+                if (this.Early)
                 {
-                    MistOwnership.Handed(First, ref __e1).Drop();
+                    MistOwnership.Handed(this.First, ref __e1).Drop();
                 }
             }
             finally
@@ -61,7 +61,7 @@ public class Pair
 
 public class Program
 {
-    public static void Settle(Snippets.Lease lease, bool early)
+    public static void Settle(Lease lease, bool early)
     {
         var __e2 = true;
         try
@@ -82,53 +82,38 @@ public class Program
 
     public static void Main()
     {
-        Settle(new Snippets.Lease(3), false);
-        Settle(new Snippets.Lease(4), true);
-        Snippets.Pair pair = new Snippets.Pair(true);
+        Settle(new Lease(3), false);
+        Settle(new Lease(4), true);
+        Pair pair = new Pair(true);
         try
         {
-            Snippets.Lease scoped = new Snippets.Lease(5);
-            var __e3 = true;
-            try
+            Lease @scoped = new Lease(5);
             {
+                var __e3 = @scoped;
+                MistContext.Push<Lease>(__e3);
+                try
                 {
-                    var __e4 = scoped;
-                    MistContext.Push<Snippets.Lease>(__e4);
-                    try
-                    {
-                        System.Console.WriteLine("inside the with");
-                    }
-                    finally
-                    {
-                        MistContext.Pop<Snippets.Lease>();
-                        if (__e3)
-                        {
-                            __e3 = false;
-                            scoped.Drop();
-                        }
-                    }
+                    System.Console.WriteLine("inside the with");
                 }
+                finally
                 {
-                    Snippets.Lease counter = new Snippets.Lease(6);
-                    try
-                    {
-                        for (; true; )
-                        {
-                            System.Console.WriteLine("loop body");
-                            break;
-                        }
-                    }
-                    finally
-                    {
-                        counter.Drop();
-                    }
+                    MistContext.Pop<Lease>();
+                    __e3.Drop();
                 }
             }
-            finally
             {
-                if (__e3)
+                Lease counter = new Lease(6);
+                try
                 {
-                    scoped.Drop();
+                    for (; true; )
+                    {
+                        System.Console.WriteLine("loop body");
+                        break;
+                    }
+                }
+                finally
+                {
+                    counter.Drop();
                 }
             }
         }

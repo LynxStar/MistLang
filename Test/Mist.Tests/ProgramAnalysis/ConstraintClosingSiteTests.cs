@@ -2,12 +2,13 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: registered type, method and pack closings report on their written closing site.
 [Trait("Tier", "2")]
 public sealed class ConstraintClosingSiteTests
 {
@@ -56,5 +57,63 @@ public sealed class ConstraintClosingSiteTests
         Assert.Equal("MIST0178", finding.Number.Value);
         Assert.Equal("hand-built.mist", finding.Location.Path);
         Assert.Equal(56, finding.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AClrExtensionCallIsJudgedByItsBlocksStructConstraint()
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        var block = new ExtensionBlock("c", "Probe", new Scope(null), null) { ResolvedReceiverType = parameter };
+        block.TypeParametersList.Add(parameter);
+        var hue = HandBuiltModel.Enum("Hue", built.Type("Int32"));
+        var size = new Method("Size", built.Type("Int32"), [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClosedBlock = block,
+            BlockClosing = TypeSubstitution.ForParameters([parameter], [hue]),
+        };
+
+        var finding = Assert.Single(built.Analyze(new ConstraintAnalyzer(), FrameFragments.Call(size, HandBuiltModel.Literal(hue), 55)));
+
+        Assert.Equal("MIST0178", finding.Number.Value);
+        Assert.Equal(56, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("a conformer", "Int32", true)]
+    [InlineData("a conformer", "String", false)]
+    [InlineData("a conformer", "Int32 or String", false)]
+    [InlineData("a value held as the abstract", "Int32", false)]
+    public void ADefaultsConstructorConstraintOverASlotWithTypeParametersIsClosedOnWhatTheReceiverFillsTheSlotWith(string receiver, string taken, bool admitted)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var bound = fragment.Abstract("IHeld");
+        var slotted = fragment.Abstract("ISlotted");
+        var holding = new TypeSlot("Held<>", 0, slotted.Scope, slotted);
+        _ = DeclarationFragments.Parameter(holding, slotted.Scope, "X");
+        holding.ConstraintsList.Add(new TypeConstraint(bound));
+        slotted.TypeSlotsList.Add(holding);
+        var method = new Method("Make", integer, [], DeclarationFragments.Public) { DeclaringType = slotted, Scope = new MethodScope(slotted.Scope), Body = HandBuiltModel.Block() };
+        var parameter = DeclarationFragments.Parameter(method, slotted.Scope, "U");
+        parameter.ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [integer])]));
+        var box = fragment.Class("Box<>");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "V");
+        box.BaseAbstractTypes.Add(bound);
+        var conformer = fragment.Class("Thing");
+        conformer.BaseAbstractTypes.Add(slotted);
+        var alias = fragment.Alias("Held<>", box, conformer);
+        alias.AliasedType = new ConstructedType(box, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        var made = fragment.Class("Made");
+        made.ConstructorsList.AddRange(taken.Split(" or ").Select(type =>
+            new Constructor("Made", made, [new Parameter("held", new ConstructedType(box, [fragment.Built.Type(type)]))], DeclarationFragments.Public) { DeclaringType = made }));
+        var registry = fragment.Built.Model.ConstructorConstraintClosures;
+
+        registry.RecordMethod(method, [made], TypeSubstitution.Empty.With(parameter, made), HandBuiltModel.Node(55), source: receiver == "a conformer" ? conformer : slotted);
+
+        Assert.Equal(admitted ? [] : ["MIST0179"], fragment.Run(new ConstraintAnalyzer()).Select(finding => finding.Number.Value));
+        var closed = Assert.IsType<ConstructedType>(Assert.Single(Assert.Single(registry.Closures).Closed));
+        Assert.Same(receiver == "a conformer" ? box : holding, closed.Definition);
     }
 }

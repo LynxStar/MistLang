@@ -13,7 +13,7 @@ internal interface IResettable
 }
 
 internal interface IStatefulProducer<State>
-    where State : Snippet.IStringable, Snippet.IResettable
+    where State : IStringable, IResettable
 {
     string GetProducerName();
 }

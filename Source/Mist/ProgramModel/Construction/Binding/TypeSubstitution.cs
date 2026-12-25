@@ -15,13 +15,17 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// a generic method's first shares an ordinal with its enclosing type's first, and an index would
 /// answer for the method's parameter out of the receiver's arguments.
 /// </summary>
-internal sealed class TypeSubstitution
+internal sealed partial class TypeSubstitution
 {
     public static readonly TypeSubstitution Empty = new([]);
 
     private readonly Dictionary<TypeParameter, IMistType> bindings;
 
     private readonly Dictionary<TypeParameter, IMistType?> wholePacks;
+
+    public bool IsSettled { get; private init; }
+
+    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
 
     private TypeSubstitution(
         Dictionary<TypeParameter, IMistType> bindings, Dictionary<TypeParameter, IMistType?>? wholePacks = null)
@@ -46,9 +50,9 @@ internal sealed class TypeSubstitution
     }
 
     public static TypeSubstitution ForMember(
-        ConstructedType? receiver, LookupResult found, TypeInterner? interner)
+        ConstructedType? receiver, LookupResult found, TypeInterner? interner, IMistType? source = null)
     {
-        return ForPath(receiver, ReachedThrough(found), interner);
+        return ForPath(SpreadProjection.IsClosed(found) ? null : receiver, ReachedThrough(found), interner).WithAssociatedTypes(source, interner);
     }
 
     /// <summary>
@@ -62,7 +66,13 @@ internal sealed class TypeSubstitution
     public static TypeSubstitution ForPath(
         ConstructedType? receiver, IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
     {
-        var substitution = ForReceiver(receiver);
+        var closing = ForReceiver(receiver).ThroughPath(path, interner);
+        return interner is null ? closing.Settled() : closing;
+    }
+
+    public TypeSubstitution ThroughPath(IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
+    {
+        var substitution = this;
 
         foreach(var construction in path ?? [])
         {
@@ -163,7 +173,29 @@ internal sealed class TypeSubstitution
             packs[parameter] = whole;
         }
 
-        return new TypeSubstitution(combined, packs);
+        return new TypeSubstitution(combined, packs) { IsSettled = IsSettled || other.IsSettled };
+    }
+
+    public TypeSubstitution CloseArguments(TypeSubstitution enclosing, TypeInterner interner)
+    {
+        Dictionary<TypeParameter, IMistType>? closed = null;
+        foreach(var (parameter, argument) in bindings)
+        {
+            var substituted = enclosing.Apply(argument, interner);
+            if(!ReferenceEquals(argument, substituted))
+            {
+                closed ??= new(bindings);
+                closed[parameter] = substituted;
+            }
+        }
+
+        if(closed is null && wholePacks.Count == 0)
+        {
+            return this;
+        }
+
+        return new TypeSubstitution(closed ?? bindings, wholePacks.ToDictionary(
+            pair => pair.Key, pair => pair.Value is { } pack ? enclosing.Apply(pack, interner) : null));
     }
 
     /// <summary>
@@ -190,6 +222,28 @@ internal sealed class TypeSubstitution
         return new TypeSubstitution(new Dictionary<TypeParameter, IMistType>(bindings) { [parameter] = argument }, packs);
     }
 
+    public TypeSubstitution Settled()
+    {
+        if(IsSettled)
+        {
+            return this;
+        }
+
+        var closed = bindings.Where(pair => !ReferenceEquals(pair.Key, pair.Value)).ToList();
+        var mentioned = closed.SelectMany(pair => TypeParameterOccurrences.In(pair.Value)).Distinct()
+            .Where(parameter => !parameter.IsPack && closed.Exists(pair => ReferenceEquals(pair.Key, parameter is SettledParameter standIn ? standIn.Written : parameter)))
+            .ToList();
+
+        if(mentioned.Count == 0)
+        {
+            return this;
+        }
+
+        var standing = new TypeSubstitution(mentioned.Where(parameter => parameter is not SettledParameter)
+            .ToDictionary(parameter => parameter, parameter => (IMistType)parameter.Settled));
+        return new TypeSubstitution(bindings.ToDictionary(pair => pair.Key, pair => standing.Apply(pair.Value, interner: null)), wholePacks) { IsSettled = true };
+    }
+
     private bool TryGetPack(TypeParameter parameter, [NotNullWhen(true)] out IMistType? whole)
     {
         if(wholePacks.TryGetValue(parameter, out whole))
@@ -201,8 +255,7 @@ internal sealed class TypeSubstitution
     }
 
     /// <summary>
-    /// An array needs no arm of its own, being a construction of <c>Standard.Array</c>. Constructions,
-    /// unions, tuples, function types and a refinement's base are descended into.
+    /// An array needs no arm of its own, being a construction of <c>Standard.Array</c>.
     /// </summary>
     /// <param name="interner">
     /// Null from the emitter's struct flattening, which has none: the interner belongs to construction
@@ -220,13 +273,32 @@ internal sealed class TypeSubstitution
         if(type is PackElementType element)
         {
             return TryGetPack(element.Pack, out var bound) && bound is LiftedType { Value: TypePackValue closing }
-                ? ElementAt(closing, element.Index) ?? type
+                ? ElementAt(closing, element) ?? type
                 : type;
+        }
+
+        if(type is QualifiedType qualified)
+        {
+            var referent = Apply(qualified.ReferentType, interner);
+            return ReferenceEquals(referent, qualified.ReferentType) ? qualified
+                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership)
+                    ?? QualifiedType.Create(referent, qualified.Ownership);
+        }
+
+        if(ApplyAssociatedType(type, interner) is { } associated)
+        {
+            return associated;
         }
 
         if(type is TypeParameter parameter)
         {
-            if(!bindings.TryGetValue(parameter, out var argument))
+            if(parameter is SettledParameter { Written: var written })
+            {
+                return IsSettled || !bindings.TryGetValue(written, out var rebound) ? type : rebound;
+            }
+
+            if(!bindings.TryGetValue(parameter, out var argument)
+                && (parameter.EnclosingParameter is not { } original || !bindings.TryGetValue(original, out argument)))
             {
                 return type;
             }
@@ -256,12 +328,24 @@ internal sealed class TypeSubstitution
             return ApplyToUnion(union, interner);
         }
 
+        if(type is AnonymousType anonymous)
+        {
+            var fields = anonymous.Fields.Select(field => Apply(field.Type, interner)).ToArray();
+            if(fields.SequenceEqual(anonymous.Fields.Select(field => field.Type), ReferenceEqualityComparer.Instance))
+            {
+                return anonymous;
+            }
+
+            return interner?.GetOrCreateAnonymousType(anonymous.MemberNames, fields) ?? new AnonymousType(anonymous.MemberNames, fields);
+        }
+
         if(type is RefinedType refined)
         {
             var refinedBase = Apply(refined.BaseType, interner);
             var closing = Close(refined, interner);
 
-            return ReferenceEquals(refinedBase, refined.BaseType) && closing is null ? refined : new RefinedType(refined, refinedBase, closing);
+            return closing is not null ? refined.Close(refinedBase, closing)
+                : ReferenceEquals(refinedBase, refined.BaseType) ? refined : new RefinedType(refined, refinedBase);
         }
 
         if(type is FunctionType function)
@@ -271,16 +355,12 @@ internal sealed class TypeSubstitution
 
         if(type is TupleType tuple)
         {
-            return ApplyToTuple(tuple, interner);
+            return ApplyToTuple(tuple, named: null, interner);
         }
 
         if(type is NamedTupleType namedTuple)
         {
-            return ApplyToTuple(namedTuple.Underlying, interner) is TupleType closed
-                && !ReferenceEquals(closed, namedTuple.Underlying)
-                    ? new NamedTupleType(closed, namedTuple.ElementNames)
-                    : type
-                    ;
+            return ApplyToTuple(namedTuple.Underlying, namedTuple, interner);
         }
 
         if(type is MemberType or EnumType && EnclosingInstantiation(((MistType)type).DeclaringType, interner) is { } carried)
@@ -294,12 +374,18 @@ internal sealed class TypeSubstitution
         }
 
         var substituted = new IMistType[constructed.TypeArguments.Count];
+        var parameters = (constructed.Definition as IHasTypeParameters)?.TypeParametersList;
         var changed = false;
 
         for(var i = 0; i < substituted.Length; i++)
         {
-            substituted[i] = Apply(constructed.TypeArguments[i], interner);
-            changed |= !ReferenceEquals(substituted[i], constructed.TypeArguments[i]);
+            var argument = constructed.TypeArguments[i];
+            // A forwarded unknown takes the destination slot's domain. A scalar use still needs the source parameter's domain.
+            substituted[i] = parameters is not null && i < parameters.Count && parameters[i] is { IsDependent: true, IsPack: false }
+                && argument is TypeParameter { IsDependent: true, IsPack: false } slot && bindings.GetValueOrDefault(slot) is UnknownType unknown
+                    ? unknown
+                    : Apply(argument, interner);
+            changed |= !ReferenceEquals(substituted[i], argument);
         }
 
         var enclosing = constructed.Enclosing is { } reached
@@ -312,7 +398,7 @@ internal sealed class TypeSubstitution
             return type;
         }
 
-        return Construct(constructed.Definition, substituted, enclosing, interner);
+        return Construct(constructed.Definition, substituted, enclosing, interner, constructed.ClrNonVectorArrayRank);
     }
 
     /// <summary>
@@ -324,7 +410,7 @@ internal sealed class TypeSubstitution
     {
         Dictionary<TypeParameter, IMistType>? closed = null;
 
-        foreach(var parameter in NamedDependents(refined.Predicate).Distinct())
+        foreach(var parameter in (refined.Predicate is { } bound ? NamedDependents(bound) : refined.ComparedParameters).Distinct())
         {
             var current = refined.Closing.TryGetValue(parameter, out var held) ? held : parameter;
             var applied = Apply(current, interner);
@@ -339,7 +425,7 @@ internal sealed class TypeSubstitution
         return closed;
     }
 
-    private static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
+    internal static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
     {
         return predicate switch
         {
@@ -353,13 +439,15 @@ internal sealed class TypeSubstitution
     }
 
     /// <summary>
-    /// The type a pack's element at <paramref name="index"/> is once the pack is closed with
-    /// <paramref name="closing"/>: the type written there, or the element of a fixed-size pack spread
-    /// across that position. Null where a spread of no fixed size comes first, which no index can be
-    /// counted past.
+    /// The type <paramref name="element"/> is once its pack is closed with <paramref name="closing"/>: the
+    /// type written there, or the element of a pack spread across that position. No index can be counted
+    /// past a spread of no fixed size, and only a pack of no fixed size either can end in one. Null
+    /// where the element cannot be counted to.
     /// </summary>
-    private static IMistType? ElementAt(TypePackValue closing, int index)
+    private static IMistType? ElementAt(TypePackValue closing, PackElementType element)
     {
+        var index = element.Index;
+
         foreach(var written in closing.Elements)
         {
             if(written is not SpreadType spread)
@@ -375,7 +463,9 @@ internal sealed class TypeSubstitution
 
             if(spread.Operand is not TypeParameter { PackLength: { } length } spliced)
             {
-                return null;
+                return element.Pack.PackLength is null && spread.Operand is TypeParameter { IsPack: true } open && ReferenceEquals(written, closing.Elements[^1])
+                    ? open.ElementAt(index)
+                    : null;
             }
 
             if(index < length)
@@ -423,43 +513,16 @@ internal sealed class TypeSubstitution
         return Construct(declaring, arguments, outer, interner);
     }
 
-    private static ConstructedType Construct(
-        IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner)
+    internal static ConstructedType Construct(
+        IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner, int? clrNonVectorArrayRank = null)
     {
-        return interner is null
-            ? new ConstructedType(definition, arguments, enclosing)
-            : interner.GetOrCreateConstructedType(definition, arguments, enclosing)
-            ;
-    }
-
-    private IMistType SpliceTuple(TupleType tuple, TypeInterner? interner)
-    {
-        var elements = new List<IMistType>(tuple.ElementTypes.Count);
-        var changed = false;
-
-        foreach(var element in tuple.ElementTypes)
+        if(interner is not null)
         {
-            if(element is SpreadType spread
-                && spread.Operand is TypeParameter parameter
-                && TryGetPack(parameter, out var bound)
-                && bound is LiftedType { Value: TypePackValue spliced })
-            {
-                elements.AddRange(spliced.Elements);
-                changed = true;
-                continue;
-            }
-
-            var substituted = Apply(element, interner);
-            changed |= !ReferenceEquals(substituted, element);
-            elements.Add(substituted);
+            return interner.GetOrCreateConstructedType(definition, arguments, enclosing, clrNonVectorArrayRank);
         }
 
-        if(!changed)
-        {
-            return tuple;
-        }
-
-        return interner is null ? new TupleType(elements) : interner.GetOrCreateTupleType(elements);
+        (definition, arguments) = ClassType.Project(definition, arguments);
+        return new ConstructedType(definition, arguments, enclosing, clrNonVectorArrayRank);
     }
 
     /// <summary>
@@ -499,11 +562,6 @@ internal sealed class TypeSubstitution
         return interner is null ? new LiftedType(lifted.Type, value) : interner.LiftPack(lifted.Type, value);
     }
 
-    /// <summary>
-    /// The result is substituted alongside the parameters, so an alias over a function type closes in
-    /// BOTH positions -- <c>type Transform&lt;TIn, TOut&gt; = func&lt;TIn, TOut&gt;</c> being the case
-    /// that needs it, where substituting only the parameters would leave the result open.
-    /// </summary>
     private IMistType ApplyToFunction(FunctionType function, TypeInterner? interner)
     {
         // A spread among the parameters splices, as it does in a pack slot and in a tuple. It gets
@@ -531,7 +589,8 @@ internal sealed class TypeSubstitution
         }
 
         var returnType = Apply(function.ReturnType, interner);
-        changed |= !ReferenceEquals(returnType, function.ReturnType);
+        var clrDelegate = function.ClrDelegateType is { } nominal ? Apply(nominal, interner) : null;
+        changed |= !ReferenceEquals(returnType, function.ReturnType) || !ReferenceEquals(clrDelegate, function.ClrDelegateType);
 
         if(!changed)
         {
@@ -539,41 +598,47 @@ internal sealed class TypeSubstitution
         }
 
         return interner is null
-            ? new FunctionType(parameters, returnType, function.IsPure)
-            : interner.GetOrCreateFunctionType(parameters, returnType, function.IsPure)
+            ? new FunctionType(parameters, returnType, function.IsPure, clrDelegate)
+            : interner.GetOrCreateFunctionType(parameters, returnType, function.IsPure, clrDelegate)
             ;
     }
 
     /// <summary>
-    /// A tuple whose elements substituted, with a spread among them replaced by the elements of the
-    /// pack it names -- the same splice a pack slot gets, and for the same reason: `(TArgs...)` is
-    /// one element standing for however many the pack holds.
+    /// Splices a spread as <see cref="ApplyToPack"/> does: `(TArgs...)` is one element standing for
+    /// however many the pack holds.
     /// </summary>
-    private IMistType ApplyToTuple(TupleType tuple, TypeInterner? interner)
+    private IMistType ApplyToTuple(TupleType tuple, NamedTupleType? named, TypeInterner? interner)
     {
-        if(tuple.ElementTypes.Any(e => e is SpreadType))
-        {
-            return SpliceTuple(tuple, interner);
-        }
-
-        var elements = new IMistType[tuple.ElementTypes.Count];
+        var elements = new List<IMistType>(tuple.ElementTypes.Count);
+        var names = named is null ? null : new List<string?>(tuple.ElementTypes.Count);
         var changed = false;
 
-        for(var i = 0; i < elements.Length; i++)
+        for(var index = 0; index < tuple.ElementTypes.Count; index++)
         {
-            elements[i] = Apply(tuple.ElementTypes[i], interner);
-            changed |= !ReferenceEquals(elements[i], tuple.ElementTypes[i]);
+            var element = tuple.ElementTypes[index];
+            if(element is SpreadType { Operand: TypeParameter parameter }
+                && TryGetPack(parameter, out var bound)
+                && bound is LiftedType { Value: TypePackValue spliced })
+            {
+                elements.AddRange(spliced.Elements);
+                names?.AddRange(Enumerable.Repeat<string?>(null, spliced.Elements.Length));
+                changed = true;
+                continue;
+            }
+
+            var substituted = Apply(element, interner);
+            changed |= !ReferenceEquals(substituted, element);
+            elements.Add(substituted);
+            names?.Add(index < named!.ElementNames.Count ? named.ElementNames[index] : null);
         }
 
         if(!changed)
         {
-            return tuple;
+            return (ITupleType?)named ?? tuple;
         }
 
-        return interner is null
-            ? new TupleType(elements)
-            : interner.GetOrCreateTupleType(elements)
-            ;
+        var structural = interner?.GetOrCreateTupleType(elements) ?? new TupleType(elements);
+        return names is null ? structural : new NamedTupleType(structural, names);
     }
 
     private IMistType ApplyToUnion(UnionType union, TypeInterner? interner)

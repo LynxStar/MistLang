@@ -1,7 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -11,11 +11,6 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// Mist's decision, so <see cref="Operator"/> is resolved at binding by
 /// <see cref="CastOperatorSelection"/> rather than left to the emitted C#, which
 /// chooses among operators by rules of its own.
-/// <para>
-/// No emitter reads it. C# refuses to call a conversion operator by name (CS0571), leaving a cast as
-/// the only spelling and Roslyn to resolve it again, so the two answers agree by coincidence. The
-/// field is what a second backend, or a rule refusing an illegal cast, would read.
-/// </para>
 /// <para>
 /// A cast is sugar for calling a conversion function, so its type is that function's return type
 /// rather than the type written. The two part for a declared operator whose result only widens into the
@@ -51,9 +46,11 @@ internal sealed class CastExpression(
 
     public override IMistType Type { get; } = resultType;
 
-    public IMistType? LookupParameterType => Operator is null && TargetType is EnumType { UnderlyingType: { } underlying } && !ReferenceEquals(Type, TargetType) ? underlying : null;
+    public IMistType? LookupParameterType => Operator is null && !ReferenceEquals(Type, TargetType) ? (PackedEnumNumbers.Of(Operand.Type, TargetType) is { HasFlagBacking: false } ? Operand.Type : EnumClosings.Underlying(TargetType)) : null;
 
-    public IMistType? ParameterType => CalledParameter ?? LookupParameterType;
+    public IMistType? ParameterType => CalledParameter ?? EnumClosings.CopyParameter(Operand.Type, TargetType) ?? LookupParameterType;
 
     private IMistType? CalledParameter { get; } = bestOperators is [var called] ? called.Parameter : null;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 }

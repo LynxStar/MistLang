@@ -58,12 +58,20 @@ internal static class Callability
                 access.Node, access.Receiver, access.MemberName, group.Methods, constructed, access.IsConditional)
             {
                 Paths = group.Paths,
+                LessSpecific = group.LessSpecific ?? [],
             }
             : null;
     }
 
     public static bool Refuses(Expression callee, Storm.Runtime.SyntaxNode call, BuilderContext context)
     {
+        if(callee is TypeReferenceExpression named && !PriorFailure.Of(callee))
+        {
+            var read = ReferenceEquals(named.Type, named.ReferencedType) ? context.Resolver.LookupWellKnown(WellKnownTypes.Type) : named.Type;
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ValueNotCallable, call, null, DiagnosticSnapshot.Type(read));
+            return true;
+        }
+
         if(!Judges(callee) || IsCallable(callee.Type, context.ProgramModel.TypeInterner))
         {
             return false;

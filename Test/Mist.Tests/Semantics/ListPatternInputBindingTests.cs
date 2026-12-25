@@ -8,7 +8,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PatternBinder's list chain over hand-built syntax, asserting the input each element is matched against.
 [Trait("Tier", "2")]
 public sealed class ListPatternInputBindingTests
 {
@@ -42,11 +41,42 @@ public sealed class ListPatternInputBindingTests
         Assert.Null(bound.Elements[1].Subpattern);
     }
 
-    private static ClassType Sequence(BindingFragments f, string name, IMistType element)
+    [Theory]
+    [InlineData("Int32", true)]
+    [InlineData("Index", false)]
+    public void ADeclaredIndexerIsRecordedWithTheCount_WhateverItsParameterTakes(string taken, bool positioned)
+    {
+        var f = new BindingFragments();
+        var shelf = Sequence(f, "Shelf", f.Built.Type("String"), f.Built.Type(taken));
+
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(List(Element(Var("first"))), shelf, f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(shelf.IndexersList[0], bound.Indexer);
+        Assert.Same(shelf.PropertiesList[0], bound.Count);
+        Assert.Equal(positioned, bound.Reads is not null);
+    }
+
+    [Fact]
+    public void AnIndexerTheTargetSuppliesRecordsNoMember()
+    {
+        var f = new BindingFragments();
+        var text = Sequence(f, "Shelf", f.Built.Type("Char"), f.Built.Type("Int32"), DeclarationFragments.Public with { IsIntrinsic = true });
+
+        var bound = Assert.IsType<ListPattern>(PatternBinder.Bind(List(Element(Var("first"))), text, f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.False(bound.IsFailed);
+        Assert.Null(bound.Indexer);
+        Assert.Null(bound.Count);
+        Assert.Null(bound.Reads);
+    }
+
+    private static ClassType Sequence(BindingFragments f, string name, IMistType element, IMistType? taken = null, MemberModifiers? indexed = null)
     {
         var integer = f.Built.Type("Int32");
         var sequence = name == "String" ? f.Built.Type(name) : HandBuiltModel.Class(name);
-        sequence.IndexersList.Add(new Indexer(element, [new Parameter("at", integer)], DeclarationFragments.Public)
+        sequence.IndexersList.Add(new Indexer(element, [new Parameter("at", taken ?? integer)], indexed ?? DeclarationFragments.Public)
         {
             DeclaringType = sequence,
             Getter = new PropertyAccessor { IsAuto = true },

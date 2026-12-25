@@ -4,13 +4,14 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PostfixBinder over `Name<value>.Member` for hand-built `class Box<N:int>`, `type Alias<M:int> = Box<M>`,
+// PostfixBinder over `Name<value>.Member` for hand-built `class Box<N:int>`, `type Alias<M:int> = Box<M>`,
 // `type Outer<P:int> = Box<P>` (Alias<P> once expanded) and `type Plain<T> = Box<3>`.
 [Trait("Tier", "2")]
 public sealed class AliasDependentProjectionBindingTests
@@ -57,6 +58,21 @@ public sealed class AliasDependentProjectionBindingTests
     }
 
     [Theory]
+    [InlineData("M")]
+    [InlineData("N")]
+    public void AReadThroughAnAliasClosedWithARefinementIsRefusedAsNamingNoValue(string member)
+    {
+        var integer = f.Built.Type("Int32");
+        var above = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThan, HandBuiltModel.Literal(integer, 10L));
+        f.Register(HandBuiltRefinements.RefinePattern(integer, above, "Range"));
+
+        var access = Assert.IsType<MemberAccessExpression>(Bind("Alias", BindingFragments.TypeArguments("Range"), member));
+
+        Assert.True(access.IsFailed);
+        Assert.Equal("MIST0629", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
     [InlineData("Outer", "M")]
     [InlineData("Plain", "T")]
     public void ANameTheAliasDoesNotProject_IsNotFound(string aliasName, string member)
@@ -85,12 +101,17 @@ public sealed class AliasDependentProjectionBindingTests
 
     private Expression Bind(string typeName, string? value, string member)
     {
+        return Bind(typeName, value is null
+            ? BindingFragments.TypeArguments("Int32")
+            : new TypeArgumentListNode { TypeArgument = Literal(value), TypeArguments = [] }, member);
+    }
+
+    private Expression Bind(string typeName, TypeArgumentListNode arguments, string member)
+    {
         var primary = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();
         primary.Type = BindingFragments.Name(typeName);
         primary.Member = BindingFragments.Token(member);
-        primary.TypeArgs = value is null
-            ? BindingFragments.TypeArguments("Int32")
-            : new TypeArgumentListNode { TypeArgument = Literal(value), TypeArguments = [] };
+        primary.TypeArgs = arguments;
 
         return f.Bind(primary);
     }

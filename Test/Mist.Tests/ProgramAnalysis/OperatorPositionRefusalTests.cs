@@ -1,10 +1,11 @@
-// Tier 1 (Unit): operator types and bound position flags determine refusals without creating a program.
-
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -28,6 +29,7 @@ public sealed class OperatorPositionRefusalTests
     [InlineData("foreach-variable-reassigned", "MIST0207")]
     [InlineData("readonly-local-coalesced", "MIST0207")]
     [InlineData("readonly-local-reassigned", "MIST0207")]
+    [InlineData("readonly-parameter-reassigned", "MIST0207")]
     [InlineData("optional-of-optional", "MIST0213")]
     public void RefusedExpressionKeepsItsDiagnostic(string caseName, string expected)
     {
@@ -55,10 +57,75 @@ public sealed class OperatorPositionRefusalTests
             "unknown-has-no-operators" => binary(BinaryOperatorKind.Add, UnknownType.Instance, integer),
             "coalescing-assignment-not-a-statement" => PositionDecision.Coalescing(false),
             "optional-of-optional" => PositionDecision.Optional(model.Interner.GetOrCreateUnionType([integer, model.Type("Void")])),
+            "readonly-parameter-reassigned" => PositionDecision.Reassignment(Binding(integer, "parameter", isReadonly: true, ByRefDirection.None)),
             _ => PositionDecision.Reassignment(new LocalVariable("each", caseName == "converted-foreach-variable-reassigned" ? HandBuiltModel.Class("Level") : integer) { IsReadonly = true }),
         };
 
         Assert.True(diagnostic?.Number.Value == expected, $"{caseName}: expected {expected}, got {diagnostic?.Number.Value ?? "silence"}");
+    }
+
+    [Theory]
+    [InlineData("int", true, true)]
+    [InlineData("refined-int", true, true)]
+    [InlineData("tuple", true, true)]
+    [InlineData("closed-generic-struct", true, true)]
+    [InlineData("optional-int", false, false)]
+    [InlineData("wider-union-with-void", false, false)]
+    [InlineData("union-of-values", true, true)]
+    [InlineData("union-of-references", true, true)]
+    [InlineData("union-of-refinements-of-one-reference", true, true)]
+    [InlineData("union-with-a-type-parameter", false, false)]
+    [InlineData("union-with-an-owned-type-parameter", false, false)]
+    [InlineData("union-with-an-alias-of-an-optional", false, false)]
+    [InlineData("union-with-a-failed-type", false, false)]
+    [InlineData("struct-over-an-unknown-value", false, false)]
+    [InlineData("struct-over-unknown", false, false)]
+    [InlineData("struct-over-a-tuple-of-unknown", false, false)]
+    [InlineData("clr-nullable", false, false)]
+    [InlineData("alias-of-a-clr-nullable", false, false)]
+    [InlineData("void-itself", false, true)]
+    [InlineData("type-parameter", false, false)]
+    [InlineData("unknown", false, false)]
+    [InlineData("failed", false, false)]
+    public void CoalescingAValueRequiresAnOptionalLeftOperand(string left, bool refused, bool assignmentRefused)
+    {
+        var model = new HandBuiltModel();
+        var integer = HandBuiltModel.Struct("Int32");
+        var none = model.Type("Void");
+        var generic = HandBuiltModel.Struct("Box");
+        generic.TypeParametersList.Add(new TypeParameter("T", 0, generic.Scope, generic));
+        var dependent = HandBuiltModel.Struct("Tag");
+        dependent.TypeParametersList.Add(new TypeParameter("N", 0, dependent.Scope, dependent) { IsDependent = true });
+        var nullable = new StructType("Nullable<>", "System", null, null, null) { Assembly = MistAssembly.Ambient, ClrMetadataName = "System.Nullable`1" };
+        var type = left switch
+        {
+            "int" => integer,
+            "refined-int" => HandBuiltModel.Refined(integer, "Age"),
+            "tuple" => new TupleType([integer, integer]),
+            "closed-generic-struct" => model.Interner.GetOrCreateConstructedType(generic, [integer]),
+            "optional-int" => model.Interner.GetOrCreateUnionType([integer, none]),
+            "wider-union-with-void" => model.Interner.GetOrCreateUnionType([integer, model.Type("String"), none]),
+            "union-of-values" => new UnionType([integer, model.Type("Boolean")]),
+            "union-of-references" => new UnionType([HandBuiltModel.Class("Cat"), HandBuiltModel.Class("Dog")]),
+            "union-of-refinements-of-one-reference" => new UnionType([HandBuiltModel.Refined(HandBuiltModel.Class("Cat"), "Big"), HandBuiltModel.Refined(HandBuiltModel.Class("Cat"), "Small")]),
+            "union-with-a-type-parameter" => new UnionType([new TypeParameter("T", 0, generic.Scope, generic), integer]),
+            "union-with-an-owned-type-parameter" => new UnionType([new QualifiedType(new TypeParameter("T", 0, generic.Scope, generic), OwnershipKind.Owned), integer]),
+            "union-with-an-alias-of-an-optional" => new UnionType(
+                [new TypeAlias("Maybe", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = new UnionType([integer, none]) }, model.Type("String")]),
+            "union-with-a-failed-type" => new UnionType([ErrorType.Instance, integer]),
+            "struct-over-an-unknown-value" => model.Interner.GetOrCreateConstructedType(dependent, [model.Interner.GetOrCreateUnknownValue(integer)]),
+            "struct-over-unknown" => model.Interner.GetOrCreateConstructedType(generic, [UnknownType.Instance]),
+            "struct-over-a-tuple-of-unknown" => model.Interner.GetOrCreateConstructedType(generic, [new TupleType([UnknownType.Instance, integer])]),
+            "clr-nullable" => new ConstructedType(nullable, [integer]),
+            "alias-of-a-clr-nullable" => new TypeAlias("Maybe", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = new ConstructedType(nullable, [integer]) },
+            "void-itself" => new StructType("Void", "Standard", null, null, null),
+            "type-parameter" => new TypeParameter("T", 0, generic.Scope, generic),
+            "unknown" => UnknownType.Instance,
+            _ => ErrorType.Instance,
+        };
+
+        Assert.Equal(refused ? "MIST0693" : null, OperatorDecision.Coalescing(type, assigns: false)?.Number.Value);
+        Assert.Equal(assignmentRefused ? "MIST0691" : null, OperatorDecision.Coalescing(type, assigns: true)?.Number.Value);
     }
 
     [Fact]
@@ -70,8 +137,36 @@ public sealed class OperatorPositionRefusalTests
         Assert.Null(OperatorDecision.Binary(BinaryOperatorKind.Add, integer, integer, type => model.Type(type.Name)));
         Assert.Null(OperatorDecision.Binary(BinaryOperatorKind.Add, ErrorType.Instance, integer, type => model.Type(type.Name)));
         Assert.Null(OperatorDecision.Conditional(model.Interner.GetOrCreateUnionType([integer, model.Type("Void")])));
+        Assert.Null(OperatorDecision.Member(integer));
         Assert.Null(PositionDecision.Coalescing(true));
         Assert.Null(PositionDecision.Reassignment(new LocalVariable("mutable", integer)));
+        Assert.Null(PositionDecision.Reassignment(Binding(integer, "parameter", isReadonly: false, ByRefDirection.None)));
         Assert.Null(PositionDecision.Optional(integer));
+    }
+
+    [Theory]
+    [InlineData("local", true, ByRefDirection.None, "local variable")]
+    [InlineData("parameter", true, ByRefDirection.None, "parameter")]
+    [InlineData("parameter", true, ByRefDirection.In, "parameter")]
+    [InlineData("local", false, ByRefDirection.None, null)]
+    [InlineData("parameter", false, ByRefDirection.None, null)]
+    [InlineData("parameter", false, ByRefDirection.Ref, null)]
+    public void AReadonlyBindingIsNamedByWhatItIs(string kind, bool isReadonly, ByRefDirection direction, string? expected)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+
+        Assert.Equal(expected, PositionDecision.ReadonlyKind(Binding(integer, kind, isReadonly, direction)));
+    }
+
+    private static LocalVariable Binding(IMistType type, string kind, bool isReadonly, ByRefDirection direction)
+    {
+        var isRef = direction != ByRefDirection.None;
+        if(kind == "local")
+        {
+            return new LocalVariable("total", type) { IsReadonly = isReadonly, IsRef = isRef };
+        }
+
+        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, direction);
+        return new LocalVariable("count", type) { IsRef = isRef, Parameter = new Parameter("count", type, modifier) };
     }
 }

@@ -9,9 +9,9 @@ internal sealed partial class ReadonlyAnalyzer
     private sealed record Frame(
         object? Member, Origins Origins, MemberModifiers? Modifiers, bool IsReadonly, bool Privileged, bool BackingFieldExempt, bool InReadonlyBlock)
     {
-        public static Frame For(SourceRoot root)
+        public static Frame For(SourceRoot root, PurityInference inference)
         {
-            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly);
+            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly, keepsReceiver: inference.KeepsAllocation);
             var modifiers = ModifiersOf(root);
 
             return root.Member switch
@@ -19,7 +19,8 @@ internal sealed partial class ReadonlyAnalyzer
                 Constructor constructor => new Frame(constructor, origins, modifiers, JudgedHere(modifiers), true, false, false),
                 Method method => new Frame(method, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 Property property => new Frame(
-                    property, origins, modifiers, JudgedHere(modifiers), false, IsSetterBody(property.Setter, root.Root), false),
+                    property, origins, modifiers, JudgedHere(modifiers), false,
+                    modifiers is { IsReadonly: true } && IsSetterBody(property.Setter, root.Root), false),
                 Indexer indexer => new Frame(indexer, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 _ => new Frame(root.Member, origins, modifiers, false, false, false, false),
             };
@@ -29,33 +30,35 @@ internal sealed partial class ReadonlyAnalyzer
         {
             return root.Member switch
             {
-                Method method => method.Modifiers,
-                Property property => ReadonlyInference.Declared(PurityInference.AccessorOf(property.Getter, property.Setter, root.Root), property.Modifiers),
-                Indexer indexer => ReadonlyInference.Declared(PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root), indexer.Modifiers),
+                Method method => ProjectionLocality.Declared(method.Modifiers, method.DeclaringType),
+                Property property => ProjectionLocality.Declared(
+                    ReadonlyInference.Declared(PurityInference.AccessorOf(property.Getter, property.Setter, root.Root), property.Modifiers), property.DeclaringType),
+                Indexer indexer => ProjectionLocality.Declared(
+                    ReadonlyInference.Declared(PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root), indexer.Modifiers), indexer.DeclaringType),
                 _ => null,
             };
         }
 
         private static bool JudgedHere(MemberModifiers? modifiers)
         {
-            return modifiers is { IsReadonly: true, IsPure: false, IsLocal: false };
+            return modifiers is { IsReadonly: true } && !JudgedByPurity(modifiers);
         }
 
-        public bool PurityRefusesWrite(bool own)
+        private static bool JudgedByPurity(MemberModifiers? modifiers)
         {
-            return Modifiers switch
-            {
-                { IsPure: true } => !own,
-                { IsLocal: true, IsReadonly: true } => true,
-                _ => false,
-            };
+            return modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
         }
 
         public Frame InsideReadonlyBlock()
         {
-            var judgedByPurity = Modifiers is { IsPure: true } or { IsLocal: true, IsReadonly: true };
+            return this with { IsReadonly = IsReadonly || !JudgedByPurity(Modifiers), Privileged = false, InReadonlyBlock = true };
+        }
 
-            return this with { IsReadonly = IsReadonly || !judgedByPurity, Privileged = false, InReadonlyBlock = true };
+        public bool InNestedFunction { get; init; }
+
+        public Frame Deferred()
+        {
+            return this with { Privileged = false, InNestedFunction = true };
         }
 
         public bool SuspendedPrivilege(Field field)
@@ -70,7 +73,7 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool CallsLocalOnOwn(InvocationExpression invocation, Method callee, PurityInference inference)
         {
-            return ThisTiers.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
+            return Operands.ReceiverOf(invocation) is { } receiver && LocalOn(receiver, callee, inference);
         }
 
         public bool LocalOn(Expression receiver, Method callee, PurityInference inference)
@@ -88,17 +91,17 @@ internal sealed partial class ReadonlyAnalyzer
 
         public bool Constructs(Field field, Expression target)
         {
-            if(Member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(field.DeclaringType, built))
-            {
-                return false;
-            }
+            return !InNestedFunction && ReadonlyStorage.Constructs(field, target, Member);
+        }
 
-            if(field.Modifiers.IsStatic)
-            {
-                return constructor.Modifiers.IsStatic;
-            }
+        public bool IsFixed(Field field, Expression target)
+        {
+            return ReadonlyStorage.IsFixed(field, target, InNestedFunction ? null : Member);
+        }
 
-            return !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+        public bool SetsOutsideConstruction(Property property, Expression target)
+        {
+            return ReadonlyStorage.SetsOutsideConstruction(property, target, InNestedFunction ? null : Member);
         }
 
         public bool MaySet(Property property, Expression target, PurityInference inference)

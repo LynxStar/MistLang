@@ -10,6 +10,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>false</TieredPGO>
     <!-- IL2104 = "Assembly produced trim warnings" meta-warning from third-party NuGet packages
          (Microsoft.CodeAnalysis, Newtonsoft.Json, NuGet.Configuration, Tomlyn, MetadataLoadContext).
          IL2026 = The MetadataLoadContext package (System.Reflection.MetadataLoadContext) is marked
@@ -21,6 +23,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Mist\Mist.csproj" />
+  </ItemGroup>
+
+  <!-- A build keeps calling new methods, and the default 100 ms delay restarts at each one, so hot methods would wait seconds for optimized code.
+       At the default 30 calls one background thread then recompiles thousands of methods, and the hot ones wait in its queue. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountThreshold" Value="2000" />
   </ItemGroup>
 
   <!--

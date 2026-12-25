@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -11,11 +12,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Whether the backend keeps each promise Standard makes with `intrinsic`. DERIVED RATHER THAN
 /// TABULATED: an operator, a cast and an indexer are written as C# syntax the backing type answers; a
 /// member Mist spells differently from the CLR is one of the respellings <see cref="IntrinsicCalls"/>
-/// lists, or a task's Drop, which is spelled <c>await</c>; and everything else is emitted as the call it was written as, which C# resolves against the
-/// CLR type the declaring type projects onto -- so that is where the name is looked up, in the same
-/// metadata the emitted code compiles against. A member found nowhere is refused at its call site
-/// (standard-library spec Req 5.9) instead of reaching Roslyn as a call that does not exist, which is
-/// how Type.Of, Clone and Task.Drop were each found.
+/// lists, or a task's Drop, which is spelled <c>await</c>; and everything else is emitted as the call it
+/// is written as, which C# resolves against the CLR type the declaring type projects onto -- so that is
+/// where the name is looked up, in the same metadata the emitted code compiles against. A member found
+/// nowhere is refused at its call site (standard-library spec Req 5.9) instead of reaching Roslyn as a
+/// call that does not exist.
 /// <para>
 /// The type is the one the emitter writes, read from <see cref="ClrSpelling"/> by its metadata name. A
 /// nested intrinsic type is the CLR nesting of the same name, or failing that whatever the CLR returns
@@ -83,12 +84,12 @@ internal sealed class IntrinsicSupply
 
         foreach(var type in IntrinsicTypes(programModel))
         {
-            foreach(var method in type.EnumerateDelegates().Where(method => method.Modifiers.IsIntrinsic))
+            foreach(var method in type.EnumerateDelegates().Where(method => method.IsSupplied && IsOffered(method.Modifiers, type)))
             {
                 entries.Add(new Entry(method, Describe(method), Classify(method, clrType)));
             }
 
-            foreach(var property in type.PropertiesList.Where(property => property.Modifiers.IsIntrinsic))
+            foreach(var property in type.PropertiesList.Where(property => property.IsSupplied && IsOffered(property.Modifiers, type)))
             {
                 entries.Add(new Entry(property, Describe(property), Classify(property, clrType)));
             }
@@ -98,13 +99,18 @@ internal sealed class IntrinsicSupply
                 entries.Add(new Entry(field, Describe(field), Classify(field, clrType)));
             }
 
-            foreach(var indexer in type.IndexersList.Where(indexer => indexer.Modifiers.IsIntrinsic))
+            foreach(var indexer in type.IndexersList.Where(indexer => indexer.IsSupplied && IsOffered(indexer.Modifiers, type)))
             {
                 entries.Add(new Entry(indexer, $"{Declaring(indexer.DeclaringType)}.this[]", Kind.Structural));
             }
         }
 
         return entries;
+    }
+
+    private static bool IsOffered(MemberModifiers modifiers, ConcreteType type)
+    {
+        return !type.IsTargetStored || modifiers.Accessibility == Accessibility.Public;
     }
 
     public static string Describe(Method method)
@@ -172,7 +178,7 @@ internal sealed class IntrinsicSupply
                 pending.Push(nested);
             }
 
-            if(type is ConcreteType { IsIntrinsic: true } intrinsic)
+            if(type is ConcreteType { IsSupplied: true } intrinsic)
             {
                 yield return intrinsic;
             }
@@ -182,7 +188,7 @@ internal sealed class IntrinsicSupply
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = MetadataOnlyReflection.Justification)]
     private static Kind Classify(Method method, Func<string, Type?> clrType)
     {
-        if(IntrinsicCalls.Respells(method) || TaskResult.IsDrop(method))
+        if(IntrinsicCalls.Respells(method) || TaskResult.IsDrop(method) || BorrowedElements.IsRelocation(method))
         {
             return Kind.Respelled;
         }

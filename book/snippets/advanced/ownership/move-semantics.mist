@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Handle
+public owned class Handle
 {
     public int Id;
 
@@ -21,23 +21,20 @@ public class MoveDemo
 {
     public static void Consume(owned Handle h)
     {
-        // Ownership moved into the parameter; the caller's binding is now dead.
+
         Console.WriteLine($"consumed={h.Describe()}");
     }
 
-    public static void Run()
+    public static void Main()
     {
         owned Handle h1 = new Handle(10);
         Console.WriteLine($"before move={h1.Describe()}");
 
-        // Assigning an owned binding moves ownership; h1 is now dead.
         owned Handle h2 = h1;
         Console.WriteLine($"after move to h2={h2.Describe()}");
 
-        // Passing to an owned parameter moves ownership into the callee.
         Consume(h2);
 
-        // Any use of h1 or h2 here would be a use-after-move error.
         Console.WriteLine($"transfer complete");
     }
 }

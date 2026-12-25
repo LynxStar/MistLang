@@ -1,0 +1,5 @@
+using Standard;
+
+namespace ResultShapes;
+
+public type Verdict = Result<int, string>;

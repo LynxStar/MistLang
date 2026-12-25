@@ -37,7 +37,7 @@ public class Program
     {
         int[] counts = new int[4];
         System.Console.WriteLine(System.FormattableString.Invariant($"counts[0]={counts[0]}"));
-        Snippet.Vector2[] positions = new Snippet.Vector2[3];
+        Vector2[] positions = new Vector2[3];
         System.Console.WriteLine(System.FormattableString.Invariant($"positions[0].X={positions[0].X}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"positions[1].Y={positions[1].Y}"));
     }

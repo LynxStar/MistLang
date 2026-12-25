@@ -4,11 +4,12 @@ namespace Snippet;
 
 internal class Box<T>
 {
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Value;
 
     public Box(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 }
 
@@ -16,7 +17,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Box<Union_Int32_String> box = new Snippet.Box<Union_Int32_String>(42);
+        Box<Union_Int32_String> box = new Box<Union_Int32_String>(42);
         Union_Int32_String ok = 100;
         Union_Int32_String err = "not found";
         {

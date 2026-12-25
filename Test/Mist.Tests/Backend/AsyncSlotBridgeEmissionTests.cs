@@ -36,6 +36,42 @@ public sealed class AsyncSlotBridgeEmissionTests
         Assert.Same(result, source.ReturnType);
     }
 
+    [Theory]
+    [InlineData(true, "void Probe.IEnds.Drop() => this.Drop().GetAwaiter().GetResult();")]
+    [InlineData(false, "")]
+    public void ASynthesizedDropCompletesForItsSlotWhereItsHierarchyDropsAsynchronously(bool suspends, string expected)
+    {
+        var f = new LifetimeFragments();
+        var contract = Contract("IEnds");
+        _ = Member(contract, "Drop", f.Void);
+        var fragment = new DeclarationFragments();
+        var parent = fragment.Class("Parent");
+        parent.BaseAbstractTypes.Add(contract);
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.FieldsList.Add(new Field("held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = parent });
+        var child = fragment.Class("Child");
+        child.BaseType = parent;
+        child.Modifiers = parent.Modifiers;
+        var drop = Member(child, "Drop", f.Void);
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange([parent, child]);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
+        if(suspends)
+        {
+            f.Model.Model.TaskDrops.RecordDrop(drop);
+        }
+
+        var writer = new CSharpWriter();
+        var any = false;
+        using(AsyncPromotion.Enter(f.Model.Model))
+        {
+            AsyncSlotBridgeEmitter.Emit(parent, writer, new DiagnosticBag(), ref any);
+        }
+
+        Assert.Equal(expected, writer.ToString().Trim());
+    }
+
     [Fact]
     public void AGenericInheritedSlotUsesItsClosedDeclaringInterfaceAndInheritedImplementation()
     {
@@ -84,6 +120,18 @@ public sealed class AsyncSlotBridgeEmissionTests
         _ = Member(contract, "Read", result, declaredAsync);
         var reader = Reader(contract);
         _ = Member(reader, "Read", result, declaredAsync);
+
+        Assert.Empty(EmitBridge(reader));
+    }
+
+    [Fact]
+    public void ASlotAnsweredByAQualifiedMemberIsNotCompletedFromThePromotedPublicOne()
+    {
+        var contract = Contract();
+        _ = Member(contract, "Read", built.Type("Int32"));
+        var reader = Reader(contract);
+        built.Model.TaskDrops.RecordDrop(Member(reader, "Read", built.Type("Int32")));
+        reader.MethodsList.Add(new Method("Read", built.Type("Int32"), [], Public) { DeclaringType = reader, ImplementedClosing = contract });
 
         Assert.Empty(EmitBridge(reader));
     }
@@ -178,6 +226,64 @@ public sealed class AsyncSlotBridgeEmissionTests
             Assert.DoesNotContain("await ", emitted, StringComparison.Ordinal);
             Assert.DoesNotContain("Task<int> Read", emitted, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void APlainMemberIsNotBridgedToTheClosingAQualifiedMemberAnswers()
+    {
+        var integer = built.Type("Int32");
+        var contract = Contract("IMaker<>");
+        contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        _ = Member(contract, "Make", integer);
+        var qualifiedClosing = new ConstructedType(contract, [built.Type("String")]);
+        var maker = HandBuiltModel.Class("Maker");
+        maker.BaseAbstractTypes.AddRange([new ConstructedType(contract, [integer]), qualifiedClosing]);
+        maker.MethodsList.Add(new Method("Make", integer, [], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = maker,
+            ImplementedClosing = qualifiedClosing,
+        });
+        built.Model.TaskDrops.RecordDrop(Member(maker, "Make", integer));
+
+        Assert.Equal("int Probe.IMaker<int>.Make() => this.Make().GetAwaiter().GetResult();", EmitBridge(maker));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APromotedQualifiedMember_IsCompletedForItsSlotAndForCallsByName(bool isStruct)
+    {
+        var integer = built.Type("Int32");
+        _ = built.Model.RegisterType(new ClassType("Task<>", "Standard", new Scope(null), null, null));
+        var contract = Contract();
+        var slot = Member(contract, "Read", integer);
+        slot.ParametersList.Add(new Parameter("at", integer));
+        ConcreteType reader = isStruct ? HandBuiltModel.Struct("Reader") : HandBuiltModel.Class("Reader");
+        reader.BaseAbstractTypes.Add(contract);
+        var source = new Method("Read", integer, [new Parameter("index", integer)], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = reader,
+            ImplementedClosing = contract,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 1L), integer)),
+        };
+        reader.MethodsList.Add(source);
+        built.Model.TaskDrops.RecordDrop(source);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using(AsyncPromotion.Enter(built.Model))
+        {
+            MethodEmitter.Emit(source, emitReadonly: false, writer, diagnostics, owner: reader);
+
+            Assert.Equal(QualifiedCall.CompletedName(source), QualifiedCall.Name(reader, slot));
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Contains("async System.Threading.Tasks.Task<int> __Read_Reader0(int index)", emitted, StringComparison.Ordinal);
+        Assert.Contains(
+            "public int __Read_Reader0ǀCompleted(int index) => this.__Read_Reader0(index).GetAwaiter().GetResult();", emitted, StringComparison.Ordinal);
+        Assert.Contains("int Probe.IReader.Read(int at) => this.__Read_Reader0(at).GetAwaiter().GetResult();", emitted, StringComparison.Ordinal);
     }
 
     private string EmitBridge(ClassType reader)

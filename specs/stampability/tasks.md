@@ -34,6 +34,11 @@ The work extends the isolated v2 compiler. Independent grammar/model representat
   - Inspect failures before rerunning and record any unchanged-test flakes.
   - Update model, analysis, and emitter registers with measured evidence and remaining limitations.
 
+- [x] 8. Admit enums, refinements and newtypes that have a default (packed-types Requirement 2.4, 2026-12-24).
+  - Judge an enum by its `default` member, a refinement by its base and its predicate, and a newtype by its source.
+  - Name the reason in MIST0178, MIST0225 and MIST0226.
+  - Extend `samples/StampableTypes` and the book chapter with an enum, a range and a newtype.
+
 ## Verification Record (2026-09-26)
 
 - The initial 71-case probe reproduced 52 failures before integration (`TestResults/ledger/20260926-150759`). The final implementation adds 121 syntax, structural-model, analyzer, and emission cases, plus six refusal fixtures.

@@ -14,12 +14,12 @@ public class Transaction
 
     public void Drop()
     {
-        System.Console.WriteLine($"Transaction({Id}) committed");
+        System.Console.WriteLine($"Transaction({this.Id}) committed");
     }
 
     public string GetId()
     {
-        return Id;
+        return this.Id;
     }
 }
 
@@ -28,19 +28,19 @@ public class Program
     public static void Main()
     {
         {
-            var __e1 = new Snippets.Transaction("tx-001");
-            MistContext.Push<Snippets.Transaction>(__e1);
+            var __e1 = new Transaction("tx-001");
+            MistContext.Push<Transaction>(__e1);
             try
             {
                 System.Console.WriteLine("Inside transaction");
             }
             finally
             {
-                MistContext.Pop<Snippets.Transaction>();
+                MistContext.Pop<Transaction>();
                 __e1.Drop();
             }
         }
-        Snippets.Transaction token = new Snippets.Transaction("tx-002");
+        Transaction token = new Transaction("tx-002");
         System.Console.WriteLine($"Created {token.GetId()}, not dropping");
     }
 

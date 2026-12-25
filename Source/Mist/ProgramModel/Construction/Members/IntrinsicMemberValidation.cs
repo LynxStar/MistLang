@@ -1,27 +1,39 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Construction.Members;
 
 /// <summary>
-/// Validates the requirements common to every intrinsic data member — fields,
-/// properties, and indexers. Two rules apply regardless of member kind:
-/// the containing type must itself be declared <c>intrinsic</c>, and the member
-/// must be <c>public</c>. Member-specific rules (auto accessors, no body) are
-/// validated by the individual builders because they differ per member kind.
-/// This is the single point of truth for the shared checks so they cannot drift.
+/// The intrinsic rules fields, properties and indexers share, for a member that carries
+/// <c>intrinsic</c>; each builder checks its own kind's rules (auto accessors, no body).
 /// </summary>
 internal static class IntrinsicMemberValidation
 {
     /// <summary>
-    /// Reports diagnostics when an intrinsic member violates the shared rules.
-    /// Call only when the member actually carries the <c>intrinsic</c> modifier.
+    /// A Standard type written in Mist may state a promise its body cannot prove: the body then serves the targets that
+    /// supply no member of their own. A member it marks without a body is one such a target has to supply.
     /// </summary>
-    /// <param name="containerIsIntrinsic">Whether the enclosing type is intrinsic.</param>
-    /// <param name="containerName">The enclosing type's name, for diagnostics.</param>
-    /// <param name="isPublic">Whether the member is declared public.</param>
-    /// <param name="locationNode">The declaration node to attach diagnostics to.</param>
-    /// <param name="diagnostics">The diagnostic sink.</param>
+    public static bool AdmitsBody(IMethodHost host)
+    {
+        if(host is not ConcreteType { IsIntrinsic: false })
+        {
+            return false;
+        }
+
+        for(var scope = host.Scope; scope is not null; scope = scope.Parent)
+        {
+            if(scope is AssemblyScope assembly)
+            {
+                return assembly.Assembly.Kind == MistAssemblyKind.Standard;
+            }
+        }
+
+        return false;
+    }
+
     public static void Validate(
         bool containerIsIntrinsic,
         string containerName,

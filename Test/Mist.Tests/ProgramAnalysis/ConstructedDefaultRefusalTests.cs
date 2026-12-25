@@ -276,6 +276,52 @@ public sealed class ConstructedDefaultRefusalTests
         Assert.Empty(fragment.Run(new DefaultabilityAnalyzer()));
     }
 
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    [InlineData("tuple", false)]
+    [InlineData("tuple", true)]
+    [InlineData("generic-tuple", false)]
+    [InlineData("generic-tuple", true)]
+    [InlineData("pack-tuple", false)]
+    [InlineData("pack-tuple", true)]
+    public void OnlyAnAllocationWithoutArgumentsRequestsTheDefault(string shape, bool arguments)
+    {
+        var positive = new HandBuiltRefinements().Refine(shapes.Integer,
+            ProgramModel.Model.Patterns.ComparisonKind.GreaterThan, 0L);
+        IMistType type;
+        if(shape is "class" or "struct")
+        {
+            type = Construct(shapes.Box(isStruct: shape == "struct"), positive);
+        }
+        else
+        {
+            var row = new TupleNewtype("Row", "Probe", null, null);
+            if(shape == "tuple")
+            {
+                row.Shape = new TupleType([positive, shapes.Integer]);
+                type = row;
+            }
+            else
+            {
+                var parameter = Parameter(row);
+                parameter.PackKind = shape == "pack-tuple" ? TypePackKind.Unbracketed : TypePackKind.None;
+                row.Shape = new TupleType(shape == "pack-tuple" ? [new SpreadType(parameter)] : [parameter]);
+                type = Construct(row, shape == "pack-tuple"
+                    ? new LiftedType(shapes.Integer, new TypePackValue([positive])) : positive);
+            }
+        }
+
+        fragment.Root = Local(type, new NewExpression(HandBuiltModel.Node(30), type,
+            arguments ? [HandBuiltModel.Literal(shapes.Integer, 3L)] : [], null, [], []));
+
+        var findings = fragment.Run(new DefaultabilityAnalyzer());
+
+        Assert.Equal(arguments ? [] : ["MIST0180"], findings.Select(finding => finding.Number.Value));
+    }
+
     private static Block Local(IMistType type, Expression value)
     {
         return HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", type), value));

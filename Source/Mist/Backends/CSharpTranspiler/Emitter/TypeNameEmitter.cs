@@ -1,61 +1,115 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-/// <summary>
-/// Maps ProgramModel types to their C# source representation.
-/// </summary>
-internal static class TypeNameEmitter
+internal static partial class TypeNameEmitter
 {
-    /// <summary>
-    /// The C# spelling of a Mist type.
-    /// <para>
-    /// A dependent type argument emits its DOMAIN, whether or not its value is known. Both
-    /// carriers would otherwise emit something that is not a C# type -- a <see cref="LiftedType"/>
-    /// is named for the value it holds, so the fallback arm would emit the <c>3</c> of
-    /// <c>Array&lt;int, 3&gt;</c>, and an <see cref="UnknownValueType"/> is named <c>unknown</c>.
-    /// C# has neither singleton types nor a spelling for "some int I cannot name", so the domain
-    /// is the only faithful projection of either. Reached whenever a dependent argument becomes an
-    /// expression's type, which today means an array length read through <c>arr.Length</c>.
-    /// </para>
-    /// <para>
-    /// <see cref="UnknownType"/> is the separate case and keeps emitting <c>object</c>: it is the
-    /// user-facing top type, with no domain to fall back on.
-    /// </para>
-    /// <para>
-    /// A <see cref="RefinedType"/> is spelled as the type it refines, its predicate being a
-    /// compile-time constraint on which values may reach the slot rather than a different runtime
-    /// representation. Where the predicate has to be TESTED rather than assumed -- an `is` against a
-    /// refinement -- the test carries it, and erasing there would make the test succeed for every
-    /// value; see <c>BodyEmitter.EmitPattern</c>.
-    /// </para>
-    /// </summary>
+    public const string Dynamic = "dynamic";
+
     [ThreadStatic]
     private static Frame? substituting;
+
+    [ThreadStatic]
+    private static Dictionary<string, string>? opened;
 
     [ThreadStatic]
     private static bool keying;
 
     [ThreadStatic]
+    private static bool filing;
+
+    [ThreadStatic]
     private static bool oblivious;
+
+    [ThreadStatic]
+    private static bool readingBase;
+
+    [ThreadStatic]
+    private static bool readingErased;
+
+    [ThreadStatic]
+    private static bool unnamed;
+
+    [ThreadStatic]
+    private static bool signing;
+
+    [ThreadStatic]
+    private static bool spellingCase;
+
+    [ThreadStatic]
+    private static bool erasing;
+
+    [ThreadStatic]
+    private static bool nominalArguments;
+
+    [ThreadStatic]
+    private static bool asking;
 
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
     /// absorbed it, where the base's parameters are not in scope and its arguments are.
     /// </summary>
-    public static IDisposable Substituting(TypeSubstitution substitution)
+    public static IDisposable Substituting(TypeSubstitution substitution, bool abstractSignature = false)
     {
         var enclosing = substituting;
-        substituting = new Frame(substitution, enclosing);
+        substituting = new Frame(UnionSpecialization.Shared(substitution).Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
+    }
+
+    /// <summary>
+    /// Spells each of <paramref name="parts"/> as the type parameter the declaration being written has in its place.
+    /// </summary>
+    public static IDisposable Opening(IReadOnlyList<IMistType> parts)
+    {
+        var outer = opened;
+        opened = parts.Count == 0 ? outer : parts.Index().ToDictionary(part => part.Item.FullyQualifiedName, part => $"ǀConfined{part.Index}", StringComparer.Ordinal);
+        return new OpeningScope(outer);
+    }
+
+    public static bool IsOpened(IMistType part)
+    {
+        return opened?.ContainsKey(part.FullyQualifiedName) == true;
+    }
+
+    public static IDisposable Unsubstituted()
+    {
+        var enclosing = substituting;
+        substituting = null;
+        return new SubstitutionScope(enclosing);
+    }
+
+    /// <summary>
+    /// Spells types as the nominal base <see cref="SlotBases"/> gives a declaration reads them: a closing the base
+    /// answers is the base, and any other closing holding an unknown dependent argument is <c>dynamic</c>.
+    /// </summary>
+    public static IDisposable ReadingBase(bool erased = false)
+    {
+        var outer = (readingBase, readingErased);
+        (readingBase, readingErased) = (true, erased);
+        return new ReadingBaseScope(outer.readingBase, outer.readingErased);
+    }
+
+    /// <summary>
+    /// A function, an array or a union that holds <c>unknown</c>, or a tuple with one inside: C# converts none of them from the
+    /// one over a type parameter, so a member reached through an erased base answers it whole as <c>dynamic</c>, the object
+    /// itself, as a view no base answers does.
+    /// </summary>
+    internal static bool IsReshaped(IMistType type)
+    {
+        return Closed(type) switch
+        {
+            FunctionType or UnionType => ContainsUnknown(Closed(type)),
+            ITupleType tuple => tuple.ElementTypes.Any(IsReshaped),
+            var closed => Indexability.ArrayElement(closed) is { } element && ContainsUnknown(element),
+        };
     }
 
     public static IDisposable Oblivious()
@@ -63,6 +117,17 @@ internal static class TypeNameEmitter
         var outer = oblivious;
         oblivious = true;
         return new ObliviousScope(outer);
+    }
+
+    /// <summary>
+    /// Spells every type C# reads as one in a signature the same way, whichever of its names Mist wrote: no nullable
+    /// annotation, no tuple element name, <c>object</c> for <c>dynamic</c>, and the CLR struct a <c>?</c> or a tuple stands for.
+    /// </summary>
+    public static IDisposable Signing()
+    {
+        var outer = (oblivious, unnamed, signing);
+        (oblivious, unnamed, signing) = (true, true, true);
+        return new SigningScope(outer);
     }
 
     internal static bool IsOblivious()
@@ -85,16 +150,25 @@ internal static class TypeNameEmitter
     }
 
     internal static string? SpecializedCallName(
-        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
+        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters, out int specializedCount, string? declaredName = null)
     {
+        specializedCount = 0;
         if(UnionSpecialization.MethodDeclaring(parameters) is not { } method)
         {
             return null;
         }
 
-        var closed = typeArguments.Select(Closed).ToList();
+        var copied = UnionSpecialization.ParametersOf(method).Count;
+        var closed = typeArguments.TakeLast(copied).Select(Closed).ToList();
+        if(closed.Count != copied || !UnionSpecialization.IsClosed(closed))
+        {
+            return null;
+        }
 
-        return UnionSpecialization.IsClosed(closed) ? UnionSpecialization.Name(method.Name, closed) : null;
+        specializedCount = closed.Count;
+        return declaredName is not null && QualifiedCall.IsHidden(declaredName, method)
+            ? UnionSpecialization.Name(declaredName, closed)
+            : UnionSpecialization.Name(method, closed);
     }
 
     public static string Emit(IMistType type, DiagnosticBag diagnostics)
@@ -103,30 +177,122 @@ internal static class TypeNameEmitter
         return Emit(type);
     }
 
+    /// <summary>
+    /// A dependent type argument emits its DOMAIN, whether or not its value is known: a
+    /// <see cref="LiftedType"/> is named for the value it holds and an <see cref="UnknownValueType"/>
+    /// is named <c>unknown</c>, and C# has neither singleton types nor a spelling for "some int I
+    /// cannot name". Reached when a dependent argument becomes an expression's type, such as an array
+    /// length read through <c>arr.Length</c>. <see cref="UnknownType"/>, the top type, has no domain
+    /// and stays <c>object</c>.
+    /// <para>
+    /// A <see cref="RefinedType"/> is spelled as the type it refines, its predicate constraining which
+    /// values reach the slot rather than their runtime representation. Where the predicate is TESTED --
+    /// an `is` against a refinement -- the test carries it; see <c>BodyEmitter.EmitPattern</c>.
+    /// </para>
+    /// </summary>
     public static string Emit(IMistType type)
     {
-        type = Closed(type);
+        var abstractSignature = substituting?.AbstractSignature == true;
+        if(abstractSignature && type is AssociatedType applied && !UnionSpecialization.Closes(applied) && AppliedSlotLifts.Erased(applied) is { } declared)
+        {
+            // The interface declares the bound however the receiver is closed.
+            return Emit(declared);
+        }
+
+        if(abstractSignature && OptionalUnion.InnerType(type) is AssociatedType inner && !UnionSpecialization.Closes(inner)
+            && AppliedSlotLifts.Erased(inner, optional: true) is { } bound)
+        {
+            return EmitOptional(bound);
+        }
+
+        using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type) && !UnionSpecialization.IsOverCopied(type));
+        var closed = Closed(type);
+        if(abstractSignature && !nominalArguments && !ReferenceEquals(type, closed) && EmitOpenStructure(type, closed) is { } spelling)
+        {
+            return spelling;
+        }
+
+        type = closed;
+        if(opened?.GetValueOrDefault(type.FullyQualifiedName) is { } parameter)
+        {
+            return parameter;
+        }
+
+        if(readingErased && IsReshaped(type))
+        {
+            return Dynamic;
+        }
 
         return type switch
         {
+            IQualifiedType qualified => Emit(qualified.ReferentType),
+            ConstructedType constructed when erasing => EmitErasedConstructed(constructed),
             ConstructedType constructed => EmitConstructed(constructed),
             LiftedType lifted => Emit(lifted.Type),
             UnknownValueType unknownValue => Emit(unknownValue.Domain),
+            CapturedValue captured => Emit(captured.Domain),
+            UnionType union when erasing => Unerased(() => EmitUnion(union)),
             UnionType union => EmitUnion(union),
-            NamedTupleType named => EmitTuple(named.ElementTypes, keying ? null : named.ElementNames),
+            NamedTupleType named => EmitTuple(named.ElementTypes, keying || unnamed ? null : named.ElementNames),
             TupleType tuple => EmitTuple(tuple.ElementTypes, elementNames: null),
             FunctionType function => EmitFunction(function),
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
             PackElementType element => Emit(Specialized(element)),
-            TypeParameter typeParameter => DependentCarrierNames.Parameter(typeParameter),
+            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } erased => Emit(erased),
+            TypeParameter typeParameter => EmitParameter(typeParameter),
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),
             ErrorType => EmissionDiagnostics.Fallback("type", nameof(ErrorType), "/* error */"),
-            AnonymousType => EmissionDiagnostics.Fallback("type", nameof(AnonymousType), "/* anonymous */"),
+            AnonymousType anonymous => anonymousParameter?.Invoke(anonymous)
+                ?? EmissionDiagnostics.Fallback("type", nameof(AnonymousType), "/* anonymous */"),
             UnknownType => "object",
             _ => type.Name,
         };
+    }
+
+    public static string EmitNominal(IMistType type)
+    {
+        using var nominal = new NominalArgumentsScope(required: true);
+        return Emit(type);
+    }
+
+    public static string EmitBase(IMistType type)
+    {
+        using var nominal = new NominalArgumentsScope(required: true);
+        return EmitNamed(type);
+    }
+
+    public static string EmitAsked(IMistType closing)
+    {
+        asking = true;
+
+        try
+        {
+            return EmitNominal(closing);
+        }
+        finally
+        {
+            asking = false;
+        }
+    }
+
+    /// <summary>
+    /// A value-routed parameter is refused here, the one place every type position passes through, rather
+    /// than at each pattern, argument and declaration that can name it: the value route erases it from the
+    /// C# parameter list, so no C# type stands for it anywhere. Spelled as its domain so the file stays
+    /// readable; the build stops before Roslyn reads it.
+    /// </summary>
+    private static string EmitParameter(TypeParameter parameter)
+    {
+        if(!SlotRoutes.IsValueRouted(parameter))
+        {
+            return DependentCarrierNames.Parameter(parameter);
+        }
+
+        EmissionDiagnostics.Refuse(
+            BackendDiagnostics.ValueRoutedParameterAsType, new NameValue(parameter.Name), new NameValue(SlotReach.Owner(parameter)));
+        return SlotRoutes.Keyword(parameter);
     }
 
     /// <summary>
@@ -151,6 +317,22 @@ internal static class TypeNameEmitter
     /// </summary>
     public static string EmitContextKey(IMistType type)
     {
+        var outer = filing;
+        filing = true;
+
+        try
+        {
+            using var nominal = new NominalArgumentsScope(required: true);
+            return EmitKeyed(type);
+        }
+        finally
+        {
+            filing = outer;
+        }
+    }
+
+    internal static string EmitKeyed(IMistType type)
+    {
         var outer = keying;
         keying = true;
 
@@ -165,15 +347,29 @@ internal static class TypeNameEmitter
     }
 
     /// <summary>
-    /// The spelling for a variable whose type C# can infer from its initializer -- a local, a foreach
-    /// variable, a deconstruction target. <c>var</c> wherever the type mentions an anonymous type, which
-    /// C# has no name for at all, and the ordinary spelling everywhere else so the emitted declaration
-    /// still states what the MODEL resolved rather than leaving C# to reach its own answer.
-    /// <para>
-    /// One hook for the three positions, because a check repeated at each is one that gets missed at the
-    /// next -- and the failure it would let through is the worst kind, a generated file that does not
-    /// parse.
-    /// </para>
+    /// A type without its tuple element names. C# lets one member implement interface members whose tuples are named
+    /// differently only when its own signature names no element (CS8141).
+    /// </summary>
+    public static string EmitUnnamed(IMistType type)
+    {
+        var outer = unnamed;
+        unnamed = true;
+
+        try
+        {
+            return Emit(type);
+        }
+        finally
+        {
+            unnamed = outer;
+        }
+    }
+
+    /// <summary>
+    /// <c>var</c> wherever the type mentions an anonymous type, which C# cannot name, and the ordinary
+    /// spelling elsewhere so the declaration states what the MODEL resolved rather than what C# infers.
+    /// One hook for locals, foreach variables and deconstruction targets, so none misses the check and
+    /// emits a file that does not parse.
     /// </summary>
     internal static string EmitInferable(IMistType type)
     {
@@ -181,16 +377,18 @@ internal static class TypeNameEmitter
     }
 
     /// <summary>
-    /// The C# spelling of a tuple where a PATTERN is expected, which is NOT the spelling
-    /// <see cref="Emit"/> gives it. C# reads <c>(int, string)</c> in pattern position as a positional
-    /// pattern rather than as a type, so a type test emitted through <see cref="Emit"/> silently becomes
-    /// a deconstruction OF the scrutinee -- and fails outright on an <c>unknown</c>, which has no
-    /// Deconstruct. Naming the ValueTuple is the only spelling C# reads as a type here. Anything that is
-    /// not a tuple is spelled as it always is.
+    /// C# reads <c>(int, string)</c> in pattern position as a positional pattern, so a type test spelled by
+    /// <see cref="Emit"/> silently becomes a deconstruction of the scrutinee, and fails outright on an
+    /// <c>unknown</c>, which has no Deconstruct. Only naming the ValueTuple reads as a type here.
     /// </summary>
     internal static string EmitAsPatternType(IMistType type)
     {
-        type = Closed(type);
+        type = PresentOnly(type) ?? Closed(type);
+
+        if(SlotBases.Answered(type) is { } based)
+        {
+            return SlotBases.Spelled(based);
+        }
 
         if(type is TypeAlias { AliasedType: { } aliased })
         {
@@ -202,6 +400,11 @@ internal static class TypeNameEmitter
             return EmitAsPatternType(refined.BaseType);
         }
 
+        if(type is IQualifiedType qualified)
+        {
+            return EmitAsPatternType(qualified.ReferentType);
+        }
+
         var elementTypes = type switch
         {
             NamedTupleType named => named.Underlying.ElementTypes,
@@ -209,354 +412,68 @@ internal static class TypeNameEmitter
             _ => null,
         };
 
-        return elementTypes is null
-            ? EmitUnannotated(type)
-            : ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)])
-            ;
-    }
-
-    /// <summary>
-    /// The C# spelling of "a T, or absent": Nullable of T for a value kind, and for a reference kind the
-    /// type annotated nullable, null standing for absence. The annotation is the generated project's
-    /// nullable context reading the slot as the optional it is; bare, an absent field is CS8618. A kind
-    /// that is neither -- an unconstrained type parameter -- stays bare, C# having no spelling of "a T, or
-    /// absent" for it at all.
-    /// </summary>
-    internal static string EmitOptional(IMistType type)
-    {
-        var name = Emit(type);
-        var valueKind = keying ? IsContextValueKind(type) : IsValueKind(type);
-
-        if(keying && !valueKind)
+        if(elementTypes is not null)
         {
-            return $"MistContext.Optional<{name}>";
+            return ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)]);
         }
 
-        return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
+        return UnknownClosings.Of(type) is null ? EmitUnannotated(type) : Emit(UnknownType.Instance);
     }
 
-    /// <summary>
-    /// The spelling where C# refuses a nullable reference type outright -- <c>typeof</c>, <c>as</c> and a
-    /// pattern's type -- which differs from <see cref="Emit"/> only for an optional reference, spelled bare.
-    /// </summary>
-    internal static string EmitUnannotated(IMistType type)
+    internal static bool ContainsUnknown(IMistType type, bool includeUnknownType = true)
     {
-        return Unaliased(Closed(type)) is UnionType union && OptionalUnion.InnerType(union) is { } inner && !IsValueKind(inner)
-            ? Emit(inner)
-            : Emit(type)
-            ;
-    }
+        bool contains(IMistType nested)
+        {
+            return ContainsUnknown(nested, includeUnknownType);
+        }
 
-    /// <summary>
-    /// An optional (<c>T | void</c>) bypasses the carrier and lowers to the spelling above. Every other
-    /// union is spelled as its generated carrier struct, whose name <see cref="UnionCarrierNames"/> owns.
-    /// </summary>
-    private static string EmitUnion(UnionType union)
-    {
-        return OptionalUnion.InnerType(union) is { } inner
-            ? EmitOptional(inner)
-            : UnionCarrierNames.CarrierName(union)
-            ;
-    }
-
-    private static IMistType Unaliased(IMistType type)
-    {
-        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
-    }
-
-    private static bool IsContextValueKind(IMistType type)
-    {
         return type switch
         {
-            TypeAlias { AliasedType: { } aliased } => IsContextValueKind(aliased),
-            RefinedType refined => IsContextValueKind(refined.BaseType),
-            _ => IsValueKind(type),
-        };
-    }
-
-    internal static bool IsValueKind(IMistType type)
-    {
-        return type switch
-        {
-            StructType => true,
-            EnumType => true,
-            TupleType => true,
-            NamedTupleType => true,
-            RefinedType refined => IsValueKind(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => IsValueKind(aliased),
-            ConstructedType constructed => IsValueKind(constructed.Definition),
-            TypeParameter parameter => HasStructConstraint(parameter),
+            UnknownType => includeUnknownType,
+            UnknownValueType => readingBase,
+            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(contains),
+            UnionType union => union.Constituents.Any(contains),
+            ITupleType tuple => tuple.ElementTypes.Any(contains),
+            FunctionType function => function.ParameterTypes.Any(contains) || contains(function.ReturnType),
             _ => false,
         };
     }
 
-    internal static bool IsReferenceKind(IMistType type)
+    private static bool HoldsUnknownValue(ConstructedType constructed)
     {
-        return type switch
-        {
-            ClassType or AbstractType or FunctionType or UnknownType => true,
-            RefinedType refined => IsReferenceKind(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => IsReferenceKind(aliased),
-            ConstructedType constructed => IsReferenceKind(constructed.Definition),
-            TypeParameter parameter => parameter.ConstraintsList.Exists(
-                constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
-            _ => false,
-        };
+        return constructed.Definition is MemberType definition
+            && constructed.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count
+                && definition.TypeParametersList[ordinal].IsDependent
+                && !SlotRoutes.IsValueRouted(definition.TypeParametersList[ordinal])).Any(argument => argument is UnknownValueType)
+            && SlotBases.Eligible(definition);
     }
 
-    // A value-type KEYWORD, never a type constraint that happens to name a struct: C# reads
-    // `K?` as Nullable of K only under that guarantee, and spells the same `?` as a reference
-    // annotation otherwise -- so a parameter constrained to a struct BY TYPE would take this
-    // spelling and not the meaning. An unconstrained parameter has no C# type for "a K, or absent"
-    // at all and is the case a carrier would be for.
-    private static bool HasStructConstraint(TypeParameter parameter)
+    /// <summary>Whether C# has a name for the type, which it has not for a closing holding <c>unknown</c>.</summary>
+    internal static bool IsNamed(IMistType type)
     {
-        return parameter.ConstraintsList.Exists(
-            constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable });
+        return !ContainsUnknown(Closed(type)) && !ReachesUnknownValue(type);
     }
 
-    /// <summary>
-    /// A void result picks Action and any other picks Func, which is the CLR drawing a distinction Mist
-    /// does not: void is an ordinary unit type here, so <c>func&lt;int, void&gt;</c> and
-    /// <c>func&lt;int, bool&gt;</c> differ only in their result, while <c>Action&lt;int&gt;</c> and
-    /// <c>Func&lt;int, bool&gt;</c> are unrelated families. Arity does the rest -- neither family spells
-    /// its no-argument case with an empty argument list.
-    /// </summary>
-    private static string EmitFunction(FunctionType function)
+    internal static bool ReachesUnknownValue(IMistType type)
     {
-        var spelled = EmitDelegate(function);
-
-        return keying && function.IsPure ? $"MistContext.Pure<{spelled}>" : spelled;
-    }
-
-    private static string EmitDelegate(FunctionType function)
-    {
-        var parameters = Expand(function.ParameterTypes).Select(Emit).ToList();
-        DelegateCeiling.Spelled(function, parameters.Count);
-
-        if(OptionalUnion.IsVoid(function.ReturnType))
+        return Closed(type) switch
         {
-            return parameters.Count == 0
-                ? "System.Action"
-                : $"System.Action<{string.Join(", ", parameters)}>"
-                ;
-        }
-
-        parameters.Add(Emit(function.ReturnType));
-        return $"System.Func<{string.Join(", ", parameters)}>";
-    }
-
-    /// <summary>
-    /// A tuple, with any spread among its elements expanded to the width the specialization being
-    /// emitted fixed.
-    /// <para>
-    /// C#'s tuple SYNTAX cannot spell every width -- it needs at least two elements -- so the one
-    /// and zero cases name ValueTuple outright. They are reachable: a value pack over a
-    /// single-element or empty pack is a real type, and `()` and `(T)` are not.
-    /// </para>
-    /// </summary>
-    private static string EmitTuple(IReadOnlyList<IMistType> elementTypes, IReadOnlyList<string?>? elementNames)
-    {
-        var expanded = Expand(elementTypes);
-        var named = ReferenceEquals(expanded, elementTypes) ? elementNames : null;
-        var parts = new string[expanded.Count];
-
-        for(var i = 0; i < expanded.Count; i++)
-        {
-            var spelled = Emit(expanded[i]);
-
-            parts[i] = named is not null && i < named.Count && named[i] is { } name
-                ? $"{spelled} {IdentifierSpelling.Of(name)}"
-                : spelled
-                ;
-        }
-
-        return parts.Length switch
-        {
-            0 => "System.ValueTuple",
-            1 => $"System.ValueTuple<{parts[0]}>",
-            _ => $"({string.Join(", ", parts)})",
-        };
-    }
-
-    /// <summary>
-    /// The element list with a spread replaced by what the specialization bound it to, or the list
-    /// unchanged when it holds none.
-    /// </summary>
-    internal static IReadOnlyList<IMistType> Expand(IReadOnlyList<IMistType> elementTypes)
-    {
-        if(Monomorph.InScope() is not { } monomorph || !elementTypes.Any(e => e is SpreadType))
-        {
-            return elementTypes;
-        }
-
-        var expanded = new List<IMistType>(elementTypes.Count);
-
-        foreach(var element in elementTypes)
-        {
-            if(element is SpreadType spread
-                && spread.Operand is TypeParameter operand
-                && monomorph.Binds(operand))
-            {
-                expanded.AddRange(monomorph.Expansion(operand));
-                continue;
-            }
-
-            expanded.Add(element);
-        }
-
-        return expanded;
-    }
-
-    private static string EmitConstructed(ConstructedType constructed)
-    {
-        if(SlotLift.Erased(constructed) is { } erased)
-        {
-            return Emit(erased);
-        }
-
-        if(constructed.Enclosing is { } enclosing)
-        {
-            return EmitNested(constructed, enclosing);
-        }
-
-        if(ClrProjection.Name(constructed.Definition) is { } projected)
-        {
-            return $"{projected}<{string.Join(", ", constructed.TypeArguments.Select(Emit))}>";
-        }
-
-        if(LengthErasure.Emit(constructed, Emit) is { } lengthIndexed)
-        {
-            return lengthIndexed;
-        }
-
-        if(TaskProjection.Emit(constructed, Emit) is { } task)
-        {
-            return task;
-        }
-
-        // A construction reaching `unknown` anywhere in its arguments is spelled `dynamic`, NOT
-        // `Definition<object, ...>`. Mist admits `MyList<int>` where `MyList<unknown>` is expected
-        // because unknown is the top type, and C# class generics are invariant, so the `object`
-        // spelling is a type Roslyn refuses to convert into. `dynamic` erases to object with the
-        // conversion allowed and dispatches members against the runtime type instead -- which is why
-        // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
-        // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
-        if(ContainsUnknown(constructed))
-        {
-            return "dynamic";
-        }
-
-        if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
-        {
-            return $"{substituted}<{string.Join(", ", constructed.TypeArguments.Select(Emit))}>";
-        }
-
-        if(UnionSpecialization.NameOf(constructed) is { } specializedName)
-        {
-            return Qualify(constructed.Definition, specializedName);
-        }
-
-        // A variadic construction names the SPECIALIZATION its arity asks for, with the pack
-        // spliced into the argument list: C# has no pack, so `Box<[int, string]>` is
-        // `Box_2<int, string>` and the declaration it names was emitted for that width alone --
-        // unless the family is emitted per instantiation, asked first, which has no per-arity one.
-        if(MonomorphReference.Emit(constructed, Emit) is { } specialized)
-        {
-            return specialized;
-        }
-
-        // Generic types: Definition<Arg1, Arg2, ...>
-        var baseName = IdentifierSpelling.Of(MistType.StripArity(constructed.Definition.Name));
-        var args = string.Join(", ", constructed.TypeArguments.Select(
-            (argument, ordinal) => EmitArgument(constructed.Definition, ordinal, argument)));
-
-        return Qualify(constructed.Definition, $"{baseName}<{args}>");
-    }
-
-    private static string Qualify(IMistType definition, string name)
-    {
-        if(definition is MemberType { DeclaringType: MemberType declaring })
-        {
-            return $"{Qualified(declaring)}.{name}";
-        }
-
-        // Qualified for the reason ShouldQualify gives.
-        return definition is DeclaredType { NamespaceName: { Length: > 0 } namespaceName }
-            ? $"{IdentifierSpelling.Qualified(namespaceName)}.{name}"
-            : name
-            ;
-    }
-
-    /// <summary>
-    /// <c>Box&lt;int&gt;.Wrapper</c>, spelled as its enclosing instantiation and then its own segment,
-    /// which is how C# names a nested type of a constructed generic. An enclosing that spells
-    /// <c>dynamic</c> has no members to name, so the nested type is <c>dynamic</c> with it.
-    /// </summary>
-    private static string EmitNested(ConstructedType nested, ConstructedType enclosing)
-    {
-        if(ArrayEnumeration.Emit(nested, Emit) is { } enumerator)
-        {
-            return enumerator;
-        }
-
-        var outer = Emit(enclosing);
-
-        if(outer == "dynamic")
-        {
-            return outer;
-        }
-
-        var segment = IdentifierSpelling.Of(MistType.StripArity(nested.Definition.Name));
-
-        if(nested.TypeArguments.Count == 0)
-        {
-            return $"{outer}.{segment}";
-        }
-
-        var args = string.Join(", ", nested.TypeArguments.Select(
-            (argument, ordinal) => EmitArgument(nested.Definition, ordinal, argument)));
-
-        return $"{outer}.{segment}<{args}>";
-    }
-
-    /// <summary>
-    /// A type argument, which is the one position where a lifted value is spelled as its CARRIER
-    /// rather than as its domain. Everywhere else a lifted type is an expression's type -- an
-    /// <c>arr.Length</c> read -- and the domain is the only faithful projection; here the value is
-    /// what the construction is identified BY, so erasing it to the domain would make
-    /// FixedBuffer&lt;5&gt; and FixedBuffer&lt;6&gt; one C# type. Array is handled above and never
-    /// reaches this.
-    /// </summary>
-    private static string EmitArgument(IMistType definition, int ordinal, IMistType argument)
-    {
-        if(argument is not LiftedType lifted
-            || definition is not IHasTypeParameters generic
-            || ordinal >= generic.TypeParametersList.Count
-            || generic.TypeParametersList[ordinal].Domain is not { } domain)
-        {
-            return Emit(argument);
-        }
-
-        return DependentCarrierNames.Carrier(domain, lifted) ?? Emit(argument);
-    }
-
-    private static bool ContainsUnknown(IMistType type)
-    {
-        return type switch
-        {
-            UnknownType => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(ContainsUnknown),
-            UnionType union => union.Constituents.Any(ContainsUnknown),
-            ITupleType tuple => tuple.ElementTypes.Any(ContainsUnknown),
-            FunctionType function =>
-                function.ParameterTypes.Any(ContainsUnknown) || ContainsUnknown(function.ReturnType),
+            ConstructedType constructed => HoldsUnknownValue(constructed)
+                || constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(ReachesUnknownValue),
+            UnionType union => union.Constituents.Any(ReachesUnknownValue),
+            ITupleType tuple => tuple.ElementTypes.Any(ReachesUnknownValue),
+            FunctionType function => function.ParameterTypes.Any(ReachesUnknownValue) || ReachesUnknownValue(function.ReturnType),
             _ => false,
         };
     }
 
     private static string MapMemberType(MemberType memberType)
     {
+        if(signing && memberType.FullyQualifiedName == "System.Object")
+        {
+            return Emit(UnknownType.Instance);
+        }
+
         if(ClrSpelling.Spelling(memberType) is { } substituted)
         {
             return substituted;
@@ -569,38 +486,26 @@ internal static class TypeNameEmitter
     /// Built segment by segment because <see cref="IMistType.FullyQualifiedName"/> keeps the arity
     /// marker a generic segment is registered under, leaving a nesting path that is not a C# name.
     /// </summary>
-    private static string Qualified(DeclaredType type)
+    internal static string Qualified(DeclaredType type)
     {
-        var segment = type is MemberType { TypeParametersList.Count: > 0 } generic
-            ? $"{IdentifierSpelling.Of(MistType.StripArity(generic.Name))}<{string.Join(", ", generic.TypeParametersList.Select(p => IdentifierSpelling.Of(p.Name)))}>"
-            : IdentifierSpelling.Of(type.Name);
+        var carried = type is IHasTypeParameters generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
+        var expansions = MonomorphReference.Expansions(carried);
+        var name = expansions.Count == 0 ? MistType.StripArity(type.Name) : MonomorphSet.SpecializedName(type.Name, [.. expansions.Values.Select(expansion => expansion.Count)]);
+        var spelled = carried.SelectMany(parameter => expansions.GetValueOrDefault(parameter) ?? [parameter]).Concat(SlotLift.Synthesized(carried)).ToList();
+        var parameters = spelled.Count > 0 ? $"<{string.Join(", ", spelled.Select(DependentCarrierNames.Parameter))}>" : "";
 
         if(type.DeclaringType is DeclaredType declaring)
         {
-            return $"{Qualified(declaring)}.{segment}";
+            return $"{Qualified(declaring)}.{IdentifierSpelling.Of(name)}{parameters}";
         }
 
-        return string.IsNullOrEmpty(type.NamespaceName)
-            ? segment
-            : $"{IdentifierSpelling.Qualified(type.NamespaceName)}.{segment}"
-            ;
+        return TypeNames.Of(type.NamespaceName, name) + parameters;
     }
 
-    /// <summary>
-    /// Whether a type must be emitted by its fully qualified name. A bare name is
-    /// resolved by C# against the enclosing namespace first, so a cross-project
-    /// reference such as <c>Simpliest.Program</c> emitted as <c>Program</c> inside
-    /// <c>namespace AllFeaturesV2;</c> silently binds to <c>AllFeaturesV2.Program</c>.
-    /// </summary>
     private static bool ShouldQualify(DeclaredType type)
     {
-        if(string.IsNullOrEmpty(type.NamespaceName))
-        {
-            return false;
-        }
-
-        // Synthetic types have no declaration to qualify against. An AMBIENT type is qualified like
-        // any other, since EmitUsings writes only what the source imported.
+        // Synthetic types have no declaration to qualify against. An AMBIENT type is named through
+        // TypeNames like any other, since EmitUsings writes only what the source imported.
         if(!type.Assembly.HasMistSource && type.Assembly.Kind != MistAssemblyKind.Ambient)
         {
             return false;
@@ -611,7 +516,23 @@ internal static class TypeNameEmitter
         return !type.Name.Contains('<');
     }
 
-    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer);
+    private readonly struct NominalArgumentsScope : IDisposable
+    {
+        private readonly bool outer;
+
+        public NominalArgumentsScope(bool required)
+        {
+            outer = nominalArguments;
+            nominalArguments |= required;
+        }
+
+        public void Dispose()
+        {
+            nominalArguments = outer;
+        }
+    }
+
+    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature);
 
     private sealed class SubstitutionScope(Frame? enclosing) : IDisposable
     {
@@ -621,11 +542,43 @@ internal static class TypeNameEmitter
         }
     }
 
+    private sealed class OpeningScope(Dictionary<string, string>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            opened = outer;
+        }
+    }
+
+    private sealed class ReadingBaseScope(bool outer, bool erased) : IDisposable
+    {
+        public void Dispose()
+        {
+            (readingBase, readingErased) = (outer, erased);
+        }
+    }
+
     private sealed class ObliviousScope(bool outer) : IDisposable
     {
         public void Dispose()
         {
             oblivious = outer;
+        }
+    }
+
+    private sealed class SigningScope((bool Oblivious, bool Unnamed, bool Signing) outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            (oblivious, unnamed, signing) = outer;
+        }
+    }
+
+    private sealed class ErasingScope(bool outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            erasing = outer;
         }
     }
 }

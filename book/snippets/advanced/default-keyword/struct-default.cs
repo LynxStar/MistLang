@@ -43,8 +43,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Container c1 = new Snippet.Container();
-        Snippet.Container c2 = Snippet.Container.__CreateDefault();
+        Container c1 = new Container();
+        Container c2 = Container.__CreateDefault();
         System.Console.WriteLine(System.FormattableString.Invariant($"new Container() = Code={c1.Code}, Label={c1.Label}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"default(Container) = Code={c2.Code}, Label={c2.Label}"));
     }

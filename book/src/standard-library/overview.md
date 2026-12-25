@@ -64,7 +64,7 @@ An operator expression calls an operator declared on one of its operand types or
 | Type | Category | Description |
 |------|----------|-------------|
 | `Array<T>` | Class | Generic fixed-size collection with a `Length` property. Created using bracket literal syntax (`[1, 2, 3]`). |
-| `List<T>` | Class | Growable collection over .NET's `List<T>`. Its constructor is `pure`, its readers are `local readonly` and its adding and removing members are `local`, as [Standard's Promises](../advanced/purity.md#standards-promises) lists. |
+| `List<T>` | Class | Growable collection. In emitted C# it is .NET's `List<T>`, the same object on both sides of a call. An index needs [proof](../basics/indexes-and-ranges.md#indexable-and-sliceable-receivers) that it is below `Count`. The list calls `Drop` on a linear or relevant element it removes, replaces or still holds when it ends. Its constructor is `pure`, its readers are `local readonly` and its adding and removing members are `local`, as [Standard's Promises](../advanced/purity.md#standards-promises) lists. |
 
 ### Pattern and Reflection Types
 

@@ -14,7 +14,7 @@ public class Resource
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Resource({Id})");
+        return System.FormattableString.Invariant($"Resource({this.Id})");
     }
 
     public void Update(int id)
@@ -25,16 +25,17 @@ public class Resource
 
 public class OwnershipScopeDemo
 {
-    public static void ReadOnly(Snippet.Resource r)
+    public static void ReadOnly(Resource r)
     {
         System.Console.WriteLine($"frozen view: {r.Describe()}");
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Resource res = new Snippet.Resource(1);
+        Resource res = new Resource(1);
         {
-            ReadOnly(res);
+            Resource view = res;
+            ReadOnly(view);
         }
         res.Update(2);
         System.Console.WriteLine($"after update: {res.Describe()}");

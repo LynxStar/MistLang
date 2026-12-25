@@ -36,30 +36,16 @@ public sealed class AsyncCompletionTests
     }
 
     /// <summary>
-    /// Awaiting the binding IS dropping it (drop-semantics Req 7.5), so the scope owes nothing more on
-    /// the way out -- the accounting an explicit Drop has always had, now shared by the two spellings.
-    /// A linear ValueTask needs this: awaited twice, it throws.
-    /// </summary>
-    [Fact]
-    public void AnAwaitedTaskIsNotAwaitedAgainAtScopeExit()
-    {
-        var emitted = Emit("var task = Helpers.ComputeAsync();\nint v = await task;", isAsync: true);
-
-        Assert.Contains("int v = await task;", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
-    }
-
-    /// <summary>
     /// C# has no await of a null, so a drop reached through `?.` narrows first: absent answers the
-    /// type's default, present is awaited. The statement form is a guarded await.
+    /// type's default, present is awaited.
     /// </summary>
     [Fact]
     public void AConditionalDropNarrowsBeforeAwaiting()
     {
         var emitted = Emit("Task<int>? maybe = Helpers.ComputeAsync();\nvar r = maybe?.Drop();", isAsync: true);
 
-        Assert.Contains("int? r = (maybe is { } __present", emitted, StringComparison.Ordinal);
-        Assert.Contains(" ? await __present", emitted, StringComparison.Ordinal);
+        Assert.Contains("int? r = (maybe is { } __e", emitted, StringComparison.Ordinal);
+        Assert.Contains(" ? await __e", emitted, StringComparison.Ordinal);
         Assert.Contains(" : default(int?));", emitted, StringComparison.Ordinal);
     }
 
@@ -68,19 +54,9 @@ public sealed class AsyncCompletionTests
     {
         var emitted = Emit("Task<int>? maybe = Helpers.ComputeAsync();\nmaybe?.Drop();", isAsync: true);
 
-        Assert.Contains("if (maybe is { } __present", emitted, StringComparison.Ordinal);
-        Assert.Contains("await __present", emitted, StringComparison.Ordinal);
+        Assert.Contains("if (maybe is { } __e", emitted, StringComparison.Ordinal);
+        Assert.Contains("await __e", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("GetAwaiter", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnExplicitDropIsEmittedAsAnAwait()
-    {
-        var emitted = Emit("var task = Helpers.ComputeAsync();\nint v = task.Drop();", isAsync: true);
-
-        Assert.Contains("int v = await task;", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("GetAwaiter", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("finally", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -97,7 +73,7 @@ public sealed class AsyncCompletionTests
 
     /// <summary>
     /// A task nobody kept still has to complete, so it is bound to a temporary rather than left
-    /// running. Only reachable in an async context -- a sync one awaits the call where it stands.
+    /// running.
     /// </summary>
     [Fact]
     public void ADiscardedTaskIsBoundAndAwaited()
@@ -124,8 +100,7 @@ public sealed class AsyncCompletionTests
 
     /// <summary>
     /// An assignment hands the task to a field, which takes the obligation with it. Reading it as a
-    /// discard awaits a value the type is still holding -- and did, in a constructor no promotion had
-    /// made async, until the predicate was narrowed.
+    /// discard awaits a value the type is still holding.
     /// </summary>
     [Fact]
     public void AnAssignmentIsNotADiscard()
@@ -155,8 +130,8 @@ public sealed class AsyncCompletionTests
     }
 
     /// <summary>
-    /// A method owing nothing stays as Mist declared it. Without this the previous test passes on a
-    /// pass that promotes everything.
+    /// Keeps <see cref="AScopeExitAwaitPromotesTheMethodRetroactively"/> from passing on a pass that
+    /// promotes everything.
     /// </summary>
     [Fact]
     public void AMethodOwingNothingIsNotPromoted()

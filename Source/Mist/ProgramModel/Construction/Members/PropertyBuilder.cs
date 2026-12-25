@@ -5,14 +5,11 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Resolves property declarations into <see cref="Property"/> instances.
-/// A single code path handles both concrete and abstract contexts.
-/// </summary>
 internal sealed class PropertyBuilder
 {
     private readonly BuilderContext context;
@@ -26,9 +23,6 @@ internal sealed class PropertyBuilder
         this.accessorBuilder = accessorBuilder;
     }
 
-    /// <summary>
-    /// Resolves a property declaration on any member-bearing type.
-    /// </summary>
     public void Resolve(PropertyDeclarationNode propertyDecl, IMethodHost host)
     {
         switch(propertyDecl)
@@ -46,8 +40,12 @@ internal sealed class PropertyBuilder
     private void ResolveExpressionBodiedProperty(ExpressionBodiedPropertyPropertyDeclarationNode exprProp, IMethodHost host)
     {
         var name = exprProp.Name.Lexeme;
-        var type = scopeResolver.Resolve(exprProp.Type, host.Scope);
-        var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
+        var scope = new MemberScope(host.Scope);
+        var resolution = scopeResolver.ResolveWithFailure(exprProp.Type, scope);
+        var type = resolution.Type;
+        var closing = QualifiedMembers.Closing(exprProp.Closing, host.Scope, scopeResolver);
+        var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host);
+        modifiers = closing is null ? modifiers : QualifiedMembers.Admit(exprProp.Modifiers, modifiers, name, exprProp, context.Diagnostics);
 
         MemberNameValidation.Validate(name, host, exprProp, context.Diagnostics);
         StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", exprProp, context);
@@ -61,16 +59,18 @@ internal sealed class PropertyBuilder
         {
             IntrinsicMemberValidation.Validate(host.IsIntrinsic, host.Name, modifiers.Accessibility == Accessibility.Public, exprProp, context.Diagnostics);
 
-            // An expression-bodied property supplies a getter body, so it can never
-            // be a valid intrinsic (backend-provided) property.
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, exprProp, null, new NameValue(name));
         }
 
         var getter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(exprProp.Body) };
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
+            Scope = scope,
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
+            TypeIsFailed = resolution.IsFailed,
+            ImplementedClosing = closing,
             Getter = getter,
         };
         context.Attributes.Build(exprProp.Attributes, property.DeclaredAttributesList, host.Scope);
@@ -80,10 +80,15 @@ internal sealed class PropertyBuilder
     private void ResolveBlockProperty(BlockPropertyPropertyDeclarationNode blockProp, IMethodHost host)
     {
         var name = blockProp.Name.Lexeme;
-        var type = scopeResolver.Resolve(blockProp.Type, host.Scope);
-        var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
+        var scope = new MemberScope(host.Scope);
+        var resolution = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
+        var type = resolution.Type;
+        var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
+        var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host);
+        modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
         var isAbstract = host.IsAbstract;
         var isExtension = host is ExtensionBlock;
+        var admitsBody = IntrinsicMemberValidation.AdmitsBody(host) && blockProp.Accessors.All(accessor => !IsAuto(accessor));
 
         MemberNameValidation.Validate(name, host, blockProp, context.Diagnostics);
         StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", blockProp, context);
@@ -95,10 +100,10 @@ internal sealed class PropertyBuilder
 
         if(modifiers.IsIntrinsic)
         {
-            IntrinsicMemberValidation.Validate(host.IsIntrinsic, host.Name, modifiers.Accessibility == Accessibility.Public, blockProp, context.Diagnostics);
+            IntrinsicMemberValidation.Validate(host.IsIntrinsic || admitsBody, host.Name, modifiers.Accessibility == Accessibility.Public, blockProp, context.Diagnostics);
         }
 
-        var site = new AccessorSite(name, modifiers, host as MemberType, isAbstract);
+        var site = new AccessorSite(name, modifiers, host as MemberType, isAbstract, isExtension, closing is not null);
         PropertyAccessor? getter = null;
         PropertyAccessor? setter = null;
 
@@ -111,13 +116,7 @@ internal sealed class PropertyBuilder
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ExtensionPropertyCannotHaveAutoAccessor, accessor, null, new NameValue(name));
             }
 
-            // An intrinsic property is backend-provided: every accessor must be an
-            // auto accessor (get; / set; / init;). A block or expression body means
-            // the developer supplied an implementation, which is not allowed.
-            if(modifiers.IsIntrinsic && accessor is not (
-                AutoGetAccessorAccessorDeclarationNode or
-                AutoSetAccessorAccessorDeclarationNode or
-                AutoInitAccessorAccessorDeclarationNode))
+            if(modifiers.IsIntrinsic && !admitsBody && !IsAuto(accessor))
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, accessor, null, new NameValue(name));
             }
@@ -144,8 +143,12 @@ internal sealed class PropertyBuilder
 
         var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
+            Scope = scope,
             DeclaringType = host as MemberType,
+            DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
+            TypeIsFailed = resolution.IsFailed,
+            ImplementedClosing = closing,
             Getter = getter,
             Setter = setter,
             Initializer = !isAbstract && blockProp.Initializer is { } initExpr ? new UnresolvedExpression(initExpr) : null,
@@ -158,5 +161,10 @@ internal sealed class PropertyBuilder
 
         context.Attributes.Build(blockProp.Attributes, property.DeclaredAttributesList, host.Scope);
         host.PropertiesList.Add(property);
+    }
+
+    private static bool IsAuto(AccessorDeclarationNode accessor)
+    {
+        return accessor is AutoGetAccessorAccessorDeclarationNode or AutoSetAccessorAccessorDeclarationNode or AutoInitAccessorAccessorDeclarationNode;
     }
 }

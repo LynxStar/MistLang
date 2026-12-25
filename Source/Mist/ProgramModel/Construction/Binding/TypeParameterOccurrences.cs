@@ -1,16 +1,16 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Which type parameters a type mentions, and whether a type is closed with <c>unknown</c>, both read
-/// structurally. A bare member type is its own instantiation -- <c>this</c> inside <c>Box</c> is a
-/// <c>Box</c> of its own parameter -- so it mentions the parameters of its declaration and of every
-/// type enclosing it. An array's unknown LENGTH is a value of known domain, never the top type, so a
-/// dependent position bound to <c>unknown</c> does not close a type with it; the same distinction keeps
-/// every array field out of the storage ban.
+/// A bare member type is its own instantiation -- <c>this</c> inside <c>Box</c> is a <c>Box</c> of its own
+/// parameter -- so it mentions the parameters of its declaration and of every type enclosing it. An
+/// array's unknown LENGTH is a value of known domain, never the top type, so a dependent position bound
+/// to <c>unknown</c> does not close a type with it; the same distinction keeps every array field out of
+/// the storage ban.
 /// </summary>
 internal static class TypeParameterOccurrences
 {
@@ -71,6 +71,12 @@ internal static class TypeParameterOccurrences
 
             case LiftedType lifted:
                 Collect(lifted.Type, into);
+
+                if(lifted.Value is TypePackValue pack)
+                {
+                    CollectAll(pack.Elements, into);
+                }
+
                 break;
 
             case SpreadType spread:
@@ -117,6 +123,34 @@ internal static class TypeParameterOccurrences
             TypeAlias { AliasedType: { } aliased } => BearsUnknown(aliased),
             _ => false,
         };
+    }
+
+    public static bool BearsCapture(IMistType type)
+    {
+        return BearsCapture(type, static _ => true);
+    }
+
+    public static bool BearsCapture(IMistType type, Func<SlotCapture, bool> sought)
+    {
+        return type switch
+        {
+            CapturedValue captured => sought(captured.Capture),
+            ConstructedType constructed => any(constructed.TypeArguments)
+                || (constructed.Enclosing is { } enclosing && BearsCapture(enclosing, sought)),
+            UnionType union => any(union.Constituents),
+            NamedTupleType named => any(named.ElementTypes),
+            TupleType tuple => any(tuple.ElementTypes),
+            FunctionType function => any(function.ParameterTypes) || BearsCapture(function.ReturnType, sought),
+            RefinedType refined => BearsCapture(refined.BaseType, sought),
+            LiftedType { Value: TypePackValue pack } => any(pack.Elements),
+            TypeAlias { AliasedType: { } aliased } => BearsCapture(aliased, sought),
+            _ => false,
+        };
+
+        bool any(IEnumerable<IMistType> parts)
+        {
+            return parts.Any(part => BearsCapture(part, sought));
+        }
     }
 
     private static bool BearsUnknownArgument(ConstructedType constructed)

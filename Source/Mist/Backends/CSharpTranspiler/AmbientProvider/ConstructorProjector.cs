@@ -5,29 +5,27 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
-/// <summary>
-/// Projects CLR constructors onto a Mist ConcreteType shell.
-/// </summary>
 internal static class ConstructorProjector
 {
-    /// <summary>
-    /// Projects all public and protected constructors onto the given ConcreteType.
-    /// Skips constructors with pointer or unresolvable parameter types.
-    /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
+    {
+        concreteType.ConstructorsList.AddRange(Of(concreteType, clrType, resolver));
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    public static IEnumerable<Constructor> Of(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
     {
         var constructors = clrType.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
 
         foreach(var ctor in constructors)
         {
-            // Only project public and protected constructors.
             if(!ctor.IsPublic && !ctor.IsFamily && !ctor.IsFamilyOrAssembly)
             {
                 continue;
             }
 
-            var parameters = ParameterProjector.Project(ctor.GetParameters(), concreteType.Scope, resolver);
+            var nativeParameters = ctor.GetParameters();
+            var parameters = ParameterProjector.Project(nativeParameters, concreteType.Scope, resolver);
             if(parameters is null)
             {
                 continue;
@@ -41,9 +39,13 @@ internal static class ConstructorProjector
             var projected = new Constructor(concreteType.Name, concreteType, parameters, modifiers)
             {
                 DeclaringType = concreteType,
+                NativeParameterDefaults = [.. nativeParameters.Select(parameter => parameter.IsOptional ? parameter.RawDefaultValue : null)],
+                SetsRequiredMembers = ClrAttributes.Contain(
+                    ctor.GetCustomAttributesData(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"),
+                ClrHidesAttribute = ClrAttributes.AnyUnreadable(ctor.GetCustomAttributesData()),
             };
             AttributeProjector.Project(ctor, projected.AttributesList, concreteType.Scope, resolver);
-            concreteType.ConstructorsList.Add(projected);
+            yield return projected;
         }
     }
 }

@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -13,7 +14,7 @@ internal sealed class FrameFragments
 {
     public FrameFragments()
     {
-        Span = Model.Interner.GetOrCreateConstructedType(SpanDefinition, [Integer]);
+        Span = new ConstructedType(SpanDefinition, [Integer]);
         Data = new Field("Data", Span, OwnershipKind.Unrestricted, default) { DeclaringType = Holder };
         Holder.FieldsList.Add(Data);
         Construct = new Constructor("Holder", Holder, [new Parameter("data", Span)], default) { DeclaringType = Holder };
@@ -113,6 +114,20 @@ internal sealed class FrameFragments
     public static ReturnStatement Return(Expression value, bool isRef = false)
     {
         return new ReturnStatement(value, value.Type, isRef);
+    }
+
+    public static SwitchExpression Select(Expression place)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(place.Type),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), place.Type, null), null, place)], place.Type);
+    }
+
+    public Method ClrExtension(ByRefDirection direction)
+    {
+        return new Method("Slot", Integer, [], new MemberModifiers { IsRef = true, IsClrProjected = true })
+        {
+            ClrReceiver = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction),
+        };
     }
 
     public Method RefReturning(string name, params Parameter[] parameters)

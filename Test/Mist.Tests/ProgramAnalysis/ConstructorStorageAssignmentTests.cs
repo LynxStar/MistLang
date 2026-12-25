@@ -128,6 +128,262 @@ public sealed class ConstructorStorageAssignmentTests
         AssertAssignment(owner, target, assignment, refused);
     }
 
+    [Theory]
+    [InlineData("need", "none", true)]
+    [InlineData("need", "one-branch", true)]
+    [InlineData("need", "every-branch", false)]
+    [InlineData("need", "this-chain", false)]
+    [InlineData("need-through-a-middle-base", "none", true)]
+    [InlineData("need-through-a-middle-base", "every-branch", false)]
+    [InlineData("need-under-a-constructor", "none", false)]
+    [InlineData("need-under-an-initializer", "none", false)]
+    [InlineData("integer", "none", false)]
+    [InlineData("open", "none", true)]
+    [InlineData("open", "every-branch", false)]
+    [InlineData("open-with-a-default", "none", false)]
+    public void AFieldInheritedWithoutADefault_IsOwedByTheConstructorOverABaseThatDeclaresNone(string shape, string assignment, bool refused)
+    {
+        var (root, held) = Holding("Root");
+        var middle = HandBuiltModel.Class("Middle<>");
+        middle.BaseType = new ConstructedType(root, [DeclarationFragments.Parameter(middle, middle.Scope, "U")]);
+        var owner = HandBuiltModel.Class("Owner");
+        IMistType argument = shape switch
+        {
+            "integer" => model.Type("Int32"),
+            "open" => DeclarationFragments.Parameter(owner, owner.Scope, "V"),
+            "open-with-a-default" => Open(owner, "default"),
+            _ => NonDefaultable(),
+        };
+        owner.BaseType = new ConstructedType(shape == "need-through-a-middle-base" ? middle : root, [argument]);
+
+        if(shape == "need-under-a-constructor")
+        {
+            root.ConstructorsList.Add(new Constructor(root.Name, root, [], Public) { DeclaringType = root });
+        }
+        else if(shape == "need-under-an-initializer")
+        {
+            held.Initializer = HandBuiltModel.Literal(held.Type);
+        }
+
+        var target = new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner),
+            held.Name, argument, member: new FieldResult(held, root, []));
+
+        AssertAssignment(owner, target, assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("parameter", "none", true)]
+    [InlineData("parameter", "one-branch", true)]
+    [InlineData("parameter", "every-branch", false)]
+    [InlineData("stampable", "none", true)]
+    [InlineData("default", "none", false)]
+    [InlineData("pack", "none", true)]
+    [InlineData("pack", "every-branch", false)]
+    [InlineData("tuple", "none", true)]
+    public void AFieldOfAnOpenType_IsOwedUnlessItsConstraintPromisesADefault(string open, string assignment, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var parameter = Open(owner, open);
+        IMistType type = open switch
+        {
+            "pack" => new TupleType([new SpreadType(parameter)]),
+            "tuple" => new TupleType([parameter, Number()]),
+            _ => parameter,
+        };
+        var field = new Field("Item", type, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        AssertAssignment(owner, new FieldReferenceExpression(HandBuiltModel.Node(20), field), assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("fixed-pack", "0", true)]
+    [InlineData("fixed-pack", "01", false)]
+    [InlineData("fixed-pack", "10", false)]
+    [InlineData("tuple", "1", true)]
+    [InlineData("tuple", "0", false)]
+    [InlineData("tuple-in-this", "0", false)]
+    [InlineData("labelled-tuple", "0", false)]
+    [InlineData("tuple-with-text", "0", true)]
+    [InlineData("tuple-with-text", "01", false)]
+    public void AssigningEveryElementWithoutAZeroDefault_AssignsTheStorage(string storage, string assigned, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var pack = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed, PackLength = 2 };
+        var text = new ClassType("String", "Standard", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true } };
+        var tuple = new TupleType(storage switch
+        {
+            "fixed-pack" => [new SpreadType(pack)],
+            "tuple-with-text" => [NonDefaultable(), text],
+            _ => [NonDefaultable(), Number()],
+        });
+        var field = new Field("Item", storage == "labelled-tuple" ? new NamedTupleType(tuple, ["first", "second"]) : tuple, OwnershipKind.Unrestricted, Public)
+        {
+            DeclaringType = owner,
+        };
+        owner.FieldsList.Add(field);
+
+        Expression element(int index)
+        {
+            if(storage == "fixed-pack")
+            {
+                return new FieldReferenceExpression(HandBuiltModel.Node(20),
+                    new Field($"Item{index + 1}", pack.ElementAt(index), default, default) { StorageSource = field, StorageElementIndex = index });
+            }
+
+            var positional = tuple.PositionalFields[index];
+            Expression whole = storage == "tuple-in-this"
+                ? new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, field.Type, member: new FieldResult(field, owner, []))
+                : new FieldReferenceExpression(HandBuiltModel.Node(20), field);
+            return new MemberAccessExpression(HandBuiltModel.Node(20), whole, positional.Name, positional.Type, member: new FieldResult(positional, tuple, []));
+        }
+
+        var body = HandBuiltModel.Block([.. assigned.Select(index => Write(element(index - '0')))]);
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, Declare(owner, body));
+
+        Assert.Equal(refused ? ["MIST0223"] : [], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("one-branch", true)]
+    [InlineData("every-branch", false)]
+    public void AssigningThisWhole_AssignsEveryFieldOfAStruct(string assignment, bool refused)
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        owner.FieldsList.Add(new Field("Item", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner });
+
+        AssertAssignment(owner, new ThisExpression(HandBuiltModel.Node(20), owner), assignment, refused);
+    }
+
+    [Fact]
+    public void AssigningThisWhole_LetsTheConstructorReadEveryFieldAfterIt()
+    {
+        var owner = HandBuiltModel.Struct("Holder");
+        var need = NonDefaultable();
+        var field = new Field("Item", need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        var other = new Field("Other", need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.AddRange([field, other]);
+
+        ExpressionStatement read(Field field)
+        {
+            return new ExpressionStatement(new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, need, member: new FieldResult(field, owner, [])));
+        }
+
+        var body = HandBuiltModel.Block(Write(new ThisExpression(HandBuiltModel.Node(), owner)), read(field), read(other));
+        var constructor = Declare(owner, body);
+
+        Assert.Empty(model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor));
+    }
+
+    [Theory]
+    [InlineData("method", false, null)]
+    [InlineData("method", true, null)]
+    [InlineData("construction", false, null)]
+    [InlineData("construction", true, null)]
+    [InlineData("initializer-write", false, null)]
+    [InlineData("initializer-write", true, null)]
+    [InlineData("method", false, 0)]
+    [InlineData("method", false, 2)]
+    [InlineData("method", true, 2)]
+    [InlineData("initializer-write", false, 0)]
+    [InlineData("initializer-write", false, 2)]
+    [InlineData("initializer-write", true, 2)]
+    public void AConstructorMustAssignABareFieldBeforeLendingItsSlot(string callKind, bool assigned, int? packedCount)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        need.Modifiers = need.Modifiers with { IsOwned = true };
+        var field = new Field("Item", need, OwnershipKind.Owned, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        var location = new FieldReferenceExpression(HandBuiltModel.Node(20), field);
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+        var parameter = new Parameter("slot", need, modifier);
+        var value = model.Type("Int32");
+        var pack = new TypeParameter("TArgs", 0, owner.Scope, null) { PackKind = TypePackKind.Unbracketed };
+        var rest = new Parameter("args", new TupleType([new SpreadType(pack)])) { IsFlattened = true };
+        var packed = Enumerable.Range(0, packedCount ?? 0).Select(_ => HandBuiltModel.Literal(value, 0L)).ToList();
+        List<Parameter> parameters = packedCount is null ? [parameter] : [rest, parameter];
+        IMistType[] types = packedCount is null ? [need] : [new TupleType([.. packed.Select(argument => argument.Type)]), need];
+        Expression[] arguments = [.. packed, location];
+        bool[] written = [.. packed.Select(_ => false), true];
+
+        Expression call;
+        if(callKind == "method")
+        {
+            var callee = new Method("Lend", need, parameters, Public with { IsStatic = true });
+            if(packedCount is not null)
+            {
+                callee.TypeParametersList.Add(pack);
+            }
+
+            call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee), arguments, need, callee, types) { WrittenRef = written };
+        }
+        else
+        {
+            var newHolder = HandBuiltModel.Class("Other");
+            if(packedCount is not null)
+            {
+                newHolder.TypeParametersList.Add(pack);
+            }
+
+            var allocation = new Constructor("Other", newHolder, parameters, Public);
+            var output = new Field("Output", need, OwnershipKind.Owned, Public) { DeclaringType = newHolder };
+            newHolder.FieldsList.Add(output);
+            var write = new ObjectInitializerAssignment(HandBuiltModel.Node(30), output.Name, Write(location).Expression, need, member: new FieldResult(output, newHolder, []));
+            call = new NewExpression(HandBuiltModel.Node(), newHolder, arguments, allocation, callKind == "initializer-write" ? [write] : [], types) { WrittenRef = written };
+        }
+
+        var invocation = new ExpressionStatement(call);
+        var body = (assigned, callKind) switch
+        {
+            (true, _) => HandBuiltModel.Block(Write(location), invocation),
+            (false, "initializer-write") => HandBuiltModel.Block(invocation),
+            _ => HandBuiltModel.Block(invocation, Write(location)),
+        };
+        var constructor = Declare(owner, body);
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor);
+
+        Assert.Equal(assigned ? [] : [("MIST0222", 21)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
+    [Theory]
+    [InlineData("field", false)]
+    [InlineData("field", true)]
+    [InlineData("this-field", false)]
+    [InlineData("this-field", true)]
+    public void AConstructorMustAssignAFieldBeforeCallingALocalFunctionThatLendsItsSlot(string spelling, bool assigned)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        need.Modifiers = need.Modifiers with { IsOwned = true };
+        var field = new Field("Item", need, OwnershipKind.Owned, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        Expression location = spelling == "field"
+            ? new FieldReferenceExpression(HandBuiltModel.Node(20), field)
+            : new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, need, member: new FieldResult(field, owner, []));
+        var modifier = new ParameterModifier(false, true, OwnershipKind.Borrowed, ByRefDirection.Ref);
+        var callee = new Method("Lend", need, [new Parameter("slot", need, modifier)], Public with { IsStatic = true });
+        var lend = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee), [location], need, callee, [need])
+        {
+            WrittenRef = [true],
+        };
+        var voidType = model.Type("Void");
+        var peek = new Method("peek", voidType, [], default) { Body = HandBuiltModel.Block(new ExpressionStatement(lend)) };
+        var call = new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(50), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], voidType, peek, []));
+        var store = Write(new FieldReferenceExpression(HandBuiltModel.Node(), field));
+        var body = assigned
+            ? HandBuiltModel.Block(new LocalFunctionStatement(peek, []), store, call)
+            : HandBuiltModel.Block(new LocalFunctionStatement(peek, []), call, store);
+        var constructor = Declare(owner, body);
+
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor);
+
+        Assert.Equal(assigned ? [] : [("MIST0221", 51)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
     [Fact]
     public void DefaultBlockEntry_DoesNotAllowReadingTheFieldBeforeConstructorAssignment()
     {
@@ -163,11 +419,40 @@ public sealed class ConstructorStorageAssignmentTests
         Assert.Empty(model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor));
     }
 
+    private static (ClassType Declared, Field Held) Holding(string name)
+    {
+        var declared = HandBuiltModel.Class($"{name}<>");
+        var held = new Field("Held", DeclarationFragments.Parameter(declared, declared.Scope, "T"), OwnershipKind.Unrestricted, Public) { DeclaringType = declared };
+        declared.FieldsList.Add(held);
+        return (declared, held);
+    }
+
     private ClassType NonDefaultable()
     {
         var need = HandBuiltModel.Class("Need");
         need.ConstructorsList.Add(new Constructor(need.Name, need, [new Parameter("value", model.Type("Int32"))], Public));
         return need;
+    }
+
+    private static TypeParameter Open(ConcreteType owner, string constraint)
+    {
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "V");
+
+        if(constraint is "default" or "stampable")
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(constraint == "default" ? TypeParameterConstraintKind.Default : TypeParameterConstraintKind.Stampable));
+        }
+        else if(constraint == "pack")
+        {
+            parameter.PackKind = TypePackKind.Unbracketed;
+        }
+
+        return parameter;
+    }
+
+    private static StructType Number()
+    {
+        return new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true } };
     }
 
     private void AssertAssignment(ConcreteType owner, Expression target, string assignment, bool refused)

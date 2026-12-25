@@ -12,7 +12,7 @@ class Box<T>
 }
 
 // A union can contain a type parameter
-type Result<TError> = int | TError;
+type IntOr<TOther> = int | TOther;
 
 public class Program
 {
@@ -22,8 +22,8 @@ public class Program
         var box = new Box<int | string>(42);
 
         // Using a type parameter in a union
-        Result<string> ok = 100;
-        Result<string> err = "not found";
+        IntOr<string> ok = 100;
+        IntOr<string> err = "not found";
 
         if (ok is int n)
         {

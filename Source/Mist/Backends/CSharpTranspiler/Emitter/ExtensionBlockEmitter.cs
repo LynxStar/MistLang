@@ -3,25 +3,23 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Emits one extension block as the C# static class that carries its members.
-/// <para>
 /// Separate from <see cref="TypeEmitter"/> because a block is not a type: it declares none, is
 /// registered by receiver rather than by name, and its members become STATIC methods on a class the
 /// user never wrote. Sharing the type path would mean teaching every arm of it about a declaration
 /// that has no accessibility, no base, no nested types and no conformances.
-/// </para>
 /// </summary>
 internal static class ExtensionBlockEmitter
 {
     public static void Emit(
         ExtensionBlock block, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        VariadicUseRegistry? uses = null)
+        VariadicUseRegistry? uses = null, MemberType? holder = null)
     {
         if(block.ResolvedReceiverType is not { } receiver)
         {
@@ -37,13 +35,31 @@ internal static class ExtensionBlockEmitter
 
         // NON-GENERIC, always. C# requires an extension method's containing class to be non-generic,
         // so a block's own type parameters cannot live here; they are hoisted onto each member below.
-        writer.WriteLine($"public static class {block.CarrierName}");
+        writer.WriteLine($"{(holder is null ? "public" : "private protected")} static class {block.CarrierName}");
+        using var relaying = HiddenSlotRelays.Enter();
         using(writer.Block())
         {
             var first = true;
 
-            foreach(var method in block.MethodsList)
+            foreach(var method in block.MethodsList.Where(method => !ClrCatch.Is(method) && !ClrCatch.IsKeyTable(method)))
             {
+                if(UnionSpecialization.Specializes(method))
+                {
+                    foreach(var arguments in heldHere(method))
+                    {
+                        using var opening = TypeNameEmitter.Opening(UnionSpecialization.OpenedIn(method, arguments));
+                        using var specializing = TypeEmitter.Specializing(method, arguments);
+                        EmitMember(method, block, receiver, writer, diagnostics, ref first, isNested: holder is not null);
+                    }
+
+                    continue;
+                }
+
+                if(holder is not null)
+                {
+                    continue;
+                }
+
                 foreach(var monomorph in MonomorphSet.MethodSpecializations(method, uses ?? new VariadicUseRegistry()))
                 {
                     using(monomorph.Enter())
@@ -60,8 +76,37 @@ internal static class ExtensionBlockEmitter
 
             foreach(var property in block.PropertiesList)
             {
-                EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                var getter = ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null);
+                if(!UnionSpecialization.Specializes(getter))
+                {
+                    if(holder is null)
+                    {
+                        EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                    }
+
+                    continue;
+                }
+
+                foreach(var arguments in heldHere(getter))
+                {
+                    var confined = UnionSpecialization.OpenedIn(getter, arguments);
+                    using var opening = TypeNameEmitter.Opening(confined);
+                    using var specializing = TypeEmitter.Specializing(getter, arguments);
+                    EmitProperty(property, block, receiver, writer, diagnostics, ref first, UnionSpecialization.Name(getter, arguments), isNested: holder is not null, confined);
+                }
             }
+
+            if(holder is null)
+            {
+                UnknownLocationRelays.Emit(block, writer, diagnostics);
+            }
+
+            HiddenSlotRelays.Emit(writer);
+        }
+
+        IEnumerable<IReadOnlyList<IMistType>> heldHere(Method method)
+        {
+            return UnionSpecialization.InstancesOf(method).Where(arguments => ReferenceEquals(UnionSpecialization.HolderOf(method, arguments), holder));
         }
     }
 
@@ -71,42 +116,75 @@ internal static class ExtensionBlockEmitter
         IMistType receiver,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool first)
+        ref bool first,
+        bool isNested = false)
     {
         Separate(writer, ref first);
 
         var returnType = MethodEmitter.EmitReturnType(method);
         var asyncModifier = AsyncPromotion.EmitsAsync(method) ? "async " : "";
+        if(AsyncLentLocations.AsyncBody(method) is not null && StructReceivers.ByLocation(method))
+        {
+            AsyncLentLocations.RefuseReceiver(method, diagnostics);
+        }
 
-        var declared = Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
-        var typeParameters = block.TypeParametersList.Concat(declared).ToList();
-        var name = Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
-            ? MonomorphSet.SpecializedName(method.Name, monomorph.Widths)
-            : IdentifierSpelling.Of(method.Name);
-        var parameters = DefaultConstraintWitness.Parameters(declared);
+        var specialized = UnionSpecialization.CurrentMethod();
+        var declared = specialized is not null
+            ? method.TypeParametersList.Where(SlotRoutes.IsValueRouted).ToList()
+            : Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
+        var blockCopy = UnionSpecialization.BlockCopyParameters(method);
+        var typeParameters = blockCopy is null ? block.TypeParametersList.Concat(declared).ToList() : blockCopy.Where(SlotRoutes.IsValueRouted).ToList();
+        var name = OverloadNames.Spelled(method);
+        if(specialized is not null)
+        {
+            name = UnionSpecialization.Name(method, specialized.Arguments);
+        }
+        else if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+        {
+            name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
+        }
+
+        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(blockCopy ?? (specialized is null ? typeParameters : CarrierTypeParameters(method, block)))).ToList();
+        parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
-        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics));
+        var located = StructReceivers.ByLocation(method);
+        var confined = specialized is null ? [] : UnionSpecialization.OpenedIn(method, specialized.Arguments);
+        var target = name + TypeParameters(typeParameters, liftSlots: true, confined);
+        var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
+        var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
+        AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
+        var constraints = ConfinedParts.Constraints(confined, ConstraintEmitter.Types(blockCopy ?? method.TypeParametersList).Select(TypeNameEmitter.Closed));
+        var construction = ConstructionLowering.TracksExtension(method) ? ConstructionLowering.CallParameter : null;
+        if(construction is not null)
+        {
+            writer.WriteLine($"{access}static {returnType} {target}({signature}){constraints}");
+            ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
+            var prefix = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
+            MethodEmitter.EmitConstructionForwarder(method, target, writer, prefix, parameters);
+            writer.WriteBlankLine();
+            arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: true);
+            signature = Parameters([$"{ConstructionLowering.Runtime()}.Call {construction}", .. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
+            access = "internal ";
+        }
 
-        writer.WriteLine(
-            $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver)})");
-        ConstraintEmitter.Emit(typeParameters, writer);
+        writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature}){constraints}");
+        ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
         using(writer.Block())
         {
             if(method.Body is not null)
             {
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
-                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName]);
+                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName], construction: construction);
             }
         }
     }
 
     /// <summary>
-    /// A property becomes a <c>get_</c> method, because C# has no extension property. The call site
-    /// has to be reclassified from an access to an invocation to match, which is the lookup half of
-    /// this layer rather than the emission half.
+    /// A property becomes a <c>get_</c> method, because a <c>this</c>-parameter extension has no property
+    /// form. The call site is reclassified from an access to an invocation to match.
     /// </summary>
     private static void EmitProperty(
         Property property,
@@ -114,8 +192,18 @@ internal static class ExtensionBlockEmitter
         IMistType receiver,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool first)
+        ref bool first,
+        string? copied = null,
+        bool isNested = false,
+        IReadOnlyList<IMistType>? confined = null)
     {
+        AttributeEmitter.RefuseFlags(property.DeclaredAttributesList, diagnostics);
+        if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
+        {
+            AsyncMemberPosition.Refuse(property.DeclarationNode!, "an extension accessor", diagnostics);
+            return;
+        }
+
         if(property.Getter is not { } getter)
         {
             return;
@@ -123,57 +211,85 @@ internal static class ExtensionBlockEmitter
 
         Separate(writer, ref first);
 
+        var typeParameters = copied is null ? block.TypeParametersList : [.. SlotRoutes.ValueRouted(block.TypeParametersList)];
         writer.WriteLine(
-            $"public static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
-            + $"{TypeParameters(CarrierTypeParameters(method: null, block))}"
-            + $"({Parameters([], property.Modifiers.IsStatic, block, receiver)})");
+            $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} {copied ?? $"get_{property.Name}"}"
+            + $"{TypeParameters(typeParameters, liftSlots: false, confined)}"
+            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property), isNested)}){ConfinedParts.Constraints(confined ?? [], ConstraintEmitter.Types(block.TypeParametersList).Select(TypeNameEmitter.Closed))}");
+        ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
         {
+            using var extension = ReceiverSpelling.EnterExtension(block);
             if(getter.Body is { } body)
             {
                 BodyEmitter.EmitBlock(body, writer, diagnostics);
             }
             else if(getter.ExpressionBody is { } expression)
             {
-                BodyEmitter.EmitSequenced(expression, "return ", writer, diagnostics, slot: property.Type);
+                using var lifetimes = LifetimeLowering.Enter(expression, property);
+                using var stamps = BodyEmitter.RegisterStamps(expression, writer);
+                BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);
             }
         }
     }
 
     /// <summary>
-    /// The receiver, <c>this</c>-annotated, ahead of everything the member declared -- except on a
-    /// static member, which is namespaced under the type rather than called on an instance and so
-    /// takes no receiver at all.
+    /// Read off the types the C# signature names and never off the member's own accessibility, since a member
+    /// that is not public can still be called from another project; see <see cref="ProgramAnalysis.ExtensionReach"/>.
     /// </summary>
+    private static string Access(IEnumerable<IMistType> signature, bool isStatic, IMistType receiver)
+    {
+        var exposed = isStatic ? signature : signature.Append(receiver);
+        var isPublic = exposed.Select(TypeNameEmitter.Closed).All(CarrierVisibility.IsPublic);
+        return MemberModifierEmitter.Spell(isPublic ? Accessibility.Public : Accessibility.Internal);
+    }
+
     private static string Parameters(
         IReadOnlyList<string> declared,
         bool isStatic,
         ExtensionBlock block,
-        IMistType receiver)
+        IMistType receiver,
+        bool located = false,
+        bool isNested = false)
     {
         var parts = declared.Where(part => part.Length > 0).ToList();
 
         if(!isStatic)
         {
-            parts.Insert(0, $"this {TypeNameEmitter.Emit(receiver)} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            var isDynamic = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) == TypeNameEmitter.Dynamic : DynamicOperands.Spells(receiver);
+            parts.Insert(0, $"{(isNested || isDynamic ? "" : "this ")}{Receiver(block, receiver, located)}");
         }
 
         return string.Join(", ", parts);
     }
 
-    /// <summary>
-    /// The block's type parameters and the member's own, in that order. They cannot go on the class,
-    /// so every member restates them; a member declared inside a generic block is generic in both.
-    /// </summary>
-    private static List<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
+    private static string Receiver(ExtensionBlock block, IMistType receiver, bool located)
     {
-        return [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
+        var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
+        return $"{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}";
     }
 
-    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters)
+    internal static (string Declared, string Forwarded)? Receiver(ExtensionBlock? block, Method method, ClassType? viewed = null)
     {
-        return parameters.Count == 0 ? "" : $"<{string.Join(", ", parameters.Select(DependentCarrierNames.Parameter))}>";
+        var located = StructReceivers.ByLocation(method);
+        return method.Modifiers.IsStatic || block?.ResolvedReceiverType is not { } receiver ? null
+            : (Receiver(block, viewed is null ? receiver : new ConstructedType(viewed, [.. viewed.TypeParametersList]), located),
+                $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}");
+    }
+
+    internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method method, ExtensionBlock block)
+    {
+        return UnionSpecialization.BlockCopyParameters(method) ?? [.. block.TypeParametersList, .. method.TypeParametersList];
+    }
+
+    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters, bool liftSlots = false, IReadOnlyList<IMistType>? confined = null)
+    {
+        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
+            .Concat(liftSlots ? SlotLift.Synthesized(parameters).Select(SlotLift.Name) : [])
+            .Concat(confined?.Select(TypeNameEmitter.Emit) ?? []).ToList();
+
+        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried)}>";
     }
 
     /// <summary>
@@ -187,7 +303,9 @@ internal static class ExtensionBlockEmitter
     {
         if(method is not { ClosedBlock: { } block })
         {
-            return (written, method?.TypeParametersList);
+            return method is { DeclaringBlock: { } declaring } && UnionSpecialization.BlockCopyParameters(method) is { } copied
+                ? ([.. declaring.TypeParametersList, .. written], copied)
+                : (written, method?.TypeParametersList);
         }
 
         var arguments = block.TypeParametersList.ConvertAll(parameter => method.BlockClosing.Apply(parameter, interner: null));

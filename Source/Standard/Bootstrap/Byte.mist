@@ -5,6 +5,7 @@ intrinsic public readonly owned struct Byte : IClonable<Byte>
     intrinsic public static readonly Byte MinValue;
     intrinsic public static readonly Byte MaxValue;
     intrinsic public string ToString(System.IFormatProvider? provider);
+    public type Nonzero = Byte not 0;
 
     // IClonable base case — value-type identity copy (Requirement 8.6)
     intrinsic public pure owned Byte Clone();
@@ -13,8 +14,8 @@ intrinsic public readonly owned struct Byte : IClonable<Byte>
     intrinsic public pure static Byte operator +(Byte a, Byte b);
     intrinsic public pure static Byte operator -(Byte a, Byte b);
     intrinsic public pure static Byte operator *(Byte a, Byte b);
-    intrinsic public pure static Byte operator /(Byte a, Byte b);
-    intrinsic public pure static Byte operator %(Byte a, Byte b);
+    intrinsic public pure static Result<Byte, DivisionError> operator /(Byte a, Byte b);
+    intrinsic public pure static Result<Byte, DivisionError> operator %(Byte a, Byte b);
 
     // Comparison operators — Requirement 3.2
     intrinsic public pure static Boolean operator <(Byte a, Byte b);
@@ -26,7 +27,6 @@ intrinsic public readonly owned struct Byte : IClonable<Byte>
 
     // No unary '-' on unsigned types — Requirement 3.4.
 
-    // Implicit widening conversions
     intrinsic public pure static implicit operator Int16(Byte value);
     intrinsic public pure static implicit operator UInt16(Byte value);
     intrinsic public pure static implicit operator Int32(Byte value);
@@ -36,4 +36,151 @@ intrinsic public readonly owned struct Byte : IClonable<Byte>
     intrinsic public pure static implicit operator Single(Byte value);
     intrinsic public pure static implicit operator Double(Byte value);
     intrinsic public pure static implicit operator Decimal(Byte value);
+
+    public static Result<Byte, E> operator +<E>(Result<Byte, E> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av + bv)!;
+    }
+
+    public static Result<Byte, E> operator +<E>(Byte a, Result<Byte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Byte, E | F> operator +<E, F>(Result<Byte, E> a, Result<Byte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<Byte, E> operator -<E>(Result<Byte, E> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av - bv)!;
+    }
+
+    public static Result<Byte, E> operator -<E>(Byte a, Result<Byte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Byte, E | F> operator -<E, F>(Result<Byte, E> a, Result<Byte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<Byte, E> operator *<E>(Result<Byte, E> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av * bv)!;
+    }
+
+    public static Result<Byte, E> operator *<E>(Byte a, Result<Byte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Byte, E | F> operator *<E, F>(Result<Byte, E> a, Result<Byte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<Byte, Error> operator /(Result<Byte, Error> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, Error> operator /(Byte a, Result<Byte, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, Error> operator /(Result<Byte, Error> a, Result<Byte, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, E | DivisionError> operator /<E>(Result<Byte, E> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, E | DivisionError> operator /<E>(Byte a, Result<Byte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, E | F | DivisionError> operator /<E, F>(Result<Byte, E> a, Result<Byte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<Byte, Error> operator %(Result<Byte, Error> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<Byte, Error> operator %(Byte a, Result<Byte, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Byte, Error> operator %(Result<Byte, Error> a, Result<Byte, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Byte, E | DivisionError> operator %<E>(Result<Byte, E> a, Byte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<Byte, E | DivisionError> operator %<E>(Byte a, Result<Byte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<Byte, E | F | DivisionError> operator %<E, F>(Result<Byte, E> a, Result<Byte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
 }

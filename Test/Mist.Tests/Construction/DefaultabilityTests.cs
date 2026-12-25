@@ -107,9 +107,10 @@ public sealed class DefaultabilityTests
     [InlineData("argument-taking-constructor-and-a-block", false)]
     [InlineData("ambient", false)]
     [InlineData("intrinsic", false)]
+    [InlineData("standard", false)]
     public void BaseWithoutDefault_NamesOnlyAMistBaseThatHasNone(string parent, bool named)
     {
-        var shaped = Shaped(parent is "ambient" or "intrinsic" ? "parameterless-constructor" : parent, isStruct: false);
+        var shaped = Shaped(parent is "ambient" or "intrinsic" or "standard" ? "parameterless-constructor" : parent, isStruct: false);
 
         if(parent == "ambient")
         {
@@ -118,6 +119,10 @@ public sealed class DefaultabilityTests
         else if(parent == "intrinsic")
         {
             shaped.Modifiers = Public with { IsIntrinsic = true };
+        }
+        else if(parent == "standard")
+        {
+            shaped.Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard);
         }
 
         var derived = HandBuiltModel.Class("Derived", shaped);
@@ -251,6 +256,20 @@ public sealed class DefaultabilityTests
         holder.FieldsList.Add(FieldOf("heading", direction));
 
         Assert.Equal(designates, Defaultability.HasDefault(holder));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnionOfThree_HasADefaultExactlyWhenItHoldsVoid(bool holdsVoid)
+    {
+        var last = new ClassType(holdsVoid ? "Void" : "Other", "Standard", new Scope(null), null, null);
+        var union = new UnionType([integer, HandBuiltModel.Class("Text"), last]);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.FieldsList.Add(FieldOf("slot", union));
+
+        Assert.Equal(holdsVoid, Defaultability.HasDefault(union));
+        Assert.Equal(holdsVoid, Defaultability.HasDefault(holder));
     }
 
     [Theory]

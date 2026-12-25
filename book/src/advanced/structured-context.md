@@ -99,9 +99,20 @@ A context block pushes a value for a specific block scope only. When the block e
 
 The output of this program is `10`, `99`, `10` — the context block temporarily shadows the outer value, and the original is restored when the block exits. The compiler emits a `try`/`finally` to guarantee the pop happens even if an exception is thrown.
 
+When `with` installs an owned value, it holds that value until the scope
+ends. Inside the scope you can use the value, but you cannot move it, drop it
+or replace it through any of its names. At exit, `with` calls `Drop()` if
+the value has one. Otherwise, ownership returns to its original holder.
+Installing a loan keeps the original value lent for the scope. It gives the
+scope no cleanup to perform.
+
+Relevant values allow repeated drops: an explicit drop inside the context and the context's exit drop both leave the original relevant local's lexical exit drop owed. Values with no discipline retain their existing cleanup rules.
+
 ## Method `with` Clause
 
-A method declares its context requirements using one or more `with` clauses after the parameter list. Each clause specifies a type and an identifier that becomes a read-only local variable bound to the current context value for that type.
+A method declares what it reads from context in a `with` clause after its
+parameter list. Each clause gives the type and a local name for the current
+value. The name cannot be reassigned.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -116,15 +127,48 @@ A method declares its context requirements using one or more `with` clauses afte
 {{#endtab }}
 {{#endtabs }}
 
-Multiple `with` clauses are chained after the parameter list. Each one peeks the corresponding type from the context stack at method entry. The compiler verifies at the call site that all required context types are available — if a caller doesn't have `int` context in scope when calling `Describe()`, compilation fails.
+Write the type without an ownership keyword. For an owned value, each reader
+gets a loan. A call that only reads the value gets a frozen loan. A call
+that changes it needs a mutable borrow and exclusive access. When the
+installed value is already a loan, a reader can only use the access that
+loan gives it.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/structured-context/owned-context.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-context/owned-context.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+`Read()` reads the current count. `Bump()` borrows the same counter to
+change it, so the second read sees the new count. Once the `with` block
+ends, `counter` gets its value back.
+
+You can chain several `with` clauses after a parameter list. Each reads
+the current value of its type.
 
 ## Type-Keyed Context
 
 Context values are keyed by their exact nominal type. Different types maintain independent context stacks, even if they are structurally similar. This means pushing a `Config` value does not affect the `string` context, and pushing an `IntHolder` does not affect the `StringHolder` context.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/advanced/structured-context/type-keyed.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-context/type-keyed.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 Type aliases and refinements resolve to their underlying type for context keying. A `type Name = string` alias shares the same context key as `string` — pushing a `Name` value satisfies methods that require `string` context. A refined clause shares that key too; whether the supplied value proves the refinement predicate remains an open language decision.
 
@@ -185,12 +229,11 @@ Context propagates transparently through intermediate methods. A method that doe
 
 The compiler statically verifies that every method call site has the required context available. If you call a method that declares `with Config cfg` from a scope where no `Config` has been pushed, the compiler reports an error. This catches missing context at compile time rather than failing at runtime with an empty-stack exception.
 
-```mist
-{{#include ../../snippets/advanced/structured-context/compile-time-verification.mist}}
-```
-
 The compiler also verifies context through transitive calls — if `MethodA()` calls `MethodB()` which requires `int` context, then any caller of `MethodA()` must also have `int` context available, even though `MethodA()` itself doesn't declare a `with int` clause.
 
-A lambda is checked where it is written. The language has not yet settled how a callable that escapes its context scope should capture or declare its context requirements.
+A lambda, method or local function that reads an owned context value cannot
+be used as a function value. A call that uses the value keeps its loan until
+it returns or its task is awaited. Pending readers finish before the
+installation ends. A task that holds the loan cannot leave its scope.
 
 A generic consumer keeps the exact key when it receives it only through a type parameter. A method declared as `static T Get<T>() with T value`, called as `Get<string?>()` under both an optional-string and a required-string context, reads the optional one, and `Get<string>()` the required one, even though the CLR spells both arguments `string`. The compiler passes the key the call resolved to the callee as a hidden argument, so a generic class or constructor with a clause over its type parameter, an extension method over a generic receiver, a method named as a value, an abstract slot answered by a generic method, and a generic method that forwards to another all keep the same distinction. One shape still files under the erased CLR type: a `with` block inside a generic body that pushes a value of type `T` when the method itself declares no clause over `T`; consumers inside that block read it consistently, but a consumer of the plain `string` key reached through the caller would find it in place of the caller's value. Declaring the clause on the method restores the exact key.

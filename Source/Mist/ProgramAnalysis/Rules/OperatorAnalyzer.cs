@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,10 +11,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// An operator no operator admits, a member of <c>unknown</c>, and conditional access on a receiver
-/// that cannot be absent.
-/// The binder already typed each of these as an error so that nothing downstream complains twice;
-/// this is where the complaint itself is made, against the operands, whose types are sound.
+/// The binder gives these nodes error types; their complaint is reported here about the operands,
+/// whose types remain sound.
 /// </summary>
 internal sealed class OperatorAnalyzer : IProgramAnalyzer
 {
@@ -40,8 +40,20 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
             switch(node)
             {
+                case InvocationExpression invocation:
+                    RequireDerivable(context, invocation);
+                    break;
+
+                case CastExpression { Operator.CopiesDerivedClone: true } cast:
+                    RequireDerivable(context, cast, context.Model.Clones.Judge(cast.Operand.Type).Kind == CloneKind.Refused ? cast.Operand.Type : cast.TargetType);
+                    break;
+
                 case BinaryExpression binary when binary.Type is ErrorType:
                     JudgeBinary(context, binary);
+                    break;
+
+                case CompoundAssignmentExpression { ResultType: ErrorType } compound:
+                    JudgeCompound(context, compound);
                     break;
 
                 case UnaryExpression { Type: ErrorType } unary when OperatorDecision.Tie(unary.AmbiguousOperators) is { } tie:
@@ -54,8 +66,9 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     && !context.HasFailure(unary.Operand)
                     && OperatorDecision.Unary(unary.OperatorKind, unary.Operand.Type) is { } refused:
                     context.Refuse(
-                        unary, refused, [],
-                        new NameValue(Spelling(unary.OperatorKind)), DiagnosticSnapshot.Type(unary.Operand.Type), DiagnosticSnapshot.Type(unary.Operand.Type));
+                        unary.OperatorKind == UnaryOperatorKind.BitwiseNot ? unary.Operand : unary, refused, [],
+                        Operands(refused, Spelling(unary.OperatorKind), unary.Operand.Type, unary.Operand.Type,
+                            unary.OperatorKind == UnaryOperatorKind.BitwiseNot ? OperatorDecision.Remedy(BinaryOperatorKind.BitwiseAnd, unary.Operand.Type, unary.Operand.Type, context.Model.TypeInterner) : null));
                     break;
 
                 case MemberAccessExpression { IsConditional: true } access
@@ -65,10 +78,59 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(access.Receiver.Type));
                     break;
 
+                case CoalesceExpression coalesce when OperatorDecision.Coalescing(coalesce.Left.Type, assigns: false) is { } descriptor:
+                    context.Refuse(coalesce, descriptor, [coalesce.Left], DiagnosticSnapshot.Type(coalesce.Left.Type));
+                    break;
+
+                case AssignmentExpression { IsCoalescing: true } assignment
+                    when OperatorDecision.Coalescing(StoredType(assignment.Target), assigns: true) is { } descriptor:
+                    context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(StoredType(assignment.Target)));
+                    break;
+
                 case MemberAccessExpression { Receiver.Type: UnknownType, Member: null or NotFoundResult, Type: ErrorType } access:
                     context.Refuse(access, OperatorDecision.Member(access.Receiver.Type)!, [access.Receiver], new NameValue(access.MemberName));
                     break;
+
+                case MemberAccessExpression { MemberName: "Clone", Member: NotFoundResult, IsFailed: false, Receiver: not TypeReferenceExpression } access:
+                    var receiver = MemberResolution.Answering(access.IsConditional
+                        ? OptionalLifting.NonVoidPortion(access.Receiver.Type, context.Model.TypeInterner)
+                        : access.Receiver.Type);
+
+                    if(CloneDerivation.IsInMist((receiver is ConstructedType constructed ? constructed.Definition : receiver) as MistType))
+                    {
+                        if(context.Model.Clones.Judge(receiver).Refusal is { } refusal)
+                        {
+                            context.Refuse(access, ProgramAnalysisDiagnostics.NotClonable, [access.Receiver],
+                                DiagnosticSnapshot.Type(receiver), new NameValue(CloneDerivation.Describe(receiver, refusal)));
+                        }
+                        else
+                        {
+                            context.Refuse(access, ProgramModelDiagnostics.UnresolvedMember, [access.Receiver],
+                                DiagnosticSnapshot.Type(receiver), new NameValue(access.MemberName));
+                        }
+                    }
+
+                    break;
             }
+        }
+    }
+
+    private static void RequireDerivable(AnalysisContext context, InvocationExpression invocation)
+    {
+        if((invocation.Method?.SourceDeclaration ?? invocation.Method) is { IsDerivedClone: true }
+            && invocation.Receiver is MemberAccessExpression { Receiver: { } receiver })
+        {
+            RequireDerivable(context, invocation, receiver.Type);
+        }
+    }
+
+    private static void RequireDerivable(AnalysisContext context, Expression copying, IMistType type)
+    {
+        if(context.Model.Clones.Judge(type).Refusal is { } refusal)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.NotClonable, copying.Node, [copying],
+                DiagnosticSnapshot.Type(type), new NameValue(CloneDerivation.Describe(type, refusal)));
         }
     }
 
@@ -87,14 +149,73 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown) is not { } descriptor)
+        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner) is not { } descriptor)
         {
             return;
         }
 
         context.Refuse(
-            binary, descriptor, [binary.Left, binary.Right],
-            new NameValue(Spelling(binary.OperatorKind)), DiagnosticSnapshot.Type(binary.Left.Type), DiagnosticSnapshot.Type(binary.Right.Type));
+            InvalidBitwiseOperand(binary.OperatorKind, binary.Left, binary.Right) ?? binary, descriptor, [binary.Left, binary.Right],
+            Operands(descriptor, Spelling(binary.OperatorKind), binary.Left.Type, binary.Right.Type,
+                OperatorDecision.Remedy(binary.OperatorKind, binary.Left.Type, binary.Right.Type, context.Model.TypeInterner)));
+    }
+
+    private static void JudgeCompound(AnalysisContext context, CompoundAssignmentExpression compound)
+    {
+        IMistType wellKnown(WellKnownType type)
+        {
+            return context.Model.TypesByFQN[type.FullyQualifiedName];
+        }
+
+        var spelling = Spelling(compound.OperatorKind, compound.IncrementForm);
+
+        if(OperatorDecision.Tie(compound.AmbiguousOperators) is { } tie)
+        {
+            context.Refuse(
+                compound, tie, [compound.Target, compound.Value],
+                OperatorDecision.Callee(compound.AmbiguousOperators, $"operator '{spelling}'"), OperatorDecision.Signatures(compound.AmbiguousOperators));
+            return;
+        }
+
+        var descriptor = compound.IncrementForm == IncrementForm.None
+            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown, context.Model.TypeInterner)
+            : OperatorDecision.Increment(compound.Target.Type, compound.OperatorKind, wellKnown);
+
+        if(descriptor is null || context.HasFailure(compound.Target))
+        {
+            return;
+        }
+
+        context.Refuse(
+            InvalidBitwiseOperand(compound.OperatorKind, compound.Target, compound.Value) ?? compound, descriptor, [],
+            Operands(descriptor, spelling, compound.Target.Type, compound.Value.Type,
+                OperatorDecision.Remedy(compound.OperatorKind, compound.Target.Type, compound.Value.Type, context.Model.TypeInterner)));
+    }
+
+    private static Expression? InvalidBitwiseOperand(BinaryOperatorKind kind, Expression left, Expression right)
+    {
+        if(!BitwiseOperators.IsBinary(kind))
+        {
+            return null;
+        }
+
+        return BitwiseOperators.Width(left.Type) == 0 ? left : BitwiseOperators.Width(right.Type) == 0 ? right : null;
+    }
+
+    private static SlotValue[] Operands(MistDiagnostic descriptor, string spelling, IMistType left, IMistType right, OptionalValue? remedy = null)
+    {
+        SlotValue[] operands = [new NameValue(spelling), DiagnosticSnapshot.Type(left), DiagnosticSnapshot.Type(right)];
+
+        return descriptor == ProgramAnalysisDiagnostics.OperatorNotApplicable
+            ? [.. operands, remedy ?? new OptionalValue(SlotKind.Text, null)]
+            : operands;
+    }
+
+    private static string Spelling(BinaryOperatorKind kind, IncrementForm form)
+    {
+        return form == IncrementForm.None
+            ? Spelling(kind) + "="
+            : kind == BinaryOperatorKind.Add ? "++" : "--";
     }
 
     private static string Spelling(BinaryOperatorKind kind)
@@ -106,6 +227,11 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             BinaryOperatorKind.Multiply => "*",
             BinaryOperatorKind.Divide => "/",
             BinaryOperatorKind.Modulo => "%",
+            BinaryOperatorKind.BitwiseAnd => "&",
+            BinaryOperatorKind.BitwiseOr => "|",
+            BinaryOperatorKind.ExclusiveOr => "^",
+            BinaryOperatorKind.LeftShift => "<<",
+            BinaryOperatorKind.RightShift => ">>",
             BinaryOperatorKind.Equal => "==",
             BinaryOperatorKind.NotEqual => "!=",
             BinaryOperatorKind.LessThan => "<",
@@ -118,10 +244,16 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         };
     }
 
+    private static IMistType StoredType(Expression target)
+    {
+        return target is MemberAccessExpression { IsConditional: true, PresentType: { } stored } ? stored : target.Type;
+    }
+
     private static string Spelling(UnaryOperatorKind kind)
     {
         return kind switch
         {
+            UnaryOperatorKind.BitwiseNot => "~",
             UnaryOperatorKind.Negate => "-",
             UnaryOperatorKind.LogicalNot => "!",
             _ => kind.ToString(),

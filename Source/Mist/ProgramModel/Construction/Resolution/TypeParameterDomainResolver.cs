@@ -22,21 +22,10 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal sealed class TypeParameterDomainResolver
 {
-    /// <summary>
-    /// The domains whose values can carry type identity. The line is drawn at EQUALITY, since a
-    /// construction is identified by its argument: a domain whose equality is partial or
-    /// approximate would make type identity so too, which is what rules the floating-point types
-    /// out however reasonable they look. String is excluded by the spec without stated reason.
-    /// </summary>
-    private static readonly HashSet<string> CarryableDomains =
-    [
-        "Standard.Int32", "Standard.UInt32", "Standard.Int64", "Standard.UInt64",
-        "Standard.Int16", "Standard.UInt16", "Standard.Byte", "Standard.SByte",
-        "Standard.Boolean", "Standard.Char",
-    ];
-
     private readonly BuilderContext context;
     private readonly ScopeResolver resolver;
+    private readonly List<(IMistType Domain, SyntaxNode Annotation)> unsettled = [];
+    public bool IsSettled { get; private set; }
 
     public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver)
     {
@@ -52,25 +41,62 @@ internal sealed class TypeParameterDomainResolver
     {
         foreach(var typeParameter in typeParameters)
         {
-            var annotation = Annotation(typeParameter.Ordinal, location);
-
-            if(Resolve(typeParameter, annotation) is not MistType domain)
-            {
-                continue;
-            }
-
-            typeParameter.Domain = domain;
-
-            // A pack is exempt because its domain is Type[] by construction rather than by
-            // annotation, and what carries its identity is the element types it holds.
-            if(annotation is not null
-                && typeParameter.IsDependent
-                && typeParameter.PackKind == TypePackKind.None
-                && !CarryableDomains.Contains(Underlying(domain).FullyQualifiedName))
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
-            }
+            Resolve(typeParameter, location);
         }
+    }
+
+    public void Resolve(TypeParameter typeParameter, SyntaxNode? location)
+    {
+        var annotation = Annotation(typeParameter.Ordinal, location);
+
+        if(ResolveDomain(typeParameter, annotation) is not MistType domain)
+        {
+            return;
+        }
+
+        typeParameter.Domain = domain;
+
+        // A pack is exempt because its domain is Type[] by construction rather than by
+        // annotation, and what carries its identity is the element types it holds.
+        if(annotation is null || !typeParameter.IsDependent || typeParameter.PackKind != TypePackKind.None)
+        {
+            return;
+        }
+
+        if(Underlying(domain) is not StructType structType
+            || WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
+        {
+            _ = Admits(domain, annotation);
+        }
+        else if(!IsSettled || Admits(domain, annotation))
+        {
+            unsettled.Add((domain, annotation));
+        }
+    }
+
+    /// <summary>
+    /// Judges the domains whose answer needed a struct's modifiers and fields, which exist only once every
+    /// type's members are built (runtime-dependent-values Requirement 6). Every domain resolved after this is
+    /// judged where it is resolved. A struct admitted here is judged once more when the predicates of the ranges
+    /// among its fields and the values of enum members are bound, since only then is it known whether each holds its default.
+    /// </summary>
+    public void Settle()
+    {
+        IsSettled = true;
+
+        _ = unsettled.RemoveAll(entry => !Admits(entry.Domain, entry.Annotation));
+    }
+
+    private bool Admits(IMistType domain, SyntaxNode annotation)
+    {
+        if(DependentDomains.Primitive(domain) is not null)
+        {
+            return true;
+        }
+
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
+
+        return false;
     }
 
     /// <summary>
@@ -81,7 +107,8 @@ internal sealed class TypeParameterDomainResolver
     /// </summary>
     public static void ProjectValues(MemberType type)
     {
-        if(type.Modifiers.IsIntrinsic)
+        if(type.Modifiers.IsIntrinsic
+            || (type.DeclarationNode is BodyTypeTypeDeclarationNode { TypeBody.Modifiers: var modifiers } && modifiers.Any(modifier => modifier is IntrinsicModifierModifierNode)))
         {
             return;
         }
@@ -116,10 +143,9 @@ internal sealed class TypeParameterDomainResolver
     }
 
     /// <summary>
-    /// A refinement is admitted by what it refines, so <c>ZeroOrPositiveInt</c> is as usable a
-    /// domain as the <c>int</c> underneath it. An alias is transparent for the same reason, and it
-    /// is the spelling the standard library actually uses -- <c>Array</c>'s length is declared
-    /// against the alias, not against the refinement it names.
+    /// Read through as <see cref="DependentDomains"/> reads a domain. An alias is the spelling the
+    /// standard library uses: <c>Array</c>'s length is declared against one, not against the
+    /// refinement it names.
     /// </summary>
     private static IMistType Underlying(IMistType domain)
     {
@@ -158,7 +184,7 @@ internal sealed class TypeParameterDomainResolver
         };
     }
 
-    private IMistType? Resolve(TypeParameter typeParameter, SyntaxNode? location)
+    private IMistType? ResolveDomain(TypeParameter typeParameter, SyntaxNode? location)
     {
         // A pack ranges over Type[], which is the whole of why `params TArgs` is the dependent
         // parameter `Type[]:TArgs` rather than a kind of its own. A fixed-size domain pins the
@@ -177,14 +203,18 @@ internal sealed class TypeParameterDomainResolver
 
         if(typeParameter.DomainTypeName is { } name)
         {
-            if(location is not null)
+            var resolution = location is null
+                ? new TypeResolution((typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) as TypeResult)?.Type ?? ErrorType.Instance)
+                : resolver.ResolveNamedTypeWithFailure(name, typeParameter.Scope, location);
+            typeParameter.DomainResolutionFailed = resolution is { Type: ErrorType, IsFailed: true };
+            var named = resolution.Type;
+
+            if(named is TypeAlias { AliasedType: null } alias)
             {
-                return NotError(resolver.ResolveNamedType(name, typeParameter.Scope, location));
+                _ = resolver.ExpandAlias(alias, typeArgs: null);
             }
 
-            return typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) is TypeResult found
-                ? NotError(found.Type)
-                : null;
+            return NotError(named);
         }
 
         return NotError(resolver.LookupWellKnown(WellKnownTypes.Type));
@@ -195,7 +225,7 @@ internal sealed class TypeParameterDomainResolver
     /// "this domain could not be resolved" stays the same answer a consumer already handles today
     /// and no caller gains an error type it was not written to expect.
     /// </summary>
-    private static IMistType? NotError(IMistType type)
+    private static IMistType? NotError(IMistType? type)
     {
         return type is ErrorType ? null : type;
     }

@@ -29,6 +29,7 @@ The value produced by `default` depends on the type category:
 | `string` | `""` (empty string, not null) |
 | Defaultable classes/structs | A new instance with all fields set to their defaults |
 | Enums with a `default` variant | The designated default variant |
+| Tuples whose elements all have defaults | The tuple of each element's default |
 | Union types containing `void` | `void` |
 
 For classes and structs, the compiler generates a `__CreateDefault()` factory method that constructs an instance and initializes each field to its type-appropriate default (or to the value specified in a `default` block, if one exists).
@@ -154,11 +155,13 @@ A type is classified as **defaultable** or **non-defaultable** based on its stru
 | Class/struct with constructor(s), no `default {}` block | Non-defaultable |
 | Enum with a `default` variant | Defaultable |
 | Enum without a `default` variant | Non-defaultable |
+| Tuple whose elements are all defaultable | Defaultable |
+| Tuple with a non-defaultable element | Non-defaultable |
 | Union type containing `void` (e.g., `T?`) | Defaultable |
 | Union type without `void` | Non-defaultable |
 | Abstract types | Always non-defaultable |
 
-Using `default(T)` on a non-defaultable class, struct or type parameter is refused during analysis with `MIST0180`. A concrete type without a default must be constructed explicitly via `new`.
+Using `default(T)` on a non-defaultable type is refused during analysis with `MIST0180`. A concrete type without a default must be constructed explicitly via `new`.
 
 ## Constructor-Less Types Are Implicitly Defaultable
 
@@ -263,7 +266,7 @@ The rules are:
 {{#endtab }}
 {{#endtabs }}
 
-If a constructor fails to assign a non-defaultable field on any code path, the compiler emits `MIST0223` naming the unassigned field.
+If a constructor fails to assign a non-defaultable field on any code path, the compiler emits `MIST0223` naming the unassigned field. A field whose type is a type parameter, such as `T` or a pack `Ts...`, has no default unless the parameter is declared `where T : default`, so the constructor must assign it too. A tuple or a pack of fixed length may be assigned one element at a time.
 
 The analysis is control-flow sensitive. An assignment in only one branch does not discharge a field's constructor obligation; every path that reaches the end must assign it. A `this(...)` chain relies on its target constructor's assignments and does not repeat storage initialization. A base constructor initializes its own storage portion once.
 

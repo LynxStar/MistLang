@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
@@ -39,10 +38,6 @@ internal static class OwnershipDeclarations
                 break;
             case "ref-on-class":
                 container.Modifiers = DeclarationFragments.Public with { IsRef = true };
-                break;
-            case "owned-binding-of-linear-type":
-                held.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear };
-                fragment.Root = new LocalDeclarationStatement(new LocalVariable("h", held) { Ownership = OwnershipKind.Owned }, HandBuiltModel.Literal(held, offset: 37));
                 break;
             case "ref-struct-as-type-argument":
             case "ref-struct-field-in-class":

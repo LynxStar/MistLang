@@ -11,8 +11,7 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class PurityRoundThreeTests
 {
-    private const string OwnedSourceNotOwned = "MIST0264";
-    private const string OwnedReturnNotOwned = "MIST0263";
+    private const string LentReferenceEscapes = "MIST0508";
     private const string Writes = "MIST0137";
     private const string ReadsMutable = "MIST0138";
     private const string CallsImpure = "MIST0139";
@@ -21,57 +20,38 @@ public sealed class PurityRoundThreeTests
     private const string NoImplicitConversion = "MIST0157";
 
     [Theory]
-    [InlineData("owned-binding-initialized-from-an-unrestricted-reference")]
+    [InlineData("owned-binding-initialized-from-a-borrowed-reference")]
     [InlineData("owned-binding-initialized-from-a-frozen-reference")]
-    public void OwnedBindingInitializedFromAnUnrestrictedReference(string fragment)
+    [InlineData("owned-binding-reassigned-from-an-external")]
+    public void AnOwningLocalRefusesALease(string fragment)
     {
-        Refused(fragment, OwnedSourceNotOwned, "owned binding 'b'");
+        Refused(fragment, LentReferenceEscapes, "in 'b'");
     }
 
     [Fact]
-    public void OwnedBindingReassignedFromAnExternal()
+    public void AnOwnedMethodParameterRefusesABorrowedArgument()
     {
-        Refused("owned-binding-reassigned-from-an-external", OwnedSourceNotOwned, "parameter 'ext'");
-    }
-
-    [Fact]
-    public void OwnedMethodParameterFedAnUnrestrictedReference()
-    {
-        Refused("owned-method-parameter-fed-an-unrestricted-reference", OwnedSourceNotOwned, "owned parameter 'b'");
+        Refused("owned-method-parameter-fed-a-borrowed-reference", LentReferenceEscapes, "to parameter 'b'");
     }
 
     [Theory]
-    [InlineData("owned-constructor-parameter-fed-an-unrestricted-reference")]
+    [InlineData("owned-constructor-parameter-fed-a-borrowed-reference")]
     [InlineData("owned-constructor-parameter-fed-a-frozen-reference")]
-    [InlineData("owned-constructor-parameter-fed-a-plain-local")]
-    public void OwnedConstructorParameterFedAnUnrestrictedOrFrozenReference(string fragment)
+    public void AnOwnedConstructorParameterRefusesALease(string fragment)
     {
-        Refused(fragment, OwnedSourceNotOwned, "owned parameter 'inner'");
-    }
-
-    [Theory]
-    [InlineData("owned-field-initializer-aliases-a-static")]
-    [InlineData("owned-field-initializer-aliases-an-unowned-return")]
-    public void OwnedFieldInitializerAliasesASharedReference(string fragment)
-    {
-        Refused(fragment, OwnedSourceNotOwned, "owned field 'Inner'");
-    }
-
-    [Fact]
-    public void DefaultEntryAliasesASharedReferenceIntoAnOwnedField()
-    {
-        Refused("default-entry-aliases-a-static-into-an-owned-field", OwnedSourceNotOwned, "field 'Shared'");
+        Refused(fragment, LentReferenceEscapes, "to parameter 'inner'");
     }
 
     [Fact]
     public void OwnedSlotProvenanceIsEnforcedOutsidePureScopes()
     {
-        Refused("unmarked-method-stores-an-unrestricted-parameter-in-an-owned-field", OwnedSourceNotOwned, "owned field 'B'");
+        Refused("unmarked-method-stores-a-borrowed-parameter-in-an-owned-field", LentReferenceEscapes, "in 'B'");
     }
 
     [Theory]
     [InlineData("owned-binding-moved-from-an-owned-binding")]
     [InlineData("owned-constructor-parameter-fed-an-owned-local")]
+    [InlineData("owned-constructor-parameter-fed-an-inferred-owner")]
     public void AnOwnedDestination_TakesWhatNothingElseHolds(string fragment)
     {
         Admitted(fragment);
@@ -115,12 +95,6 @@ public sealed class PurityRoundThreeTests
     public void AReadonlyClassHoldingOnlyStableValues_StillCannotChange()
     {
         Admitted("pure-method-stores-a-readonly-class-of-stable-values");
-    }
-
-    [Fact]
-    public void OwnedReturnOfASharedReadonlyClassInstanceHoldingAMutableOwnedField()
-    {
-        Refused("owned-return-of-a-static-readonly-class-holding-an-owned-mutable-field", OwnedReturnNotOwned, "'Get'");
     }
 
     [Theory]

@@ -4,16 +4,17 @@ namespace Snippet;
 
 public class Container<T>
 {
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private T value;
 
     public Container(T value)
     {
-        this.value = value;
+        MistǀReceiver<T>.Rebind(ref this.value, value);
     }
 
     public T GetValue()
     {
-        return value;
+        return this.value;
     }
 }
 
@@ -24,7 +25,7 @@ public class InferenceDemo
         return value;
     }
 
-    public static T Unwrap<T>(Snippet.Container<T> container)
+    public static T Unwrap<T>(Container<T> container)
     {
         return container.GetValue();
     }
@@ -33,7 +34,7 @@ public class InferenceDemo
     {
         int x = Identity<int>(42);
         int y = Identity<int>(42);
-        Snippet.Container<string> box = new Snippet.Container<string>("hello");
+        Container<string> box = new Container<string>("hello");
         string s = Unwrap<string>(box);
     }
 

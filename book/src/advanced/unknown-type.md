@@ -63,9 +63,18 @@ Inside the `if` branch, `narrowed` is typed `int` — not `unknown` — so arith
 
 You can chain multiple `is` checks to handle different possible types:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/advanced/unknown-type/chained-checks.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/unknown-type/chained-checks.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 Each branch narrows independently — the compiler tracks the narrowed type within each guarded scope.
 
@@ -124,6 +133,6 @@ The compiler keeps that sound by classifying every member of a generic type by t
 {{#endtab }}
 {{#endtabs }}
 
-Here `Size()` and `GetAt(0)` are available on `widened`, while `widened.Add(99)` or `widened.item0 = 99` would be refused: `Add` writes `item0`, whose type is the parameter `T`, and the receiver closes `T` with `unknown`. Narrowing back to `MyList<int>` with `is` restores the whole type, `Add` included. The view is lowered to C# `dynamic`, which dispatches each admitted member against the runtime object.
+Here `Size()` and `GetAt(0)` are available on `widened`, while `widened.Add(99)` or `widened.item0 = 99` would be refused: `Add` writes `item0`, whose type is the parameter `T`, and the receiver closes `T` with `unknown`. Narrowing back to `MyList<int>` with `is` restores the whole type, `Add` included. In the emitted C#, the view is held through a generated interface without type parameters, and each admitted member forwards through it to the runtime object. A view that such an interface cannot stand for, such as `List<unknown>`, whose class is .NET's, or `Pair<int, unknown>`, which keeps one of its arguments, is lowered to C# `dynamic` instead.
 
 Two more things follow from a closed-with-`unknown` type being only a view. It cannot be constructed: `new MyList<unknown>()` is refused with `MIST0203`, because the storage it would create would be typed `unknown`. And it is not a meaningful narrowing target from a value that already widens to it: `ints is MyList<unknown> view` is refused with `MIST0195`, since the test is always true and the binding only hides members. Testing a bare `unknown` for `MyList<unknown>` remains a real question and is allowed.

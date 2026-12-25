@@ -1,11 +1,6 @@
-// Tier 3 (Component): what `new(...)` binds to, asserted against a real ProgramModelBuilder run over
-// minimal source. No Roslyn and no process spawning.
-//
-// Asserted on the MODEL rather than on output for the reason OverloadSelectionTests gives at length:
-// emission re-spells a construction and lets Roslyn resolve it again, so a program printing the right
-// answer is equally consistent with Mist having chosen nothing. It bites harder here, because C# has
-// target-typed new of its own -- emitting the type we resolved is the only thing that distinguishes
-// our answer from Roslyn's.
+// Tier 3 (Component): what `new(...)` binds to, asserted on the model for the reason ProgramModelProbe
+// gives. C# has target-typed new of its own, so emitting the resolved type is the only thing that
+// distinguishes Mist's answer from Roslyn's.
 
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
@@ -161,11 +156,6 @@ public sealed class TargetTypedNewTests : IDisposable
         Assert.Equal("Probe.Pair<Int32>", creation.Type.FullyQualifiedName);
     }
 
-    /// <summary>
-    /// The nested case is what distinguishes a target type SCOPED to the argument slot from one merely
-    /// left in place: the outer target is Holder, and an inner new that inherited it would construct a
-    /// second Holder rather than the Tag its parameter asks for.
-    /// </summary>
     [Fact]
     public void ANestedTargetTypedNew_TakesTheParameterTypeNotTheOuterTarget()
     {
@@ -229,19 +219,36 @@ public sealed class TargetTypedNewTests : IDisposable
     }
 
     [Theory]
+    [InlineData("type Either = int | string;", "new Either(5)", "int | string")]
+    [InlineData("type Pair = (int, string);", "new Pair(1, \"a\")", "(int, string)")]
+    [InlineData("type Either<T> = T | string;", "new Either<int>(5)", "int | string")]
+    [InlineData("type Small = byte?;", "new Small(200 + 100)", "byte | void")]
+    public void ANamedCreationOfAnAliasOfAShape_IsRefused(string alias, string creation, string shown)
+    {
+        var diagnostics = BuildRun($"var made = {creation};", extraTypes: alias);
+
+        var reported = Assert.Single(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(NotConstructibleId, reported.Number.Value);
+        Assert.Contains($"'{shown}'", reported.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("Point made = new(1);")]
     [InlineData("Tag t = new(1, 2);")]
     [InlineData("Holder held = new(new(6));")]
     [InlineData("var taken = Sink.Take(new(5));")]
+    [InlineData("var made = new Spot(1);")]
+    [InlineData("var made = new Maybe(1);")]
+    [InlineData("var made = new Small(2 + 3);")]
+    [InlineData("var made = new Small(new Point(1).X switch { 1 => 5, _ => 2 + 3 });")]
+    [InlineData("var made = new Pair((2 + 3, 1));")]
     public void AWellFormedTargetTypedNew_IsNotRefused(string statement)
     {
-        var diagnostics = BuildRun(statement);
+        var diagnostics = BuildRun(statement, extraTypes: "type Spot = Point; type Maybe = int?; type Small = byte?; type Pair = (byte, int) | void;");
 
         Assert.Empty(Errors(diagnostics, NoTargetId));
         Assert.Empty(Errors(diagnostics, NotConstructibleId));
     }
-
-    // ── Harness ──────────────────────────────────────────────────────────
 
     private static IEnumerable<Diagnostic> Errors(ImmutableArray<Diagnostic> diagnostics, string id)
     {

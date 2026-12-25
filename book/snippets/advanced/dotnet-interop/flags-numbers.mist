@@ -1,0 +1,24 @@
+using Standard;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes found =
+            FileAttributes.ReadOnly | FileAttributes.Hidden;
+
+        int stored = found;
+        FileAttributes loaded = (FileAttributes)stored ?? default;
+        Console.WriteLine($"{stored}: {loaded}");
+
+        FileAttributes unnamed = (FileAttributes)1073741824 ?? default;
+        unnamed |= FileAttributes.Hidden;
+        Console.WriteLine($"{unnamed}");
+
+        foreach(var one in unnamed)
+        {
+            Console.WriteLine($"visited {one}");
+        }
+    }
+}

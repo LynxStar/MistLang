@@ -8,21 +8,11 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model.Types;
 
-/// <summary>
-/// A type parameter declared on a generic type. This is itself a type — it can
-/// appear in base clauses, member signatures, and anywhere a type reference resolves.
-/// Lives in its declaring type's scope; does not participate in namespace registration.
-///
-/// A regular type parameter is closed by supplying a type argument at the use site.
-/// The <see cref="TypeSlot"/> subclass is a more specific kind that is closed by
-/// conformance instead — and, unlike a plain type parameter, may declare its own
-/// type parameters.
-/// </summary>
 internal class TypeParameter : MistType, ITypeParameter
 {
     /// <remarks>
-    /// No namespace, because a type parameter is not reachable through one -- it is nameable only
-    /// inside the declaration that introduced it, so its qualified name hangs off that declaration.
+    /// No namespace: a type parameter is nameable only inside the declaration that introduced it, so
+    /// its qualified name hangs off that declaration.
     /// </remarks>
     public TypeParameter(
         string name,
@@ -34,21 +24,40 @@ internal class TypeParameter : MistType, ITypeParameter
         Ordinal = ordinal;
     }
 
-    /// <summary>
-    /// The zero-based positional index within the declaring type's parameter list.
-    /// </summary>
     public int Ordinal { get; }
+
+    public TypeParameter? EnclosingParameter { get; init; }
+
+    public bool IsCopied => ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Copied);
+
+    /// <summary>
+    /// A member's <c>where</c> clause on its declaring type's parameter gives the member a parameter object of its own
+    /// that carries the condition. It stands for the same type argument as the one it conditions.
+    /// </summary>
+    public bool IsSameParameter(IMistType other)
+    {
+        return other is TypeParameter parameter && ReferenceEquals(EnclosingParameter ?? this, parameter.EnclosingParameter ?? parameter);
+    }
+
+    public OwnershipKind? ProjectedOwnership { get; internal set; }
 
     public Method? DeclaringMethod { get; internal set; }
 
-    /// <summary>
-    /// The domain of this type parameter — the type whose values can fill this slot.
-    /// For regular type parameters (<c>T</c>), this resolves to <c>Standard.Type</c>.
-    /// For dependent type parameters (<c>N:int</c>), this resolves to the annotated
-    /// value type (e.g., <c>Standard.Int32</c>).
-    /// Null until resolved in Phase 2.
-    /// </summary>
+    public bool ClrDeclaresUnmanaged { get; internal set; }
+
+    public bool ClrDeclaresClass { get; internal set; }
+
+    public bool ClrDeclaresOut { get; init; }
+
+    public bool ClrDeclaresIn { get; init; }
+
+    public bool ClrConstructs { get; internal set; }
+
+    public bool ClrMaySkipConstructor { get; internal set; }
+
     public MistType? Domain { get; internal set; }
+
+    public bool DomainResolutionFailed { get; internal set; }
 
     /// <summary>
     /// How this parameter's type arguments are supplied. The two spellings differ in that and in
@@ -67,9 +76,11 @@ internal class TypeParameter : MistType, ITypeParameter
 
     private ConcurrentDictionary<int, PackElementType>? elements;
 
+    public SettledParameter Settled => LazyInitializer.EnsureInitialized(ref field, () => new SettledParameter(this));
+
     /// <summary>
-    /// The element of this pack at <paramref name="index"/>. One object per index, since a type
-    /// parameter is compared by reference and two mentions of <c>TArgs[0]</c> are one type.
+    /// One object per index, since a type parameter is compared by reference and two mentions of
+    /// <c>TArgs[0]</c> are one type.
     /// </summary>
     public PackElementType ElementAt(int index)
     {
@@ -78,16 +89,10 @@ internal class TypeParameter : MistType, ITypeParameter
     }
 
     /// <summary>
-    /// What the declaration annotated the domain with, carried from construction to resolution
-    /// because <see cref="Domain"/> cannot be resolved where the parameter is created -- Standard
-    /// is not registered yet.
-    /// <para>
-    /// A descriptor and a name rather than the annotation's syntax, which is what keeps the AST out
-    /// of the model here. The annotation admits four shapes and three of them carry no syntax worth
-    /// deferring: a primitive keyword maps to a well-known type by a pure switch, a pack's domain
-    /// is built from <see cref="PackKind"/> and <see cref="PackLength"/>, and a plain parameter's
-    /// is constant. Only a named refinement needs anything, and what it needs is a qualified name.
-    /// </para>
+    /// The domain annotation as a descriptor and a name rather than syntax. Of its four shapes only a
+    /// named refinement needs anything deferred, and that is a qualified name: a primitive keyword maps
+    /// to a well-known type by a pure switch, a pack's domain is built from <see cref="PackKind"/> and
+    /// <see cref="PackLength"/>, and a plain parameter's is constant.
     /// </summary>
     public WellKnownType? DomainPrimitive { get; internal set; }
 
@@ -95,28 +100,29 @@ internal class TypeParameter : MistType, ITypeParameter
     public string? DomainTypeName { get; internal set; }
 
     /// <summary>
-    /// True when this parameter was written with a value domain (<c>Size:int</c>) rather than as a
-    /// plain type parameter. The SYNTACTIC fact only: <see cref="Domain"/> is what will carry the
-    /// resolved domain type, and nothing populates it yet, so a consumer that needs to know WHICH
-    /// domain still cannot ask. Recorded because a backend has to refuse what it cannot spell, and
-    /// telling the two kinds apart is the whole of that question.
+    /// Written with a value domain (<c>Size:int</c>) rather than as a plain type parameter; which
+    /// domain is <see cref="Domain"/>'s.
     /// </summary>
     public bool IsDependent { get; internal set; }
 
-    /// <summary>
-    /// The constraints declared on this type parameter via where clauses.
-    /// Populated during Phase 2 when constraints are resolved.
-    /// </summary>
+    // Invalid generic clauses remain visible to binding while closing checks avoid reporting their consequences.
+    public bool HasInvalidConstraints { get; internal set; }
+
     public virtual List<TypeParameterConstraint> ConstraintsList { get; } = [];
 
     /// <summary>
-    /// The adhoc refinement predicate AST node for this type parameter, if any
-    /// (from a <c>where Size >= 0</c> clause on a dependent type param).
-    /// Null until resolved. Interpretation deferred to the pattern resolution phase.
+    /// The predicate of a <c>where Size >= 0</c> clause on a dependent parameter, held as syntax until
+    /// the pattern phase binds it into <see cref="Refinement"/>.
     /// </summary>
     public Storm.Runtime.SyntaxNode? RefinementNode { get; internal set; }
 
     public Pattern? Refinement { get; internal set; }
+
+    public IMistType? ValueContract => this switch
+    {
+        { Domain: { } domain, RefinementNode: { } node, Refinement: { } predicate } => new RefinedType(domain, node) { Predicate = predicate },
+        _ => Domain,
+    };
 
     public Property? ValueProperty { get; internal set; }
 

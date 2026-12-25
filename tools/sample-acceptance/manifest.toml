@@ -242,8 +242,8 @@ expectation = "ExtensionMethodBinding.out"
 [[project]]
 path = "samples/ExtensionMethods"
 name = "ExtensionMethods"
-role = "composed-executable"
-note = "composed into AllFeaturesV2 and exercised through its RunDemo; defaults to executable but has no standalone entry point, so its standalone run is attempted and its MIST0108 failure recorded, never substituted by aggregate coverage"
+role = "executable"
+expectation = "ExtensionMethods.out"
 
 [[project]]
 path = "samples/FirstClassFunctions"
@@ -428,8 +428,8 @@ expectation = "Ownership.out"
 [[project]]
 path = "samples/PatternMatching"
 name = "PatternMatching"
-role = "composed-executable"
-note = "composed into AllFeaturesV2 and exercised through its RunDemo; defaults to executable but has no standalone entry point, so its standalone run is attempted and its MIST0108 failure recorded, never substituted by aggregate coverage"
+role = "executable"
+expectation = "PatternMatching.out"
 
 [[project]]
 path = "samples/Primitives"
@@ -524,8 +524,8 @@ expectation = "Simpliest.out"
 [[project]]
 path = "samples/SizedSequencePatterns"
 name = "SizedSequencePatterns"
-role = "composed-executable"
-note = "composed into AllFeaturesV2 and exercised through its RunDemo; defaults to executable but has no standalone entry point, so its standalone run is attempted and its MIST0108 failure recorded, never substituted by aggregate coverage"
+role = "executable"
+expectation = "SizedSequencePatterns.out"
 
 [[project]]
 path = "samples/SliceableTypes"
@@ -716,3 +716,126 @@ path = "samples/EfCoreMigrations/App.Migrations"
 name = "App.Migrations"
 role = "csharp-companion"
 note = "C# dotnet-ef host built by the compiler when it compiles App"
+
+[[project]]
+path = "samples/AutomaticClone"
+name = "AutomaticClone"
+role = "executable"
+expectation = "AutomaticClone.out"
+
+[[project]]
+path = "samples/BitwiseOperators"
+name = "BitwiseOperators"
+role = "executable"
+expectation = "BitwiseOperators.out"
+
+[[project]]
+path = "samples/ClrCatch"
+name = "ClrCatch"
+role = "executable"
+expectation = "ClrCatch.out"
+
+[[project]]
+path = "samples/ClrFlags"
+name = "ClrFlags"
+role = "executable"
+expectation = "ClrFlags.out"
+
+[[project]]
+path = "samples/ClrSlotFilling"
+name = "ClrSlotFilling"
+role = "executable"
+expectation = "ClrSlotFilling.out"
+
+[[project]]
+path = "samples/CompoundAssignment"
+name = "CompoundAssignment"
+role = "executable"
+expectation = "CompoundAssignment.out"
+
+[[project]]
+path = "samples/EnumObjects"
+name = "EnumObjects"
+role = "executable"
+expectation = "EnumObjects.out"
+
+[[project]]
+path = "samples/EnumTypeArguments"
+name = "EnumTypeArguments"
+role = "executable"
+expectation = "EnumTypeArguments.out"
+
+[[project]]
+path = "samples/ExplicitClosingImplementations"
+name = "ExplicitClosingImplementations"
+role = "executable"
+expectation = "ExplicitClosingImplementations.out"
+
+[[project]]
+path = "samples/FlowFacts"
+name = "FlowFacts"
+role = "executable"
+expectation = "FlowFacts.out"
+
+[[project]]
+path = "samples/LendableComposites"
+name = "LendableComposites"
+role = "executable"
+expectation = "LendableComposites.out"
+
+[[project]]
+path = "samples/PackedTypes"
+name = "PackedTypes"
+role = "executable"
+expectation = "PackedTypes.out"
+
+[[project]]
+path = "samples/ProofArithmetic"
+name = "ProofArithmetic"
+role = "executable"
+expectation = "ProofArithmetic.out"
+
+[[project]]
+path = "samples/QualifiedArrayStorage"
+name = "QualifiedArrayStorage"
+role = "executable"
+expectation = "QualifiedArrayStorage.out"
+
+[[project]]
+path = "samples/ResultFoundation"
+name = "ResultFoundation"
+role = "executable"
+expectation = "ResultFoundation.out"
+
+[[project]]
+path = "samples/RuntimeDependentValues"
+name = "RuntimeDependentValues"
+role = "executable"
+expectation = "RuntimeDependentValues.out"
+
+[[project]]
+path = "samples/SourceList"
+name = "SourceList"
+role = "executable"
+expectation = "SourceList.out"
+
+[[project]]
+path = "samples/StandardList"
+name = "StandardList"
+role = "executable"
+expectation = "StandardList.out"
+
+[[project]]
+path = "Test/Mist.Tests.InteropFixtures"
+name = "Mist.Tests.InteropFixtures"
+role = "csharp-companion"
+
+[[project]]
+path = "samples/ClrCatch/Foreign"
+name = "Foreign"
+role = "csharp-companion"
+
+[[project]]
+path = "samples/SliceableTypes/Interop"
+name = "SliceInterop"
+role = "csharp-companion"

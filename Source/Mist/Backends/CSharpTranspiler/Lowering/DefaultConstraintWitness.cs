@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -35,9 +36,6 @@ internal static class DefaultConstraintWitness
         return $"__default_{DependentCarrierNames.Parameter(parameter)}";
     }
 
-    /// <summary>
-    /// The witness parameters a declaration carries, in the order its type parameters were declared.
-    /// </summary>
     public static List<string> Parameters(IReadOnlyList<TypeParameter> typeParameters)
     {
         var witnesses = new List<string>();
@@ -52,20 +50,21 @@ internal static class DefaultConstraintWitness
 
     public static string Parameter(TypeParameter parameter)
     {
-        return $"System.Func<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
+        return $"{DelegateType(parameter)} {Name(parameter)}";
+    }
+
+    public static string DelegateType(IMistType product)
+    {
+        return $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(product)}>";
     }
 
     /// <summary>
-    /// The witness arguments a call supplies, each a lambda over the default of the type argument that
-    /// filled the parameter. Empty when the call fills none of them, which is every non-generic call.
-    /// <para>
     /// A NULL ENTRY IS KEPT rather than dropped: a type argument with no default violates the
     /// constraint, and shortening the list instead would reach C# as an arity error naming a parameter
     /// nobody wrote.
-    /// </para>
     /// </summary>
     public static List<string?> Arguments(
-        IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<IMistType> typeArguments)
+        IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
     {
         var witnesses = new List<string?>();
 
@@ -80,11 +79,18 @@ internal static class DefaultConstraintWitness
                 ? elements
                 : [typeArguments[i]];
 
-            witnesses.AddRange(filling.Select(
-                argument => DefaultSynthesis.Expression(argument) is { } value ? $"() => {value}" : null));
+            witnesses.AddRange(filling.Select(argument => Supplied(argument, typed)));
         }
 
         return witnesses;
+    }
+
+    private static string? Supplied(IMistType argument, bool typed)
+    {
+        var product = DelegateType(TypeNameEmitter.Closed(argument));
+        var factory = QueriedValues.Named(() => product, () => SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value
+            ? HeldFactories.Apart(argument, product, $"() => {value}") : null));
+        return typed && factory is not null ? $"({product})({factory})" : factory;
     }
 
     private static IEnumerable<TypeParameter> Constrained(IReadOnlyList<TypeParameter> typeParameters)

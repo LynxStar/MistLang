@@ -15,7 +15,7 @@ public class SecretBox
     public string Drop()
     {
         System.Console.WriteLine("SecretBox consumed");
-        return Secret;
+        return this.Secret;
     }
 }
 
@@ -23,7 +23,7 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.SecretBox box = new Snippets.SecretBox("password123");
+        SecretBox box = new SecretBox("password123");
         string secret = box.Drop();
         System.Console.WriteLine($"Got: {secret}");
     }

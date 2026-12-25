@@ -1,0 +1,34 @@
+using Standard;
+
+public abstract INamed<T>
+{
+    string Name();
+}
+
+public abstract ISized<N:int>
+{
+    int Size();
+}
+
+public class Both : INamed<int>, INamed<string>, ISized<1>, ISized<2>
+{
+    string INamed<int>.Name() { return "for int"; }
+    string INamed<string>.Name() { return "for string"; }
+
+    int ISized<1>.Size() { return 17; }
+    int ISized<2>.Size() { return 5000; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var both = new Both();
+        INamed<int> ints = both;
+        INamed<string> strings = both;
+        ISized<1> one = both;
+        ISized<2> two = both;
+        Console.WriteLine($"{ints.Name()}, {strings.Name()}");
+        Console.WriteLine($"{one.Size()}, {two.Size()}");
+    }
+}

@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -13,10 +15,8 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramModel.Construction.Members;
 
 /// <summary>
-/// Resolves the shared portions of any delegate (callable) declaration and
-/// runs the standard intrinsic-or-body validation. This is the single point
-/// of truth for resolving modifiers, parameters, body, and validating the
-/// intrinsic/body contract.
+/// The one place every callable's modifiers, parameters and body are resolved and the
+/// intrinsic-or-body contract is checked.
 /// </summary>
 internal sealed class DelegateResolver
 {
@@ -31,16 +31,17 @@ internal sealed class DelegateResolver
         this.scopeResolver = scopeResolver;
     }
 
-    /// <summary>
-    /// Resolves the 4 common pieces from any <see cref="IDelegateNode"/> and
-    /// validates the intrinsic-or-body contract.
-    /// </summary>
     public ResolvedDelegate ResolveDelegate<TNode>(TNode node, Scope scope, IMethodHost host, string memberName)
         where TNode : SyntaxNode, IDelegateNode
     {
-        var modifiers = ModifierBuilder.ForMember(node, context.Diagnostics, host as MistType);
+        var modifiers = ModifierBuilder.ForMember(node, context.Diagnostics, host);
 
         var parameters = parameterBuilder.Resolve(node.Parameters, scope);
+        if(modifiers.IsIntrinsic)
+        {
+            parameters.ForEach(parameter => parameter.Type = DelegateShape.Projected(parameter.Type, context.ProgramModel.TypeInterner));
+        }
+
         var body = ResolveBody(node.Body);
 
         ValidateIntrinsicOrBody(node, host, memberName, modifiers, body);
@@ -48,30 +49,21 @@ internal sealed class DelegateResolver
         return new ResolvedDelegate(modifiers, parameters, body);
     }
 
-    /// <summary>
-    /// Resolves the 6 pieces from a <see cref="IFullDelegateNode"/>: the base delegate
-    /// plus context bindings and optional this-tier declaration from with clauses.
-    /// </summary>
     public ResolvedFullDelegate ResolveFullDelegate<TNode>(TNode node, Scope scope, IMethodHost host, string memberName)
         where TNode : SyntaxNode, IFullDelegateNode
     {
         var baseDelegate = ResolveDelegate(node, scope, host, memberName);
-        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope);
+        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host, baseDelegate, node is MethodDeclarationNode or ConstructorDeclarationNode);
 
         return new ResolvedFullDelegate(baseDelegate, contextBindings, thisTier);
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // With Clause Resolution
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Resolves all with clauses on a full delegate into context bindings and
-    /// an optional this-tier declaration.
-    /// </summary>
     private (List<ContextBinding> contextBindings, ThisTier? thisTier) ResolveWithClauses(
         ImmutableArray<WithClauseNode> withClauses,
-        Scope scope)
+        Scope scope,
+        IMethodHost host,
+        ResolvedDelegate callable,
+        bool method)
     {
         var contextBindings = new List<ContextBinding>();
         ThisTier? thisTier = null;
@@ -85,8 +77,42 @@ internal sealed class DelegateResolver
         {
             switch(clause)
             {
+                case ProjectedCaptureClauseWithClauseNode projected:
+                    var input = callable.Parameters.Find(p => p.Name == projected.Parameter.Lexeme);
+                    if(method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync && host is ClassType
+                        && input is { Type: TypeParameter slot, IsRetainedByReceiver: false, IsFlattened: false, DeclarationNode: { OwnershipSpecifier: null, RefModifier: null, Modifier: null } }
+                        && ReferenceEquals(slot.DeclaringType, host) && slot.ProjectedOwnership is not null
+                        && withClauses.OfType<ProjectedCaptureClauseWithClauseNode>().Count(clause => clause.Parameter.Lexeme == input.Name) == 1)
+                    {
+                        input.RetainedOwnership = slot.ProjectedOwnership.Value;
+                    }
+                    else
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, projected, null,
+                            new TextValue("capture must name a parameter of the projected slot on a synchronous instance method"));
+                    }
+
+                    break;
+
+                case LiveCaptureClauseWithClauseNode live:
+                    captureParameter(live.Parameter.Lexeme, OwnershipKind.ReadonlyRef, live);
+                    break;
+                case ReceiverCaptureClauseWithClauseNode capture:
+                    captureParameter(capture.Parameter.Lexeme, capture.CaptureKind.Lexeme switch
+                    {
+                        "borrow" => OwnershipKind.Borrowed,
+                        "frozen" => OwnershipKind.Frozen,
+                        _ => OwnershipKind.Unrestricted,
+                    }, capture);
+                    break;
+
                 case ThisTierWithClauseWithClauseNode tierClause:
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
+                    if(thisTier is null)
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefThisTier, tierClause, null, new TextValue(RefThisTierRemedy(host)));
+                    }
+
                     break;
 
                 case ContextWithClauseWithClauseNode contextClause:
@@ -100,12 +126,39 @@ internal sealed class DelegateResolver
         }
 
         return (contextBindings, thisTier);
+
+        void captureParameter(string name, OwnershipKind mode, WithClauseNode clause)
+        {
+            var parameter = callable.Parameters.Find(p => p.Name == name);
+            if(method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync && host is MemberType
+                && parameter is { IsRetainedByReceiver: false, IsFlattened: false }
+                && parameter.Modifier switch
+                {
+                    { IsRef: true, IsReadonly: true, Ownership: OwnershipKind.Unrestricted } => mode == OwnershipKind.ReadonlyRef,
+                    { IsRef: false, Ownership: OwnershipKind.Frozen } => mode is OwnershipKind.Frozen or OwnershipKind.ReadonlyRef,
+                    { IsRef: false, Ownership: OwnershipKind.Borrowed } => mode is OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef,
+                    _ => false,
+                })
+            {
+                parameter.RetainedOwnership = mode;
+            }
+            else
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidReceiverCapture, clause, null, new NameValue(name));
+            }
+        }
     }
 
-    /// <summary>
-    /// Maps an <see cref="OwnershipSpecifierNode"/> to the corresponding <see cref="ThisTier"/>.
-    /// </summary>
-    private static ThisTier MapOwnershipSpecifierToThisTier(OwnershipSpecifierNode specifier)
+    internal static string RefThisTierRemedy(IMethodHost host)
+    {
+        var receiver = host is ExtensionBlock block ? block.ResolvedReceiverType : host as IMistType;
+
+        return ((receiver as ConstructedType)?.Definition ?? receiver) is ConcreteType concrete && OwnedDeclarations.IsOwned(concrete)
+            ? "write 'with owned', 'with borrowed', 'with frozen' or 'with readonly ref', or remove the clause"
+            : "on a type that is not owned remove the clause, or write 'with readonly ref' for a member that only reads 'this'";
+    }
+
+    private static ThisTier? MapOwnershipSpecifierToThisTier(OwnershipSpecifierNode specifier)
     {
         return specifier switch
         {
@@ -113,13 +166,9 @@ internal sealed class DelegateResolver
             BorrowedSpecifierOwnershipSpecifierNode => ThisTier.Borrowed,
             FrozenSpecifierOwnershipSpecifierNode => ThisTier.Frozen,
             ReadonlyRefSpecifierOwnershipSpecifierNode => ThisTier.ReadonlyRef,
-            _ => throw new InvalidOperationException($"Unrecognized ownership specifier node: {specifier.GetType().Name}")
+            _ => null,
         };
     }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Validation
-    // ═══════════════════════════════════════════════════════════════════════
 
     private static Block? ResolveBody(CallableBodyNode bodyNode)
     {
@@ -160,12 +209,17 @@ internal sealed class DelegateResolver
             return;
         }
 
+        if(IntrinsicMemberValidation.AdmitsBody(host))
+        {
+            return;
+        }
+
         if(body is not null)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicMemberCannotHaveBody, locationNode, null, new NameValue(memberName));
         }
 
-        if(!host.IsIntrinsic)
+        if(!host.IsIntrinsic && !ClrCatch.Declares(host, memberName))
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.IntrinsicRequiresIntrinsicType, locationNode, null, new NameValue(host.Name));
         }

@@ -1,9 +1,14 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -37,8 +42,8 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// <c>b.Drop(); b = a;</c> -- the destination's first value is gone, so the second is a fresh lifetime
-    /// it owes, and the source owes nothing once it is taken, except across the throw that can come first.
+    /// The destination's first value is gone, so the second is a fresh lifetime it owes, and the source
+    /// owes nothing once it is taken, except across the throw that can come first.
     /// </summary>
     [Fact]
     public void AssigningIntoAConsumedDestinationGivesItTheSourcesObligation()
@@ -69,9 +74,6 @@ public sealed class LocalLifetimeTests
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(r));
     }
 
-    /// <summary>
-    /// The first reproduction: a Drop on one branch cannot remove the release from the other.
-    /// </summary>
     [Fact]
     public void ADropOnOneBranchLeavesTheOtherBranchOwing()
     {
@@ -104,8 +106,7 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// A throw from the call before the hand-off leaves the scope with the value still owned, so the
-    /// release must survive -- guarded, since the path that reaches the hand-off owes nothing.
+    /// Guarded, since the path that reaches the hand-off owes nothing.
     /// </summary>
     [Fact]
     public void AStepThatMayThrowBeforeTheHandOffKeepsTheRelease()
@@ -126,7 +127,127 @@ public sealed class LocalLifetimeTests
 
         Assert.Empty(plan.MarksAfter(passed));
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
-        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(later));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Fact]
+    public void ASelectedOwnerIsHandedOnOnlyAfterTheLaterArgument()
+    {
+        var token = f.Local("token");
+        var chosen = Ref(token);
+        var fresh = f.New(2);
+        var node = HandBuiltModel.Node();
+        var selection = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), chosen),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, fresh)], f.Token);
+        var location = new IndexExpression(node, Ref(f.Local("items", f.Model.Interner.GetOrCreateConstructedType(
+            f.Model.Type("Array<,>"), [f.Int32]))), f.Call(f.Risky), f.Int32);
+        var pair = new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32,
+            new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(pair, selection, location)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(chosen));
+        var handoffs = plan.MarksAfter(location, atArgument: true);
+        Assert.Equal(2, handoffs.Count);
+        Assert.Contains(new LifetimeMark(fresh, Owned: false, AtArgument: true), handoffs);
+        var handoff = Assert.Single(handoffs, mark => mark.Choice is not null);
+        var choice = Assert.IsType<ArgumentChoice>(handoff.Choice);
+        Assert.Same(token, handoff.Owner);
+        Assert.False(handoff.Owned);
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(chosen));
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(fresh));
+        Assert.Equal(choice.OwnerIndex, choice.Selection.ChoiceAt(chosen));
+        Assert.Equal(0, choice.Selection.ChoiceAt(fresh));
+    }
+
+    [Theory]
+    [InlineData("conversion")]
+    [InlineData("switch")]
+    [InlineData("ref index")]
+    public void AThrowingArgumentKeepsTheEarlierOwnerUntilArgumentEntry(string shape)
+    {
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var risky = f.Call(f.Risky);
+        var node = HandBuiltModel.Node();
+        var array = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Int32]);
+        Expression later = shape switch
+        {
+            "conversion" => new ImplicitConversionExpression(node, risky, f.Int32, []),
+            "switch" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, risky)], f.Int32),
+            _ => new IndexExpression(node, Ref(f.Local("items", array)), risky, f.Int32),
+        };
+        var pair = shape == "ref index"
+            ? new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32,
+                new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))],
+                new MemberModifiers { IsStatic = true })
+            { DeclaringType = f.Sink }
+            : f.Pair;
+        var plan = Plan(Declare(t, f.New(1)), Run(f.Call(pair, passed, later)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Empty(plan.MarksAfter(passed, atArgument: true));
+        Assert.Empty(plan.MarksAfter(later));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData("call", true)]
+    [InlineData("local", true)]
+    [InlineData("type", false)]
+    public void AMethodGroupWithAnEvaluatedReceiverSettlesTheHandoff(string receiverKind, bool delaysHandoff)
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var node = HandBuiltModel.Node();
+        var type = new FunctionType([], f.Int32);
+        var target = new Method("Target", f.Box, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression receiver = receiverKind switch
+        {
+            "call" => f.Call(target),
+            "local" => Ref(f.Local("reader", f.Box)),
+            _ => new TypeReferenceExpression(node, f.Box),
+        };
+        var read = new Method("Read", f.Int32, [], new MemberModifiers { IsStatic = receiverKind == "type" }) { DeclaringType = f.Box };
+        var group = new FunctionReferenceExpression(node, receiver, read, type);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("read", type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(f.Risky)), Run(f.Call(consume, passed, group)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        if(delaysHandoff)
+        {
+            Assert.Empty(plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(receiver));
+            Assert.Empty(plan.MarksAfter(group));
+            Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(group, atArgument: true));
+        }
+        else
+        {
+            Assert.Equal([new LifetimeMark(token, Owned: false)], plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(group, atArgument: true));
+        }
+    }
+
+    [Fact]
+    public void AConstructedDefaultKeepsTheEarlierOwnerUntilItsFactoryReturns()
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var defaulted = new DefaultExpression(HandBuiltModel.Node(), f.Box);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("value", f.Box)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(consume, passed, defaulted)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(defaulted, atArgument: true));
     }
 
     [Fact]
@@ -139,9 +260,37 @@ public sealed class LocalLifetimeTests
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
     }
 
-    /// <summary>
-    /// A by-reference argument is a loan, so the caller keeps the obligation and it never varies.
-    /// </summary>
+    [Fact]
+    public void OfSeveralLaterArgumentsThatMayThrowTheLastSettlesTheHandOff()
+    {
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var first = f.Call(f.Risky);
+        var last = f.Call(f.Risky);
+        var triple = new Method("Triple", f.Void, [new Parameter("t", f.Token), new Parameter("m", f.Int32), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var plan = Plan(Declare(t, f.New(1)), Run(f.Call(triple, passed, first, last)));
+
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Empty(plan.MarksAfter(first));
+        Assert.Empty(plan.MarksAfter(first, atArgument: true));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(last, atArgument: true));
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
+    }
+
+    [Theory]
+    [InlineData("break")]
+    [InlineData("local function")]
+    public void AStatementThatRunsNothingCannotThrowBeforeTheHandOff(string shape)
+    {
+        var t = f.Local("t");
+        Statement between = shape == "break"
+            ? f.While(HandBuiltModel.Block(f.If(HandBuiltModel.Block(new BreakStatement()))))
+            : new LocalFunctionStatement(f.Function("Inner", HandBuiltModel.Block()), []);
+        var plan = Plan(Declare(t, f.New(1)), between, Run(f.Call(f.Take, Ref(t))));
+
+        Assert.Equal(LifetimeRelease.None, plan.Release(t));
+    }
+
     [Fact]
     public void LendingLeavesTheReleaseUnconditional()
     {
@@ -150,9 +299,41 @@ public sealed class LocalLifetimeTests
         Assert.Equal(LifetimeRelease.AtExit, Plan(Declare(t, f.New(1)), Run(f.Call(f.Lend, Ref(t)))).Release(t));
     }
 
-    /// <summary>
-    /// The third reproduction: consuming the first value does not end the binding's obligations.
-    /// </summary>
+    [Fact]
+    public void AnOwnedConstructorParameterTakesOverTheRelease()
+    {
+        var t = f.Local("t");
+        var h = f.Local("h", f.Holder);
+        var plan = Plan(Declare(t, f.New(1)), Declare(h, Construct(f.Holder, Owned("first", f.Token), Ref(t))));
+
+        Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [plan.Release(t), plan.Release(h)]);
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Unrestricted, true)]
+    public void AConstructorParameterThatOnlyBorrowsLeavesTheReleaseWithTheCaller(OwnershipKind ownership, bool byReference)
+    {
+        var t = f.Local("t");
+        var seen = new Parameter("seen", f.Token, new ParameterModifier(IsReadonly: byReference, IsRef: byReference, ownership));
+        var plan = Plan(Declare(t, f.New(1)), Run(Construct(HandBuiltModel.Class("Viewer"), seen, Ref(t))));
+
+        Assert.Equal(LifetimeRelease.AtExit, plan.Release(t));
+    }
+
+    [Fact]
+    public void AnInitializerStoringIntoALinearFieldHandsTheValueToTheNewObject()
+    {
+        var t = f.Local("t");
+        var h = f.Local("h", f.Holder);
+        var stored = new ObjectInitializerAssignment(HandBuiltModel.Node(), f.First.Name, Ref(t), f.Token, member: new FieldResult(f.First, f.Holder, []));
+        var made = new NewExpression(HandBuiltModel.Node(), f.Holder, [HandBuiltModel.Literal(f.Int32, 2)], f.Holder.ConstructorsList[0], [stored], [f.Int32]);
+        var plan = Plan(Declare(t, f.New(1)), Declare(h, made));
+
+        Assert.Equal([LifetimeRelease.None, LifetimeRelease.AtExit], [plan.Release(t), plan.Release(h)]);
+    }
+
     [Fact]
     public void AConsumedBindingOwesTheFreshValueAssignedToIt()
     {
@@ -229,8 +410,7 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// A lambda's body runs when it is called, if ever, so it neither hands on the enclosing local nor
-    /// shares its plan -- its own locals are planned on its own graph.
+    /// A lambda's body runs when it is called, if ever, so it hands on nothing where it is written.
     /// </summary>
     [Fact]
     public void ALambdaPlansItsOwnLocalsAndHandsOnNoneOfTheEnclosingOnes()
@@ -257,6 +437,13 @@ public sealed class LocalLifetimeTests
         Assert.False(LocalLifetimes.IsTracked(f.Model.Interner.GetOrCreateConstructedType(task, [f.Int32])));
     }
 
+    private static NewExpression Construct(ClassType type, Parameter parameter, Expression argument)
+    {
+        var constructor = new Constructor(type.Name, type, [parameter], default) { DeclaringType = type };
+        type.ConstructorsList.Add(constructor);
+        return new NewExpression(HandBuiltModel.Node(), type, [argument], constructor, [], [parameter.Type]);
+    }
+
     private static Planned Plan(params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);
@@ -272,9 +459,9 @@ public sealed class LocalLifetimeTests
                 .Single(declaration => ReferenceEquals(declaration.Local, local)));
         }
 
-        public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)
+        public IReadOnlyList<LifetimeMark> MarksAfter(Expression node, bool atArgument = false)
         {
-            return Lifetimes.MarksAfter(node);
+            return Lifetimes.MarksAfter(node, atArgument);
         }
     }
 }

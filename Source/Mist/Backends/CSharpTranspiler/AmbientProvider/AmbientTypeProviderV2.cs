@@ -7,28 +7,19 @@ using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelType = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
-/// <summary>
-/// Provides ambient type resolution from pre-loaded .NET assemblies.
-/// <see cref="BuildAndRegister"/> eagerly projects all CLR types in two phases
-/// (shells, then type parameters/constraints) and merges them into the ProgramModel.
-/// </summary>
 internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 {
     private AmbientTypeResolver? resolver;
     private readonly MetadataLoadContext? metadataContext;
     private readonly DiagnosticBag diagnostics;
 
-    /// <summary>
-    /// Creates an AmbientTypeProviderV2 with pre-loaded assemblies.
-    /// Call <see cref="BuildAndRegister"/> after the Standard Library is registered
-    /// to eagerly project all ambient types.
-    /// </summary>
     public AmbientTypeProviderV2(
         ImmutableArray<LoadedAssemblyInfo> assemblies,
         MetadataLoadContext? metadataContext,
@@ -39,9 +30,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         this.diagnostics = diagnostics;
     }
 
-    /// <summary>
-    /// Gets the loaded assemblies available for type resolution.
-    /// </summary>
     public ImmutableArray<LoadedAssemblyInfo> LoadedAssemblies { get; }
 
     public Type? FindClrType(string fullName)
@@ -64,40 +52,39 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
     internal Method? Judge(MethodInfo method, MemberType declaringType, out Withholding? withheld)
     {
-        return MethodProjector.Judge(method, declaringType, ProjectingResolver(), out withheld);
+        return MethodProjector.Judge(method, declaringType, ClrReadonlyMembers.Of(method.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     internal Property? Judge(PropertyInfo property, MemberType declaringType, out Withholding? withheld)
     {
-        return PropertyProjector.Judge(property, declaringType, ProjectingResolver(), out withheld);
+        return PropertyProjector.Judge(property, declaringType, ClrReadonlyMembers.Of(property.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     internal Indexer? JudgeIndexer(PropertyInfo property, MemberType declaringType, out Withholding? withheld)
     {
-        return IndexerProjector.Judge(property, declaringType, ProjectingResolver(), out withheld);
+        return IndexerProjector.Judge(property, declaringType, ClrReadonlyMembers.Of(property.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     /// <inheritdoc />
     public void BuildAndRegister(ProgramModelType programModel)
     {
-        // Pull well-known Standard Library types out of the ProgramModel.
         var wellKnownTypes = ResolveWellKnownTypes(programModel);
         NameIntrinsicRuntimeTypes(programModel);
         NameIntrinsicsByClrName(programModel, wellKnownTypes);
+        OfferNativeEnums(programModel);
 
-        // Phase 1: Create shells for all exported types.
-        var (shells, clrTypes) = CreateShells(wellKnownTypes);
+        var metadata = new ClrMetadataRows();
+        var upFront = UpFrontAssemblies.Of(LoadedAssemblies, metadataContext, metadata);
+        var (shells, clrTypes) = CreateShells(wellKnownTypes, metadata, upFront);
 
-        // Phase 2: Project type details onto shells (type params, base types, members).
         resolver = new AmbientTypeResolver(
-            shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName));
-        ProjectTypes(shells, clrTypes, resolver, wellKnownTypes);
+            shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
+        ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
+        BuiltInBases.Attach(wellKnownTypes.Concat(NamedIntrinsics(programModel)), FindClrType, resolver);
+        BuiltInStorage.Attach(wellKnownTypes.Concat(NamedIntrinsics(programModel)), FindClrType, resolver);
 
-        // Merge into ProgramModel FQN dictionary. This loop is the single funnel for
-        // every projected shell, nested types included, so it is where they are
-        // attributed to the ambient assembly. Well-known types are absent from
-        // 'shells' -- they are Standard Library types declared in Mist source and keep
-        // the standard library assembly they were registered with.
+        // Well-known types are absent from 'shells': they are declared in Mist source and keep the standard
+        // library assembly they were registered with.
         foreach(var (_, shell) in shells)
         {
             shell.Assembly = MistAssembly.Ambient;
@@ -105,15 +92,35 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             _ = programModel.RegisterType(shell);
         }
 
-        // Phase 3: Project extension methods onto namespaces.
-        // Runs after all types are registered so receiver types are resolvable.
-        ExtensionProjector.ProjectExtensions(clrTypes, resolver, programModel);
+        foreach(var type in RangeSlices.Reaching(shells, clrTypes, metadata))
+        {
+            RangeIndexerProjector.Project(type, wellKnownTypes["System.Range"], wellKnownTypes["System.Int32"], programModel.TypeInterner);
+        }
+
+        // Runs after every type is registered so receiver types resolve.
+        ExtensionProjector.ProjectExtensions(clrTypes, resolver, programModel, upFront);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
+        resolver?.RuntimeStorage.Dispose();
         metadataContext?.Dispose();
+    }
+
+    private static void OfferNativeEnums(ProgramModelType programModel)
+    {
+        foreach(var declared in programModel.TypesByFQN.Values.OfType<EnumType>().Where(type => type.Assembly.HasMistSource))
+        {
+            offer(declared);
+        }
+
+        void offer(EnumType declared)
+        {
+            declared.OfferAmbient = offer;
+            declared.WhyNotAmbient = () => NativeEnum.WhyNot(declared);
+            declared.AmbientBase = () => NativeEnum.WhyNot(declared) is null ? programModel.FindType("System", "Enum") : null;
+        }
     }
 
     private static MistType? DeclaredByClrName(ProgramModelType programModel, string clrName)
@@ -133,12 +140,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             "ICE: an ambient member was judged before BuildAndRegister projected the ambient types.");
     }
 
-    /// <summary>
-    /// Resolves all well-known CLR types to their Standard Library instances.
-    /// These are types like System.Int32 → Standard.Int32 that already exist
-    /// in the ProgramModel from source compilation. Returns a dictionary keyed
-    /// by the CLR FQN (e.g., "System.Int32") for use during resolution.
-    /// </summary>
     private static Dictionary<string, IMistType> ResolveWellKnownTypes(ProgramModelType programModel)
     {
         var resolved = new Dictionary<string, IMistType>();
@@ -167,13 +168,26 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
     private static void NameIntrinsicRuntimeTypes(ProgramModelType programModel)
     {
-        foreach(var mistName in ClrSpelling.MistNames)
+        foreach(var stored in ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<ClassType>())
         {
-            if(programModel.TypesByFQN.TryGetValue(mistName, out var type) && type is DeclaredType declared)
+            stored.StoredByTarget = stored is { IsIntrinsic: false, Assembly.Kind: MistAssemblyKind.Standard };
+        }
+
+        foreach(var (clrName, type) in NamedIntrinsics(programModel))
+        {
+            ((DeclaredType)type).ClrMetadataName = clrName;
+            if(type is ClassType stored && stored.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
             {
-                declared.ClrMetadataName = ClrSpelling.MetadataName(declared);
+                ordinary.ClrMetadataName = clrName;
             }
         }
+    }
+
+    private static IEnumerable<KeyValuePair<string, IMistType>> NamedIntrinsics(ProgramModelType programModel)
+    {
+        return ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<DeclaredType>()
+            .Where(declared => declared is AbstractType or ConcreteType { IsSupplied: true })
+            .Select(declared => KeyValuePair.Create(ClrSpelling.MetadataName(declared)!, (IMistType)declared));
     }
 
     // An entry generic on either side is left out: the CLR and Mist arities differ for some families (a
@@ -189,14 +203,20 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         }
     }
 
-    /// <summary>
-    /// Phase 1: Iterates all exported types from all loaded assemblies and creates
-    /// empty shells. Skips well-known types (they already exist as Standard Library instances).
-    /// Also builds a parallel CLR type dictionary for use in phase 2.
-    /// Dictionaries are keyed by FQN string (e.g., "System.Console").
-    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    private void OfferRuntimeConstructors(IMistType intrinsic, Type clrType)
+    {
+        if(intrinsic is ConcreteType concrete)
+        {
+            concrete.RuntimeConstructors = new Lazy<IReadOnlyList<Constructor>>(() =>
+                concrete.TypeParametersList.Count == clrType.GetGenericArguments().Length
+                    ? [.. ConstructorProjector.Of(concrete, clrType, ProjectingResolver()).Where(constructor => constructor.Modifiers.Accessibility is Accessibility.Public)]
+                    : []);
+        }
+    }
+
     private (Dictionary<string, DeclaredType> Shells, Dictionary<string, Type> ClrTypes) CreateShells(
-        Dictionary<string, IMistType> wellKnownTypes)
+        Dictionary<string, IMistType> wellKnownTypes, ClrMetadataRows metadata, IReadOnlySet<Assembly> upFront)
     {
         var shells = new Dictionary<string, DeclaredType>();
         var clrTypes = new Dictionary<string, Type>();
@@ -213,7 +233,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                     continue;
                 }
 
-                // Skip nested types — they're projected recursively from their declaring type.
                 if(clrType.IsNested)
                 {
                     continue;
@@ -223,31 +242,26 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                 var clrName = clrType.Name;
                 var fqn = string.IsNullOrEmpty(ns) ? clrName : $"{ns}.{clrName}";
 
-                // Skip well-known types — they're Standard Library instances.
-                if(wellKnownTypes.ContainsKey(fqn))
+                if(wellKnownTypes.TryGetValue(fqn, out var intrinsic))
                 {
+                    OfferRuntimeConstructors(intrinsic, clrType);
                     continue;
                 }
 
-                // FIRST DEFINITION WINS, SILENTLY, which is what classic resolves to. Classic never
-                // meets this question: it looks a type up on demand and returns the first assembly
-                // whose namespace index has the name. Shelling every exported type eagerly is what
-                // surfaces the collision, so the collision is v2's to absorb rather than to report.
-                // Type FORWARDING is already excluded above; what reaches here is the same name
-                // genuinely defined twice, which real package sets do -- 223 of them in
-                // samples/Testing alone, where the message's advice to remove a conflicting package
-                // named the test platform's own assemblies.
+                // FIRST DEFINITION WINS, SILENTLY. Type forwarding is excluded above, so what reaches
+                // here is the same name genuinely defined twice, which real package sets do -- a test
+                // platform's own assemblies among them -- and leaves the user nothing to remove.
                 if(shells.ContainsKey(fqn))
                 {
                     continue;
                 }
 
                 var shell = TypeProjector.CreateShell(clrType, ns);
+                SettleUpFront(shell, clrType, upFront);
                 shells[fqn] = shell;
                 clrTypes[fqn] = clrType;
 
-                // Recursively create shells for public nested types.
-                CreateNestedShells(clrType, shell, fqn, ns, wellKnownTypes, shells, clrTypes);
+                CreateNestedShells(clrType, shell, fqn, ns, wellKnownTypes, shells, clrTypes, metadata, upFront);
             }
         }
 
@@ -255,11 +269,8 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     }
 
     /// <summary>
-    /// Recursively creates shells for all public and protected nested types of a CLR type.
-    /// Each nested shell uses the parent type's scope as its scope parent.
-    /// Dictionary keys use CLR-format dot notation (e.g., "System.Environment.SpecialFolder").
-    /// Protected nested types are projected for inheritance scenarios — a Mist subclass
-    /// needs access to protected nested types to call protected methods that reference them.
+    /// Protected nested types are projected too: a Mist subclass needs them to call the protected
+    /// methods that reference them.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     private static void CreateNestedShells(
@@ -269,13 +280,19 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         string namespaceName,
         Dictionary<string, IMistType> wellKnownTypes,
         Dictionary<string, DeclaredType> shells,
-        Dictionary<string, Type> clrTypes)
+        Dictionary<string, Type> clrTypes,
+        ClrMetadataRows metadata,
+        IReadOnlySet<Assembly> upFront)
     {
+        if(!metadata.DeclaresNestedTypes(declaringClrType))
+        {
+            return;
+        }
+
         var nestedTypes = declaringClrType.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic);
 
         foreach(var nestedClrType in nestedTypes)
         {
-            // Only project public and protected nested types.
             if(!nestedClrType.IsNestedPublic && !nestedClrType.IsNestedFamily && !nestedClrType.IsNestedFamORAssem)
             {
                 continue;
@@ -283,11 +300,11 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
             var nestedShell = TypeProjector.CreateShell(
                 nestedClrType, namespaceName, declaringShell, declaringShell.Scope);
+            SettleUpFront(nestedShell, nestedClrType, upFront);
 
-            // Key uses CLR-format: "DeclaringClrFQN.NestedClrName" to match resolver lookups.
+            // Matches the key AmbientTypeResolver.BuildFQN spells.
             var nestedClrFqn = $"{declaringClrFqn}.{nestedClrType.Name}";
 
-            // Skip if this FQN collides with a well-known type.
             if(wellKnownTypes.ContainsKey(nestedClrFqn))
             {
                 continue;
@@ -301,66 +318,60 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             shells[nestedClrFqn] = nestedShell;
             clrTypes[nestedClrFqn] = nestedClrType;
 
-            // Wire up the parent relationship immediately (scope was set at creation). The
-            // declaring type's scope reads NestedTypes back out, so this is the only record needed.
+            // The declaring type's scope reads NestedTypes back out, so this is the only record needed.
             declaringShell.NestedTypes.Add(nestedShell);
 
-            // Recurse for deeper nesting (Outer.Middle.Inner).
-            CreateNestedShells(nestedClrType, nestedShell, nestedClrFqn, namespaceName, wellKnownTypes, shells, clrTypes);
+            CreateNestedShells(nestedClrType, nestedShell, nestedClrFqn, namespaceName, wellKnownTypes, shells, clrTypes, metadata, upFront);
         }
     }
 
-    /// <summary>
-    /// Establishes type availability and parameter scopes before publishing members.
-    /// </summary>
     internal static void ProjectTypes(
         Dictionary<string, DeclaredType> shells,
         Dictionary<string, Type> clrTypes,
         AmbientTypeResolver resolver,
-        Dictionary<string, IMistType> wellKnownTypes)
+        Dictionary<string, IMistType> wellKnownTypes,
+        IReadOnlySet<Assembly>? upFront = null)
     {
         AmbientTypeAvailability.Prepare(shells, clrTypes, wellKnownTypes, resolver);
 
         foreach(var (fqn, clrType) in clrTypes)
         {
-            var shell = shells[fqn];
-
-            switch(shell)
+            switch(shells[fqn])
             {
                 case EnumType enumType:
                     EnumProjector.Project(enumType, clrType, resolver);
                     break;
 
                 case MemberType memberType:
-                    BaseTypeProjector.Project(shell, clrType, resolver);
-                    PropertyProjector.Project(memberType, clrType, resolver);
-                    IndexerProjector.Project(memberType, clrType, resolver);
-                    MethodProjector.Project(memberType, clrType, resolver);
-                    OperatorProjector.Project(memberType, clrType, resolver);
-                    AttributeProjector.Project(clrType, memberType.AttributesList, memberType.Scope, resolver);
-                    SentinelAttributes.ApplyTypeAttributes(clrType, memberType.AttributesList);
-
-                    if(shell is ConcreteType concreteType)
-                    {
-                        FieldProjector.Project(concreteType, clrType, resolver);
-                        ConstructorProjector.Project(concreteType, clrType, resolver);
-                    }
-
+                    BaseTypeProjector.Project(memberType, clrType, resolver);
+                    memberType.Owe(new ProjectedMembers(clrType, resolver), MemberParts.Declarations | MemberParts.Attributes);
+                    SettleUpFront(memberType, clrType, upFront);
                     break;
             }
         }
 
         foreach(var (fqn, clrType) in clrTypes)
         {
-            if(shells[fqn] is ConcreteType concreteType)
+            switch(shells[fqn])
             {
-                DisposableDetector.Apply(concreteType);
-            }
+                case AbstractType derived:
+                    derived.Owe(MemberParts.SlotRestatements);
+                    SettleUpFront(derived, clrType, upFront);
+                    break;
 
-            if(shells[fqn] is AbstractType derived)
-            {
-                NativeSlotOverrides.Project(derived, clrType, resolver);
+                case ConcreteType concreteType:
+                    DisposableDetector.Apply(concreteType, defer: true);
+                    SettleUpFront(concreteType, clrType, upFront);
+                    break;
             }
+        }
+    }
+
+    private static void SettleUpFront(DeclaredType shell, Type clrType, IReadOnlySet<Assembly>? upFront)
+    {
+        if(shell is MemberType memberType && upFront?.Contains(clrType.Assembly) == true)
+        {
+            memberType.Settle(MemberParts.All);
         }
     }
 }

@@ -43,7 +43,7 @@ public sealed class ExpressionInitAccessorBindingTests
         var host = Build(BindingFragments.Expression(BindingFragments.Identifier("value")));
         var property = Assert.Single(host.PropertiesList);
 
-        BodyBinder.BindAccessors(property.Getter, property.Setter, property.Type, [], isStatic: false, property, host.Scope, fragments.Builder);
+        BodyBinder.BindAccessors(property.Getter, property.Setter, new(property.Type), [], isStatic: false, property, host.Scope, fragments.Builder);
 
         var read = Assert.IsType<LocalReferenceExpression>(property.Setter!.ExpressionBody);
         Assert.Equal("value", read.Local.Name);

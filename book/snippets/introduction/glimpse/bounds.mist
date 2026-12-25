@@ -1,0 +1,28 @@
+using Standard;
+
+namespace Windows;
+
+public class Program
+{
+    public static int At(int[] data, int i)
+        where i >= 0 and < data.Length
+    {
+        return data[i];
+    }
+
+    public static void Last(int[] data)
+    {
+        if (data.Length > 0)
+        {
+            var last = At(data, data.Length - 1);
+            Console.WriteLine(last);
+        }
+    }
+
+    public static void Main()
+    {
+        int[] data = [10, 20, 30];
+        Last(data); // 30
+        Last(new int[0]);
+    }
+}

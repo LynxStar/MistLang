@@ -1,16 +1,14 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Scopes;
+using SourceSpan = Storm.Runtime.SourceSpan;
+using Token = Storm.Runtime.Token;
 
 namespace Mist.ProgramModel.Construction.Scaffolding;
 
-/// <summary>
-/// Validates namespace declarations, determines the file namespace, registers
-/// namespaces in the program model, and populates a file scope with the resolved
-/// namespace and imports. One instance is created per compilation and reused
-/// across all files.
-/// </summary>
 internal sealed class NamespaceBuilder
 {
     private readonly BuilderContext context;
@@ -21,9 +19,8 @@ internal sealed class NamespaceBuilder
     }
 
     /// <summary>
-    /// Validates the file's namespace declarations, registers the namespaces it declares, and
-    /// populates the file scope's usings. Returns the namespace the file's TOP-LEVEL items belong
-    /// to, or null when validation failed and the scope should not be used.
+    /// Returns the namespace the file's TOP-LEVEL items belong to, or null when validation failed
+    /// and the scope should not be used.
     /// <para>
     /// The returned namespace is not recorded on the scope. It becomes a
     /// <see cref="NamespaceScope"/> beneath it, and only if the file turns out to have top-level
@@ -45,21 +42,9 @@ internal sealed class NamespaceBuilder
         return fileNamespace;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Namespace Validation
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Validates namespace declarations within a compilation unit:
-    /// - MIST0301: duplicate file-scoped namespaces.
-    /// - MIST0302: mixed file-scoped and block namespaces.
-    /// - MIST0305: file-scoped namespace inside a block namespace.
-    /// Returns true if any errors were found.
-    /// </summary>
     private bool ValidateNamespaceDeclarations(CompilationUnitNode ast)
     {
         var hasErrors = false;
-        var fileScopedCount = 0;
         var hasBlockNamespace = false;
         var hasFileScopedNamespace = false;
 
@@ -70,79 +55,64 @@ internal sealed class NamespaceBuilder
                 continue;
             }
 
-            var nsDecl = nsItem.NamespaceDeclaration;
-
-            if(nsDecl is FileScopedNamespaceNamespaceDeclarationNode)
+            if(nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode fileScoped)
             {
-                fileScopedCount++;
-
-                if(fileScopedCount > 1)
+                if(hasFileScopedNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateFileScopedNamespace, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.DuplicateFileScopedNamespace, fileScoped, fileScoped.SEMICOLON);
                     hasErrors = true;
                 }
                 else if(hasBlockNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MixedNamespaceStyles, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.MixedNamespaceStyles, fileScoped, fileScoped.SEMICOLON);
                     hasErrors = true;
                 }
 
                 hasFileScopedNamespace = true;
-                CheckForFileScopedInsideBlock(nsDecl);
+                CheckForFileScopedInsideBlock(fileScoped.Body);
             }
-            else if(nsDecl is BlockNamespaceNamespaceDeclarationNode)
+            else if(nsItem.NamespaceDeclaration is BlockNamespaceNamespaceDeclarationNode block)
             {
                 if(hasFileScopedNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MixedNamespaceStyles, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.MixedNamespaceStyles, block, block.LEFT_BRACE);
                     hasErrors = true;
                 }
 
                 hasBlockNamespace = true;
-                CheckForFileScopedInsideBlock(nsDecl);
+                CheckForFileScopedInsideBlock(block.Body);
             }
         }
 
         return hasErrors;
     }
 
-    /// <summary>
-    /// Recursively checks namespace bodies for file-scoped namespace declarations
-    /// inside block namespaces (MIST0305).
-    /// </summary>
-    private void CheckForFileScopedInsideBlock(NamespaceDeclarationNode nsDecl)
+    private void ReportAtHeader(MistDiagnostic diagnostic, NamespaceDeclarationNode declaration, Token delimiter)
     {
-        var bodyItems = GetNamespaceBody(nsDecl);
+        var span = delimiter.Span.Length > 0
+            ? new SourceSpan(declaration.Span.Start, delimiter.Span.End - declaration.Span.Start)
+            : declaration.Span;
+        context.Diagnostics.ReportAtNodeTyped(diagnostic, declaration, span, null);
+    }
 
+    private void CheckForFileScopedInsideBlock(ImmutableArray<NamespaceBodyItemNode> bodyItems)
+    {
         foreach(var bodyItem in bodyItems)
         {
-            if(bodyItem is not NamespaceNamespaceItemNamespaceBodyItemNode nestedNsItem)
+            switch(bodyItem)
             {
-                continue;
-            }
+                case MisplacedFileScopeNamespaceBodyItemNode misplaced:
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FileScopedInsideBlock, misplaced, null);
+                    break;
 
-            var nestedNsDecl = nestedNsItem.NamespaceDeclaration;
-
-            if(nestedNsDecl is FileScopedNamespaceNamespaceDeclarationNode)
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FileScopedInsideBlock, nestedNsDecl, null);
-            }
-            else if(nestedNsDecl is BlockNamespaceNamespaceDeclarationNode)
-            {
-                CheckForFileScopedInsideBlock(nestedNsDecl);
+                case NamespaceNamespaceItemNamespaceBodyItemNode { NamespaceDeclaration: BlockNamespaceNamespaceDeclarationNode nestedBlock }:
+                    CheckForFileScopedInsideBlock(nestedBlock.Body);
+                    break;
             }
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Namespace Determination
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Determines the file's effective namespace. If the file declares a file-scoped
-    /// namespace, that is used. Otherwise, the namespace is inferred from the file path.
-    /// </summary>
-    private string DetermineFileNamespace(
+    private static string DetermineFileNamespace(
         CompilationUnitNode ast,
         SourceText sourceText,
         string namespaceRoot,
@@ -151,19 +121,15 @@ internal sealed class NamespaceBuilder
         foreach(var item in ast.Items)
         {
             if(item is NamespaceItemTopLevelItemNode nsItem
-                && nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode)
+                && nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode fileScoped)
             {
-                return ExtractNamespaceName(nsItem.NamespaceDeclaration, sourceText);
+                return QualifiedNameHelper.Build(fileScoped.Name);
             }
         }
 
         return ComputeInferredNamespace(sourceText, namespaceRoot, projectFolder);
     }
 
-    /// <summary>
-    /// Computes the inferred namespace for a source file based on its location
-    /// relative to the project folder.
-    /// </summary>
     private static string ComputeInferredNamespace(SourceText sourceText, string namespaceRoot, string projectFolder)
     {
         var filePath = sourceText.Path;
@@ -178,7 +144,7 @@ internal sealed class NamespaceBuilder
             return namespaceRoot;
         }
 
-        var relativePath = Path.GetRelativePath(projectFolder, fileDir);
+        var relativePath = SourcePath.GetRelativePathWithin(projectFolder, fileDir);
         if(relativePath == "." || string.IsNullOrEmpty(relativePath))
         {
             return namespaceRoot;
@@ -190,16 +156,11 @@ internal sealed class NamespaceBuilder
         return $"{namespaceRoot}.{segments}";
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Namespace Registration
-    // ═══════════════════════════════════════════════════════════════════════
-
     /// <summary>
     /// Registers the namespaces the file DECLARES. The file's own namespace is deliberately not
     /// among them: a file whose declarations all sit inside blocks does not bring its inferred
-    /// namespace into existence, and registering one unconditionally is what used to make it.
-    /// Declaring a type registers its namespace, so a file that does have top-level items still
-    /// gets one.
+    /// namespace into existence. Declaring a type registers its namespace, so a file that does have
+    /// top-level items still gets one.
     /// </summary>
     private void RegisterNamespaces(CompilationUnitNode ast, string fileNamespace)
     {
@@ -225,7 +186,7 @@ internal sealed class NamespaceBuilder
         RegisterNestedBlocks(blockNs.Body, namespaceName);
     }
 
-    private void RegisterNestedBlocks(System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode> body, string parentNamespace)
+    private void RegisterNestedBlocks(ImmutableArray<NamespaceBodyItemNode> body, string parentNamespace)
     {
         foreach(var item in body)
         {
@@ -237,13 +198,6 @@ internal sealed class NamespaceBuilder
         }
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Import Population
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Populates the file scope with using declarations from the AST.
-    /// </summary>
     private void PopulateImports(CompilationUnitNode ast, SourceText sourceText, FileScope fileScope)
     {
         var directives = ast.Usings.Concat(
@@ -255,40 +209,6 @@ internal sealed class NamespaceBuilder
             fileScope.DeclareImport(usingName);
             context.PendingUsings.Add(new PendingUsing(directive, usingName));
         }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════════════════════════════════
-
-    private string ExtractNamespaceName(NamespaceDeclarationNode namespaceNode, SourceText sourceText)
-    {
-        QualifiedIdentifierNode? qualifiedId;
-
-        switch(namespaceNode)
-        {
-            case FileScopedNamespaceNamespaceDeclarationNode fileScopedNs:
-                qualifiedId = fileScopedNs.Name;
-                break;
-            case BlockNamespaceNamespaceDeclarationNode blockNs:
-                qualifiedId = blockNs.Name;
-                break;
-            default:
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnexpectedNamespaceNode, namespaceNode, null, new NameValue(namespaceNode.GetType().Name));
-                return "<error>";
-        }
-
-        var span = qualifiedId.Span;
-        if(span.Length > 0 && span.Start + span.Length <= sourceText.Contents.Length)
-        {
-            var extracted = sourceText.Contents.Substring(span.Start, span.Length);
-            if(IsValidQualifiedIdentifier(extracted))
-            {
-                return extracted;
-            }
-        }
-
-        return qualifiedId.IDENTIFIER.Lexeme;
     }
 
     private static string ExtractQualifiedName(QualifiedIdentifierNode qualifiedId, SourceText sourceText)
@@ -303,22 +223,7 @@ internal sealed class NamespaceBuilder
             }
         }
 
-        if(qualifiedId.IDENTIFIERs.IsDefaultOrEmpty)
-        {
-            return qualifiedId.IDENTIFIER.Lexeme;
-        }
-
-        var sb = new System.Text.StringBuilder(qualifiedId.IDENTIFIER.Lexeme);
-        foreach(var token in qualifiedId.IDENTIFIERs)
-        {
-            if(!string.IsNullOrEmpty(token.Lexeme))
-            {
-                _ = sb.Append('.');
-                _ = sb.Append(token.Lexeme);
-            }
-        }
-
-        return sb.ToString();
+        return QualifiedNameHelper.Build(qualifiedId);
     }
 
     private static bool IsValidQualifiedIdentifier(string text)
@@ -337,16 +242,5 @@ internal sealed class NamespaceBuilder
         }
 
         return true;
-    }
-
-    private static System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode> GetNamespaceBody(
-        NamespaceDeclarationNode nsDecl)
-    {
-        return nsDecl switch
-        {
-            FileScopedNamespaceNamespaceDeclarationNode fileScopedNs => fileScopedNs.Body,
-            BlockNamespaceNamespaceDeclarationNode blockNs => blockNs.Body,
-            _ => System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode>.Empty
-        };
     }
 }

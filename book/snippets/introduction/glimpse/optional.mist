@@ -1,0 +1,17 @@
+using Standard;
+
+namespace OptionalValues;
+
+public class Program
+{
+    public static void Main()
+    {
+        string | void label = "https";
+        string? name = label;
+        string? missing = void;
+
+        int? length = name?.Length;
+        Console.WriteLine(length ?? 0);
+        Console.WriteLine(missing?.Length ?? 0);
+    }
+}

@@ -14,20 +14,20 @@ public class Container
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Container({Value})");
+        return System.FormattableString.Invariant($"Container({this.Value})");
     }
 }
 
 public class Program
 {
-    private static void ReplaceContainer(ref Snippet.Container c)
+    private static void ReplaceContainer(ref Container c)
     {
-        c = new Snippet.Container(999);
+        c = new Container(999);
     }
 
     public static void Main()
     {
-        Snippet.Container box = new Snippet.Container(42);
+        Container box = new Container(42);
         System.Console.WriteLine($"before: {box.Describe()}");
         ReplaceContainer(ref box);
         System.Console.WriteLine($"after: {box.Describe()}");

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -6,16 +7,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// What the backend writes for a Standard type the CLR already has. An intrinsic type is never
-/// emitted as a declaration, so every mention of one is a name the emitter SUBSTITUTES, and a
-/// substituted name is spelled in full, a keyword counting as such; CSharpEmitterV2.EmitUsings says
-/// why no directive covers one. The metadata name beside it is what <see cref="IntrinsicSupply"/>
-/// looks the type up by, so the audit and the emitter cannot name two different types.
+/// emitted as a declaration, so every mention of one is a name the emitter SUBSTITUTES: a keyword, or
+/// the CLR type's full name, which <see cref="TypeNames"/> shortens like any other. The metadata name
+/// beside it is what <see cref="IntrinsicSupply"/> looks the type up by, so the audit and the emitter
+/// cannot name two different types.
 /// <see cref="AmbientProvider.WellKnownTypeMap"/> maps the other direction, CLR to Mist, for the
 /// types that arrive from metadata.
 /// </summary>
 internal static class ClrSpelling
 {
-    public readonly record struct Entry(string? Spelling, string MetadataName);
+    public readonly record struct Entry(string? Spelling, string MetadataName, bool IsCovariant = false);
 
     private static readonly Dictionary<string, Entry> ByMistName = new(StringComparer.Ordinal)
     {
@@ -44,32 +45,57 @@ internal static class ClrSpelling
         ["Standard.ReadOnlySpan<,>"] = new("System.ReadOnlySpan", "System.ReadOnlySpan`1"),
         ["Standard.Task<>"] = new("System.Threading.Tasks.Task", "System.Threading.Tasks.Task`1"),
         ["Standard.ValueTask<>"] = new("System.Threading.Tasks.ValueTask", "System.Threading.Tasks.ValueTask`1"),
-        ["Standard.IEnumerable<>"] = new("System.Collections.Generic.IEnumerable", "System.Collections.Generic.IEnumerable`1"),
-        ["Standard.IEnumerator<>"] = new("System.Collections.Generic.IEnumerator", "System.Collections.Generic.IEnumerator`1"),
+        ["Standard.IEnumerable<>"] = new("System.Collections.Generic.IEnumerable", "System.Collections.Generic.IEnumerable`1", IsCovariant: true),
+        ["Standard.IEnumerator<>"] = new("System.Collections.Generic.IEnumerator", "System.Collections.Generic.IEnumerator`1", IsCovariant: true),
         ["Standard.List<>"] = new("System.Collections.Generic.List", "System.Collections.Generic.List`1"),
         ["Standard.Array<,>"] = new(Spelling: null, "System.Array"),
         ["Standard.Func<,>"] = new(Spelling: null, "System.Func"),
     };
 
+    private static readonly Dictionary<string, string> MistNameByRuntimeType =
+        ByMistName.ToDictionary(entry => entry.Value.MetadataName, entry => entry.Key, StringComparer.Ordinal);
+
     public static IReadOnlyCollection<string> MistNames => ByMistName.Keys;
 
     public static string? Spelling(IMistType definition)
     {
-        return ByMistName.GetValueOrDefault(definition.FullyQualifiedName).Spelling;
+        return Written(ByMistName.GetValueOrDefault(MistName(definition)).Spelling);
     }
 
     public static string? Spelling(WellKnownType type)
     {
-        return ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling;
+        return Written(ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling);
+    }
+
+    private static string MistName(IMistType definition)
+    {
+        return (definition is ClassType { IsTargetStored: true, ProjectionSource: { } source } ? source : definition).FullyQualifiedName;
+    }
+
+    private static string? Written(string? spelling)
+    {
+        return spelling is not null && spelling.Contains('.') ? TypeNames.Of(spelling) : spelling;
     }
 
     public static string? MetadataName(IMistType definition)
     {
-        return ByMistName.TryGetValue(definition.FullyQualifiedName, out var entry) ? entry.MetadataName : null;
+        return ByMistName.TryGetValue(MistName(definition), out var entry) ? entry.MetadataName : null;
+    }
+
+    public static bool IsCovariant(IMistType definition, TypeParameter parameter)
+    {
+        return parameter.ClrDeclaresOut || ByMistName.GetValueOrDefault(definition.FullyQualifiedName).IsCovariant;
+    }
+
+    public static string DeclaredName(IMistType definition)
+    {
+        return definition is DeclaredType { ClrMetadataName: { } runtimeType }
+            ? MistNameByRuntimeType.GetValueOrDefault(runtimeType, definition.FullyQualifiedName)
+            : definition.FullyQualifiedName;
     }
 
     public static bool IsListed(MistType definition)
     {
-        return ByMistName.ContainsKey(definition.FullyQualifiedName);
+        return ByMistName.ContainsKey(MistName(definition));
     }
 }

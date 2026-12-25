@@ -1,5 +1,5 @@
 // ResourceTransfer -- every linear value is released exactly once on the path actually taken, whoever
-// holds it: a parameter, a Drop's field, a with scope, a for initializer, a pattern or tuple target, a
+// holds it: a parameter, a Drop's field, a with scope, a for initializer, a tuple target, a
 // field it was stored in, or the statement that only lent it.
 
 using Standard;
@@ -63,7 +63,7 @@ public linear class Keeper
 {
     Token Kept;
 
-    public Keeper(Token kept)
+    public Keeper(owned Token kept)
     {
         Kept = kept;
         Console.WriteLine($"  Keeper took Token({Kept.Id})");
@@ -72,9 +72,32 @@ public linear class Keeper
 
 public class Box
 {
-    public void Use(Token t)
+    public void Use(owned Token t)
     {
         Console.WriteLine($"  Box used Token({t.Id})");
+    }
+}
+
+public relevant class Note
+{
+    public int Id;
+    bool Released;
+
+    public Note(int id)
+    {
+        Id = id;
+        Released = false;
+    }
+
+    public void Drop()
+    {
+        if (Released)
+        {
+            Console.WriteLine($"  Note({Id}).Drop() no-op");
+            return;
+        }
+        Released = true;
+        Console.WriteLine($"  Note({Id}).Drop() released");
     }
 }
 
@@ -129,7 +152,7 @@ public class Program
                 Console.WriteLine("  inner and outer held");
             }
         }
-        HandOnWithBinding();
+        ReadScopedThroughContext();
 
         Console.WriteLine("--- 6. A for initializer is released when the loop is left ---");
         for (var t = new Token(16); t.Id < 100; )
@@ -149,7 +172,7 @@ public class Program
         Console.WriteLine("--- 8. A pattern binding hands on what it views ---");
         {
             var k = new Token(20);
-            if (k is Token viewed)
+            if (k is owned Token viewed)
             {
                 Consume(viewed);
             }
@@ -182,6 +205,23 @@ public class Program
         Maybe(25, void);
         Maybe(26, new Box());
 
+        Console.WriteLine("--- 13. A borrowed installed value is read again through its context ---");
+        BorrowInstalled();
+
+        Console.WriteLine("--- 14. A nested with over an explicit lease adds no cleanup ---");
+        NestLeasedContext();
+
+        Console.WriteLine("--- 16. A relevant value drops in the body, at with-exit and at lexical exit ---");
+        RelevantRepeatedDrops();
+
+        Console.WriteLine("--- 17. A selected owner releases once, a selected loan adds no cleanup ---");
+        InstallSelected(true, 32, 33);
+        InstallSelected(false, 34, 35);
+        BindSelectedLoan(true, 36);
+        BindSelectedLoan(false, 37);
+        SelectExplicitLoans(true, 38, 39);
+        SelectExplicitLoans(false, 40, 41);
+
         Console.WriteLine("=== Resource Transfer Done ===");
     }
 
@@ -194,7 +234,7 @@ public class Program
         Console.WriteLine($"  DropWhen(early={early}) leaving");
     }
 
-    public static Token Pass(Token t, bool giveBack)
+    public static owned Token Pass(owned Token t, bool giveBack)
     {
         if (giveBack)
         {
@@ -227,11 +267,16 @@ public class Program
         Console.WriteLine($"  WithOnOneBranch(enter={enter}) leaving");
     }
 
-    public static void HandOnWithBinding()
+    public static void ReadScopedThroughContext()
     {
         with var scoped = new Token(15);
-        Consume(scoped);
-        Console.WriteLine("  scoped value handed on inside its with");
+        SeeScoped();
+        Console.WriteLine("  scoped value read through its context");
+    }
+
+    public static void SeeScoped() with Token t
+    {
+        Console.WriteLine($"  SeeScoped sees Token({t.Id})");
     }
 
     public static void LeaseWhen(int id, bool early)
@@ -259,5 +304,95 @@ public class Program
         var t = new Token(id);
         box?.Use(t);
         Console.WriteLine("  Maybe leaving");
+    }
+
+    public static void BorrowInstalled()
+    {
+        var held = new Token(27);
+        with(held)
+        {
+            BorrowId(held);
+            FreezeId(held);
+            SeeInstalled();
+            Console.WriteLine("  installed value still held");
+        }
+    }
+
+    public static void NestLeasedContext()
+    {
+        with var outer = new Token(28);
+        frozen var lease = outer;
+        with(lease)
+        {
+            SeeInstalled();
+            Console.WriteLine("  inside the leased context");
+        }
+        SeeInstalled();
+        Console.WriteLine("  leased context left, owner still installed");
+    }
+
+    public static void RelevantRepeatedDrops()
+    {
+        var note = new Note(31);
+        with(note)
+        {
+            note.Drop();
+            Console.WriteLine("  relevant value dropped in body");
+        }
+        Console.WriteLine("  owning with left");
+    }
+
+    public static void InstallSelected(bool pickFirst, int firstId, int secondId)
+    {
+        var a = new Token(firstId);
+        var b = new Token(secondId);
+        with(pickFirst switch { true => a, false => b })
+        {
+            SeeInstalled();
+        }
+        Console.WriteLine($"  install selected pickFirst={pickFirst} done");
+    }
+
+    public static void BindSelectedLoan(bool pickFirst, int id)
+    {
+        with var installed = new Token(id);
+        var view = pickFirst switch { true => installed, false => installed };
+        Look(view);
+        Console.WriteLine($"  bind selected loan pickFirst={pickFirst} done");
+    }
+
+    public static void SelectExplicitLoans(bool pickFirst, int firstId, int secondId)
+    {
+        with var first = new Token(firstId);
+        with var second = new Token(secondId);
+        frozen var left = first;
+        frozen var right = second;
+        with(pickFirst switch { true => left as Token, false => right as Token })
+        {
+            SeeInstalled();
+        }
+        Console.WriteLine($"  converted lease context pickFirst={pickFirst} left");
+        frozen Token? optional = pickFirst switch { true => left, false => void };
+        with(optional ?? right)
+        {
+            SeeInstalled();
+        }
+        Console.WriteLine($"  coalesced lease context pickFirst={pickFirst} left");
+        SeeInstalled();
+    }
+
+    public static void BorrowId(borrowed Token t)
+    {
+        Console.WriteLine($"  BorrowId sees Token({t.Id})");
+    }
+
+    public static void FreezeId(frozen Token t)
+    {
+        Console.WriteLine($"  FreezeId sees Token({t.Id})");
+    }
+
+    public static void SeeInstalled() with Token t
+    {
+        Console.WriteLine($"  SeeInstalled sees Token({t.Id})");
     }
 }

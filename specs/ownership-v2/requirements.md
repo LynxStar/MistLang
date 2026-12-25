@@ -34,6 +34,8 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 - **Cooperation_Contract**: The guarantee an owned type author makes: the compiler verifies that all field assignments inside the type's methods come from owned sources (parameters declared `owned`, constructor calls, or owned-returning functions). No external aliases leak into the object graph through mutations.
 - **Field_Assignment_Provenance**: The rule that when assigning to a field of an owned-bound instance, the source must be owned (move from an owned binding, constructor call, or owned-returning function). If the source is not owned but implements `IClonable<T>`, the compiler implicitly calls `.Clone()` to produce an owned value.
 - **IClonable**: An interface `IClonable<T>` that bridges from shared to owned. When assigning to an owned destination from a non-owned source, if the type implements `IClonable<T>`, `.Clone()` produces a fresh owned value.
+- **Unchangeable**: Said of a type whose values cannot change once constructed: a value type none of whose fields holds a Changeable_Object, `string`, an enum, `void`, or a `readonly` type that holds nothing changeable.
+- **Changeable_Object**: An object whose type is not Unchangeable.
 - **Readonly_Method**: A method that does not mutate any field of `this`. Determined by readonly inference or explicit annotation.
 - **Mutable_Method**: A method that mutates at least one field of `this`.
 - **Move_Semantics**: The act of transferring a value from one binding to another. After a move, the source binding is dead and inaccessible.
@@ -86,7 +88,7 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 
 1. WHEN assigning to a field of an instance held in an owned binding, THE Type_Checker SHALL require that the source expression yields an owned value: a move from an owned binding, a constructor call (`new`), or a call to a function returning `owned T`. Move semantics (Requirement 6) apply — including implicit cloning for non-owned sources that implement `IClonable<T>`.
 2. IF the source expression for a field assignment on an owned-bound instance is a reference type that is not owned and cannot be resolved via move semantics (Requirement 6), THEN THE Type_Checker SHALL report a compile error indicating that field assignment on an owned binding requires an owned source.
-3. WHEN the source expression is a value type (struct), THE Type_Checker SHALL permit the assignment without provenance restriction — value types are copied and cannot introduce aliasing. Linear and affine structs instead obey the single-holder moves in [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
+3. WHEN the source expression is a value type (struct), THE Type_Checker SHALL judge it by Requirement 6 AC 11: a copy of a struct is a construction from its fields, which needs no provenance of its own beyond what its `owned` fields hold. Linear and affine structs instead obey the single-holder moves in [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
 4. WHEN the source expression is a primitive type, THE Type_Checker SHALL permit the assignment without provenance restriction.
 
 ### Requirement 5: Owned Type Declaration — Cooperation Contract
@@ -118,6 +120,7 @@ This document specifies the requirements for **Ownership v2** — a second-gener
 8. A move SHALL only be permitted when the variable is in the **Live** state. IF the variable is in LentReadonly, LentFrozen, LentRef, or Moved state, THE Type_Checker SHALL reject the move.
 9. WHENEVER a move into an owned destination is required and the source is not already owned, THE Compiler SHALL check if the source type implements `IClonable<T>`. IF it does, THE Compiler SHALL automatically insert a `.Clone()` call to produce a fresh owned value. IF it does not, THE Type_Checker SHALL report a compile error. This is the single mechanism by which non-owned values become owned — it applies uniformly to all owned binding initializations, field assignments on owned instances, and owned parameter passing.
 10. THE Type_Checker SHALL treat a `default(T)` expression, and a bare `default` literal where the target type is known (e.g., `owned T x = default`), as a value that yields unique ownership — `default` produces a freshly-allocated, fully-independent value graph (recursive `__CreateDefault()` with only literal leaf values), so it is a valid owned source equivalent to a constructor call.
+11. WHEN the source of a move into an owned destination is a value type (struct), THE Type_Checker SHALL judge the copy as a construction from the source's fields, so the copy is a fresh value. A field that is not `owned` is copied as a constructor argument is, and may share its object as such a field may in any construction. An `owned` field that holds a Changeable_Object, in the struct or in a struct or tuple it holds, SHALL be read as [owned-fields Requirement 2](../owned-fields/requirements.md#requirement-2-owned-field-access-through-shared-vs-owned-parent) reads an owned field: when the source is owned the copy moves it (6.1 to 6.3), and otherwise it is cloned. IF such a field must be cloned and its type does not implement `IClonable<T>`, THEN THE Type_Checker SHALL report a compile error naming the field and its type. An Unchangeable struct therefore needs nothing, its copy already being its clone (Requirement 8 AC 8). Linear and affine structs instead obey the single-holder moves in [drop-semantics Requirement 1.8](../drop-semantics/requirements.md#requirement-1-substructural-type-modifiers).
 
 ### Requirement 7: Ownership State Transition Rules
 
@@ -162,9 +165,19 @@ The following truth table defines the permitted actions for each variable owners
 3. IF the source type implements `IClonable<T>`, THE Type_Checker SHALL accept the assignment — `.Clone()` is invoked (implicitly or explicitly) to produce a fresh owned value.
 4. IF the source type does not implement `IClonable<T>` and the source is not already owned, THEN THE Type_Checker SHALL report a compile error indicating that the value cannot be proven unique and suggesting implementation of `IClonable<T>`.
 5. WHEN the source of a move into an owned destination is a value held in a lent tier (`borrowed`, `frozen`, or `readonly ref`) whose type implements `IClonable<T>`, THE Compiler SHALL implicitly insert a `.Clone()` call to produce a fresh owned value. Cloning from a lent reference SHALL NOT consume or move the underlying value — the lender retains its value after the lend returns.
-6. THE Compiler SHALL auto-derive `IClonable<T>` for a type if ALL of its fields have types that implement `IClonable<T>`. The bootstrap value types (`Int32`, `Boolean`, `Float64`, etc.) and `String` SHALL implement `IClonable<T>` as base cases. This rule applies recursively — a struct whose fields all implement `IClonable<T>` auto-derives it, regardless of whether those fields are structs or classes.
-7. WHEN a type has any field whose type does NOT implement `IClonable<T>`, THE Compiler SHALL NOT auto-derive `IClonable<T>` for that type — the developer must implement it manually or the type is not clonable.
-8. THE CSharp_Emitter SHALL emit `.Clone()` calls where implicit cloning occurs, except for value types where the compiler may optimize away the call (value semantics already provide the copy).
+6. THE Compiler SHALL auto-derive `IClonable<T>`, providing its `Clone()`, for a class or struct declared in Mist source that declares no `Clone()` of its own, WHEN every instance field of the type and of each of its base classes is one of:
+   - a field whose type is Unchangeable;
+   - an `owned` field ([owned-fields Requirements 1](../owned-fields/requirements.md#requirement-1-owned-field-declaration--syntax-and-parsing) and [3](../owned-fields/requirements.md#requirement-3-owned-type-implies-all-fields-are-owned), so every field of an Owned_Type), whose type implements `IClonable<T>` by declaration, by conformance or by auto-derivation;
+   - a field whose type is a struct or a tuple each of whose fields meets this criterion.
+
+   A union or optional field is judged constituent by constituent, `void` always meeting the criterion. The bootstrap value types (`Int32`, `Boolean`, `Float64`, etc.) and `String` SHALL implement `IClonable<T>` as base cases. A constructed generic type is judged with its type arguments substituted, so `Box<int>` can derive where `Box<Style>` does not; a type parameter that stands unsubstituted meets the criterion only where its constraints make every argument meet it.
+7. WHEN an instance field of a type, or of one of its base classes, does not meet 8.6, THE Compiler SHALL NOT auto-derive `IClonable<T>` for that type. In particular a field that is not `owned` and holds a Changeable_Object prevents it: another field may hold the same object, or the field may lead back to the object being cloned, and whether a copy shares or duplicates that object is the developer's decision. The developer makes the field `owned` or implements `Clone()`, or the type is not clonable.
+8. THE CSharp_Emitter SHALL emit `.Clone()` calls where implicit cloning occurs, except for a value type that holds no Changeable_Object, whose copy already is the clone.
+9. THE auto-derived `Clone()` SHALL return a fully unique copy: no Changeable_Object reachable from the copy is reachable from the original. An object whose `Clone()` is declared rather than derived, one reached through an abstract type included, is copied by calling that `Clone()`. How the copy is made is left to the emitter.
+10. WHEN a class that has subclasses auto-derives, its `Clone()` SHALL copy the value's actual class: a `Dog` held as an `Animal` is copied as a `Dog`, every field of `Dog` included, and the result is typed `owned Animal`. The class SHALL auto-derive only when it and every subclass, direct or indirect, meet 8.6; a subclass that does not SHALL prevent the derivation for each of its base classes. A subclass that derives has its own `Clone()`, returning its own type; a call binds by the receiver's declared type, as for any member, and either copies the actual class.
+11. WHEN a type declares a parameterless `Clone()`, THE Compiler SHALL call it wherever the type is cloned and SHALL NOT auto-derive one. What it copies is the developer's to decide; its `owned` return is held to the rule for every owned-returning member, so the value it returns must be one nothing else holds. A class whose base class declares `Clone()` SHALL NOT auto-derive one either, since its own would redeclare an inherited member.
+12. A `Drop()` method, or a `linear`, `affine` or `relevant` modifier, SHALL neither cause nor prevent auto-derivation.
+13. An auto-derived `Clone()` SHALL be callable as a declared one is, SHALL satisfy `IClonable<T>` wherever a conformance is required, a constraint included, and SHALL be the type's `Clone` for [newtypes Requirement 10](../newtypes/requirements.md#requirement-10-conversions-of-a-mutable-class-source).
 
 ### Requirement 9: Interaction with Existing Lending Tiers
 
@@ -180,6 +193,7 @@ The following truth table defines the permitted actions for each variable owners
 6. WHEN an unrestricted binding is passed to a `borrowed` or `frozen` parameter, THE Type_Checker SHALL report an error indicating that an unrestricted binding cannot guarantee exclusive access.
 7. IF an owned binding already has an outstanding `borrowed` loan and code attempts a second lend of any tier, THEN THE Type_Checker SHALL report an error.
 8. WHILE an owned binding has one or more outstanding `frozen` loans, THE Type_Checker SHALL permit additional `frozen` or `readonly ref` loans but SHALL reject a `borrowed` loan or a move. (Note: the restriction on borrowed loans and moves applies only while frozen loans are actually outstanding — once all frozen loans expire, the binding returns to Live state and all actions are permitted.)
+9. WHEN an owned binding, or an `owned` field ([owned-fields Requirements 1](../owned-fields/requirements.md#requirement-1-owned-field-declaration--syntax-and-parsing) and [3](../owned-fields/requirements.md#requirement-3-owned-type-implies-all-fields-are-owned)), whose type is not Unchangeable is passed to a bare `ref` parameter, including a CLR by-ref parameter projected as `ref` ([clr-ref-interop Requirement 2](../clr-ref-interop/requirements.md#requirement-2-project-clr-ref-parameters-as-mist-ref-parameters)), THE Type_Checker SHALL report an error. A bare `ref` carries no ownership semantics, so the callee could keep the object or store a shared one back into the binding or field, and it would no longer be the object's sole owner. To change the value in place the developer lends it as `borrowed`; to replace it, the developer passes it to an `owned` parameter and receives the new value from an `owned` return. An owned binding or owned field whose type is Unchangeable MAY be passed to a bare `ref` parameter, since nothing changeable can be shared through it.
 
 ### Requirement 10: Removal of v1 Owned-Type Field Restriction
 
@@ -225,7 +239,7 @@ The following truth table defines the permitted actions for each variable owners
 4. WHEN an owned type's method body assigns to a field from a non-owned source, THE Type_Checker SHALL report an error identifying the method, the field, and the non-owned source.
 5. WHEN an owned type's constructor assigns to a field from a non-owned source, THE Type_Checker SHALL report the same error as method bodies (cooperation contract violation).
 6. WHEN the `owned` field modifier is encountered, THE Type_Checker SHALL report a hard compile error stating that the modifier is no longer supported (not a warning — see Requirement 11).
-7. WHEN an IClonable clone is needed but the type does not implement IClonable, THE Type_Checker SHALL report an error suggesting the type implement `IClonable<T>`.
+7. WHEN an IClonable clone is needed but the type does not implement IClonable, THE Type_Checker SHALL report an error naming the first field or subclass that prevents auto-derivation (Requirements 8.6, 8.7 and 8.10) and why, and suggesting that the field be made `owned` or that the type implement `Clone()`.
 8. WHEN the `owned` binding specifier is applied to a substructural type (`linear`, `affine`, or `relevant`), THE Type_Checker SHALL report an error identifying the binding and the substructural type, explaining that substructural types manage their own usage discipline and cannot be combined with `owned` binding tracking.
 
 ### Requirement 14: C# Emission Strategy
@@ -271,104 +285,29 @@ The following truth table defines the permitted actions for each variable owners
 #### Proof Code
 
 ```mist
-// ─── Owned binding of a NON-OWNED type (restricted access) ────────────────────
+// ─── Unrestricted aliasing ────────────────────────────────────────────────────
 
-using Standard;
-
-namespace Ownership;
-
-// Non-owned type — does NOT opt into cooperation contract
-public class Widget
+// PROOF: Unrestricted bindings alias the same object — mutation through one is
+//        visible through the other. This is the baseline that owned bindings prevent.
+public class AliasingDemo
 {
-    public int Value;
-    public string Label;
-
-    public Widget(int value, string label)
-    {
-        this.Value = value;
-        this.Label = label;
-    }
-
-    // Readonly method — callable from owned binding
-    public int GetValue()
-    {
-        return Value;
-    }
-
-    // Readonly method — callable from owned binding
-    public string Describe()
-    {
-        return $"Widget({Value}, {Label})";
-    }
-
-    // Mutable method — HIDDEN from owned binding (not callable)
-    public void SetValue(int v)
-    {
-        this.Value = v;
-    }
-}
-
-// PROOF: Non-owned type in owned binding has readonly-only method access
-// PROOF: Direct field assignment with provenance is permitted
-// PROOF: Field assignment accepts owned-returning method, moved local, and IClonable source
-// PROOF: The SAME type in an unrestricted binding retains full mutable access
-public class NonOwnedBindingDemo
-{
-    // Helper: returns an owned string (owned-returning function — valid provenance)
-    public static owned string MakeLabel(int n)
-    {
-        return $"label-{n}";
-    }
-
     public static void Run()
     {
-        owned var w = new Widget(10, "alpha");
-
-        // Readonly methods are callable
-        var val = w.GetValue();
-        Console.WriteLine($"[non-owned-binding] readonly method={val}");
-        Console.WriteLine($"[non-owned-binding] describe={w.Describe()}");
-
-        // Field assignment from an owned-returning method — provenance satisfied
-        w.Label = MakeLabel(1);
-        Console.WriteLine($"[non-owned-binding] field from method={w.Describe()}");
-
-        // Field assignment by moving a local owned string — provenance satisfied
-        owned string moved = MakeLabel(2);
-        w.Label = moved;
-        // moved is now dead
-        Console.WriteLine($"[non-owned-binding] field from move={w.Describe()}");
-
-        // Field assignment from an IClonable source (shared string auto-clones) — provenance satisfied
-        var sharedLabel = "shared-label";
-        w.Label = sharedLabel;  // string implements IClonable; compiler auto-inserts .Clone()
-        // sharedLabel is still usable — clone produced an independent value
-        Console.WriteLine($"[non-owned-binding] field from clone={w.Describe()}");
-        Console.WriteLine($"[non-owned-binding] shared still usable={sharedLabel}");
-
-        // Move to another owned binding — proves move semantics work on non-owned types
-        owned var w2 = w;
-        Console.WriteLine($"[non-owned-binding] after move={w2.Describe()}");
-
-        // Contrast: an UNRESTRICTED binding of the same type CAN call mutable methods.
-        // The restriction only applies to owned bindings — shared bindings are unaffected.
-        var shared = new Widget(50, "shared");
-        shared.SetValue(99);  // mutable method callable — not an owned binding
-        Console.WriteLine($"[non-owned-binding] unrestricted mutable call={shared.Describe()}");
+        var a = new Widget(1, "aliased");
+        var b = a;
+        b.SetValue(42);
+        Console.WriteLine($"[aliasing] a={a.Describe()}");
+        Console.WriteLine($"[aliasing] b={b.Describe()}");
+        Console.WriteLine($"[aliasing] same object={a.GetValue() == b.GetValue()}");
     }
 }
 ```
 
 **Expected output:**
 ```
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
+[aliasing] a=Widget(42, aliased)
+[aliasing] b=Widget(42, aliased)
+[aliasing] same object=True
 ```
 
 ```mist

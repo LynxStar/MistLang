@@ -42,14 +42,20 @@ public sealed class OperatorPositionSiteTests
     [InlineData("unknown-binary", "MIST0201")]
     [InlineData("conditional", "MIST0205")]
     [InlineData("unknown-member", "MIST0202")]
+    [InlineData("coalesced-value", "MIST0693")]
+    [InlineData("coalescing-assigned-value", "MIST0691")]
     public void OperatorReportsAtTheRefusedExpression(string shape, string expected)
     {
         var model = new HandBuiltModel();
         var integer = model.Type("Int32");
         var dog = HandBuiltModel.Class("Dog");
         dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var number = HandBuiltModel.Struct("Int32");
         Expression root = shape switch
         {
+            "coalesced-value" => new CoalesceExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(number), HandBuiltModel.Literal(number), number),
+            "coalescing-assigned-value" => new AssignmentExpression(HandBuiltModel.Node(37),
+                new LocalReferenceExpression(HandBuiltModel.Node(3), new LocalVariable("plain", number)), HandBuiltModel.Literal(number), number, isCoalescing: true),
             "binary" => new BinaryExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(dog), BinaryOperatorKind.Add,
                 HandBuiltModel.Literal(integer), ErrorType.Instance),
             "unknown-binary" => new BinaryExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(UnknownType.Instance), BinaryOperatorKind.Add,
@@ -59,6 +65,25 @@ public sealed class OperatorPositionSiteTests
         };
 
         AssertSite(model.Analyze(new OperatorAnalyzer(), root), expected);
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0691")]
+    [InlineData(true, null)]
+    public void ACoalescingAssignmentThroughAConditionalAccessIsJudgedByTheMembersOwnType(bool declaredOptional, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var number = HandBuiltModel.Struct("Int32");
+        var optional = model.Interner.GetOrCreateUnionType([number, model.Type("Void")]);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(3), HandBuiltModel.Literal(HandBuiltModel.Class("Box")), "Value", optional, isConditional: true)
+        {
+            PresentType = declaredOptional ? optional : number,
+        };
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(37), target, HandBuiltModel.Literal(number), optional, isCoalescing: true);
+
+        var refusals = model.Analyze(new OperatorAnalyzer(), assignment).Where(reported => reported.Descriptor.Number.Value == "MIST0691");
+
+        Assert.Equal(expected, refusals.SingleOrDefault()?.Descriptor.Number.Value);
     }
 
     [Theory]

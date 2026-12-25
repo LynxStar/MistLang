@@ -58,10 +58,33 @@ public linear class DropChainBox
     // Drop() returns ResourceHandle — which is itself droppable (linear, has Drop)
     // The recursive drop rule means: DropChainBox.Drop() fires → returns ResourceHandle →
     // not assigned → triggers ResourceHandle.Drop() → returns string → not droppable → done
-    public ResourceHandle Drop()
+    public owned ResourceHandle Drop()
     {
         Console.WriteLine($"  DropChainBox({Label}).Drop() called, yielding ResourceHandle");
         return new ResourceHandle(Label);
+    }
+}
+
+// ─── Linear type whose Drop may return another of its own type ───────────────
+
+public linear class Countdown
+{
+    int Left;
+
+    public Countdown(int left)
+    {
+        this.Left = left;
+    }
+
+    public owned Countdown? Drop()
+    {
+        Console.WriteLine($"  Countdown({Left}).Drop() called");
+        if (Left == 0)
+        {
+            return void;
+        }
+
+        return new Countdown(Left - 1);
     }
 }
 
@@ -131,6 +154,10 @@ public class Program
         DemoExplicitCapture();
         Console.WriteLine("  explicit capture completed");
 
+        Console.WriteLine("--- 8. Chain that ends only where a Drop returns nothing ---");
+        DemoLongChain();
+        Console.WriteLine("  long chain completed");
+
         Console.WriteLine("=== AsyncDropChaining Done ===");
     }
 
@@ -162,6 +189,12 @@ public class Program
         // scope-exit: box is linear, drop fires
         //   box.Drop() → returns ResourceHandle (linear, has Drop)
         //   not assigned → recursive drop fires → ResourceHandle("boxed").Drop() → returns string (not droppable, done)
+    }
+
+    public static void DemoLongChain()
+    {
+        var countdown = new Countdown(11);
+        Console.WriteLine("  Countdown created");
     }
 
     // Exercises preservation 3.7: explicit capture prevents recursive drop

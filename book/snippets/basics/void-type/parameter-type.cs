@@ -1,8 +1,8 @@
 using Standard;
 
-static string DescribeVoid(Standard.Void v)
+static string DescribeVoid(Void v)
 {
     return "received void";
 }
-string desc = DescribeVoid(Standard.Void.Instance);
+string desc = DescribeVoid(Void.Instance);
 System.Console.WriteLine($"DescribeVoid: {desc}");

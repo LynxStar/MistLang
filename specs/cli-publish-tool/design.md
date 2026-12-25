@@ -47,7 +47,7 @@ flowchart TD
 
 **File**: `Source/Mist.CLI/Mist.CLI.csproj`
 
-Four MSBuild properties are added to the existing `<PropertyGroup>`:
+Six MSBuild properties are added to the existing `<PropertyGroup>`:
 
 | Property | Value | Purpose |
 |---|---|---|
@@ -55,8 +55,10 @@ Four MSBuild properties are added to the existing `<PropertyGroup>`:
 | `PublishSingleFile` | `true` | Bundles all assemblies into a single executable |
 | `SelfContained` | `true` | Includes the .NET runtime in the output |
 | `PublishTrimmed` | `true` | Removes unused framework code via IL trimming |
+| `PublishReadyToRun` | `true` | Precompiles the bundled assemblies so a compile spends less time in the JIT. The binary is about three times larger |
+| `TieredPGO` | `false` | Stops the JIT instrumenting and recompiling code in a process that lives for seconds |
 
-These properties only affect `dotnet publish` output. `dotnet build` and `dotnet run` behavior is unchanged — the `AssemblyName` change renames the debug output to `mist.dll` but `dotnet run --project` still works identically.
+Apart from `AssemblyName` and `TieredPGO`, these properties only affect `dotnet publish` output. `TieredPGO` is written to the runtime configuration of every build and changes speed only. `dotnet build` and `dotnet run` behavior is unchanged — the `AssemblyName` change renames the debug output to `mist.dll` but `dotnet run --project` still works identically.
 
 ### Component 2: publish.sh Script
 

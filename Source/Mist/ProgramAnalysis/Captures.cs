@@ -6,8 +6,8 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What a closure -- a lambda or a local function -- declares for itself, so that every other local
-/// it references is a capture of the enclosing body's.
+/// Names declared inside a closure, including nested closures' parameters, are not captures
+/// of the enclosing body.
 /// </summary>
 internal static class Captures
 {
@@ -21,6 +21,40 @@ internal static class Captures
     public static IReadOnlyList<object> Inside(LocalFunctionStatement function)
     {
         return BodyWalker.DescendantsAndSelf(function.Body).ToList();
+    }
+
+    public static IReadOnlyList<object> Inside(AsyncBlockExpression block)
+    {
+        return BodyWalker.DescendantsAndSelf(block.Body).ToList();
+    }
+
+    public static IReadOnlyList<object> Inside(AsyncExpression lift)
+    {
+        return BodyWalker.DescendantsAndSelf(lift.Operand).ToList();
+    }
+
+    public static (IEnumerable<LocalVariable> Parameters, IReadOnlyList<object> Inside) Of(object node)
+    {
+        return node switch
+        {
+            LambdaExpression lambda => (lambda.Parameters, Inside(lambda)),
+            LocalFunctionStatement function => (function.Parameters, Inside(function)),
+            AsyncBlockExpression block => ([], Inside(block)),
+            AsyncExpression lift => ([], Inside(lift)),
+            _ => ([], []),
+        };
+    }
+
+    public static IEnumerable<LocalVariable> Outer(object node)
+    {
+        var (parameters, inside) = Of(node);
+        if(inside.Count == 0)
+        {
+            return [];
+        }
+
+        var own = OwnNames(parameters, inside);
+        return inside.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local)).Distinct();
     }
 
     public static HashSet<LocalVariable> OwnNames(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)

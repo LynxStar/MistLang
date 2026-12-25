@@ -56,7 +56,7 @@ public sealed class SiblingParameterPredicateBindingTests
         var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier(named));
         var predicate = new AndPatternNode
         {
-            Left = new DirectPatternUnaryPatternNode { Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = expression.Assignment.Target } },
+            Left = new DirectPatternUnaryPatternNode { Primary = new LessThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) } },
         };
 
         return (new Parameter("lo", new RefinedType(integer, predicate)), new Parameter("hi", integer));

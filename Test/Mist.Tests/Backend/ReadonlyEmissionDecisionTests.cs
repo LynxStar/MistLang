@@ -1,8 +1,10 @@
-// Tier 3 (Component): the emitter's oracle-less readonly inference, a collaborator from the analysis phase it
-// builds for itself, agrees with the analysis on a struct method that sets an auto property on a fresh local,
-// which is what keeps C#'s readonly on the emitted member.
+// The emitter builds its own oracle-less instance of the analysis phase's readonly inference, which has to agree with
+// the analysis.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,10 +35,59 @@ public sealed class ReadonlyEmissionDecisionTests
         vec.FieldsList.Add(x);
         var setting = Peek(vec, "PeekProperty", level, x, sets: true);
         var reading = Peek(vec, "PeekField", level, x, sets: false);
+        using var graphs = FlowGraphs.Enter(model.Model);
+        FlowGraphs.Shared.PublishConstructors(model.Model, [cell, vec], []);
         var emission = ReadonlyEmission.For(vec);
 
         Assert.True(emission.OnMethod(reading));
         Assert.True(emission.OnMethod(setting));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStructDropThatOwesAnAutomaticPropertyIsNotReadonly(bool owes, bool isReadonly)
+    {
+        var f = new LifetimeFragments();
+        var keeper = HandBuiltModel.Struct("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        keeper.PropertiesList.Add(new Property("Note", owes ? f.Shared : f.Int32, Public)
+        {
+            DeclaringType = keeper,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        });
+        var drop = new Method("Drop", f.Void, [], Public with { IsReadonly = true }) { DeclaringType = keeper, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        keeper.MethodsList.Add(drop);
+
+        var derived = HandBuiltModel.Struct("Derived");
+        derived.Modifiers = keeper.Modifiers;
+        derived.BaseType = keeper;
+
+        Assert.Equal(isReadonly, ReadonlyEmission.For(keeper).OnMethod(drop));
+        Assert.Equal(isReadonly, ReadonlyEmission.For(derived).OnMethod(drop));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.ReadonlyRef, false, true)]
+    [InlineData(ThisTier.Borrowed, false, false)]
+    [InlineData(ThisTier.Borrowed, true, true)]
+    public void AMemberThatBorrowsThisIsReadonlyOnlyWhereItSaysSo(ThisTier level, bool written, bool isReadonly)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var modifiers = new MemberModifiers { IsReadonly = written };
+        var body = HandBuiltModel.Block(LifetimeFragments.Return(HandBuiltModel.Literal(integer, 1)));
+        var method = new Method("Read", integer, [], modifiers) { DeclaringType = gauge, Body = body };
+        var property = new Property("Value", integer, modifiers) { DeclaringType = gauge, Getter = new PropertyAccessor { Body = body } };
+        gauge.MethodsList.Add(method);
+        gauge.PropertiesList.Add(property);
+        var signature = MemberSignature.Nothing with { Level = level };
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [method] = signature },
+            new Dictionary<object, MemberSignature> { [property] = signature }, new Dictionary<object, MemberSignature>()));
+
+        Assert.Equal(isReadonly, ReadonlyEmission.For(gauge).OnMethod(method));
+        Assert.Equal(isReadonly, ReadonlyEmission.For(gauge).OnProperty(property));
     }
 
     private static Method Peek(StructType owner, string name, Property level, Field x, bool sets)

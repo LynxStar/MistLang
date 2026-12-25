@@ -13,7 +13,7 @@ public class Shape
     public string Kind { get; }
 }
 
-public class Circle : Snippet.Shape
+public class Circle : Shape
 {
     public Circle(int radius) : base("circle")
     {
@@ -28,8 +28,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Shape shape = new Snippet.Circle(5);
-        if (shape is Snippet.Circle)
+        Shape shape = new Circle(5);
+        if (shape is Circle)
         {
             System.Console.WriteLine("It's a circle");
         }

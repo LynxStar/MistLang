@@ -1,10 +1,10 @@
 using Standard;
 
-type Result = int | string;
+type Parsed = int | string;
 
 public class Program
 {
-    public static Result Parse(string input)
+    public static Parsed Parse(string input)
     {
         if (input is "42")
         {
@@ -15,8 +15,8 @@ public class Program
 
     public static void Main(string[] args)
     {
-        Result a = 100;
-        Result b = "hello";
+        Parsed a = 100;
+        Parsed b = "hello";
         var c = Parse("42");
     }
 }

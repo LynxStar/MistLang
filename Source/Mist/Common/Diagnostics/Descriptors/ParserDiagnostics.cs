@@ -2,11 +2,11 @@
 namespace Mist.Common.Diagnostics;
 #pragma warning restore IDE0130
 
-/// <summary>
-/// Diagnostic descriptors for the parser stage.
-/// </summary>
 public static class ParserDiagnostics
 {
+    internal const string NameDependentArgument =
+        "Expressions are not supported in dependent type argument positions. Use a literal value, a const reference or a name: give the value to a variable and name the variable.";
+
     public static readonly MistDiagnostic ParseStub = new(
         DiagnosticNumber.Mint("MIST0121"),
         Title: "Parser not implemented",
@@ -20,7 +20,7 @@ public static class ParserDiagnostics
         DiagnosticNumber.Mint("MIST0122"),
         Title: "Parse error",
         Template: "{message}",
-        Description: "The Storm parser runtime rejected the token sequence at this position and the message is the runtime's own. Correct the syntax it names; later analysis runs only on what parsed.",
+        Description: "The parser rejected the syntax at this position. Follow the message to correct the source before later analysis can run.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -29,12 +29,12 @@ public static class ParserDiagnostics
     public static readonly MistDiagnostic ParseIncomplete = new(
         DiagnosticNumber.Mint("MIST0123"),
         Title: "Parser stopped before end of file",
-        Template: "Parser did not consume all input. Unparseable content begins at line {line}.",
-        Description: "Parsing succeeded for a prefix of the file, but tokens remain from the stated line onward that no grammar rule accepts. Look at that line for an unbalanced brace or a stray token, since it usually marks the real mistake.",
+        Template: "Unexpected {token} at line {line}. No grammar rule accepts it here, so the parser stopped before the end of the file.",
+        Description: "No grammar rule accepts the named token where it appears, so parsing stopped short of the end of the file. The location is the deepest point any rule reached, which usually marks the real mistake; check that token and the code just before it.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("line", SlotKind.Quantity)]);
+        Slots: [new Slot("token", SlotKind.Text), new Slot("line", SlotKind.Quantity)]);
 
     public static readonly MistDiagnostic StackallocSize = new(
         DiagnosticNumber.Mint("MIST0124"),
@@ -80,6 +80,15 @@ public static class ParserDiagnostics
             + "Mist supports four standalone levels (public, private, protected, internal) "
             + "and no combined levels. Use exactly one.",
         Description: "A declaration lists more than one access modifier, but Mist has only four standalone visibility levels and no combinations such as protected internal, so a single modifier fully determines visibility. Keep exactly one of public, private, protected or internal.",
+        Category: DiagnosticCategory.Syn,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
+    public static readonly MistDiagnostic MixedLambdaParameterTyping = new(
+        DiagnosticNumber.Mint("MIST0677"),
+        Title: "Mixed typing in lambda parameters",
+        Template: "Lambda parameters must either all have explicit types or all omit their types.",
+        Description: "A lambda parameter list mixes parameters with explicit types and parameters without them. Write a type for every parameter or omit every type and let the target supply them.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);

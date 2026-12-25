@@ -7,6 +7,10 @@ public static class CliHelp
         output.WriteLine("The Mist programming language compiler");
         output.WriteLine();
         output.WriteLine("Usage: mist <command> [project-folder] [options]");
+        output.WriteLine("       mist <project-folder> [options]");
+        output.WriteLine();
+        output.WriteLine("A project folder by itself implies build. Use 'mist build' to build the current directory.");
+        output.WriteLine("Build options require a command or project folder.");
         output.WriteLine();
         output.WriteLine("Commands:");
         output.WriteLine("  build              Compile the project");

@@ -5,9 +5,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
 
-/// <summary>
-/// A <c>new T(...)</c> object creation. The constructed type is the expression's type.
-/// </summary>
 internal sealed class NewExpression(
     SyntaxNode node,
     IMistType type,
@@ -17,6 +14,8 @@ internal sealed class NewExpression(
     IReadOnlyList<IMistType>? parameterTypes) : Expression(node)
 {
     public IReadOnlyList<Expression> Arguments { get; } = arguments;
+
+    public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
 
     /// <summary>
     /// Which constructor the arguments selected, for the reason given on
@@ -32,9 +31,19 @@ internal sealed class NewExpression(
     /// </summary>
     public IReadOnlyList<IMistType>? ParameterTypes { get; } = parameterTypes;
 
+    /// <summary>
+    /// Mist's own conversions do not say which constructor constraint takes the arguments. Emission must not pick a
+    /// factory from their types: a <c>5</c> that C# passes as a byte is still typed int.
+    /// </summary>
+    public bool IsLeftToCSharp { get; init; }
+
     public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(constructor);
 
+    public IReadOnlyList<bool> WrittenRef { get; init; } = [];
+
     public IReadOnlyList<ObjectInitializerAssignment> Initializer { get; } = initializer;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public override IMistType Type { get; } = type;
 }
@@ -61,10 +70,8 @@ internal sealed class ObjectInitializerAssignment(
     public bool IsTargetFailed { get; init; }
 
     /// <summary>
-    /// The <c>Add</c> overload a collection element resolved to. Recorded because emission writes
-    /// the element back as C#'s own initializer syntax and lets Roslyn resolve Add AGAIN -- so
-    /// without this nothing in the model would ever have chosen a member, and a program whose
-    /// element matches no Add would reach the generated file to fail there.
+    /// The <c>Add</c> overload a collection element resolved to. Emission writes the element back as C#'s
+    /// own initializer syntax and lets Roslyn resolve Add AGAIN.
     /// </summary>
     public Method? Add { get; } = add;
 

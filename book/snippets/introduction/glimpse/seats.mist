@@ -1,0 +1,19 @@
+using Standard;
+
+namespace Seats;
+
+public class Seat
+{
+    public string Label;
+    public Seat(string label) { Label = label; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var row = new Array<Seat, 6>(
+            i => new Seat($"A{i + 1}"));
+        Console.WriteLine(row[5].Label); // A6
+    }
+}

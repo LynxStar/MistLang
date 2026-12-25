@@ -8,9 +8,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
-/// <summary>
-/// A method declared on a type.
-/// </summary>
+internal sealed record EmptyStorageCondition(Field Field, int IndexParameter);
+
 internal class Method(
     string name,
     IMistType returnType,
@@ -21,48 +20,65 @@ internal class Method(
 
     public IMistType ReturnType { get; } = returnType;
 
+    internal bool ReturnTypeIsFailed { get; init; }
+
     public List<Parameter> ParametersList { get; } = parameters;
 
     public MemberModifiers Modifiers { get; } = modifiers;
 
+    public bool IsSupplied => (Modifiers.IsIntrinsic && Body is null) || DeclaringType is ConcreteType { IsTargetStored: true };
+
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
+
+    public bool IsProjectedRangeSlice { get; init; }
+
+    public bool IsNativeNewSlot { get; init; }
+
+    public int NativeMetadataToken { get; init; }
+
+    public (ConcreteType Owner, int Token)? NativeOverride { get; init; }
+
+    public bool IsClrStaticInterfaceSlot { get; init; }
 
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>
-    /// The attributes applied to this method.
+    /// The <c>Clone</c> the compiler supplies for a type that declares none (ownership-v2 Requirement 8.6). It has no body:
+    /// what it copies is <see cref="Construction.CloneDerivation"/>'s to decide and how is each backend's.
     /// </summary>
+    public bool IsDerivedClone { get; init; }
+
+    public bool IsSynthesizedDrop { get; init; }
+
+    /// <summary>
+    /// The closing a qualified member such as <c>int ISized.Size()</c> implements. Such a member stays in
+    /// the type's member lists, so every rule over bodies still sees it, but name lookup never finds it:
+    /// it answers only through that closing (explicit-closing-implementations Requirement 5).
+    /// </summary>
+    public IMistType? ImplementedClosing { get; init; }
+
+    public bool ClrHidesAttribute { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
-    /// <summary>
-    /// The type parameters declared on this method. Empty for non-generic methods.
-    /// </summary>
     public List<TypeParameter> TypeParametersList { get; } = [];
 
-    /// <summary>
-    /// Context bindings from <c>with Type name</c> clauses. Populated in Phase 2.
-    /// </summary>
+    public List<TypeParameter> EnclosingConditions { get; } = [];
+
+    public string? ConstraintOverloadName { get; internal set; }
+
+    public int? ReturnedLoanParameter { get; internal set; }
+
+    public List<EmptyStorageCondition> EmptyStorageConditions { get; } = [];
+
     public List<ContextBinding> ContextBindingsList { get; } = [];
 
-    /// <summary>
-    /// The ownership tier required on 'this', declared via a <c>with {tier}</c> clause.
-    /// Null if no this-tier clause is present.
-    /// </summary>
     public ThisTier? DeclaredThisTier { get; internal set; }
 
-    /// <summary>
-    /// The method's own scope. Contains method-level type parameters (if generic)
-    /// and will hold locals during expression resolution. Parent is the declaring
-    /// type's scope.
-    /// </summary>
     public Scope Scope { get; init; } = null!;
 
-    /// <summary>
-    /// The method body, or null if the method has no body (abstract or intrinsic).
-    /// The statements are filled in during Phase 3 (body binding).
-    /// </summary>
     public Block? Body { get; init; }
 
     /// <summary>
@@ -72,15 +88,16 @@ internal class Method(
     /// </summary>
     public bool HasNativeBody { get; init; }
 
-    /// <summary>
-    /// The ownership specifier on the return type, if any.
-    /// </summary>
+    public NativeSlotKind SlotKind { get; init; }
+
+    public bool ReturnsWholeLoan => ReturnedLoanParameter is not null && ReturnOwnership == OwnershipKind.Borrowed;
+
     public OwnershipKind ReturnOwnership { get; init; }
 
     /// <summary>
-    /// The type that declares this member, and where it was written -- what a rule needs to judge the
-    /// member as a declaration, since neither the scope chain nor the body says. Both null on a
-    /// projected or synthesized member, which has no Mist source to report against.
+    /// Null on a member no type declares, such as an extension method or a local function.
+    /// <see cref="DeclarationNode"/> is null on a projected or synthesized member, which has no Mist
+    /// source to report against.
     /// </summary>
     public MemberType? DeclaringType { get; init; }
 
@@ -98,12 +115,44 @@ internal class Method(
 
     public ExtensionBlock? DeclaringBlock { get; init; }
 
+    /// <summary>How a projected CLR extension method takes its receiver. Null for every other method.</summary>
+    public ParameterModifier? ClrReceiver { get; init; }
+
+    internal ExtensionBlock? ProjectedBlock { get; init; }
+
+    internal ExtensionBlock? ReceiverBlock => DeclaringBlock ?? ProjectedBlock;
+
     // A closed signature keeps its body on the canonical declaration, whose parameter and receiver
     // identities remain coherent and whose inferred promises hold for every admitted construction.
     public Method? SourceDeclaration { get; init; }
 
+    /// <summary>A lookup candidate carries its closing while the bound call keeps the declaration's identity.</summary>
+    public IMistType? DefaultClosing { get; private set; }
+
+    public Method? DefaultDeclaration { get; private set; }
+
+    public Method AtDefaultClosing(IMistType closing)
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.DefaultClosing = closing;
+        candidate.DefaultDeclaration = this;
+        return candidate;
+    }
+
+    internal Method? ConstraintDeclaration { get; private set; }
+
+    internal Method ForConstraintPath()
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.ConstraintDeclaration = this;
+        return candidate;
+    }
+
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
     IReadOnlyList<IContextBinding> IMethod.ContextBindings => ContextBindingsList;
+    IReadOnlyList<(IField Field, int IndexParameter)> IMethod.EmptyStorageConditions =>
+        EmptyStorageConditions.ConvertAll(condition => ((IField)condition.Field, condition.IndexParameter));
+
     IReadOnlyList<IParameter> IMethod.Parameters => ParametersList;
     ThisTier? IMethod.DeclaredThisTier => DeclaredThisTier;
     IReadOnlyList<AttributeData> IHasAttributes.Attributes => AttributesList;

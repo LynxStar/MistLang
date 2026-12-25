@@ -209,6 +209,52 @@ public sealed class RefinementRangeRefusalTests
         Assert.Equal(expected, Assert.Single(h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block([.. statements]))).Number.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGuardProvesTheOrderAndBothBounds(bool storeRange)
+    {
+        var h = new HandBuiltRefinements();
+        var items = HandBuiltRefinements.Local(h.Sequence(), "items");
+        var start = HandBuiltRefinements.Local(h.Int, "start");
+        var end = HandBuiltRefinements.Local(h.Int, "end");
+        var window = HandBuiltRefinements.Local(h.Range, "window");
+        var range = h.Slice(start, end);
+        var guard = h.And(h.Binary(h.Literal(0), BinaryOperatorKind.LessThanOrEqual, start),
+            h.And(h.Binary(start, BinaryOperatorKind.LessThanOrEqual, end),
+                h.Binary(end, BinaryOperatorKind.LessThanOrEqual, h.Length(items))));
+        var access = HandBuiltRefinements.Evaluate(h.At(items, storeRange ? window : range));
+        var slice = storeRange ? HandBuiltModel.Block(HandBuiltRefinements.Give(window, range), access) : HandBuiltModel.Block(access);
+
+        Assert.Empty(h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.If(guard, slice))));
+    }
+
+    [Theory]
+    [InlineData("same", null)]
+    [InlineData("different-length", "MIST0275")]
+    [InlineData("different-range", "MIST0275")]
+    [InlineData("user-method", "MIST0275")]
+    public void OffsetConversionChecksTheRangeOnlyAgainstItsMeasuredLength(string variant, string? diagnostic)
+    {
+        var h = new HandBuiltRefinements();
+        var items = HandBuiltRefinements.Local(h.Sequence(), "items");
+        var window = HandBuiltRefinements.Local(h.Range, "window");
+        var secondWindow = HandBuiltRefinements.Local(h.Range, "replacement");
+        var other = HandBuiltRefinements.Local(h.Sequence(), "other");
+        var method = new Method("GetOffsetAndLength", h.Int, [new Parameter("length", h.Int)],
+            new MemberModifiers { IsIntrinsic = variant != "user-method" })
+        { DeclaringType = h.Built.Type("Range") };
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), window, method.Name, h.Int);
+        var check = new InvocationExpression(HandBuiltModel.Node(), member, [h.Length(items)], h.Int, method, [h.Int]);
+        var sliced = new IndexExpression(HandBuiltModel.Node(), variant == "different-length" ? other : items,
+            variant == "different-range" ? secondWindow : window, h.Sequence());
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(),
+            HandBuiltModel.Block(HandBuiltRefinements.Evaluate(check), HandBuiltRefinements.Evaluate(sliced)));
+
+        Assert.Equal(diagnostic is null ? [] : [diagnostic], findings.Select(finding => finding.Number.Value).ToArray());
+    }
+
     private static InvocationExpression Unsupported(HandBuiltRefinements h)
     {
         var method = new Method("End", h.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(new ReturnStatement(h.Literal(3L), h.Int)) };

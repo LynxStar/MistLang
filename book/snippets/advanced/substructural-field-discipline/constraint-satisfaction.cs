@@ -14,20 +14,60 @@ public class Connection
 
     public int GetId()
     {
-        return Id;
+        return this.Id;
     }
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Connection({Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Connection({this.Id}).Drop()"));
     }
 }
 
-public class AffineHolder<T>
+public class Ticket
 {
-    private T Value;
+    public void Drop()
+    {
+        System.Console.WriteLine("Ticket.Drop()");
+    }
 
-    public AffineHolder(T value)
+    public Ticket()
+    {
+    }
+
+    public static Ticket __CreateDefault()
+    {
+        return new Ticket();
+    }
+}
+
+public class Holder__Snippets_Ticket
+{
+    private Ticket Value;
+
+    public Holder__Snippets_Ticket(Ticket value)
+    {
+        this.Value = Ticket.__CreateDefault();
+        this.Value = value;
+    }
+
+    public void Drop()
+    {
+        try
+        {
+            System.Console.WriteLine("Holder<T>.Drop()");
+        }
+        finally
+        {
+            this.Value.Drop();
+        }
+    }
+}
+
+public class Holder__Snippets_Connection
+{
+    private Connection Value;
+
+    public Holder__Snippets_Connection(Connection value)
     {
         this.Value = value;
     }
@@ -36,41 +76,11 @@ public class AffineHolder<T>
     {
         try
         {
-            System.Console.WriteLine("AffineHolder<T>.Drop()");
+            System.Console.WriteLine("Holder<T>.Drop()");
         }
         finally
         {
-            ((dynamic)this.Value).Drop();
-        }
-    }
-}
-
-public class RelevantHolder<T>
-{
-    private T Value;
-    private bool Dropped;
-
-    public RelevantHolder(T value)
-    {
-        this.Dropped = default(bool);
-        this.Value = value;
-        this.Dropped = false;
-    }
-
-    public void Drop()
-    {
-        try
-        {
-            if (Dropped)
-            {
-                return;
-            }
-            this.Dropped = true;
-            System.Console.WriteLine("RelevantHolder<T>.Drop()");
-        }
-        finally
-        {
-            ((dynamic)this.Value).Drop();
+            this.Value.Drop();
         }
     }
 }
@@ -80,26 +90,24 @@ public class Program
     public static void Main()
     {
         {
-            var __e1 = new Snippets.AffineHolder<Snippets.Connection>(new Snippets.Connection(1));
-            MistContext.Push<Snippets.AffineHolder<Snippets.Connection>>(__e1);
+            Holder__Snippets_Ticket ticket = new Holder__Snippets_Ticket(new Ticket());
             try
             {
-                System.Console.WriteLine("Linear type in affine box");
             }
             finally
             {
-                MistContext.Pop<Snippets.AffineHolder<Snippets.Connection>>();
-                __e1.Drop();
+                ticket.Drop();
             }
         }
-        Snippets.RelevantHolder<Snippets.Connection> r = new Snippets.RelevantHolder<Snippets.Connection>(new Snippets.Connection(2));
-        try
         {
-            System.Console.WriteLine("Linear type in relevant box");
-        }
-        finally
-        {
-            r.Drop();
+            Holder__Snippets_Connection connection = new Holder__Snippets_Connection(new Connection(1));
+            try
+            {
+            }
+            finally
+            {
+                connection.Drop();
+            }
         }
     }
 

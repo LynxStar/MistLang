@@ -1,6 +1,6 @@
 using Standard;
 
-public class Sensor
+public owned class Sensor
 {
     public int Id;
     public int Reading;

@@ -1,40 +1,51 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model.Types;
 
 /// <summary>
-/// Renders a type as Mist source spells it, for diagnostics.
-/// <para>
-/// Separate from <see cref="IMistType.Name"/>, which is a structural name built for identity and
-/// debugging: it reports a primitive by its Standard name and carries a generic definition's arity
-/// marker, so a constructed type names itself <c>Box&lt;&gt;&lt;int&gt;</c>. Neither is a string the
-/// user can find in their own file, and a diagnostic naming a type they never wrote sends them
-/// looking for it.
-/// </para>
+/// Renders a type as Mist source spells it, for diagnostics. <see cref="IMistType.Name"/> is a
+/// structural name built for identity: it reports a primitive by its Standard name and carries a
+/// generic definition's arity marker, so a diagnostic using it names a type the user never wrote.
 /// </summary>
 internal static class TypeDisplay
 {
+    private delegate string? Spelling(IMistType argument, ConstructedType? closing, int ordinal);
+
     public static string Mist(IMistType type)
     {
-        return Render(type, spell: null);
+        return Mist(type, spell: null);
+    }
+
+    public static string Mist(IMistType type, Func<ConstructedType, int, string?>? spell)
+    {
+        return Render(Read(type), spell is null ? null : (_, closing, ordinal) => closing is null ? null : spell(closing, ordinal));
+    }
+
+    public static string QualifiedMist(IMistType type, string? writtenArguments)
+    {
+        return Render(Read(type), spell: null, qualified: true, writtenArguments);
     }
 
     /// <summary>
     /// The types of one message, spelled as <see cref="Mist(IMistType)"/> spells them except where two
     /// distinct type parameters it shows share a name -- an enclosing method's <c>T</c> beside the callee's --
-    /// which are then named with their declaration, <c>T of method Api.Pick</c>, so the reader can tell them
-    /// apart. Where that still reads alike, as for two overloads' <c>T</c>, the declaration is spelled in full:
-    /// the method's parameter types, the type's namespace. Only the parameters actually shown count, so a
-    /// message with no such pair is unchanged.
+    /// which are then named with their declaration, <c>T of method Api.Pick</c>. Where that still reads
+    /// alike, as for two overloads' <c>T</c>, the declaration is spelled in full: the method's parameter
+    /// types, the type's namespace. Only the parameters actually shown count.
     /// </summary>
     public static IReadOnlyList<string> Distinguished(IReadOnlyList<IMistType> types)
     {
         var shown = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        var plain = types.Select(type => Render(type, parameter =>
+        var plain = types.Select(type => Render(Read(type), (parameter, _, _) =>
         {
-            _ = shown.Add(parameter);
+            if(parameter is TypeParameter declared)
+            {
+                _ = shown.Add(declared);
+            }
+
             return null;
         })).ToList();
         var labels = shown.GroupBy(parameter => parameter.Name).Where(named => named.Count() > 1).SelectMany(named => named)
@@ -48,35 +59,125 @@ internal static class TypeDisplay
 
         return labels.Count == 0
             ? plain
-            : [.. types.Select(type => Render(type, parameter => labels.GetValueOrDefault(parameter)))];
+            : [.. types.Select(type => Render(Read(type), (parameter, _, _) => parameter is TypeParameter declared ? labels.GetValueOrDefault(declared) : null))];
     }
 
-    private static string Render(IMistType type, Func<TypeParameter, string?>? spell)
+    /// <summary>
+    /// True when the type is a slot's argument standing alone, or holds a capture or <c>unknown</c>
+    /// outside a slot: the type of a member declared by the dependent parameter, <c>meter.Value</c> on
+    /// <c>public N Value</c>, which a program sees as the slot's domain. <c>string s = meter.Value;</c>
+    /// is refused for an <c>int</c>, not for the <c>4</c> or the <c>n</c> the meter was closed with. A
+    /// read of the slot itself, <c>ring.Capacity</c>, is typed by the slot's domain and never reaches
+    /// here. Inside a slot the argument is the value itself and is spelled as written; so is a literal
+    /// inside any other type, where the source could have written it and the model cannot tell that
+    /// from a member's value inferred into the position.
+    /// </summary>
+    public static bool HoldsSlotRead(IMistType type)
+    {
+        return type is LiftedType { Value: not TypePackValue } || HoldsValue(type);
+    }
+
+    private static bool HoldsValue(IMistType type)
+    {
+        return type switch
+        {
+            CapturedValue or UnknownValueType => true,
+            ConstructedType constructed => constructed.TypeArguments.Where((argument, position) => !IsSlot(constructed, position) && HoldsValue(argument)).Any()
+                || (constructed.Enclosing is { } enclosing && HoldsValue(enclosing)),
+            UnionType union => union.Constituents.Any(HoldsValue),
+            ITupleType tuple => tuple.ElementTypes.Any(HoldsValue),
+            FunctionType function => function.ParameterTypes.Any(HoldsValue) || HoldsValue(function.ReturnType),
+            RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => HoldsValue(refined.BaseType),
+            _ => false,
+        };
+    }
+
+    private static IMistType Read(IMistType type)
+    {
+        return type is LiftedType { Value: not TypePackValue } lifted ? lifted.Type : type;
+    }
+
+    private static string Render(IMistType type, Spelling? spell, bool qualified = false, string? writtenArguments = null)
     {
         string mist(IMistType inner)
         {
-            return Render(inner, spell);
+            return Render(inner, spell, qualified);
         }
 
         return type switch
         {
+            IQualifiedType lease => $"{QualifiedType.Spelling(lease.Ownership)} {mist(lease.ReferentType)}",
+            LiftedType { Value: not TypePackValue } lifted => lifted.Name,
+            CapturedValue captured => mist(captured.Domain),
+            ParameterValue held => mist(held.Domain),
+            RefinementArgument refinement => refinement.Name,
+            UnknownValueType unknownValue => mist(unknownValue.Domain),
+
             // Before the general constructed case: an array is spelled with a rank suffix, not as
             // the Standard.Array<,> it is represented by, and its second argument is a length
             // rather than a type -- so the general case would render `int[]` as `Array<int, int>`.
-            ConstructedType array when IsArray(array) => $"{mist(array.TypeArguments[0])}{Rank(array.TypeArguments[1])}",
-            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, mist)}",
-            ConstructedType constructed => Segment(constructed, mist),
+            ConstructedType array when IsArray(array) => $"{mist(array.TypeArguments[0])}{Rank(array, spell, mist)}",
+            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, spell, mist, writtenArguments)}",
+            ConstructedType { Definition: DeclaredType definition } constructed when qualified =>
+                Qualify(definition, Segment(constructed, spell, mist, writtenArguments), mist),
+            ConstructedType constructed => Segment(constructed, spell, mist, writtenArguments),
             UnionType union => string.Join(" | ", union.Constituents.Select(mist)),
             TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(mist))})",
             NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(mist))})",
             FunctionType function => $"{(function.IsPure ? "pure " : string.Empty)}func<{string.Join(", ", function.TypeArgumentsInSourceOrder().Select(mist))}>",
-
-            // A dependent argument shows its domain, since its value is the thing not known.
-            UnknownValueType unknownValue => mist(unknownValue.Domain),
+            AnonymousType anonymous => anonymous.FullyQualifiedName,
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
-            TypeParameter parameter when spell?.Invoke(parameter) is { } spelled => spelled,
+            RefinedType refined when WrittenClosing(refined) is { Count: > 0 } written =>
+                $"{MistType.StripArity(refined.Name)}<{string.Join(", ", written.Select(argument => Slot(argument, mist)))}>",
+            TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
+            MethodGroupType => "method group",
+            ClassType { ProjectionSource: { } source } => mist(source),
+            DeclaredType declared when qualified && Keyword(declared) == declared.Name => Qualify(declared, MistType.StripArity(declared.Name), mist),
             _ => MistType.StripArity(Keyword(type)),
         };
+    }
+
+    private static string Qualify(DeclaredType definition, string segment, Func<IMistType, string> render)
+    {
+        return definition switch
+        {
+            { DeclaringType: { } declaring } => $"{render(declaring)}.{segment}",
+            { NamespaceName.Length: > 0 } => $"{definition.NamespaceName}.{segment}",
+            _ => segment,
+        };
+    }
+
+    private static string Written(ConstructedType closing, int ordinal, Spelling? spell, Func<IMistType, string> render)
+    {
+        var argument = closing.TypeArguments[ordinal];
+
+        return spell?.Invoke(argument, closing, ordinal) ?? Slot(argument, render);
+    }
+
+    private static string Slot(IMistType argument, Func<IMistType, string> render)
+    {
+        return argument switch
+        {
+            LiftedType lifted => lifted.Name,
+            CapturedValue captured => captured.WrittenName,
+            ParameterValue held => held.Parameter.Name,
+            RefinementArgument refinement => refinement.Name,
+            _ => render(argument),
+        };
+    }
+
+    private static IReadOnlyList<IMistType> WrittenClosing(RefinedType refined)
+    {
+        return refined.Closing.Keys.Select(parameter => parameter.DeclaringType).OfType<TypeAlias>().FirstOrDefault() is { TypeParametersList: var parameters }
+            && parameters.TrueForAll(refined.Closing.ContainsKey)
+                ? [.. parameters.Select(parameter => refined.Closing[parameter])]
+                : [];
+    }
+
+    private static bool IsSlot(ConstructedType constructed, int position)
+    {
+        return constructed.Definition is IHasTypeParameters { TypeParametersList: var parameters }
+            && parameters.Find(parameter => parameter.Ordinal == position) is { IsDependent: true, IsPack: false };
     }
 
     private static string Declared(TypeParameter parameter, bool detailed)
@@ -104,9 +205,8 @@ internal static class TypeDisplay
     }
 
     /// <summary>
-    /// The reserved alias a Standard type is written with, so a diagnostic about <c>int</c> says
-    /// <c>int</c> rather than <c>Int32</c>. Mirrors the alias table in
-    /// <c>ScopeResolver.ResolveReservedAlias</c>, which is the mapping in the other direction.
+    /// Mirrors the alias table in <c>ScopeResolver.ResolveReservedAlias</c>, the mapping in the other
+    /// direction.
     /// </summary>
     private static string Keyword(IMistType type)
     {
@@ -137,13 +237,26 @@ internal static class TypeDisplay
         };
     }
 
-    private static string Segment(ConstructedType constructed, Func<IMistType, string> mist)
+    private static string Segment(ConstructedType constructed, Spelling? spell, Func<IMistType, string> render, string? writtenArguments)
     {
+        if(constructed.Definition is ClassType { ProjectionSource: { } source } variant)
+        {
+            var args = constructed.TypeArguments.Select((arg, index) => variant.ProjectionMode != OwnershipKind.Unrestricted && index < variant.TypeParametersList.Count
+                && variant.TypeParametersList[index].ProjectedOwnership == variant.ProjectionMode
+                ? $"{QualifiedType.Spelling(variant.ProjectionMode)} {Render(arg, spell)}" : Render(arg, spell));
+            return $"{MistType.StripArity(source.Name)}<{string.Join(", ", args)}>";
+        }
+
         var name = MistType.StripArity(constructed.Definition.Name);
+
+        if(writtenArguments is not null)
+        {
+            return name + writtenArguments;
+        }
 
         return constructed.TypeArguments.Count == 0
             ? name
-            : $"{name}<{string.Join(", ", constructed.TypeArguments.Select(mist))}>"
+            : $"{name}<{string.Join(", ", constructed.TypeArguments.Select((argument, position) => IsSlot(constructed, position) ? Written(constructed, position, spell, render) : render(argument)))}>"
             ;
     }
 
@@ -155,11 +268,25 @@ internal static class TypeDisplay
     }
 
     /// <summary>
-    /// The rank suffix for an array of the given length: <c>[5]</c> for a length the source stated,
-    /// <c>[]</c> for one it did not.
+    /// The rank suffix for an array of the given length: <c>[5]</c>, <c>[n]</c> or <c>[N]</c> for a length
+    /// the source stated as a literal, a capture or a dependent parameter, <c>[]</c> for one it did not.
     /// </summary>
-    private static string Rank(IMistType length)
+    private static string Rank(ConstructedType array, Spelling? spell, Func<IMistType, string> render)
     {
-        return length is LiftedType lifted ? $"[{lifted.Name}]" : "[]";
+        var length = array.TypeArguments[1];
+        if(spell?.Invoke(length, array, 1) is { } spelled)
+        {
+            return $"[{spelled}]";
+        }
+
+        return length switch
+        {
+            LiftedType lifted => $"[{lifted.Name}]",
+            CapturedValue captured => $"[{captured.WrittenName}]",
+            ParameterValue held => $"[{held.Parameter.Name}]",
+            RefinementArgument refinement => $"[{refinement.Name}]",
+            TypeParameter { IsDependent: true } parameter => $"[{render(parameter)}]",
+            _ => "[]",
+        };
     }
 }

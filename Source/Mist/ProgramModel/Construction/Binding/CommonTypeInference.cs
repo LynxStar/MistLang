@@ -52,9 +52,15 @@ internal static class CommonTypeInference
         }
 
         var applicable = candidates.Where(candidate => sound.All(value => Accepts(value.Type, candidate, interner))).ToList();
+        if(applicable.Count == 0 && interner is not null && sound.Any(value => value is TupleLiteralExpression))
+        {
+            applicable = candidates.Where(candidate => sound.All(value =>
+                Accepts(value.Type, candidate, interner)
+                || (value is TupleLiteralExpression tuple && TupleArgumentConversion.Accepts(tuple, candidate, interner)))).ToList();
+        }
+
         var best = applicable.Where(candidate => !applicable.Any(other =>
-            ConversionClassifier.IsFree(other, candidate, interner)
-                && !ConversionClassifier.IsFree(candidate, other, interner))).ToList();
+            Precedes(other, candidate, interner) && !Precedes(candidate, other, interner))).ToList();
 
         return best.Count == 1 ? best[0] : null;
     }
@@ -71,6 +77,11 @@ internal static class CommonTypeInference
         return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
     }
 
+    private static bool Precedes(IMistType narrower, IMistType wider, TypeInterner? interner)
+    {
+        return ConversionClassifier.IsFree(narrower, wider, interner) || ConversionRelation.IsNarrower(narrower, wider);
+    }
+
     private static bool Accepts(IMistType source, IMistType target, TypeInterner? interner)
     {
         return Same(source, target) || ConversionClassifier.Classify(source, target, interner) is ConversionKind.Identity or ConversionKind.Implicit;
@@ -82,7 +93,7 @@ internal static class CommonTypeInference
         {
             TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType),
             RefinedType refined => [refined.BaseType],
-            EnumType { UnderlyingType: { } underlying } => [underlying],
+            _ when EnumClosings.Underlying(type) is { } underlying => [underlying],
             _ => ConversionRelation.Bases(type),
         };
     }

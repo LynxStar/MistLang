@@ -146,8 +146,8 @@ public sealed class KeywordIdentifierEmissionTests
 
         var text = writer.ToString();
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("public static readonly Mode @lock = new Mode(1);", text, StringComparison.Ordinal);
-        Assert.Contains("if(ReferenceEquals(this, Mode.@lock)) return \"lock\";", text, StringComparison.Ordinal);
+        Assert.Contains("public static readonly Mode @lock = new Mode { numberλ = 0 };", text, StringComparison.Ordinal);
+        Assert.Contains("_ => \"lock\",", text, StringComparison.Ordinal);
         Assert.Equal("Mode.@lock", EmitExpression(new MemberAccessExpression(HandBuiltModel.Node(),
             new TypeReferenceExpression(HandBuiltModel.Node(), mode), "lock", mode)));
     }
@@ -155,7 +155,7 @@ public sealed class KeywordIdentifierEmissionTests
     [Fact]
     public void AnAttributesNamedArgumentIsVerbatim()
     {
-        var attribute = new DeclaredAttribute(HandBuiltModel.Class("Marker"), [], [("fixed", HandBuiltModel.Literal(Integer, 1L))]);
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), HandBuiltModel.Class("Marker"), [], [("fixed", HandBuiltModel.Literal(Integer, 1L))]);
 
         Assert.Equal("[Marker(@fixed = 1)] ", AttributeEmitter.Inline([attribute], new DiagnosticBag()));
     }

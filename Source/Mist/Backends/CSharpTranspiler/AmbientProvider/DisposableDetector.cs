@@ -1,30 +1,45 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
+/// <summary>
+/// The interface lists of a type and its base classes must all be projected first. A type that only
+/// inherits IDisposable keeps a public Drop() it declares or inherits.
+/// </summary>
 internal static class DisposableDetector
 {
     private const string DisposableFQN = "System.IDisposable";
 
-    // Heritage must be populated for every shell before this walk: a base's empty shell
-    // otherwise hides implementations according to projection enumeration order.
-    public static void Apply(ConcreteType concreteType)
+    public static void Apply(ConcreteType concreteType, bool defer = false)
     {
-        if(concreteType.Assembly.HasMistSource
-            || concreteType is { HasDrop: true, IsDisposableDrop: false }
-            || !ImplementsIDisposable(concreteType))
+        if(concreteType.Assembly.HasMistSource || concreteType.HasDrop || !ImplementsIDisposable(concreteType))
         {
             return;
         }
 
         concreteType.HasDrop = true;
-        concreteType.IsDisposableDrop = !concreteType.MethodsList.Exists(method =>
-            method.Name == "Drop"
-            && method.ParametersList.Count == 0
-            && method.Modifiers.Accessibility == Accessibility.Public
-            && !method.Modifiers.IsStatic);
+        if(defer)
+        {
+            concreteType.Owe(MemberParts.DropKind);
+        }
+        else
+        {
+            concreteType.IsDisposableDrop = DropsByDisposing(concreteType);
+        }
+    }
+
+    public static bool DropsByDisposing(ConcreteType concreteType)
+    {
+        return !OwnedTypes.Declarations(concreteType).Any(DeclaresDrop);
+    }
+
+    private static bool DeclaresDrop(ConcreteType concreteType)
+    {
+        return !concreteType.Assembly.HasMistSource && concreteType.MethodsList.Exists(method => OwnedTypes.IsDrop(method)
+            && method.Modifiers.Accessibility == Accessibility.Public);
     }
 
     private static bool ImplementsIDisposable(ConcreteType concreteType)

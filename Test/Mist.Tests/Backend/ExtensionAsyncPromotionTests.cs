@@ -143,7 +143,7 @@ public sealed class ExtensionAsyncPromotionTests
 
         if(enclosingLambda)
         {
-            Assert.Contains("pending.GetAwaiter().GetResult();", emitted);
+            Assert.Contains("MistTasks.Complete(pending);", emitted);
         }
     }
 

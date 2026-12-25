@@ -25,7 +25,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Config inferred = Snippet.Config.__CreateDefault();
+        Config inferred = Config.__CreateDefault();
         System.Console.WriteLine(System.FormattableString.Invariant($"MaxRetries={inferred.MaxRetries} Verbose={inferred.Verbose} Label={inferred.Label}"));
     }
 

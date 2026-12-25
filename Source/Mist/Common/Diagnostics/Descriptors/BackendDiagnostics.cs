@@ -2,11 +2,6 @@
 namespace Mist.Common.Diagnostics;
 #pragma warning restore IDE0130
 
-/// <summary>
-/// Diagnostic descriptors for the C# transpiler backend, compilation driver,
-/// and assembly type provider. Covers emission template errors, Roslyn compilation
-/// failures, assembly load failures, and general backend exceptions.
-/// </summary>
 public static class BackendDiagnostics
 {
     public static readonly MistDiagnostic MissingIntrinsicEmissionTemplate = new(
@@ -90,7 +85,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0009"),
         Title: "Ambiguous readonly ref return",
         Template: "Method '{method}' is declared both readonly and ref. On a struct 'readonly' already means the method does not mutate the receiver, so it is unclear whether the returned reference is itself readonly. Drop one of the two.",
-        Description: "A struct method carries both 'readonly' and 'ref', and Mist spells two different things that way: a non-mutating method that returns a writable reference, or a method that returns a read-only reference. The compiler refuses to guess because one reading silently widens a read-only alias into a writable one and the other discards a modifier the author wrote; keep whichever modifier states the intent and remove the other. Parameters and locals are unaffected, since 'readonly' means only one thing there.",
+        Description: "On a struct instance method, 'readonly' can describe the receiver or the returned reference. Mist refuses the ambiguous combination there. Remove one of the two modifiers. On class methods, static struct methods and extension methods, the combination declares a read-only return reference.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -110,7 +105,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0011"),
         Title: "Unsupported enum pattern combinator",
         Template: "The enum variant '{variant}' cannot be combined with 'and', 'or' or 'not' yet, because matching one is an equality comparison rather than a C# pattern.",
-        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a record class whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
+        Description: "An enum variant appeared under a pattern combinator. A Mist enum lowers to a struct whose variants are static fields, so matching one is an equality comparison rather than a C# constant pattern, and the backend has no shape for combining comparisons inside a pattern. Test the bare variant in an 'is' or a switch arm and join several tests with ordinary boolean operators; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -148,12 +143,32 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic StructInheritanceFieldCollision = new(
         DiagnosticNumber.Mint("MIST0015"),
         Title: "Inherited struct field collision",
-        Template: "Field '{field}' is declared on both '{declaring}' and '{ancestor}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
+        Template: "Field '{field}' is declared on both '{ancestor}' and '{declaring}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
         Description: "A struct and one of its ancestors declare a field with the same name. Mist allows this, since a private field is invisible to other levels, but the C# backend merges the ancestors' fields into a single struct where the name can resolve to only one of them. Rename one of the fields; a backend with native struct inheritance would have no such conflict, so the limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("declaring", SlotKind.Type), new Slot("ancestor", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ConfinedMemberUse = new(
+        DiagnosticNumber.Mint("MIST0729"),
+        Title: "Member needs inaccessible type",
+        Template: "Cannot use '{member}' of '{receiver}' here. The C# code for it must name '{hidden}', which cannot be named from this place.",
+        Description: "A member that answers an abstract closed by a type nothing can widen, such as a protected type nested in a .NET class, was used where that type cannot be named. Mist allows this, since only a written name is checked, but the C# backend keeps such a member private and passes the type to a generated method at each use, and C# refuses the name there. Use the member inside a class that derives from the .NET class, or give the type a member whose signature does not need the hidden type; the limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Type), new Slot("hidden", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ConfinedStructBase = new(
+        DiagnosticNumber.Mint("MIST0721"),
+        Title: "Inherited struct names inaccessible type",
+        Template: "Struct '{type}' cannot inherit struct '{ancestor}' here. '{ancestor}' uses '{hidden}', which cannot be named from '{type}', and the members of '{ancestor}' are copied into '{type}'.",
+        Description: "A struct inherits another whose fields or member bodies use a type that cannot be named where the derived struct is declared, such as a protected type nested in a .NET class that only the types derived from that class may name. Mist allows this, since the base's private members stay its own, but the C# backend copies them into the derived struct, and C# refuses the name there. Declare the derived struct inside a type that may name the hidden type, or let the base hold its value in a private field of a nested class; the limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("ancestor", SlotKind.Type), new Slot("hidden", SlotKind.Type)]);
 
     public static readonly MistDiagnostic ForeignConstructorConstraintClosure = new(
         DiagnosticNumber.Mint("MIST0016"),
@@ -268,12 +283,12 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
         Title: "Unbounded union specialization",
-        Template: "'{declaration}' writes a union over its own type parameters, so it is emitted once per instantiation, and its instantiations keep producing new ones past {limit}: an instantiation that needs a larger one of itself never finishes.",
-        Description: "A declaration whose union ranges over its own type parameters is specialized per instantiation, and each instantiation demanded a larger instantiation of itself, so the chain never closes and the emitter stopped at its ceiling. Restructure the type so the union does not grow with each instantiation, for example by introducing a non-generic base case; the limit is the backend's, not the language's.",
+        Template: "The use '{use}' reaches an endlessly growing family of instantiations of '{declaration}'. The C# backend emits a union once per instantiation and this family has no end.",
+        Description: "A specialization cycle nests a type argument inside a larger type at the same parameter position, producing an endless family of union instantiations. The C# backend emits unions per instantiation and cannot list that family. Break the cycle of growing type arguments; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("limit", SlotKind.Quantity)]);
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name)]);
 
     public static readonly MistDiagnostic DelegateCeilingExceeded = new(
         DiagnosticNumber.Mint("MIST0028"),
@@ -285,6 +300,96 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
 
+    public static readonly MistDiagnostic UnboundedPackSpecialization = new(
+        DiagnosticNumber.Mint("MIST0678"),
+        Title: "Unbounded pack specialization",
+        Template: "The use '{use}' reaches an endlessly growing width for the pack '{pack}' of '{declaration}'. The C# backend needs a separate declaration for each width.",
+        Description: "A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name), new Slot("pack", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic StorageTooLarge = new(
+        DiagnosticNumber.Mint("MIST0733"),
+        Title: "Value too large for .NET",
+        Template: "'{type}' takes {bytes} bytes, and .NET allows at most {limit} for {use}. The limit is the C# backend's, not the language's.",
+        Description: "Mist sets no limit on how large a value is, but .NET refuses to load an array whose elements take more than 65,535 bytes, or a class whose fields take more than about 128 MB. A packed enum counts as an array element, because the C# backend keeps the values its names stand for in an array. Make the type smaller, or hold each large value in a class and store that instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("bytes", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity), new Slot("use", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic UnsharedDrop = new(
+        DiagnosticNumber.Mint("MIST0572"),
+        Title: "Drop shape differs from its base's",
+        Template: "'{type}' has a Drop of its own while it derives from '{base}', which drops too, and one of the two returns a value. A value held as '{base}' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
+        Description: "Dropping a class value releases every droppable field of its runtime type, whatever the static type of the slot holding it, so the C# backend emits the Drops of a class hierarchy as one virtual member that each subclass overrides and ends with its base's. A Drop that returns a value (one that hands back what it held) cannot share a signature with a Drop that returns nothing, so a hierarchy mixing the two cannot be dispatched. Make every Drop of the hierarchy return nothing, or keep the value-returning Drop in a class no other dropping class derives from or is derived from. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("base", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic LentLocationInAsync = new(
+        DiagnosticNumber.Mint("MIST0581"),
+        Title: "Location lent in async code",
+        Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
+        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Indirect lenders such as fields, elements, parameters, aliases and computed selections can require a reference across an await. So can reads in a suspending expression, a loop that awaits, a nested callable or an async lift. A loan of a selected owned struct must preserve the selected lender. If a later argument awaits and the location cannot be reacquired, evaluate each selector and operand in its original order and borrow the lender inside the selected branch. A ref local must preserve its reference and any readonly restrictions. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncLenderUnavailable = new(
+        DiagnosticNumber.Mint("MIST0626"),
+        Title: "Location unavailable to an async member",
+        Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed owned struct into an async member. An owning local, an incoming loan, or a location that can be reacquired after suspension can supply the original storage. A temporary with no lender can use a fresh cell. If a class field cannot supply a location, move its value into a standalone owning local, lend that local, and restore the field when the loan ends. Use a named method for an indexer whose borrowed struct parameter requires this transport. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A borrowed lender must keep its original storage so aliases can see writes during the call and after an exception. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncMemberPosition = new(
+        DiagnosticNumber.Mint("MIST0627"),
+        Title: "Await unavailable in this position",
+        Template: "The C# backend cannot carry this asynchronous operation through {position}.",
+        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method, and a method that awaits returns a task, which cannot carry a reference. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("position", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic StackValueAcrossAwait = new(
+        DiagnosticNumber.Mint("MIST0697"),
+        Title: "Stack-only value across an await",
+        Template: "The C# backend cannot keep {value} across an await: {reason}.",
+        Description: "A Span, a ReadOnlySpan or any other ref struct must stay on the stack, and C# moves the state of a method that awaits off the stack. A call to a method that awaits is an await of its own, whether or not the source writes one. Finish with the value before the await, or assign it again after the await. To hand the values it views to code that awaits, copy them into an array. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic FlagsOnMistDeclaration = new(
+        DiagnosticNumber.Mint("MIST0702"),
+        Title: "Flags attribute on Mist declaration",
+        Template: "{declaration} cannot be a flags enum. '[Flags]' applies to .NET enums only.",
+        Description: "The .NET attribute System.FlagsAttribute marks a .NET enum whose values combine as bits. A Mist enum is a closed set of named variants, not a .NET enum, and no other Mist declaration is a .NET enum either, so the attribute cannot be written on any of them. Remove the attribute. Flags enums declared in .NET libraries can still be used.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("declaration", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
+        DiagnosticNumber.Mint("MIST0628"),
+        Title: "Struct accessor local receiver unavailable",
+        Template: "Cannot carry the struct receiver into a local function here: {reason}. The limit is this backend's, not the language's.",
+        Description: "A struct accessor local function needs the receiver's own storage location, but C# cannot retain a reference to that location in a delegate or across a suspension. Call a synchronous local function directly from the accessor instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",
@@ -294,4 +399,44 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("detail", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic TypeValueOfValueRoutedClosing = new(
+        DiagnosticNumber.Mint("MIST0492"),
+        Title: "Type value of a value-routed closing",
+        Template: "'{type}' cannot be taken as a type value: its dependent parameter '{parameter}' is carried in each instance rather than in the C# type, so a CLR Type cannot hold the value.",
+        Description: "A closing of a type whose dependent parameter is closed somewhere with a runtime value was used as a value of type Type. The backend carries such a parameter in the instance and the C# type no longer names it, so the CLR Type of the closing would stand for every value of the slot at once. Take the type value of a closing whose parameters are all carried in the C# type, or compare instances through their slot reads instead; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ValueRoutedSlotOutOfReach = new(
+        DiagnosticNumber.Mint("MIST0499"),
+        Title: "Value-routed slot read out of reach",
+        Template: "'{parameter}' of '{owner}' cannot be read in {site}: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance and in a hidden parameter of the owner's own members, and neither reaches here.",
+        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type. Instances carry the value in a hidden field, and constructors, static members and generic methods receive their required values as hidden parameters. An attribute argument must be constant. A union-specialized copy can read the slots its own body names. A read introduced by substituting a type argument needs the value from the site that supplied the argument. One C# copy can serve many such values, so the read is refused if the value was not passed to that copy.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("owner", SlotKind.Name), new Slot("site", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic ValueRoutedParameterAsType = new(
+        DiagnosticNumber.Mint("MIST0500"),
+        Title: "Value-routed parameter spelled as a type",
+        Template: "'{parameter}' of '{owner}' cannot stand where a C# type is needed: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance rather than in a C# type parameter, so no C# type names it.",
+        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type parameter list, and its value lives in a hidden field of each instance and in a hidden parameter of the owner's members. Its name written as a type, in a declared type, a type argument, a type test or switch pattern, a construction or a type value, names a C# type parameter the backend no longer declares. Write the parameter where its value is wanted and compare against that value, or close the type only with literals everywhere; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("owner", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic SlotSensitiveClosingArgument = new(
+        DiagnosticNumber.Mint("MIST0502"),
+        Title: "Value-routed closing fills slot-sensitive parameter",
+        Template: "'{argument}' cannot fill '{parameter}' of '{declaration}': it mentions '{type}', whose dependent parameter '{slot}' is closed somewhere with a value known only when the program runs, so every closing of '{type}' is one C# type, and '{declaration}' {reason}.",
+        Description: "A generic declaration's C# body is shared by every closing of its type parameters. A dependent parameter closed somewhere with a runtime value leaves the C# type, so every closing of its type is one C# type, and a body that tells closings apart is passed a description of its argument that carries the slot values. Three uses no description answers: the parameter read as a type value, since a CLR type cannot carry the slot's value; a test against a type that nests the parameter, or an argument that nests a closing, in a CLR container, which has nowhere to keep the value; and a CLR generic reached by a struct closing, whose body no description reaches and which may hand back a zeroed value. Fill the parameter with a type whose parameters are all carried in the C# type, or close the dependent type only with literals everywhere; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("argument", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("declaration", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 }

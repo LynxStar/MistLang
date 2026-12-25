@@ -29,13 +29,13 @@ public struct Point
 
     public readonly string Describe()
     {
-        return System.FormattableString.Invariant($"Point({X}, {Y})");
+        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
     }
 }
 
 public class Program
 {
-    private static void MutatePoint(ref Snippet.Point p)
+    private static void MutatePoint(ref Point p)
     {
         p.X = 100;
         p.Y = 200;
@@ -43,7 +43,7 @@ public class Program
 
     public static void Main()
     {
-        Snippet.Point pt = new Snippet.Point(1, 2);
+        Point pt = new Point(1, 2);
         System.Console.WriteLine($"before: {pt.Describe()}");
         MutatePoint(ref pt);
         System.Console.WriteLine($"after: {pt.Describe()}");

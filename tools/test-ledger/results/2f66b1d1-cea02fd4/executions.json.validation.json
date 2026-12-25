@@ -1,0 +1,765 @@
+{
+  "schema": 1,
+  "projection_schema": 1,
+  "relational_schema": 4,
+  "script_sha256": {
+    "profile_extract.py": "62137dfea02014b4087cf0b8cdf9092b5c3ce46f31053f4925b348f2f469f28b",
+    "profile_codec.py": "c5e01cc536678ad2350ed6706c5d6081af964e39a4e980ef0c263bdcaa47d98d"
+  },
+  "output": {
+    "path": "tools/test-ledger/results/2f66b1d1-cea02fd4/executions.json.gz",
+    "bytes": 8350024,
+    "sha256": "c6a8c18881b6aa408158f6c444c46993df753c4227fd75be7ce57c5757164775",
+    "uncompressed_bytes": 29166711
+  },
+  "dictionary_roundtrip": true,
+  "gzip_roundtrip": true,
+  "validations": [
+    {
+      "label": "bi-warmup",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "bi-1",
+      "checks": [
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "bi-2",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "bi-3",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "to-warmup",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "to-1",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "to-2",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "to-3",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "probe-disabled",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "probe-active",
+      "checks": [
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 300,
+            "Failed": 1
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19696,
+            "Failed": 4
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "probe-active-v2",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    },
+    {
+      "label": "probe-active-v3",
+      "checks": [
+        {
+          "assembly": "storm.consumerintegration.tests.dll",
+          "results": 46,
+          "definitions": 46,
+          "entries": 46,
+          "outcomes": {
+            "Passed": 46
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.cli.tests.dll",
+          "results": 301,
+          "definitions": 301,
+          "entries": 301,
+          "outcomes": {
+            "Passed": 301
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "storm.sourcegenerator.tests.dll",
+          "results": 935,
+          "definitions": 918,
+          "entries": 935,
+          "outcomes": {
+            "Passed": 935
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        },
+        {
+          "assembly": "mist.tests.dll",
+          "results": 19700,
+          "definitions": 19681,
+          "entries": 19700,
+          "outcomes": {
+            "Passed": 19700
+          },
+          "counter_matches": true,
+          "all_definitions_resolve": true,
+          "exact_result_attributes": true,
+          "exact_definition_nodes": true,
+          "outcomes_match": true
+        }
+      ],
+      "missing_assemblies": []
+    }
+  ]
+}

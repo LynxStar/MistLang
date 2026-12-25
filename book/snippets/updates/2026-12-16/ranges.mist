@@ -1,0 +1,48 @@
+using Standard;
+
+namespace WindowExample;
+
+public class Program
+{
+    public static void PrintRange(int low, int high)
+        where low < high
+    {
+        Console.WriteLine($"{low} to {high}");
+    }
+
+    public static void Pick(bool small)
+    {
+        int low;
+        int high;
+        if (small)
+        {
+            low = 1;
+            high = 2;
+        }
+        else
+        {
+            low = 100;
+            high = 200;
+        }
+
+        PrintRange(low, high);
+    }
+
+    public static void Fill(Span<int> items, int n)
+        where n <= items.Length
+    {
+        for (var i = 0; i < n; i++)
+        {
+            items[i] = i;
+        }
+    }
+
+    public static void Main()
+    {
+        Pick(true);
+        Pick(false);
+        Span<int> items = stackalloc int[4];
+        Fill(items, 4);
+        Console.WriteLine(items[3]);
+    }
+}

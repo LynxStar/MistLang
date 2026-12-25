@@ -35,7 +35,7 @@ public class Program
                     MistContext.Push<int>(count);
                     try
                     {
-                        string result = Snippet.Service.Describe();
+                        string result = Service.Describe();
                         System.Console.WriteLine(result);
                     }
                     finally

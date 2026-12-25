@@ -9,13 +9,13 @@ public class Vec
     public Vec(int x)
     {
         this.X = default(int);
-        X = x;
+        this.X = x;
     }
 }
 
 public class Holder
 {
-    public PurityInference.Vec Origin = new PurityInference.Vec(7);
+    public Vec Origin = new Vec(7);
 
     public Holder()
     {
@@ -36,15 +36,15 @@ public class Interval
     {
         this.Start = default(int);
         this.End = default(int);
-        Start = start;
-        End = end;
+        this.Start = start;
+        this.End = end;
     }
 
     public int Length
     {
         get
         {
-            return End - Start;
+            return this.End - this.Start;
         }
     }
 }
@@ -64,13 +64,13 @@ public class Program
     public static void Main(string[] args)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"SumOfSquares(3, 4)={SumOfSquares(3, 4)}"));
-        PurityInference.Holder first = PurityInference.Holder.__CreateDefault();
-        PurityInference.Holder second = PurityInference.Holder.__CreateDefault();
+        Holder first = Holder.__CreateDefault();
+        Holder second = Holder.__CreateDefault();
         first.Origin.X = 70;
         System.Console.WriteLine(System.FormattableString.Invariant($"first.Origin.X={first.Origin.X} second.Origin.X={second.Origin.X}"));
-        PurityInference.Interval span = new PurityInference.Interval(3, 8);
+        Interval span = new Interval(3, 8);
         {
-            if (span is PurityInference.Interval and { Length: > 0 } and var proven)
+            if (span is Interval and { Length: > 0 } and var proven)
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"proven.Length={proven.Length}"));
             }

@@ -118,19 +118,9 @@ Cast operators are resolved against the **compile-time (static) type** of the ex
 {{#endtab }}
 {{#endtabs }}
 
-With this hierarchy, the following code compiles because the variable's static type is `Weight`:
-
-```mist
-{{#include ../../snippets/type-system/cast-operators/cast-ok.mist}}
-```
-
-But if you assign the same value to a base-typed variable, the cast becomes unavailable:
-
-```mist
-{{#include ../../snippets/type-system/cast-operators/cast-error.mist}}
-```
-
-Even though `m` holds a `Weight` at runtime, the compiler only sees `Measurement` — which does not declare a cast to `Kelvin`. This static resolution eliminates any possibility of a runtime cast failure: if the code compiles, the cast will always succeed.
+The cast to `Kelvin` is available because `w` has type `Weight`. An operand
+with static type `Measurement` has no cast to `Kelvin`, even when the object
+it holds is a `Weight`.
 
 ## When to Use Each Kind
 

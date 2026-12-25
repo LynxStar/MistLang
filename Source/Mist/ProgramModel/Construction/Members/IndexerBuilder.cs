@@ -1,16 +1,14 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
 
-/// <summary>
-/// Resolves indexer declarations into <see cref="Indexer"/> instances.
-/// A single code path handles both concrete and abstract contexts.
-/// </summary>
 internal sealed class IndexerBuilder
 {
     private readonly BuilderContext context;
@@ -30,18 +28,16 @@ internal sealed class IndexerBuilder
         this.constraintResolver = constraintResolver;
     }
 
-    /// <summary>
-    /// Resolves an indexer declaration on any member-bearing type.
-    /// </summary>
     public void Resolve(IndexerDeclarationNode indexerDecl, MemberType memberType)
     {
-        var type = scopeResolver.Resolve(indexerDecl.Type, memberType.Scope);
+        var scope = new MemberScope(memberType.Scope);
+        var declared = scopeResolver.ResolveWithFailure(indexerDecl.Type, scope);
         var modifiers = ModifierBuilder.ForMember(indexerDecl, context.Diagnostics, memberType);
-        var parameters = parameterBuilder.Resolve(indexerDecl.Parameters, memberType.Scope);
-        constraintResolver.Resolve(indexerDecl.Constraints, [], parameters, memberType.Scope);
+        var parameters = parameterBuilder.Resolve(indexerDecl.Parameters, scope);
+        constraintResolver.Resolve(indexerDecl.Constraints, [], parameters, scope);
         var isAbstract = memberType is AbstractType;
 
-        StorageTypeValidation.Validate(type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
+        StorageTypeValidation.Validate(declared.Type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
 
         if(modifiers.IsAsync)
         {
@@ -54,8 +50,6 @@ internal sealed class IndexerBuilder
             IntrinsicMemberValidation.Validate(typeIsIntrinsic, memberType.Name, modifiers.Accessibility == Accessibility.Public, indexerDecl, context.Diagnostics);
         }
 
-        // Auto-accessors (get; / set;) are valid on indexers only in abstract
-        // types or intrinsic indexers — not on regular concrete types.
         var allowAutoAccessors = isAbstract || modifiers.IsIntrinsic;
 
         var site = new AccessorSite("indexer", modifiers, memberType, isAbstract);
@@ -93,8 +87,28 @@ internal sealed class IndexerBuilder
             }
         }
 
-        var indexer = new Indexer(type, parameters, modifiers)
+        TypeParameter? readCondition = null;
+        if(getter is not null && !modifiers.IsRef && memberType is ClassType { DisciplineSlot: { } slot } holder)
         {
+            var result = OptionalUnion.InnerType(declared.Type) ?? declared.Type;
+            if(ReferenceEquals(result is QualifiedType storage ? storage.ReferentType : result, slot))
+            {
+                if(holder.ProjectionMode == OwnershipKind.Owned && OwnedTypes.DeclaredDiscipline(slot) == SubstructuralDiscipline.None)
+                {
+                    readCondition = slot;
+                }
+                else if(OwnedTypes.ReadOf(result, holder.ProjectionClones) != StoredRead.CopyOrAlias)
+                {
+                    return;
+                }
+            }
+        }
+
+        var indexer = new Indexer(declared.Type, parameters, modifiers)
+        {
+            ReadCondition = readCondition,
+            TypeIsFailed = declared.IsFailed,
+            Scope = scope,
             DeclaringType = memberType,
             DeclarationNode = indexerDecl,
             Getter = getter,

@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Types;
 
@@ -19,7 +21,7 @@ internal static class NewtypeEmitter
     {
         switch(type.SourceType)
         {
-            case ConcreteType { IsIntrinsic: true } intrinsicSource:
+            case ConcreteType { IsSupplied: true } intrinsicSource:
                 EmitIntrinsicWrapper(type, intrinsicSource, writer);
                 break;
 
@@ -65,11 +67,12 @@ internal static class NewtypeEmitter
         if(inStruct)
         {
             writer.WriteLine(
-                "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
         writer.WriteLine($"{AccessibilityKeyword(type)}{readonlyModifier}{keyword} {IdentifierSpelling.Of(type.Name)}");
         using var holding = FieldReceiver.Holding(source, IdentifierSpelling.Of(type.Name), source.FieldsList);
+        using var initializing = ChainGuards.Initializing(source);
         using(writer.Block())
         {
             var anyEmitted = false;
@@ -104,7 +107,6 @@ internal static class NewtypeEmitter
             foreach(var method in source.MethodsList)
             {
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                MethodEmitter.ReportReadonlyRefReturn(method, source.DeclarationNode, diagnostics);
                 MethodEmitter.Emit(method, inStruct && method.Modifiers.IsReadonly, writer, diagnostics);
             }
         }
@@ -112,6 +114,6 @@ internal static class NewtypeEmitter
 
     private static string AccessibilityKeyword(Newtype type)
     {
-        return MemberModifierEmitter.Spell(type.Modifiers.Accessibility);
+        return CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type), type.DeclaringType, type);
     }
 }

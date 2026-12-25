@@ -2,28 +2,51 @@ using Standard;
 
 namespace Snippet;
 
-public sealed record class Direction(string Value)
+public readonly struct Direction : System.IEquatable<Direction>
 {
-    public static readonly Direction North = new Direction("N");
-    public static readonly Direction South = new Direction("S");
+    private byte numberλ { get; init; }
+
+    public static readonly Direction North = new Direction { numberλ = 0 };
+    public static readonly Direction South = new Direction { numberλ = 1 };
+
+    private static readonly string NorthλHeld = "N";
+    private static readonly string SouthλHeld = "S";
+
+    public string Value => numberλ switch
+    {
+        1 => Snippet.Direction.SouthλHeld,
+        _ => Snippet.Direction.NorthλHeld,
+    };
 
     public static implicit operator string(Direction e) => e.Value;
 
     public static explicit operator Direction?(string value)
     {
-        if(Equals(value, Direction.North.Value)) return Direction.North;
-        if(Equals(value, Direction.South.Value)) return Direction.South;
+        if(Equals(value, Snippet.Direction.NorthλHeld)) return Snippet.Direction.North;
+        if(Equals(value, Snippet.Direction.SouthλHeld)) return Snippet.Direction.South;
         return null;
     }
 
-    public override string ToString()
-    {
-        if(ReferenceEquals(this, Direction.North)) return "North";
-        if(ReferenceEquals(this, Direction.South)) return "South";
-        return Value.ToString();
-    }
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Direction(string value) => this = (Direction?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Direction'.");
 
-    public static Direction __CreateDefault() => Direction.North;
+    public bool Equals(Direction other) => numberλ == other.numberλ;
+
+    public override bool Equals(object? other) => other is Direction variant && Equals(variant);
+
+    public override int GetHashCode() => numberλ.GetHashCode();
+
+    public static bool operator ==(Direction left, Direction right) => left.Equals(right);
+
+    public static bool operator !=(Direction left, Direction right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
+    {
+        1 => "South",
+        _ => "North",
+    };
+
+    public static Direction __CreateDefault() => Snippet.Direction.North;
 }
 
 public class Widget
@@ -73,12 +96,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Box<int> numbers = new Snippet.Box<int>(() => default(int));
-        Snippet.Box<string> text = new Snippet.Box<string>(() => "");
-        Snippet.Box<Snippet.Direction> directions = new Snippet.Box<Snippet.Direction>(() => Snippet.Direction.__CreateDefault());
-        Snippet.Box<Snippet.Widget> widgets = new Snippet.Box<Snippet.Widget>(() => Snippet.Widget.__CreateDefault());
+        Box<int> numbers = new Box<int>(() => default(int));
+        Box<string> text = new Box<string>(() => "");
+        Box<Snippet.Direction> directions = new Box<Snippet.Direction>(() => Snippet.Direction.__CreateDefault());
+        Box<Widget> widgets = new Box<Widget>(() => Widget.__CreateDefault());
         System.Console.WriteLine(System.FormattableString.Invariant($"number={numbers.Get()} text='{text.Get()}' direction={directions.Get()}"));
-        Snippet.Widget first = widgets.Get();
+        Widget first = widgets.Get();
         first.Value = 9;
         System.Console.WriteLine(System.FormattableString.Invariant($"fresh={widgets.Get().Value}"));
     }

@@ -1,0 +1,15 @@
+using Standard;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAccess access = FileAccess.ReadWrite;
+
+        foreach(FileAccess one in access)
+        {
+            Console.WriteLine($"{one}");
+        }
+    }
+}

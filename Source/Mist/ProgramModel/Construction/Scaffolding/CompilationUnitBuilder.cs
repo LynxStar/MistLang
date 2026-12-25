@@ -1,4 +1,3 @@
-using Mist.Driver.Contracts;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
@@ -8,11 +7,6 @@ using ModelCompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 
 namespace Mist.ProgramModel.Construction.Scaffolding;
 
-/// <summary>
-/// Processes compilation units (files) by creating the file scope and delegating
-/// to specialized builders. One instance is created per compilation and reused
-/// across all files.
-/// </summary>
 internal sealed class CompilationUnitBuilder
 {
     private readonly BuilderContext context;
@@ -26,12 +20,6 @@ internal sealed class CompilationUnitBuilder
         typeBuilder = new TypeBuilder(context);
     }
 
-    /// <summary>
-    /// Processes a compilation unit: creates the file scope, resolves namespaces
-    /// and imports, registers type declarations, and stashes a
-    /// <see cref="CompilationUnit"/> on the assembly.
-    /// Returns the file scope, or null if namespace validation produced fatal errors.
-    /// </summary>
     public Scope? Build(DriverCompilationUnit unit)
     {
         var ast = unit.Ast as CompilationUnitNode
@@ -45,16 +33,15 @@ internal sealed class CompilationUnitBuilder
         var assembly = ResolveAssembly(unit);
         var fileScope = new FileScope(context.ScopeFor(assembly), context.ProgramModel, context.Diagnostics);
 
-        // Validate namespaces and populate the file's usings.
         var fileNamespace = namespaceBuilder.Build(fileScope, ast, sourceText, namespaceRoot, projectFolder);
         if(fileNamespace is null)
         {
             return null;
         }
 
-        // Register type declarations. Extension blocks are stashed rather than built here, so the
-        // count is read first and everything appended below belongs to this unit -- the type walk
-        // has no unit of its own to record.
+        // Extension blocks are stashed rather than built here, so the count is read first and
+        // everything appended below belongs to this unit -- the type walk has no unit of its own to
+        // record.
         var firstExtension = context.PendingExtensions.Count;
         var result = typeBuilder.Build(fileScope, fileNamespace, ast, assembly);
 
@@ -74,6 +61,7 @@ internal sealed class CompilationUnitBuilder
         for(var i = firstExtension; i < context.PendingExtensions.Count; i++)
         {
             context.PendingExtensions[i].Unit = modelUnit;
+            context.PendingExtensions[i].Assembly = assembly;
         }
 
         assembly.CompilationUnits.Add(modelUnit);
@@ -115,10 +103,6 @@ internal sealed class CompilationUnitBuilder
                 + $"'{unit.OriginProjectPath}', which is absent from the compilation's project list.");
     }
 
-    /// <summary>
-    /// Computes the directory of the source file relative to the project root.
-    /// Returns empty string for files at the root.
-    /// </summary>
     private static string ComputeRelativePath(string? sourcePath, string? projectFolder)
     {
         if(string.IsNullOrEmpty(sourcePath) || string.IsNullOrEmpty(projectFolder))

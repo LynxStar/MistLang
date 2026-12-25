@@ -4,11 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
-/// <summary>
-/// A cast operator (implicit or explicit conversion) declared on a type.
-/// Cast operators are methods whose return type is the target type and whose
-/// single parameter is the source value.
-/// </summary>
 internal sealed class CastOperator(
     IMistType targetType,
     Parameter sourceParameter,
@@ -27,12 +22,14 @@ internal sealed class CastOperator(
     public bool IsImplicit { get; } = isImplicit;
 
     /// <summary>
-    /// A conversion between a newtype's clone and its copyable source, synthesized rather than declared
+    /// A conversion between a newtype's clone and its source, synthesized rather than declared
     /// (newtypes spec Requirements 2.4 and 2.5). It has no body: the copy is the backend's to write, and
     /// the implicit one is lossless, so <see cref="Construction.Binding.ConversionRelation"/> reads it as
     /// containment wherever C# carries it unaided.
     /// </summary>
     public bool CopiesClone { get; init; }
+
+    public bool CopiesDerivedClone { get; init; }
 
     public Method? ClonesThrough { get; init; }
 
@@ -44,6 +41,8 @@ internal sealed class CastOperator(
     /// that does not type, and is not a member any backend can write.
     /// </summary>
     public bool IsCalled { get; internal set; }
+
+    public bool IsWritten => ClonesThrough is null || IsCalled;
 
     IParameter ICastOperator.SourceParameter => SourceParameter;
 }

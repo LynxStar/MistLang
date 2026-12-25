@@ -195,7 +195,7 @@ internal sealed class DelegateCeiling
     {
         var reported = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
-        foreach(var type in SourceTypes.Of(model))
+        foreach(var type in EmittedSources.Types(model))
         {
             foreach(var (member, node, signature) in Signatures(type))
             {
@@ -216,9 +216,15 @@ internal sealed class DelegateCeiling
             }
         }
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in EmittedSources.Bodies(model))
         {
-            var member = root.Member ?? root.Root;
+            var member = root switch
+            {
+                { Member: { } declared } => declared,
+                { DefaultOverridePath.Count: 1, Initializes: { } field } => field,
+                { DefaultOverridePath: not null } => root,
+                _ => root.Root,
+            };
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
@@ -311,6 +317,7 @@ internal sealed class DelegateCeiling
             Method method => DiagnosticSnapshot.Symbol(method, method.Name).Identity,
             Property property => BackendFacts.Symbol(property.DeclaringType, property.Name).Identity,
             Field field => BackendFacts.Symbol(field.DeclaringType, field.Name).Identity,
+            SourceRoot { DefaultOverridePath: { } path } root => BackendFacts.Symbol(root.Owner, string.Join(".", path)).Identity,
             Indexer indexer => BackendFacts.Symbol(indexer.DeclaringType,
                 $"this[{string.Join(",", indexer.ParametersList.Select(parameter => DiagnosticSnapshot.Type(parameter.Type).Identity))}]").Identity,
             MistType type => DiagnosticSnapshot.Type(type).Identity,

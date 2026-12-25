@@ -31,10 +31,12 @@ readonly var x = 7;
 var doubled = x * 2;       // reading x is fine
 Console.WriteLine(doubled); // prints 14
 
-x = 10;  // ERROR: Cannot reassign readonly local variable 'x'
+x = 10;  // ERROR: Readonly local variable 'x' cannot be reassigned.
 ```
 
-The variable works like any other — you can read it, pass it to functions, use it in expressions. The only thing you cannot do is point it at a different value.
+You can read the variable and use it in expressions. You cannot give it a different value, whether by assigning it or by passing it as a `ref` or `out` argument to a method that could.
+
+When the value is one that can change, such as an ordinary class, you also cannot change it through this variable or through any other name you give it. You can pass it to a method that only reads it. [Another Name for a Readonly Value](../advanced/readonly-contexts.md#another-name-for-a-readonly-value) has the full rule.
 
 This works with all variable declaration forms:
 
@@ -50,12 +52,12 @@ readonly var (a, b) = (1, 2);
 
 // Typed tuple deconstruction
 readonly (int x, string label) = (10, "hello");
-
-// Combined with ownership specifiers
-readonly owned var resource = new MyResource();
 ```
 
-A readonly local requires an initializer — you cannot declare one without assigning it immediately. The restriction is purely about reassignment: you cannot point the variable at a different value, and you cannot pass it by mutable `ref`.
+A readonly local of an owned type can also carry an ownership keyword.
+For example, if `MyResource` is an owned type, `readonly owned var resource = new MyResource();` gives the local ownership and prevents reassignment.
+
+A readonly local requires an initializer — you cannot declare one without assigning it immediately. You cannot point the variable at a different value, and you cannot pass it by mutable `ref`.
 
 ```mist
 public static void Example(ref int target)
@@ -67,7 +69,7 @@ readonly var n = 5;
 // Example(ref n);  // ERROR: Cannot pass readonly local variable 'n' by mutable reference
 ```
 
-Readonly locals compose naturally with readonly blocks and readonly methods. Inside a readonly context, you can still declare and assign non-readonly locals (local variable operations are always permitted in readonly contexts), but a readonly local's reassignment restriction applies everywhere regardless of context.
+Readonly locals compose naturally with readonly blocks and readonly methods. Inside a readonly context, you can still declare and assign non-readonly locals (local variable operations are always permitted in readonly contexts), but a readonly local's restrictions apply everywhere regardless of context.
 
 ## Readonly Fields
 
@@ -430,9 +432,11 @@ var w = new Wrapper(buf);
 buf.Increment();  // w.Buffer.Count is now 1
 ```
 
-The readonly type guarantees that `Wrapper`'s fields won't be reassigned, but it cannot prevent mutation of the objects those fields point to. For a deep immutability guarantee — where nothing nested can be mutated either — combine `readonly` types with the `owned` ownership modifier. See the [Ownership](../advanced/ownership.md) chapter for details.
-
-> **Open design decision:** This shallow enforcement may be revisited. The `owned` modifier already requires that owned types only contain owned members. A similar constraint for readonly types — requiring that fields of a readonly type must themselves be readonly — could provide deep immutability by default. The current shallow behavior can be surprising since the intent of marking a type `readonly` suggests full immutability.
+`Wrapper` keeps the same buffer reference after construction. That buffer
+is a shared reference, so `buf.Increment()` changes what `w.Buffer.Count`
+reads. If an [owned type](../advanced/ownership.md#fields-of-an-owned-type)
+holds changeable data, the data must itself be owned. A frozen loan of that
+value keeps its data unchanged for the duration of the loan.
 
 ## Further Reading
 

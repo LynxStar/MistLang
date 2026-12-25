@@ -10,41 +10,34 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// A cast with no conversion to perform. Mist admits a cast only to a type the value already is, or to
-/// one whose conversion function -- a declared cast operator, the cast-operators spec's Requirement 8, or
-/// an enum's lookup -- the value can be passed to, so that no cast can fail at runtime. That rules
-/// out every conversion C# would check when it ran: a downcast, a numeric narrowing, a union narrowed
-/// to one constituent, a value typed <c>unknown</c> narrowed to anything. Narrowing is what an
-/// <c>is</c> pattern is for. A pure function type is a promise the emitted program erases, so a cast
-/// or an <c>as</c> that would have the runtime test for one -- directly, in a union constituent or in
-/// a type argument -- is refused unless the operand's static type already states that same type
-/// (purity Requirement 16.5); <see cref="PatternAnalyzer"/> asks <see cref="HidesPurity"/> of a type
-/// test for the same reason, and at every closing of a type parameter the target names and the
-/// operand's type does not.
-/// </summary>
 internal sealed class CastAnalyzer : IProgramAnalyzer
 {
     public string Id => "total-conversion-classification";
 
     public void Analyze(AnalysisContext context)
     {
+        Packed.PackedGenericCasts.Analyze(context);
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
+                case CastExpression { Operator: null } cast when Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null
+                    && Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is { } reason:
+                    context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(reason));
+                    break;
+
                 case CastExpression cast when !Converts(context, cast):
                     Refuse(context, cast);
                     break;
 
                 case CastExpression { ParameterType: null } cast
                     when Assignability.Boxing(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner) is { } boxed:
-                    context.Report(boxed, cast.Node, [cast, cast.Operand], DiagnosticSnapshot.Type(cast.Operand.Type), DiagnosticSnapshot.Type(cast.TargetType));
+                    context.Report(boxed, cast.Node, [cast, cast.Operand], Assignability.Reported(boxed, cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
                     break;
 
                 case AsExpression converted
                     when Assignability.Boxing(converted.Operand.Type, converted.TargetType, context.Model.TypeInterner) is { } boxed:
-                    context.Report(boxed, converted.Node, [converted, converted.Operand], DiagnosticSnapshot.Type(converted.Operand.Type), DiagnosticSnapshot.Type(converted.TargetType));
+                    context.Report(boxed, converted.Node, [converted, converted.Operand], Assignability.Reported(boxed, converted.Operand.Type, converted.TargetType, context.Model.TypeInterner));
                     break;
 
                 case CastExpression cast when Tests(context, cast) && HidesPurity(cast.Operand.Type, cast.TargetType):
@@ -62,8 +55,10 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
     internal static bool Tests(AnalysisContext context, CastExpression cast)
     {
         return cast.ParameterType is null
-            && ConversionClassifier.Classify(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner)
-                is not (ConversionKind.Identity or ConversionKind.Implicit);
+            && ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner)
+                is not (ConversionKind.Identity or ConversionKind.Implicit)
+            && !Assignability.FitsTuple(cast.Operand, cast.TargetType, context.Model.TypeInterner)
+            && !Assignability.WidensRefinement(cast.Operand, cast.TargetType, context.Model.TypeInterner);
     }
 
     internal static bool HidesPurity(IMistType from, IMistType to)
@@ -116,10 +111,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<IMistType> Nested(IMistType type)
+    internal static IEnumerable<IMistType> Nested(IMistType type)
     {
         return type switch
         {
+            IQualifiedType qualified => [qualified.ReferentType],
             IFunctionType function => function.ParameterTypes.Append(function.ReturnType),
             UnionType union => union.Constituents,
             ConstructedType constructed => constructed.TypeArguments,
@@ -155,6 +151,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.AmbiguousCast;
         }
 
+        if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return ProgramAnalysisDiagnostics.InvalidPackedStorage;
+        }
+
         if(cast.ParameterType is { } parameter)
         {
             if(JudgeOperand(cast, parameter, interner) is not null)
@@ -167,8 +168,15 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 : null;
         }
 
-        if(ConversionClassifier.Classify(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
-            || ConstantConversion.Fits(cast.Operand, cast.TargetType))
+        if(cast.Operator is null && Packed.PackedCasts.Packed(cast.Operand.Type, cast.TargetType) is not null)
+        {
+            return Packed.PackedCasts.Refusal(cast.Operand.Type, cast.TargetType) is null ? null : ProgramAnalysisDiagnostics.InvalidPackedStorage;
+        }
+
+        if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
+            || ConstantConversion.Fits(cast.Operand, cast.TargetType)
+            || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner)
+            || Assignability.WidensRefinement(cast.Operand, cast.TargetType, interner))
         {
             return null;
         }
@@ -190,7 +198,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 [cast, cast.Operand],
                 DiagnosticSnapshot.Type(cast.Operand.Type),
                 DiagnosticSnapshot.Type(cast.TargetType),
-                new SequenceValue(SlotKind.Symbol, [.. cast.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, Signature(candidate)))]));
+                Signatures(cast.AmbiguousOperators));
+        }
+        else if(cast.Operator is null && PackedEnumNumbers.Refusal(cast.Operand.Type, cast.TargetType) is { } numberReason)
+        {
+            context.Report(ProgramAnalysisDiagnostics.InvalidPackedStorage, cast.Node, [cast, cast.Operand], new TextValue(numberReason));
         }
         else if(cast.ParameterType is { } parameter)
         {
@@ -227,7 +239,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                     [cast, cast.Operand],
                     DiagnosticSnapshot.Type(cast.Operand.Type),
                     DiagnosticSnapshot.Type(cast.TargetType),
-                    DiagnosticSnapshot.Type(parameter));
+                    DiagnosticSnapshot.Type(parameter),
+                    Assignability.OperandRemedy(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
             }
         }
         else if(!UnheldCopies.Report(context, cast.Operand.Type, cast.TargetType, cast.Node, [cast, cast.Operand]))
@@ -255,7 +268,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 cast.Node,
                 [cast, cast.Operand],
                 DiagnosticSnapshot.Type(cast.Operand.Type),
-                DiagnosticSnapshot.Type(cast.TargetType));
+                DiagnosticSnapshot.Type(cast.TargetType),
+                Assignability.OperandRemedy(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
         }
     }
 
@@ -291,6 +305,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             && ConversionRelation.IsIdentity(other, sourceType)
             ? sourceType
             : null;
+    }
+
+    internal static SequenceValue Signatures(IEnumerable<CastOperator> candidates)
+    {
+        return new SequenceValue(SlotKind.Symbol, [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, Signature(candidate)))]);
     }
 
     internal static string Signature(CastOperator castOperator)

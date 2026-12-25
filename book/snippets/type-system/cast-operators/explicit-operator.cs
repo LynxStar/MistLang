@@ -14,12 +14,12 @@ public class Celsius
 
     public double GetDegrees()
     {
-        return degrees;
+        return this.degrees;
     }
 
-    public static explicit operator Snippet.Kelvin(Snippet.Celsius c)
+    public static explicit operator Kelvin(Celsius c)
     {
-        return new Snippet.Kelvin(c.GetDegrees() + 273.15);
+        return new Kelvin(c.GetDegrees() + 273.15);
     }
 }
 
@@ -35,6 +35,6 @@ public class Kelvin
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"{degrees} K");
+        return System.FormattableString.Invariant($"{this.degrees} K");
     }
 }

@@ -31,6 +31,22 @@ public struct Point
     }
 }
 
+public class Gauge
+{
+    public int Level;
+
+    public Gauge(int level)
+    {
+        this.Level = default(int);
+        this.Level = level;
+    }
+
+    public void Raise()
+    {
+        this.Level = this.Level + 1;
+    }
+}
+
 public class Program
 {
     public static int Seeded()
@@ -42,12 +58,18 @@ public class Program
         return items.Count;
     }
 
-    public static int Size(System.Collections.Generic.List<int> xs)
+    public static int Doubled(Gauge g)
     {
-        return xs.Count;
+        return g.Level * 2;
     }
 
-    public static int Shifted(PurityInputs.Point p)
+    public static int Spent(Gauge g)
+    {
+        g.Raise();
+        return g.Level;
+    }
+
+    public static int Shifted(Point p)
     {
         p.X = p.X + 10;
         return p.X + p.Y;
@@ -56,13 +78,12 @@ public class Program
     public static void Main(string[] args)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"Seeded()={Seeded()}"));
-        System.Collections.Generic.List<int> xs = new System.Collections.Generic.List<int>();
-        xs.Add(4);
-        xs.Add(5);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Size(xs)={Size(xs)}"));
-        xs.Add(6);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Size(xs) after Add={Size(xs)}"));
-        PurityInputs.Point p = new PurityInputs.Point();
+        Gauge gauge = new Gauge(4);
+        System.Console.WriteLine(System.FormattableString.Invariant($"Doubled(gauge)={Doubled(gauge)}"));
+        gauge.Raise();
+        System.Console.WriteLine(System.FormattableString.Invariant($"Doubled(gauge) after Raise={Doubled(gauge)}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Spent(gauge)={Spent(gauge)}"));
+        Point p = new Point();
         p.X = 1;
         p.Y = 2;
         System.Console.WriteLine(System.FormattableString.Invariant($"Shifted(p)={Shifted(p)} p.X={p.X}"));

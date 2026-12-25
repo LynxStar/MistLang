@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class FormalCat : Snippet.IGreetable
+public class FormalCat : IGreetable
 {
     private string catName;
 
@@ -14,7 +14,7 @@ public class FormalCat : Snippet.IGreetable
 
     public string Name()
     {
-        return catName;
+        return this.catName;
     }
 
     public string Greet()

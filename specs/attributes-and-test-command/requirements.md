@@ -90,6 +90,7 @@ These features work together: attributes enable decorating methods with `[Fact]`
 4. THE Parser SHALL accept boolean literals (`true`, `false`) as attribute arguments.
 5. THE Parser SHALL accept type literals (primitive types like `int`, qualified names like `System.String`, and generic types like `List<int>`) as attribute arguments.
 6. THE Emitter SHALL emit type literal attribute arguments as `typeof(T)` in C#, including generic type arguments (e.g., `List<int>` emits as `typeof(List<int>)`).
+7. THE Parser SHALL accept array literals as attribute arguments only as arrays. A flags argument SHALL use members joined with `|`, for .NET flags and Mist packed enums alike. An array literal in a flags position SHALL be an error showing the new form, as [packed-types](../packed-types/requirements.md) Requirements 12.6 and 12.7 say.
 
 ### Requirement 5: Test Command CLI Integration
 
@@ -323,7 +324,7 @@ public class LookupTable
 {
     int[] data;
 
-    LookupTable(int size)
+    LookupTable(ZeroOrPositiveInt size)
     {
         this.data = new int[size];
     }

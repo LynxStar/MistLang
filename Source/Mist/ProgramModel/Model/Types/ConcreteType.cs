@@ -8,8 +8,7 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramModel.Model.Types;
 
 /// <summary>
-/// Base for concrete types (classes and structs) that can have the full set
-/// of member kinds: fields, indexers, constructors, operators, and cast operators.
+/// Base of classes and structs.
 /// </summary>
 internal abstract class ConcreteType : MemberType, IConcreteType
 {
@@ -21,17 +20,19 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         TypeDeclarationNode? declarationNode)
         : base(name, namespaceName, parentScope, declaringType, declarationNode)
     {
+        InstanceInitializers = new InitializerScope(Scope);
+        StaticInitializers = new InitializerScope(Scope);
+        DefaultInitializers = new InitializerScope(Scope);
     }
 
-    /// <summary>
-    /// Whether this type is sealed (cannot be inherited from).
-    /// </summary>
+    internal InitializerScope InstanceInitializers { get; }
+
+    internal InitializerScope StaticInitializers { get; }
+
+    internal InitializerScope DefaultInitializers { get; }
+
     public bool IsSealed => Modifiers.IsSealed;
 
-    /// <summary>
-    /// The base type this concrete type inherits from (class → class, struct → struct).
-    /// Null if no concrete base is declared.
-    /// </summary>
     public MistType? BaseType { get; internal set; }
 
     /// <summary>
@@ -40,43 +41,83 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     /// </summary>
     public bool BaseUnresolved { get; internal set; }
 
-    /// <summary>
-    /// Whether this type is backend-backed (intrinsic keyword).
-    /// </summary>
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
     /// <summary>
-    /// Whether this type has a Drop() method (explicit or synthesized) or implements IDisposable.
+    /// Whether the target stores values of this Mist-bodied type in a runtime type of its own. Only a backend and its
+    /// type provider may read it: every language rule judges the declaration and its bodies as written.
+    /// </summary>
+    public virtual bool IsTargetStored => DeclaringType is ConcreteType { IsTargetStored: true };
+
+    public override bool IsSupplied => IsIntrinsic || IsTargetStored;
+
+    internal bool HasRequiredMembers
+    {
+        get
+        {
+            Settle(MemberParts.Requirements);
+            return field;
+        }
+        set;
+    }
+
+    /// <summary>
+    /// Set only on a projected type that is or inherits IDisposable. A <c>Drop()</c> written in Mist is
+    /// found among <see cref="MemberType.MethodsList"/> instead.
     /// </summary>
     public bool HasDrop { get; internal set; }
 
     /// <summary>
-    /// Whether this type's drop semantics come from IDisposable rather than an explicit Drop() method.
-    /// When true, the emitter emits .Dispose() instead of .Drop() at drop emission sites.
+    /// Drop comes from IDisposable, so the emitter calls .Dispose() rather than .Drop().
     /// </summary>
-    public bool IsDisposableDrop { get; internal set; }
+    public bool IsDisposableDrop
+    {
+        get
+        {
+            Settle(MemberParts.DropKind);
+            return field;
+        }
+        internal set;
+    }
 
-    /// <summary>
-    /// Whether this type has owned semantics (owned keyword).
-    /// </summary>
     public bool IsOwned => Modifiers.IsOwned;
 
-    /// <summary>
-    /// The substructural discipline (affine, linear, relevant, or none).
-    /// </summary>
     public SubstructuralDiscipline Discipline => Modifiers.Discipline;
 
-    public List<Field> FieldsList { get; } = [];
+    public List<Field> FieldsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public StorageLayout? ImportedStorage { get; internal set; }
+    public StorageLayout? ImportedStorage
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+        internal set;
+    }
 
-    public List<Constructor> ConstructorsList { get; } = [];
-
-    public List<CastOperator> CastOperatorsList { get; } = [];
+    public List<Constructor> ConstructorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
     /// <summary>
-    /// The explicit default block declared on this type, or null if none was declared.
+    /// The public constructors of the runtime type an intrinsic stands for. Standard may declare none of them, so a
+    /// construction's arguments are judged against these; they are never this type's own, and nothing selects one.
     /// </summary>
+    internal Lazy<IReadOnlyList<Constructor>>? RuntimeConstructors { get; set; }
+
     public DefaultBlock? DefaultBlock { get; internal set; }
 
     /// <summary>
@@ -97,12 +138,16 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public UnheldCopy? UnheldCopy { get; internal set; }
 
+    public Method? DerivedClone { get; internal set; }
+
+    public IMistType? DerivedCloneConformance { get; internal set; }
+
+    public Method? SynthesizedDrop { get; internal set; }
+
+    public bool DropsInSubclass { get; internal set; }
+
     public NewtypeDeclarationNode? NewtypeDeclaration { get; internal set; }
 
-    /// <summary>
-    /// Adds the delegates only classes and structs can declare — constructors and
-    /// cast operators — to the methods and operators every member type has.
-    /// </summary>
     internal override IEnumerable<Method> EnumerateDelegates()
     {
         foreach(var inherited in base.EnumerateDelegates())

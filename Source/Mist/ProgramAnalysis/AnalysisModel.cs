@@ -1,6 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -10,10 +13,15 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed class AnalysisModel
 {
-    public AnalysisModel(ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths)
+    private readonly Lazy<IReadOnlyList<ClosedTypeUse>> closedTypes;
+
+    public AnalysisModel(ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths, Lazy<IReadOnlyList<ClosedTypeUse>>? allClosings = null)
     {
         TypeInterner = model.TypeInterner;
         TypesByFQN = model.TypesByFQN;
+        Extensions = model.Namespaces.Values.SelectMany(declaring => declaring.Extensions.Values).SelectMany(blocks => blocks);
+        TaskDrops = model.TaskDrops;
+        Clones = model.Clones.IsEmpty ? new CloneDerivation(scope.Types) : model.Clones;
 
         bool includes(SyntaxNode node, Scope? boundIn)
         {
@@ -26,16 +34,36 @@ internal sealed class AnalysisModel
         ConstructorConstraintClosures = new ScopedConstraintClosures(
             [.. registry.Closings.Where(closing => includes(closing.Node, closing.BoundIn))],
             [.. registry.OpenClosings.Where(closing => includes(closing.Node, closing.BoundIn))]);
+        MemberClosings = [.. registry.MemberClosings.Where(closing => includes(closing.Node, closing.BoundIn))];
+        TypeClosings = [.. registry.TypeClosings.Where(closing => includes(closing.Node, closing.BoundIn))];
         OptionalApplications = new ScopedOptionalApplications(
             [.. model.OptionalApplications.Applications.Where(application => includes(application.Node, application.BoundIn))]);
         CompositeApplications = [.. model.CompositeApplications.Applications.Where(application => includes(application.Node, application.BoundIn))];
+
+        closedTypes = new Lazy<IReadOnlyList<ClosedTypeUse>>(() =>
+        {
+            var closings = allClosings?.Value ?? ClosingSurvey.Of(model, scope.Bodies, sourcePaths);
+            return [.. closings.Where(use => includes(use.Node, use.BoundIn))];
+        });
     }
 
     public TypeInterner TypeInterner { get; }
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN { get; }
 
+    public IEnumerable<ExtensionBlock> Extensions { get; }
+
+    public CloneDerivation Clones { get; }
+
+    public TaskDropRegistry TaskDrops { get; }
+
     public ScopedConstraintClosures ConstructorConstraintClosures { get; }
+
+    public IReadOnlyList<TypeClosing> TypeClosings { get; }
+
+    public IReadOnlyList<MemberClosing> MemberClosings { get; }
+
+    public IReadOnlyList<ClosedTypeUse> ClosedTypes => closedTypes.Value;
 
     public ScopedOptionalApplications OptionalApplications { get; }
 

@@ -27,12 +27,15 @@ internal static class PackageDiagnosticFacts
     public static void Network(
         DiagnosticBag diagnostics, string message, ProviderCode? native = null,
         string? assetsMissing = null, string? temporaryProject = null, string? assetsRead = null, bool network = false,
-        ImmutableArray<Frame> frames = default)
+        ImmutableArray<Frame> frames = default, NuGetPackageReference? package = null)
     {
         var upstream = assetsMissing is null && temporaryProject is null && assetsRead is null && !network;
         diagnostics.Admit(DiagnosticFactory.Create(
             CommonDiagnostics.PackageNetworkError, new Absent(AbsenceReason.Unavailable), diagnostics.Stage,
-            [Path(assetsMissing), Path(temporaryProject), Path(assetsRead), Flag(network), Flag(upstream), new TextValue(message)], frames: frames, native: native));
+            [Path(assetsMissing), Path(temporaryProject), Path(assetsRead), Flag(network), Flag(upstream),
+                new OptionalValue(SlotKind.Name, package is null ? null : new NameValue(package.Name)),
+                new OptionalValue(SlotKind.Name, package is null ? null : new NameValue(package.Version)),
+                new TextValue(message)], frames: frames, native: native));
     }
 
     private static OptionalValue Path(string? value)

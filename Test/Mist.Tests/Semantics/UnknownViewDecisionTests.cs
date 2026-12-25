@@ -1,8 +1,4 @@
-// Tier 1 (Unit): the decisions behind member filtering on a receiver closed with `unknown`
-// (unknown-type Requirements 9 and 10), each called on types and members built directly: which type
-// parameters a type mentions and whether it bears `unknown`, which written parameter a receiver's
-// substitution binds to `unknown`, what a bodiless member may write by its signature, how a receiver's
-// construction reaches a declaring type up the base chain, and which access an assignment writes through.
+// Member filtering on a receiver closed with `unknown` (unknown-type Requirements 9 and 10).
 
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
@@ -68,10 +64,6 @@ public sealed class UnknownViewDecisionTests
         Assert.Empty(TypeParameterOccurrences.In(Int32));
     }
 
-    /// <summary>
-    /// A bare member type is its own instantiation -- what <c>this</c> is typed as inside its body -- so it
-    /// mentions its own parameters and those of every type enclosing it.
-    /// </summary>
     [Fact]
     public void ABareMemberTypeMentionsItsOwnAndEnclosingParameters()
     {
@@ -100,11 +92,6 @@ public sealed class UnknownViewDecisionTests
         Assert.False(TypeParameterOccurrences.BearsUnknown(Int32));
     }
 
-    /// <summary>
-    /// An array of unknown LENGTH is every unsized array in the language, so the top type at a dependent
-    /// position must not close the array with <c>unknown</c>, directly or as another type's argument;
-    /// the same distinction keeps array fields out of the storage ban.
-    /// </summary>
     [Fact]
     public void AnUnknownLengthDoesNotCloseAnArrayWithUnknown()
     {
@@ -186,6 +173,44 @@ public sealed class UnknownViewDecisionTests
     }
 
     [Fact]
+    public void ADefaultClosedAtTwoArgumentsKeepsItsDeclarationsClassification()
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var observe = new Method("Observe", element, [new Parameter("item", element)], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var box = Generic("Box<>", null, "T");
+
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [box]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [element]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ADefaultLentALocationOfItsClosingIsJudgedByItsSignatureAtOneOfSeveral(bool lendsElement, bool bySignature)
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var lent = new Parameter("lent", lendsElement ? element : Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var bump = new Method("Bump", Int32, [new Parameter("item", element), lent], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var copy = bump.AtDefaultClosing(new ConstructedType(sink, [Generic("Box<>", null, "T")]));
+
+        Assert.Same(bySignature ? copy : bump, StorageWriteSummaries.Canonical(copy));
+        Assert.Same(bump, StorageWriteSummaries.Canonical(bump));
+    }
+
+    [Fact]
     public void AnIntrinsicElementWriteIsHiddenByTheElementParameter()
     {
         var array = Array(out var element);
@@ -214,10 +239,6 @@ public sealed class UnknownViewDecisionTests
         Assert.Same(t, open!.Apply(t, built.Interner));
     }
 
-    /// <summary>
-    /// The base clause renames and rewraps: <c>Derived&lt;Y&gt; : Base&lt;List&lt;Y&gt;&gt;</c> binds Base's X to
-    /// List of Derived's Y, and the receiver's argument closes Y, so X reads as a list of the argument.
-    /// </summary>
     [Fact]
     public void AReceiverReachesABaseThroughItsConstructedBaseClause()
     {
@@ -306,6 +327,6 @@ public sealed class UnknownViewDecisionTests
 
     private static AdditiveNode Additive(VoidCoalescingNode target)
     {
-        return ((RelationalComparisonRelationalNode)target.Left.Left.Left.Left).Left;
+        return ((RelationalComparisonRelationalNode)target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
     }
 }

@@ -2,6 +2,7 @@ namespace Standard;
 
 intrinsic public class Type
 {
+    intrinsic public string? Namespace { get; }
     intrinsic public string Name { get; }
     intrinsic public System.Reflection.Assembly Assembly { get; }
     intrinsic public static Type Of(unknown value);

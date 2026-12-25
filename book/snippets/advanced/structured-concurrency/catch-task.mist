@@ -1,0 +1,22 @@
+using Standard;
+using System;
+
+namespace CatchTaskExample;
+
+public class Program
+{
+    public static Result<int> DelaySafely(int milliseconds)
+    {
+        Exception.Catch(Task.Delay, milliseconds)!;
+        return 1;
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(DelaySafely(0) switch
+        {
+            int value => $"completed={value}",
+            Error error => error.Message
+        });
+    }
+}

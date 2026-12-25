@@ -1,0 +1,139 @@
+using Standard;
+
+namespace ResultFoundation;
+
+public linear class Token
+{
+    public int Id;
+
+    public Token(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"drop={Id}");
+    }
+}
+
+public class Resources
+{
+    public static owned Token | string Make(int id)
+    {
+        return new Token(id);
+    }
+
+    public static Result<int, string> Cleanup(bool fail)
+    {
+        var held = new Token(1);
+        var value = Program.Read(fail)!;
+        Console.WriteLine("after propagation");
+        return value;
+    }
+
+    public static Result<int, string> Consume(owned Token | string result)
+    {
+        if (result is owned Token token)
+        {
+            Console.WriteLine($"payload={token.Id}");
+            return token.Id;
+        }
+
+        if (result is string error)
+        {
+            return error;
+        }
+
+        return "unreachable";
+    }
+
+    public static owned Result<Token> Project(int id, bool named)
+    {
+        if (named)
+        {
+            var token = new Token(id);
+            return token.AsSuccess();
+        }
+
+        return new Token(id).AsSuccess();
+    }
+
+    public static owned Result<Token> Wrap(owned Token token)
+    {
+        var p = token.AsSuccess();
+        return p;
+    }
+
+    public static void StoredProjections()
+    {
+        {
+            owned var result = Wrap(new Token(8));
+            if (result is owned Token token)
+            {
+                Console.WriteLine($"stored moved={token.Id}");
+            }
+
+            Console.WriteLine("stored moved out");
+        }
+        {
+            owned var result = Wrap(new Token(9));
+            Console.WriteLine($"stored held={result.IsSuccess}");
+        }
+        {
+            var token = new Token(10);
+            var p = token.AsSuccess();
+            Console.WriteLine($"stored unconverted={p.Payload.Id}");
+        }
+        Console.WriteLine("stored done");
+    }
+
+    public static int Take(owned Token token)
+    {
+        var id = token.Id;
+        token.Drop();
+        return id;
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine($"projected={Project(6, false) switch { owned Token token => Take(token), Error error => -1 }}");
+        Console.WriteLine($"projected named={Project(7, true) switch { owned Token token => Take(token), Error error => -1 }}");
+        StoredProjections();
+        Console.WriteLine(Program.Describe(Cleanup(false)));
+        Console.WriteLine(Program.Describe(Cleanup(true)));
+        {
+            owned var result = Make(2);
+            Console.WriteLine(Program.Describe(Consume(result)));
+        }
+        {
+            owned var result = Make(3);
+            if (result is Token token)
+            {
+                Console.WriteLine($"inspected={token.Id}");
+            }
+            else if (result is string error)
+            {
+                Console.WriteLine(error);
+            }
+        }
+        {
+            if (Make(5) is owned Token token)
+            {
+                Console.WriteLine($"fresh={token.Id}");
+                token.Drop();
+            }
+        }
+        {
+            owned var result = Make(4);
+            if (result is owned Token token)
+            {
+                Console.WriteLine($"snapshot={token.Id}");
+            }
+            else if (result is string error)
+            {
+                Console.WriteLine(error);
+            }
+        }
+    }
+}

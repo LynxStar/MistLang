@@ -1,0 +1,166 @@
+using Standard;
+
+namespace CompoundAssignment;
+
+type Slot = int >= 0 and < 3;
+
+public class Counter
+{
+    public int Calls;
+    public int Total { get; set; }
+
+    public string Log = "";
+
+    public Slot Next()
+    {
+        var next = Calls;
+        Calls++;
+        if (next is Slot slot)
+        {
+            return slot;
+        }
+
+        return 0;
+    }
+
+    public T Logged<T>(string step, T result)
+    {
+        Log += step;
+        Log += " ";
+        return result;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static int Divisor()
+    {
+        return 5;
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== CompoundAssignment Sample ===");
+
+        var items = new List<int>();
+        items.Add(10);
+        items.Add(20);
+        items.Add(30);
+        var counter = new Counter();
+        if (items.Count > 2)
+        {
+            items[counter.Next()] += 5;
+        }
+
+        if (items.Count > 2)
+        {
+            items[counter.Next()] *= 3;
+        }
+
+        if (items.Count > 2)
+        {
+            Console.WriteLine($"items = {items[0]}, {items[1]}, {items[2]}; Next() ran {counter.Calls} times");
+        }
+
+        var order = new Counter();
+        if (items.Count > 2)
+        {
+            items[order.Logged<Slot>("index", 2)] += order.Logged("value", 100);
+        }
+
+        if (items.Count > 2)
+        {
+            Console.WriteLine($"order: {order.Log}-> items[2] = {items[2]}");
+        }
+
+        int i = 5;
+        int before = i++;
+        int after = ++i;
+        Console.WriteLine($"i++ gave {before}, ++i gave {after}, i = {i}");
+
+        int j = 3;
+        int down = j--;
+        int downAgain = --j;
+        Console.WriteLine($"j-- gave {down}, --j gave {downAgain}, j = {j}");
+
+        int k = 0;
+        if (items.Count > k)
+        {
+            int read = items[k++];
+            Console.WriteLine($"items[k++] read {read}, k = {k}");
+        }
+
+        var text = "a";
+        text += "b";
+        text += 3;
+        text += 1.5;
+        Console.WriteLine($"text = {text}");
+
+        int total = 100;
+        total /= 4;
+        total %= 7;
+        total -= 1;
+        Console.WriteLine($"100 /= 4, %= 7, -= 1 -> {total}");
+
+        int divisor = Divisor();
+        int pool = 90;
+        if(divisor > 0)
+        {
+            pool /= divisor;
+        }
+
+        Console.WriteLine($"90 /= a divisor proven positive -> {pool}");
+
+        var sum = 0;
+        for(var n = 0; n < 5; n++)
+        {
+            sum += n;
+        }
+
+        Console.WriteLine($"sum of 0..4 = {sum}");
+
+        int[] squares = new int[4];
+        for(var q = 0; q < squares.Length; q++)
+        {
+            squares[q] = q * q;
+        }
+
+        Console.WriteLine($"squares = {squares[0]}, {squares[1]}, {squares[2]}, {squares[3]}");
+
+        var countdown = 3;
+        var ticks = "";
+        while(countdown-- > 0)
+        {
+            ticks += countdown;
+        }
+
+        Console.WriteLine($"countdown-- ticks {ticks}, ends at {countdown}");
+
+        counter.Total += 7;
+        counter.Total *= 2;
+        counter.Calls -= 2;
+        Console.WriteLine($"property Total = {counter.Total}, field Calls = {counter.Calls}");
+
+        double half = 0.5;
+        half++;
+        half *= 3;
+        long big = 10;
+        big--;
+        Console.WriteLine($"double {half}, long {big}");
+
+        byte full = 255;
+        full++;
+        sbyte lowest = -128;
+        lowest--;
+        ushort counted = 7;
+        ++counted;
+        Console.WriteLine($"byte 255++ -> {full}, sbyte -128-- -> {lowest}, ++ushort 7 -> {counted}");
+
+        Console.WriteLine("=== CompoundAssignment Done ===");
+    }
+}

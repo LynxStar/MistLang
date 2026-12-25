@@ -9,16 +9,25 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class RefinementDecision
 {
-    public static MistDiagnostic? Judge(
-        Expression value, IMistType target, Admitted known, LiteralValue? literal = null, RealSet? real = null,
-        bool onConstraint = false)
+    public static bool Satisfies(Expression value, IMistType refinement)
     {
-        return Judge(value, target, known, literal, real, onConstraint, LiteralPredicates.MatchLimit);
+        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
+
+        return Judge(value, refinement, known, LiteralValue.Of(value)) is null;
     }
 
-    internal static MistDiagnostic? Judge(
-        Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, bool onConstraint, TimeSpan matchLimit)
+    public static MistDiagnostic? Judge(
+        Expression value, IMistType target, Admitted known, LiteralValue? literal = null, RealSet? real = null,
+        bool onConstraint = false, TimeSpan? matchLimit = null)
     {
+        return Judge(value, target, known, literal, real, onConstraint, matchLimit ?? LiteralPredicates.MatchLimit, PlainEntry.Factory, out _);
+    }
+
+    public static MistDiagnostic? Judge(
+        Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, bool onConstraint, TimeSpan matchLimit,
+        PlainEntry plain, out IMistType? spelled)
+    {
+        spelled = null;
         if(value.Type is ErrorType)
         {
             return null;
@@ -30,6 +39,11 @@ internal static class RefinementDecision
                 is ConversionKind.Identity or ConversionKind.Implicit || ConstantConversion.Fits(value, constituent))).ToList();
 
         if(considered.Count == 0 || considered.Any(constituent => Satisfied(value, constituent, known, literal, real, matchLimit)))
+        {
+            return null;
+        }
+
+        if(PlainConstituent.Admits(target, value, plain, out spelled))
         {
             return null;
         }
@@ -62,7 +76,7 @@ internal static class RefinementDecision
     private static bool Satisfied(Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, TimeSpan matchLimit)
     {
         // An unknown enum can hold a value outside the signed interval domain, even when the predicate covers that whole domain.
-        if(known.IsEverything && Requirement.Unrefined(value.Type) is EnumType && Requirement.Refined(value.Type) is null)
+        if(known.IsEverything && EnumClosings.Declared(Requirement.Unrefined(value.Type)) is not null && Requirement.Refined(value.Type) is null)
         {
             return false;
         }

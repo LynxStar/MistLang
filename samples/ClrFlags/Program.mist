@@ -1,0 +1,454 @@
+// Flag updates select the containing value; no individual bit is a reference.
+
+using Standard;
+using System;
+using System.Globalization;
+using System.IO;
+using System.Numerics;
+
+namespace ClrFlags;
+
+[AttributeUsage((AttributeTargets.Class | AttributeTargets.Method), Inherited = false)]
+public class MarkAttribute : Attribute
+{
+    public FileAccess Access = default;
+    public int Steps;
+
+    public MarkAttribute(FileAccess[] steps)
+    {
+        Steps = steps.Length;
+    }
+}
+
+[Mark([FileAccess.Read, FileAccess.Write, FileAccess.Read], Access = FileAccess.Write | FileAccess.Read)]
+public class Marked
+{
+}
+
+public class Vault
+{
+    private FileAccess rights = (FileAccess.Read);
+
+    public FileAccess Rights
+    {
+        get
+        {
+            Console.WriteLine($"  get {rights}");
+            return rights;
+        }
+        set
+        {
+            Console.WriteLine($"  set {value}");
+            rights = value;
+        }
+    }
+
+    public FileAccess Plain { get; set; } = default;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== CLR Flags ===");
+        BuildDemo();
+        PositionDemo();
+        ArrayDemo();
+        ReadDemo();
+        ChangeDemo();
+        ChangeOrderDemo();
+        LoopDemo();
+        EqualityDemo();
+        PatternDemo();
+        NumberDemo();
+        UnnamedDemo();
+        AttributeDemo();
+        ClrCallDemo();
+        Console.WriteLine("=== CLR Flags Done ===");
+    }
+
+    private static FileAccess Say(string label, FileAccess value)
+    {
+        Console.WriteLine($"  {label}");
+        return value;
+    }
+
+    private static bool SayBool(string label, bool value)
+    {
+        Console.WriteLine($"  {label}");
+        return value;
+    }
+
+    private static Vault SayVault(string label, Vault vault)
+    {
+        Console.WriteLine($"  {label}");
+        return vault;
+    }
+
+    private static string Text(FileAccess access)
+    {
+        return $"{access}";
+    }
+
+    private static FileAccess Both()
+    {
+        return (FileAccess.Read | FileAccess.Write);
+    }
+
+    private static void BuildDemo()
+    {
+        Console.WriteLine("--- building ---");
+
+        FileAttributes both = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes more = (both | FileAttributes.System);
+        FileAttributes nested = FileAttributes.System | FileAttributes.Hidden;
+        FileAttributes none = default;
+        FileAccess unnamedNone = default;
+        FileAccess combined = (FileAccess.ReadWrite);
+
+        Console.WriteLine($"two members: {both}");
+        Console.WriteLine($"a variable and a member: {more}");
+        Console.WriteLine($"nested and repeated: {nested}");
+        Console.WriteLine($"nothing on: {none}, {unnamedNone}");
+        Console.WriteLine($"a combined member: {combined}");
+
+        Console.WriteLine("elements run once, left to right:");
+        FileAccess spoken = Say("write", FileAccess.Write) | Say("read", FileAccess.Read);
+        Console.WriteLine($"spoken: {spoken}");
+    }
+
+    private static void PositionDemo()
+    {
+        Console.WriteLine("--- where a value is expected ---");
+
+        var typed = FileAccess.Read | FileAccess.Write;
+        FileAccess? present = (FileAccess.Write);
+        FileAccess? missing = void;
+        FileAccess fallback = missing ?? (FileAccess.Read | FileAccess.Write);
+        FileAccess kept = present ?? (FileAccess.Read);
+        FileAccess[] rows = [FileAccess.Read | FileAccess.Write, default];
+        string | FileAccess either = (FileAccess.Read | FileAccess.Write);
+        func<FileAccess> make = () => (FileAccess.Write | FileAccess.Read);
+
+        Console.WriteLine($"cast: {typed}");
+        Console.WriteLine($"argument: {Text((FileAccess.Write | FileAccess.Read))}");
+        Console.WriteLine($"return: {Both()}");
+        Console.WriteLine($"right of ??: {fallback}, {kept}");
+        Console.WriteLine($"array elements: {rows.Length}, {rows[0]}, {rows[1]}");
+        if(either is FileAccess held)
+        {
+            Console.WriteLine($"another union: {held}");
+        }
+
+        Console.WriteLine($"lambda: {make()}");
+        Console.WriteLine($"switch arms: {ForLevel(0)}, {ForLevel(1)}, {ForLevel(2)}");
+    }
+
+    private static FileAccess ForLevel(int level)
+    {
+        return level switch
+        {
+            0 => default,
+            1 => (FileAccess.Read),
+            _ => (FileAccess.Read | FileAccess.Write)
+        };
+    }
+
+    private static string Show(FileAccess one)
+    {
+        return "one";
+    }
+
+    private static string Show(string[] many)
+    {
+        return "many";
+    }
+
+    private static int Many(params FileAccess[] rows)
+    {
+        return rows.Length;
+    }
+
+    private static void ArrayDemo()
+    {
+        Console.WriteLine("--- still an array ---");
+
+        var list = [FileAccess.Read, FileAccess.Write];
+        FileAccess[] same = [FileAccess.Read, FileAccess.Write];
+        unknown boxed = [FileAccess.Read, FileAccess.Write];
+        FileAccess joined = default;
+        foreach(var one in list)
+        {
+            joined |= one;
+        }
+
+        Console.WriteLine($"var: {list.Length} elements, first {list[0]}");
+        Console.WriteLine($"FileAccess[]: {same.Length} elements, second {same[1]}");
+        Console.WriteLine($"unknown: {boxed is FileAccess[]}, {boxed is FileAccess}");
+        Console.WriteLine($"params: {Many(FileAccess.ReadWrite)} element");
+        Console.WriteLine($"joined with a loop: {joined}");
+        Console.WriteLine($"overloads: [] gives {Show([])}, Read gives {Show(FileAccess.Read)}");
+    }
+
+    private static void ReadDemo()
+    {
+        Console.WriteLine("--- reading a flag ---");
+
+        FileAccess access = (FileAccess.Read);
+        FileAccess nothing = default;
+        var vault = new Vault();
+        vault.Plain = (FileAccess.Write);
+
+        Console.WriteLine($"Read: {access is FileAccess.Read}, Write: {access is FileAccess.Write}");
+        Console.WriteLine($"ReadWrite needs both: {access is FileAccess.ReadWrite}, {Both() is FileAccess.ReadWrite}");
+        Console.WriteLine($"a literal index: {access is FileAccess.ReadWrite}");
+        Console.WriteLine($"a property: {vault.Plain is FileAccess.Write}");
+        Console.WriteLine($"an index with nothing on: {(access & nothing) == nothing}");
+
+        Console.WriteLine("the value runs before the index:");
+        FileAccess value = Say("value", FileAccess.ReadWrite);
+        FileAccess wanted = Say("index", FileAccess.Write);
+        bool on = (value & wanted) == wanted;
+        Console.WriteLine($"on: {on}");
+    }
+
+    private static void TurnOff(ref FileAttributes target, FileAttributes flags)
+    {
+        target &= ~flags;
+    }
+
+    private static void ChangeDemo()
+    {
+        Console.WriteLine("--- changing a flag ---");
+
+        FileAttributes now = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes before = now;
+        now &= ~ FileAttributes.Hidden;
+        now |= FileAttributes.System;
+        Console.WriteLine($"now: {now}");
+        Console.WriteLine($"before: {before}");
+
+        now |= (FileAttributes.Hidden | FileAttributes.Archive);
+        Console.WriteLine($"two at once: {now}");
+
+        TurnOff(ref now, (FileAttributes.ReadOnly | FileAttributes.System));
+        Console.WriteLine($"through ref: {now}");
+
+        FileAttributes[] rows = [default, FileAttributes.Hidden];
+        rows[0] |= FileAttributes.Archive;
+        rows[1] &= ~ FileAttributes.Hidden;
+        Console.WriteLine($"array elements: {rows[0]}, {rows[1]}");
+
+        var listed = new List<FileAttributes>();
+        listed.Add((FileAttributes.Hidden));
+        if (listed.Count > 0)
+        {
+            listed[0] |= FileAttributes.System;
+        }
+
+        if (listed.Count > 0)
+        {
+            Console.WriteLine($"a list element: {listed[0]}");
+        }
+
+        now |= FileAttributes.Directory;
+        bool given = true;
+        Console.WriteLine($"the assignment is {given}, now {now}");
+
+        var options = new EnumerationOptions();
+        Console.WriteLine($"a .NET property starts as: {options.AttributesToSkip}");
+        options.AttributesToSkip &= ~ FileAttributes.Hidden;
+        options.AttributesToSkip |= FileAttributes.Temporary;
+        Console.WriteLine($"and becomes: {options.AttributesToSkip}");
+    }
+
+    private static bool AddWrite(ref FileAccess access)
+    {
+        access |= FileAccess.Write;
+        return false;
+    }
+
+    private static async bool OpenLater(Vault vault)
+    {
+        await Task.Yield();
+        vault.Plain = (FileAccess.Write);
+        return true;
+    }
+
+    private static async void ChangeAfterWaiting(Vault vault)
+    {
+        bool on = await OpenLater(vault);
+        if(on) { vault.Plain |= FileAccess.Read; }
+        else { vault.Plain &= ~FileAccess.Read; }
+    }
+
+    private static void ChangeOrderDemo()
+    {
+        Console.WriteLine("--- the order of a change ---");
+
+        var vault = new Vault();
+        Vault selected = SayVault("receiver", vault);
+        FileAccess wanted = Say("index", FileAccess.Write);
+        bool on = SayBool("value", true);
+        if(on) { selected.Rights |= wanted; }
+        vault.Rights &= ~ FileAccess.Read;
+
+        FileAccess access = (FileAccess.Read);
+        bool onNow = AddWrite(ref access);
+        if(!onNow) { access &= ~FileAccess.Read; }
+        Console.WriteLine($"what the value changed is kept: {access}");
+
+        ChangeAfterWaiting(vault);
+        Console.WriteLine($"and what changed while it waited: {vault.Plain}");
+    }
+
+    private static void LoopDemo()
+    {
+        Console.WriteLine("--- looping ---");
+
+        FileAccess access = (FileAccess.ReadWrite);
+        foreach(FileAccess one in access)
+        {
+            Console.WriteLine($"on: {one}");
+        }
+
+        FileAttributes found = (FileAttributes.Archive | FileAttributes.ReadOnly | FileAttributes.System);
+        foreach(var one in found)
+        {
+            found |= FileAttributes.Hidden;
+            found &= ~ FileAttributes.Archive;
+            Console.WriteLine($"lowest first: {one}");
+        }
+
+        Console.WriteLine($"changed by the body: {found}");
+
+        int visits = 0;
+        FileAccess nothing = default;
+        foreach(var one in nothing)
+        {
+            visits = visits + 1;
+        }
+
+        Console.WriteLine($"visits with nothing on: {visits}");
+    }
+
+    private static void EqualityDemo()
+    {
+        Console.WriteLine("--- equality and text ---");
+
+        FileAttributes first = (FileAttributes.ReadOnly | FileAttributes.Hidden);
+        FileAttributes second = (FileAttributes.Hidden | FileAttributes.ReadOnly);
+        FileAccess access = (FileAccess.Write | FileAccess.Read);
+
+        Console.WriteLine($"same flags: {first == second}, {first != second}");
+        Console.WriteLine($"same hash: {first.GetHashCode() == second.GetHashCode()}");
+        Console.WriteLine($"with a literal: {first == (FileAttributes.Hidden | FileAttributes.ReadOnly)}, {default(FileAttributes) == first}");
+        Console.WriteLine($"text: {first}; {access}");
+    }
+
+    private static string Describe(FileAccess access)
+    {
+        return access switch
+        {
+            FileAccess.Read => "read only",
+            _ when access is FileAccess.Write => "can write",
+            _ => "something else"
+        };
+    }
+
+    private static void PatternDemo()
+    {
+        Console.WriteLine("--- patterns ---");
+
+        FileAccess access = (FileAccess.Read | FileAccess.Write);
+
+        Console.WriteLine($"is Read: {access is FileAccess.Read}, Read is on: {access is FileAccess.Read}");
+        Console.WriteLine($"is ReadWrite: {access is FileAccess.ReadWrite}");
+        Console.WriteLine($"switch: {Describe((FileAccess.Read))}, {Describe(access)}, {Describe(default)}");
+    }
+
+    private static int Double(int number)
+    {
+        return number * 2;
+    }
+
+    private static void NumberDemo()
+    {
+        Console.WriteLine("--- numbers ---");
+
+        FileAttributes found = (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.Archive);
+        int stored = found;
+        FileAttributes? loaded = (FileAttributes)stored;
+        FileAttributes known = loaded ?? default;
+        DayOfWeek day = DayOfWeek.Friday;
+        int dayNumber = day;
+
+        Console.WriteLine($"stored: {stored}");
+        Console.WriteLine($"loaded: {known}, equal: {known == found}");
+        Console.WriteLine($"argument: {Double(found)}");
+        Console.WriteLine($"compared: {found == 35}, {found == 36}");
+        Console.WriteLine($"an enum without [Flags]: {dayNumber}");
+    }
+
+    private static void UnnamedDemo()
+    {
+        Console.WriteLine("--- a flag no member names ---");
+
+        FileAttributes strange = (FileAttributes)1073741824 ?? default;
+        Console.WriteLine($"alone: {strange}");
+
+        FileAttributes mixed = (strange | FileAttributes.Hidden | FileAttributes.ReadOnly);
+        Console.WriteLine($"with two others: {mixed}");
+        foreach(var one in mixed)
+        {
+            Console.WriteLine($"visited: {one}");
+        }
+
+        mixed &= ~ FileAttributes.Hidden;
+        mixed &= ~ FileAttributes.ReadOnly;
+        Console.WriteLine($"others off again: {mixed}, kept: {mixed == strange}");
+
+        var options = new EnumerationOptions();
+        options.AttributesToSkip = strange;
+        Console.WriteLine($"through .NET and back: {options.AttributesToSkip == strange}");
+    }
+
+    private static void AttributeDemo()
+    {
+        Console.WriteLine("--- attribute arguments ---");
+
+        System.Type markType = MarkAttribute;
+        System.Type markedType = Marked;
+
+        if(Attribute.GetCustomAttribute(markType, AttributeUsageAttribute) is AttributeUsageAttribute usage)
+        {
+            Console.WriteLine($"positional: {usage.ValidOn}");
+        }
+
+        if(Attribute.GetCustomAttribute(markedType, MarkAttribute) is MarkAttribute mark)
+        {
+            Console.WriteLine($"named: {mark.Access}");
+            Console.WriteLine($"an array parameter: {mark.Steps} elements");
+        }
+    }
+
+    private static void ClrCallDemo()
+    {
+        Console.WriteLine("--- a .NET call ---");
+
+        NumberStyles styles = (NumberStyles.AllowLeadingWhite | NumberStyles.AllowThousands);
+        BigInteger grouped = BigInteger.Parse("  1,234,567", styles, CultureInfo.InvariantCulture);
+        BigInteger hex = BigInteger.Parse(
+            " 0ff",
+            (NumberStyles.AllowHexSpecifier | NumberStyles.AllowLeadingWhite),
+            CultureInfo.InvariantCulture);
+
+        Console.WriteLine($"grouped: {grouped.ToString(CultureInfo.InvariantCulture)}");
+        Console.WriteLine($"hex: {hex.ToString(CultureInfo.InvariantCulture)}");
+    }
+}

@@ -9,9 +9,9 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// has depends on the choice. A binder intermediate like <see cref="MethodGroupExpression"/>: the call
 /// binds it against the chosen parameter once selection is done, and nothing else consumes one.
 /// </summary>
-internal sealed class UnboundLambdaExpression(LambdaExpressionNode lambda) : Expression(lambda)
+internal sealed class UnboundLambdaExpression(LambdaExpressionNode lambda, IMistType? naturalType = null) : Expression(lambda)
 {
     public LambdaExpressionNode Lambda { get; } = lambda;
 
-    public override IMistType Type => UnboundLambdaType.Instance;
+    public override IMistType Type => naturalType ?? UnboundLambdaType.Instance;
 }

@@ -1,5 +1,8 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,15 +12,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The intrinsic members whose C# is not the call the emitter would otherwise write. An `intrinsic`
 /// declaration is the stdlib's promise that the backend supplies the member, and most are kept with no
 /// entry here: an operator emits as an operator, and a member of a type the backing map projects emits
-/// as a call on that type, which is why Console.WriteLine and Math.Abs need nothing. Listed is what
-/// Mist spells differently from the CLR. Type.Of is `GetType` on the value. Clone on a backend-backed
-/// type IS the value, a struct copying on assignment and String being immutable. Drop on a task is
-/// not listed: it is the one call spelled as a statement form rather than a call, `await`, which
-/// <c>BodyEmitter.EmitTaskDrop</c> owns. An array's GetEnumerator constructs the struct the backend
-/// generates, see <see cref="ArrayEnumeration"/>. A regex's full match and Pattern are derived from
-/// members the CLR has. The task combinators and array generation are runtime helpers. String's case
-/// mapping, Convert's text conversions and List's Sort name the invariant culture, see
-/// <see cref="InvariantCulture"/>.
+/// as a call on that type. Listed is what Mist spells differently from the CLR. Clone on a
+/// backend-backed type IS the value, a struct copying on assignment and String being immutable. Drop on
+/// a task is not listed: it is the one call spelled as a statement form rather than a call, `await`,
+/// which <c>BodyEmitter.EmitTaskDrop</c> owns. String's case mapping, Convert's text conversions and
+/// List's Sort name the invariant culture, see <see cref="InvariantCulture"/>.
 /// <para>
 /// <see cref="IntrinsicSupply"/> reads <see cref="Respells"/> and <see cref="RespellsProperty"/> to
 /// tell a kept promise from an unkept one, which is what makes this list the whole of the
@@ -50,11 +49,14 @@ internal static class IntrinsicCalls
 
         CapabilityAdapter,
         Text,
+        ClrExceptionKey,
+
+        StoredDrop,
     }
 
     public static bool Respells(Method? callee)
     {
-        return Classify(callee) != Respelling.None;
+        return ClrCatch.Is(callee) || Classify(callee) != Respelling.None;
     }
 
     public static bool RespellsProperty(string name, IMistType? type)
@@ -79,14 +81,19 @@ internal static class IntrinsicCalls
             Respelling.CloneAsSelf => Receiver(callee, receiver),
             Respelling.ArrayEnumerator => ArrayEnumeration.Rewrite(
                 Receiver(callee, receiver),
-                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver.")),
+                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver."),
+                conditional),
             Respelling.TaskCombinator => TaskCombinators.Rewrite(callee, arguments),
             Respelling.RegexFullMatch => RegexLowering.IsFullMatch(
                 arguments[0], RegexLowering.PatternOf(Receiver(callee, receiver))),
             Respelling.InvariantCase => $"{Receiver(callee, receiver)}{access}{callee.Name}Invariant()",
-            Respelling.InvariantConversion => $"System.Convert.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
+            Respelling.InvariantConversion => $"{TypeNames.Of("System.Convert")}.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
             Respelling.InvariantOrder => $"{Receiver(callee, receiver)}{access}Sort({InvariantCulture.Order(receiverType)})",
             Respelling.Text => TextCalls.Rewrite(callee, receiver, arguments, conditional),
+            Respelling.StoredDrop => DropInsertion.ExitAction(receiverType!) is null
+                ? $"{TypeNames.Of("System.GC")}.KeepAlive({Receiver(callee, receiver)})"
+                : DropInsertion.DropChain(Receiver(callee, receiver), receiverType!, absentable: conditional),
+            Respelling.ClrExceptionKey => ClrExceptionKeys.Rewrite(callee.Name, arguments),
             _ => throw new InvalidOperationException(
                 $"ICE: '{callee.Name}' is not an invocation the backend respells."),
         };
@@ -94,7 +101,12 @@ internal static class IntrinsicCalls
 
     public static bool ClonesAsItself(IMistType? type)
     {
-        return type is not null && SlotLift.Definition(type) is ConcreteType { IsIntrinsic: true };
+        return type is not null && SlotLift.Definition(type) is ConcreteType { IsSupplied: true };
+    }
+
+    public static Expression? ClonedAsItself(InvocationExpression call)
+    {
+        return Classify(call.Method) == Respelling.CloneAsSelf ? (call.Receiver as MemberAccessExpression)?.Receiver : null;
     }
 
     private static string Receiver(Method callee, string? receiver)
@@ -105,7 +117,7 @@ internal static class IntrinsicCalls
 
     private static Respelling Classify(Method? callee)
     {
-        if(callee is not { Modifiers.IsIntrinsic: true })
+        if(callee is not { IsSupplied: true })
         {
             return Respelling.None;
         }
@@ -126,14 +138,16 @@ internal static class IntrinsicCalls
                 => Respelling.InvariantCase,
             { Modifiers.IsStatic: true } when Declares(declaring, "Standard.Convert") && ConvertsText(callee) => Respelling.InvariantConversion,
             { Name: "Sort", ParametersList.Count: 0 } when Declares(declaring, "Standard.List<>") => Respelling.InvariantOrder,
+            { Name: "Drop", ParametersList.Count: 0 } when StoredLists.IsMember(callee) => Respelling.StoredDrop,
             _ when TaskCombinators.Combines(callee) => Respelling.TaskCombinator,
+            _ when ClrCatch.IsKeyTable(callee) => Respelling.ClrExceptionKey,
             _ => Respelling.None,
         };
     }
 
     private static bool Declares(MemberType? declaring, string fullyQualifiedName)
     {
-        return declaring?.FullyQualifiedName == fullyQualifiedName;
+        return ClassType.Unprojected(declaring)?.FullyQualifiedName == fullyQualifiedName;
     }
 
     private static bool ConvertsText(Method callee)

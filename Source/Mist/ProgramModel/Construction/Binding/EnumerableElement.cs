@@ -1,27 +1,22 @@
-using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
 internal readonly record struct EnumerationMembers(Method? GetEnumerator, Method? MoveNext, Property? Current);
 
 /// <summary>
-/// What a <c>foreach</c> hands out one of, resolved from the collection's type.
-/// <para>
-/// Read from the ENUMERABLE CONFORMANCE rather than from a conventionally named <c>GetEnumerator</c>,
-/// so the element type is whatever <c>Standard.IEnumerable</c> was closed with and a type that merely
-/// happens to have a method of that name is not mistaken for a sequence. An array answers separately,
-/// being a construction of <c>Standard.Array</c> rather than a declared conformance.
-/// </para>
+/// The element is read from the ENUMERABLE CONFORMANCE rather than from a conventionally named
+/// <c>GetEnumerator</c>, so it is whatever <c>Standard.IEnumerable</c> was closed with and a type that
+/// merely has a method of that name is not mistaken for a sequence. An array answers separately, being a
+/// construction of <c>Standard.Array</c> rather than a declared conformance.
 /// </summary>
 internal static class EnumerableElement
 {
-    /// <summary>
-    /// The element type <paramref name="collection"/> yields, or null when it is not a sequence.
-    /// </summary>
     public static IMistType? Of(IMistType collection)
     {
         if(Argument(collection, WellKnownTypes.Array) is { } element)
@@ -32,7 +27,28 @@ internal static class EnumerableElement
         return Search(collection, TypeSubstitution.Empty, depth: 0);
     }
 
-    public static EnumerationMembers Members(IMistType collection, TypeInterner interner)
+    /// <summary>
+    /// Asked by the loop alone. A flags enum can be looped over without being a sequence, and answering for one in
+    /// <see cref="Of"/> would hand a lone flag whole to a <c>params</c> array.
+    /// </summary>
+    public static IMistType? OfLoop(IMistType collection)
+    {
+        return FlagsOf(collection) is not null ? Ancestry.Unwrap(collection) : Of(collection);
+    }
+
+    public static EnumType? FlagsOf(IMistType collection)
+    {
+        return EnumClosings.Declared(Ancestry.Unwrap(collection)) is { IsFlags: true } flags ? flags : null;
+    }
+
+    public static IMistType? FromClr(IMistType collection, BuilderContext context)
+    {
+        return Of(collection) is { } element && Argument(collection, WellKnownTypes.Array) is null && Declaring(collection) is MemberType { Assembly.Kind: MistAssemblyKind.Ambient }
+            ? RunTimeClosings.Lift(element, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner)
+            : OfLoop(collection);
+    }
+
+    public static EnumerationMembers Members(IMistType collection, SyntaxNode node, Scope scope, BuilderContext context)
     {
         if(Declaring(collection) is not { } declaring
             || declaring is ConcreteType { IsIntrinsic: true }
@@ -42,16 +58,31 @@ internal static class EnumerableElement
             return default;
         }
 
-        var path = group.Paths is { } paths && paths.TryGetValue(getEnumerator, out var reached) ? reached : null;
-        var enumerator = TypeSubstitution.ForPath(collection as ConstructedType, path, interner).Apply(getEnumerator.ReturnType, interner);
+        var interner = context.ProgramModel.TypeInterner;
+        var registry = context.ProgramModel.ConstructorConstraintClosures;
+        var closing = TypeSubstitution.ForPath(collection as ConstructedType, group.Paths?.GetValueOrDefault(getEnumerator), interner);
+        registry.RecordMember(getEnumerator.Scope, closing, node, scope);
+        var enumerator = closing.Apply(getEnumerator.ReturnType, interner);
 
         if(Declaring(enumerator) is not { } enumerating)
         {
             return new EnumerationMembers(getEnumerator, null, null);
         }
 
-        var moveNext = Find(enumerating, "MoveNext") is MethodGroupResult moving ? Parameterless(moving) : null;
+        var moving = Find(enumerating, "MoveNext") as MethodGroupResult;
+        var moveNext = moving is null ? null : Parameterless(moving);
+        if(moveNext is not null)
+        {
+            var moveClosing = TypeSubstitution.ForPath(enumerator as ConstructedType, moving?.Paths?.GetValueOrDefault(moveNext), interner);
+            registry.RecordMember(moveNext.Scope, moveClosing, node, scope);
+        }
+
         var current = Find(enumerating, "Current") as PropertyResult;
+        if(current is not null)
+        {
+            var currentClosing = TypeSubstitution.ForMember(enumerator as ConstructedType, current, interner);
+            registry.RecordStorageMember(current, currentClosing, node, scope);
+        }
 
         return new EnumerationMembers(getEnumerator, moveNext, current?.Property);
     }
@@ -79,12 +110,10 @@ internal static class EnumerableElement
     }
 
     /// <summary>
-    /// Walks the conformance graph outward, carrying the substitution each step contributes so a
-    /// generic sequence closed at its use site yields the closed element -- <c>MyList&lt;int&gt;</c>
-    /// declaring <c>: IEnumerable&lt;T&gt;</c> answers int rather than T. Each step's arguments are
-    /// closed through the substitution so far, since a projected <c>List&lt;int&gt;</c> reaches
-    /// <c>IEnumerable</c> only through <c>IList</c> and <c>ICollection</c>, each naming the previous
-    /// one's parameter, and a binding that stops one step short answers with that parameter.
+    /// Carries the substitution each conformance step contributes, so a generic sequence closed at its
+    /// use site yields the closed element rather than its parameter. Each step's arguments are closed
+    /// through the substitution so far, since a projected list reaches <c>IEnumerable</c> only through
+    /// <c>IList</c> and <c>ICollection</c>, each naming the previous one's parameter.
     /// </summary>
     private static IMistType? Search(IMistType type, TypeSubstitution substitution, int depth)
     {
@@ -103,6 +132,9 @@ internal static class EnumerableElement
         if(type is ConstructedType constructed)
         {
             var definition = constructed.Definition;
+            var closing = constructed.Enclosing is { } enclosing
+                ? substitution.ThroughPath([enclosing], interner: null)
+                : substitution;
 
             if(definition is MemberType generic)
             {
@@ -110,10 +142,10 @@ internal static class EnumerableElement
                     .Select(argument => substitution.Apply(argument, interner: null))
                     .ToList();
 
-                substitution = substitution.Extend(TypeSubstitution.ForParameters(generic.TypeParametersList, closed));
+                closing = closing.Extend(TypeSubstitution.ForParameters(generic.TypeParametersList, closed));
             }
 
-            return Search(definition, substitution, depth + 1);
+            return Search(definition, closing, depth + 1);
         }
 
         if(type is not MemberType member)
@@ -121,7 +153,7 @@ internal static class EnumerableElement
             return null;
         }
 
-        foreach(var reached in Reached(member))
+        foreach(var reached in Reached(member, substitution))
         {
             if(Search(reached, substitution, depth + 1) is { } found)
             {
@@ -132,9 +164,9 @@ internal static class EnumerableElement
         return null;
     }
 
-    private static IEnumerable<IMistType> Reached(MemberType member)
+    private static IEnumerable<IMistType> Reached(MemberType member, TypeSubstitution closing)
     {
-        foreach(var abstractBase in member.BaseAbstractTypes)
+        foreach(var abstractBase in member.BaseAbstractTypes.Where(abstractBase => CopyingMembers.Conforms(member, abstractBase, closing)))
         {
             yield return abstractBase;
         }
@@ -154,8 +186,7 @@ internal static class EnumerableElement
     }
 
     /// <summary>
-    /// The first type argument of <paramref name="type"/> when it is a construction of
-    /// <paramref name="definition"/>, which both well-known sequence types put the element in.
+    /// Both well-known sequence types put the element in their first type argument.
     /// </summary>
     private static IMistType? Argument(IMistType type, WellKnownType definition)
     {

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -23,8 +24,7 @@ internal sealed class StorageWriteSummaries
     private bool computing;
 
     /// <summary>
-    /// Records that <paramref name="member"/>'s bodies now hold their final trees, so the trial can
-    /// read them instead of binding again.
+    /// The trial reads a complete member's final trees instead of binding it again.
     /// </summary>
     public void MarkComplete(object member)
     {
@@ -58,12 +58,19 @@ internal sealed class StorageWriteSummaries
 
     public static object Canonical(object member)
     {
-        return member is Method { SourceDeclaration: { } source } ? source : member;
+        return member is Method method ? method.SourceDeclaration ?? (LendsClosingStorage(method) ? null : method.DefaultDeclaration) ?? method : member;
+    }
+
+    // A location of type `unknown` cannot be lent as the concrete one the object's closing takes, so such a copy keeps its signature's answer.
+    private static bool LendsClosingStorage(Method method)
+    {
+        return method.DefaultDeclaration is not null
+            && method.ParametersList.Exists(parameter => LendingConvention.PassesLocation(parameter)
+                && TypeParameterOccurrences.In(parameter.Type).Any(mentioned => ReferenceEquals(mentioned.DeclaringType, method.DeclaringType)));
     }
 
     /// <summary>
-    /// What a member with no body to read may write: every parameter its inputs are typed by. An
-    /// <c>out</c> parameter carries nothing in, so it is left out; a setter's value is an input of its
+    /// An <c>out</c> parameter carries nothing in, so it is left out; a setter's value is an input of its
     /// own.
     /// </summary>
     public static HashSet<TypeParameter> FromSignature(object member, StorageAccess side)
@@ -143,13 +150,18 @@ internal sealed class StorageWriteSummaries
                 if(key.Item1 is Constructor constructor)
                 {
                     effect.Direct.UnionWith(FromSignature(constructor, StorageAccess.Read));
-
-                    if(constructor.ChainedConstructor is { DeclaringType: { } chained } chainedConstructor && root.Owner is { } owner)
-                    {
-                        effect.Edges.Add(new StorageEdge(
-                            chainedConstructor, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
-                    }
                 }
+            }
+
+            if(((root.Chained as Constructor)?.DeclaringType ?? root.Chained) is MemberType chained && root.Owner is { } owner)
+            {
+                effect.Edges.Add(new StorageEdge(
+                    root.Chained!, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
+            }
+
+            if(root.Defaulted is { } defaulted)
+            {
+                reader.DefaultOf(defaulted, effect);
             }
 
             if(root.Root is { } body)
@@ -162,6 +174,7 @@ internal sealed class StorageWriteSummaries
             pair => pair.Key,
             pair => new HashSet<TypeParameter>(pair.Value.Direct.Where(scopes[pair.Key].Contains), ReferenceEqualityComparer.Instance));
 
+        CloseParameters(effects, reader, interner);
         var changed = true;
 
         while(changed)
@@ -190,5 +203,52 @@ internal sealed class StorageWriteSummaries
         }
 
         return writes;
+    }
+
+    /// <summary>
+    /// Gives a caller the default or the construction its type argument chooses in a callee that takes the default of a
+    /// parameter or constructs one. It ends: either adds an edge only for a construction the argument spells, and that
+    /// edge's own arguments are parts of that construction.
+    /// </summary>
+    private static void CloseParameters(Dictionary<(object, StorageAccess), StorageEffect> effects, StorageEffects reader, TypeInterner interner)
+    {
+        var closed = new HashSet<(StorageEffect Caller, int Edge, TypeParameter Parameter, bool IsConstructed)>();
+        var changed = true;
+
+        while(changed)
+        {
+            changed = false;
+
+            foreach(var effect in effects.Values)
+            {
+                for(var i = 0; i < effect.Edges.Count; i++)
+                {
+                    var edge = effect.Edges[i];
+
+                    if(!effects.TryGetValue((Canonical(edge.Callee), edge.Side), out var callee))
+                    {
+                        continue;
+                    }
+
+                    foreach(var parameter in callee.Defaulted.ToList())
+                    {
+                        if(closed.Add((effect, i, parameter, false)))
+                        {
+                            reader.DefaultOf(edge.Substitution.Apply(parameter, interner), effect);
+                            changed = true;
+                        }
+                    }
+
+                    foreach(var parameter in callee.Constructed.ToList())
+                    {
+                        if(closed.Add((effect, i, parameter, true)))
+                        {
+                            reader.ConstructionOf(edge.Substitution.Apply(parameter, interner), effect);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
     }
 }

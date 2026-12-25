@@ -20,12 +20,15 @@ internal static partial class MatchedSpaces
         return Of(input, nullable: true);
     }
 
-    // A reference C# judges may be null, which no structural arm reaches, so a class or sequence read
-    // directly -- the scrutinee, a tuple element, a list element, a member -- keeps a slot only a catch-all
-    // or a negation fills: Covered refuses nothing C# would run. An optional's held value has no such
-    // slot, its absence being that null.
+    // Structural arms miss null references, so classes and sequences keep a catch-all/negation slot:
+    // Covered must allow everything C# can run. Optional held values omit it because absence is that null.
     private static ValueAlgebra<object>? Of(IMistType input, bool nullable)
     {
+        if(FlagSpaces.Of(input) is { } flags)
+        {
+            return flags;
+        }
+
         if(MatchedValues.Scalar(input) is { } scalar)
         {
             return scalar;
@@ -38,6 +41,7 @@ internal static partial class MatchedSpaces
             UnionType union when OptionalUnion.IsOptional(union) => Optional(union),
             UnionType union => Carrier(union),
             ITupleType tuple => Product(tuple),
+            _ when structure.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName => Text(structure, nullable),
             _ when Lengths.IsSized(structure) => Sequence(structure, nullable),
             _ => Members(structure, nullable),
         };
@@ -57,7 +61,12 @@ internal static partial class MatchedSpaces
 
     private static bool IsReference(IMistType structure)
     {
-        return ((structure as ConstructedType)?.Definition ?? structure) is ClassType or AbstractType;
+        return Definition(structure) is ClassType or AbstractType;
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return Structure(type) is var structure && structure is ConstructedType constructed ? constructed.Definition : structure;
     }
 
     private static ValueAlgebra<object> Optional(UnionType union)
@@ -83,16 +92,17 @@ internal static partial class MatchedSpaces
                 _ => null,
             };
 
-            for(var i = 0; i < union.Constituents.Count; i++)
-            {
-                if(test?.Constituent is { } constituent && ReferenceEquals(constituent, union.Constituents[i]) && Same(test.NarrowedType, constituent))
-                {
-                    return [.. slots.Select((slot, j) => j == i ? slot.Everything : slot.Nothing)];
-                }
-            }
-
-            return null;
+            return test?.Constituent is { } constituent && Same(test.NarrowedType, constituent) && union.Constituents.Any(member => SameConstituent(member, constituent))
+                ? [.. slots.Select((slot, i) => i < union.Constituents.Count && SameConstituent(union.Constituents[i], constituent) ? slot.Everything : slot.Nothing)]
+                : null;
         });
+    }
+
+    // Two refinements of one declaration may close it over different values, which TypeIdentity does not compare.
+    internal static bool SameConstituent(IMistType? left, IMistType? right)
+    {
+        return ReferenceEquals(left, right) || (left is not null && right is not null
+            && !ContractImplication.HasRefinement(left) && !ContractImplication.HasRefinement(right) && TypeIdentity.Same(left, right));
     }
 
     private static ValueAlgebra<object> Sum(IReadOnlyList<ValueAlgebra<object>> slots, Func<Pattern, object[]?> primary)
@@ -162,7 +172,42 @@ internal static partial class MatchedSpaces
 
     private static bool Tests(TypeTestPattern test, IMistType type)
     {
-        return !test.TestsAbsence && Same(Requirement.Unrefined(test.NarrowedType), type);
+        return !test.TestsAbsence && (Same(Requirement.Unrefined(test.NarrowedType), type) || (test.Refinement is null && Inherits(type, test.NarrowedType)));
+    }
+
+    // A struct value converts to each struct closing it inherits, so a test of one passes every value as a test of its
+    // own type does (struct-inheritance Requirement 4). C# relates class types itself, so only structs are followed.
+    // A struct value is never null, so a test of an abstract it implements passes it too. An abstract with a dependent
+    // parameter is left out: its test can compare the slot when the program runs, and C# then runs the later arm.
+    private static bool Inherits(IMistType type, IMistType tested)
+    {
+        if(Definition(tested) is AbstractType contract)
+        {
+            return Definition(type) is StructType && !contract.TypeParametersList.Exists(parameter => parameter.IsDependent) && ConversionRelation.Inherits(type, tested);
+        }
+
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>([type]);
+
+        while(pending.TryDequeue(out var each))
+        {
+            if(Definition(each) is not StructType definition || !visited.Add(definition))
+            {
+                continue;
+            }
+
+            if(!ReferenceEquals(each, type) && Same(tested, each))
+            {
+                return true;
+            }
+
+            foreach(var ancestor in ConversionRelation.Bases(each))
+            {
+                pending.Enqueue(Structure(ancestor));
+            }
+        }
+
+        return false;
     }
 
     private static IMistType Structure(IMistType type)

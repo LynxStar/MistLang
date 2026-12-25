@@ -10,12 +10,13 @@ namespace Mist.ProgramModel.Model.Types;
 /// </summary>
 internal sealed class FunctionType : MistType, IFunctionType
 {
-    public FunctionType(IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false)
+    public FunctionType(IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false, IMistType? clrDelegateType = null)
         : base(BuildName(parameterTypes, returnType, isPure), new Scope(null), declaringType: null)
     {
         ParameterTypes = parameterTypes;
         ReturnType = returnType;
         IsPure = isPure;
+        ClrDelegateType = clrDelegateType;
     }
 
     public IReadOnlyList<IMistType> ParameterTypes { get; }
@@ -23,10 +24,10 @@ internal sealed class FunctionType : MistType, IFunctionType
     public IMistType ReturnType { get; }
 
     public bool IsPure { get; }
+    public IMistType? ClrDelegateType { get; }
 
     /// <summary>
-    /// The parameter types followed by the result, which is the order source writes and the order the
-    /// interner keys on.
+    /// The order source writes and the order the interner keys on.
     /// </summary>
     public IReadOnlyList<IMistType> TypeArgumentsInSourceOrder()
     {

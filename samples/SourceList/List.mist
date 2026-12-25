@@ -1,0 +1,357 @@
+using Standard;
+
+namespace SourceList;
+
+public @discipline class List<@discipline T> : IEnumerable<T>
+{
+    private (T | void)[] backing;
+    private int count;
+    private int version;
+    private Array<(T | void)[] | void, 1> enumerationToken;
+
+    public pure List()
+    {
+        this.backing = [void, void];
+        this.enumerationToken = [void];
+    }
+
+    public local readonly int Count { get { return this.count; } }
+
+    public local T this[int index] where index >= 0 and < Count
+    {
+        local readonly get
+        {
+            if (index < this.count && index < this.backing.Length && this.backing[index] is T element)
+            {
+                return element;
+            }
+
+            return FailRead();
+        }
+
+        set
+        {
+            if (index < this.count && index < this.backing.Length)
+            {
+                this.backing[index] =: value;
+                this.Changed();
+            }
+        }
+    }
+
+    public local void Add(T item) with @discipline(item)
+    {
+        if (this.count == this.backing.Length)
+        {
+            this.Grow();
+        }
+
+        var index = this.count;
+        if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
+        {
+            this.StoreAt(index, item);
+            this.count = index + 1;
+            this.Changed();
+        }
+    }
+
+    private local void Grow()
+    {
+        var capacity = this.backing.Length;
+        var next = 2147483647;
+        if (capacity <= 1073741823)
+        {
+            next = capacity * 2;
+        }
+
+        if (next >= 0 && this.backing.Length < next)
+        {
+            this.backing = Array<T | void, next>.FromSource(this.backing);
+        }
+    }
+
+    private local void StoreAt(int index, T item) with @discipline(item)
+        where index >= 0
+        where backing[index] is void
+    {
+        if (index < this.backing.Length)
+        {
+            this.backing[index] = item;
+        }
+    }
+
+    public local void Insert(int index, T item) with @discipline(item)
+    {
+        RequireRange(index, this.count - index);
+        this.Add(item);
+        var i = this.count - 1;
+        while (i > index && i > 0 && i < this.backing.Length)
+        {
+            this.backing[i] :=: this.backing[i - 1];
+            i -= 1;
+        }
+    }
+
+    public void AddRange(IEnumerable<T> items)
+    {
+        if (items is List<T> list)
+        {
+            foreach (var item in list.ToArray())
+            {
+                this.Add(item);
+            }
+
+            return;
+        }
+
+        foreach (var item in items)
+        {
+            this.Add(item);
+        }
+    }
+
+    public int IndexOf(T item)
+    {
+        var i = 0;
+        while (i < this.count)
+        {
+            if (Target.AreEqual<T>(this.At(i), item))
+            {
+                return i;
+            }
+
+            i += 1;
+        }
+
+        return -1;
+    }
+
+    public bool Contains(T item)
+    {
+        return this.IndexOf(item) >= 0;
+    }
+
+    public bool Remove(T item)
+    {
+        var index = this.IndexOf(item);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        this.RemoveAt(index);
+        return true;
+    }
+
+    public local void RemoveAt(int index)
+    {
+        RequireRange(index, this.count - 1 - index);
+        var next = index + 1;
+        while (next > 0 && next < this.count && next < this.backing.Length)
+        {
+            this.backing[next - 1] :=: this.backing[next];
+            next += 1;
+        }
+
+        this.EndLast();
+    }
+
+    private local void EndLast()
+    {
+        var last = this.count - 1;
+        this.count = last;
+        this.Changed();
+        if (last >= 0 && last < this.backing.Length)
+        {
+            this.backing[last] =: void;
+        }
+    }
+
+    // System.Index refuses a negative distance with the exception the CLR raises for these positions.
+    private static pure void RequireRange(int before, int after)
+    {
+        _ = new Standard.Index(before, false);
+        _ = new Standard.Index(after, false);
+    }
+
+    public local void Clear()
+    {
+        this.Reverse();
+        while (this.count > 0)
+        {
+            this.EndLast();
+        }
+    }
+
+    public local void Reverse()
+    {
+        var left = 0;
+        var right = this.count - 1;
+        while (left >= 0 && left < right && right < this.backing.Length)
+        {
+            this.backing[left] :=: this.backing[right];
+            left += 1;
+            right -= 1;
+        }
+
+        this.Changed();
+    }
+
+    public void Sort()
+    {
+        var version = this.version;
+        var sorted = this.ToArray();
+        Target.SortElements<T>(sorted);
+        if (this.version != version)
+        {
+            return;
+        }
+
+        var i = 0;
+        while (i >= 0 && i < sorted.Length && i < this.backing.Length)
+        {
+            this.backing[i] =: sorted[i];
+            i += 1;
+        }
+
+        this.Changed();
+    }
+
+    public void ForEach(Action<T> action)
+    {
+        var version = this.version;
+        var i = 0;
+        while (i < this.count)
+        {
+            action(this.At(i));
+            CheckVersion(version == this.version);
+            i += 1;
+        }
+    }
+
+    public List<T> FindAll(System.Predicate<T> match)
+    {
+        var found = new List<T>();
+        var i = 0;
+        while (i < this.count)
+        {
+            var held = this.At(i);
+            if (match(held))
+            {
+                found.Add(held);
+            }
+
+            i += 1;
+        }
+
+        return found;
+    }
+
+    public Array<T, unknown> ToArray()
+    {
+        var stored = this.backing;
+        var size = this.count;
+        if (size >= 0)
+        {
+            return new Array<T, size>(i => Element(stored, size, i));
+        }
+
+        return [];
+    }
+
+    private T At(int index)
+    {
+        return Element(this.backing, this.count, index);
+    }
+
+    private static T Element((T | void)[] stored, int count, int index)
+    {
+        if (index >= 0 && index < count && index < stored.Length && stored[index] is T element)
+        {
+            return element;
+        }
+
+        return Target.Unset<T>();
+    }
+
+    private local void Changed()
+    {
+        this.version += 1;
+        this.enumerationToken[0] =: void;
+    }
+
+    // The pure string indexer throws here, before Mist's required return can be reached.
+    private static pure T FailRead()
+    {
+        _ = ""[0];
+        return FailRead();
+    }
+
+    private static void CheckVersion(bool unchanged)
+    {
+        if (!unchanged)
+        {
+            Target.FailEnumeration();
+        }
+    }
+
+    public Enumerator GetEnumerator()
+    {
+        if (this.enumerationToken[0] is void)
+        {
+            (T | void)[] live = [void];
+            this.enumerationToken = [live];
+        }
+
+        return new Enumerator(this.backing, this.count, this.enumerationToken);
+    }
+
+    public struct Enumerator : IEnumerator<T>
+    {
+        private (T | void)[] stored;
+        private int count;
+        private int index;
+        private Array<(T | void)[] | void, 1> enumerationToken;
+        private Array<T | void, 1> current;
+
+        internal Enumerator((T | void)[] stored, int count, Array<(T | void)[] | void, 1> enumerationToken)
+        {
+            this.stored = stored;
+            this.count = count;
+            this.enumerationToken = enumerationToken;
+            this.current = [void];
+        }
+
+        public bool MoveNext()
+        {
+            CheckVersion(this.enumerationToken[0] is not void);
+            if (this.index < this.count)
+            {
+                if (this.index >= 0 && this.index < this.stored.Length && this.stored[this.index] is T element)
+                {
+                    this.current = [element];
+                    this.index += 1;
+                    return true;
+                }
+
+                CheckVersion(false);
+            }
+
+            this.current = [void];
+            return false;
+        }
+
+        public T Current { get { if (this.current[0] is T element) { return element; } return Target.Unset<T>(); } }
+    }
+}
+
+public static class Target
+{
+    internal static bool AreEqual<E>(E left, E right) { return System.Collections.Generic.EqualityComparer<E>.Default.Equals(left, right); }
+
+    internal static void SortElements<E>(E[] items) { System.MemoryExtensions.Sort<E>(new Span<E>(items)); }
+
+    internal static void FailEnumeration() { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(new System.InvalidOperationException("Collection was modified; enumeration operation may not execute.")); }
+
+    internal static E Unset<E>() { return System.Linq.Enumerable.FirstOrDefault<E>(System.Linq.Enumerable.Empty<E>()); }
+}

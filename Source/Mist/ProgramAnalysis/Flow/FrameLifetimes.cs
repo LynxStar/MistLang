@@ -7,13 +7,10 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// The frame storage each local in scope refers to, in <see cref="LocalFrame"/>: a ref struct local's
-/// value and a ref local's referent, both fixed where the local comes into being and kept for as long
-/// as it lives -- read from its initializer, the collection a foreach walks, the value a with or a
-/// deconstruction is given, or the scrutinee a pattern binds from. A join keeps the narrower fact, so a
-/// local that one path ties to the frame is tied on every path that follows.
+/// Ref-like values and ref aliases keep their frame restriction when introduced or rebound.
+/// Joins keep the narrower fact: a local tied to the frame on either path stays tied afterward.
 /// </summary>
-internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> scrutinees)
+internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> scrutinees, RefLocalScopes? scopes = null)
     : IFlowLattice<ImmutableDictionary<LocalVariable, LocalFrame>>
 {
     public static readonly ImmutableDictionary<LocalVariable, LocalFrame> Nothing =
@@ -66,6 +63,13 @@ internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> sc
 
     public ImmutableDictionary<LocalVariable, LocalFrame> Transfer(ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
     {
+        if(step is { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } rebound } rebind })
+        {
+            var old = state.GetValueOrDefault(rebound);
+            var origin = FrameScopes.Referent(rebind.Source, state);
+            return state.SetItem(rebound, new LocalFrame(FrameScopes.Value(rebind.Source, state), origin ?? old.Referent));
+        }
+
         var source = step switch
         {
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: var initializer } } => initializer,
@@ -85,7 +89,9 @@ internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> sc
             ? default
             : new LocalFrame(
                 local.IsRef || RefStructs.Is(local.Type) ? FrameScopes.Value(source, state) : null,
-                local.IsRef && step.Kind == FlowStepKind.Declare ? FrameScopes.Referent(source, state) : null);
+                local.IsRef && step.Kind == FlowStepKind.Declare
+                    ? FrameScopes.Referent(source, state) ?? (scopes?.RequiresScoped(local) == true ? $"local '{local.Name}'" : null)
+                    : null);
 
         return frame == default ? state.Remove(local) : state.SetItem(local, frame);
     }

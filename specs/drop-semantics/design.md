@@ -13,7 +13,7 @@ The core insight: `Drop()` is both cleanup and value extraction. A type's substr
 | (none) | Only in `with` blocks | No | Yes | Yes |
 | `affine` | Only in `with` blocks (≤1) | Yes | No | Yes (outside `with`) |
 | `linear` | Always at scope exit (exactly 1) | Yes | No | No |
-| `relevant` | Always at scope exit (1+, idempotent) | No | Yes | No |
+| `relevant` | Each eligible reference at scope exit (idempotent) | No | Yes | No |
 
 ## Architecture
 
@@ -69,7 +69,7 @@ public enum SubstructuralDiscipline
     /// <summary>linear — Drop always at scope exit, exactly once. Implies owned.</summary>
     Linear,
 
-    /// <summary>relevant — Drop always at scope exit for every reference (1+, idempotent). Aliasable.</summary>
+    /// <summary>relevant — Each constructed reference owes cleanup under Requirement 4. Aliasable.</summary>
     Relevant,
 }
 ```
@@ -228,10 +228,32 @@ DropObligation(Type T):
       None     → WithBlockOnly    (Drop fires in with-blocks, nowhere else)
       Affine   → WithBlockAtMostOnce (Drop fires in with-blocks, ≤1 total)
       Linear   → ScopeExit        (Drop fires at scope exit, exactly once)
-      Relevant → ScopeExitAll     (Drop fires at scope exit for all references)
+      Relevant → ScopeExitAll     (apply Requirement 4 to each reference)
   else:
     NoObligation
 ```
+
+### Construction state and pattern cleanup
+
+Track the construction state of each relevant value alongside the lifetime obligations in
+`LocalLifetimes`. The flow graph distinguishes unreachable paths from an empty location. Joining
+empty and constructed states yields a path-dependent state. Only a path-dependent decision
+needs a runtime test. Storage shared across calls can require persistent state. Keep that state
+outside the payload, scoped to the correct closed static, instance or array element.
+
+A value carries a snapshot of eligibility. An alias selects the payload and its state together,
+including through a ref return. Evaluate selectors and inputs once in the operator's order.
+Capture incoming state before invalidating outgoing state. Clear an owed release before
+calling user cleanup and keep the replacement helper's installation in its finally path.
+A computed setter updates state where it actually stores. A forwarded result preserves its
+source state. Task results and captured variables use the same distinction.
+
+Keep a pending release per evaluation of a named relevant call result. Record the complete
+match before acquiring it. A failed guard can end a name while the switch retains the obligation.
+Use the [switch plan](../switch-expressions/design.md#c-emitter-changes) to place the release
+on each exit. An existing local keeps its original scope. Treat a cleanup await as a suspension
+before deciding which bindings and locations must survive.
+
 
 ### Auto-Drop Insertion Points
 
@@ -246,7 +268,7 @@ ShouldAutoInsertDrop(v):
       if v.state == Moved | Returned → skip (elision)
       if v.state == Dropped → skip (already called)
     Relevant:
-      always insert Drop() (idempotent, fires for every reference)
+      if the reference owes cleanup under Requirement 4 → insert Drop()
     Affine:
       never auto-insert (only in with-blocks)
     None:
@@ -354,6 +376,7 @@ Discipline interactions:
 
 - **Affine types:** the `with` family is the ONLY auto-trigger for `Drop()`. Outside `with`, an affine value may be forgotten and no drop is inserted.
 - **Linear types bound by `with`:** the `with` block exit satisfies the linear drop obligation. The compiler SHALL NOT also auto-drop the same value at the enclosing scope exit (no double drop).
+- **The installed instance, not the holder's current value:** `expr` above is the value saved once before the push (`WithBlockStatement` evaluates it once), so the `finally` releases that exact instance. For a `with(holder)` over an owned linear or affine local, the holder is given to the scope as its value is read; reinitializing the holder inside the scope gives the holder a fresh, independently-released value and does not change which instance the `finally` releases, and the holder's own name then owes no release for the installed value. Ownership flow refuses consuming the installed value -- a `Drop()`, a move to an owned destination, an owned return, or an alias standing in for it -- while admitting a non-consuming use or a lease of it, so the `finally` always has exactly the installed instance to release.
 - **Relevant / unrestricted types bound by `with`:** the `with` exit drop fires per the existing relevant idempotence / unrestricted with-only rules.
 - **Non-void `Drop()` in a `with` context:** the return value is discarded.
 - **Types that are both a context type and have a `Drop()`:** pop and drop are emitted in the same `finally`, pop before drop.
@@ -399,9 +422,9 @@ Discipline interactions:
 
 **Validates: Requirements 4.2, 4.3**
 
-### Property 7: Relevant Auto-Drop Fires for Every Reference
+### Property 7: Relevant Auto-Drop Fires for Every Eligible Reference
 
-*For any* local variable of a relevant type at scope exit, the compiler SHALL always insert a `Drop()` call, regardless of whether the variable was also passed to other functions or aliased.
+*For any* relevant local holding a constructed value at scope exit, passing the value on or aliasing it preserves the owed release. A never-constructed storage fill owes none. A switch that rebinds one call result discharges its pending release once.
 
 **Validates: Requirements 2.9, 4.4, 6.3**
 

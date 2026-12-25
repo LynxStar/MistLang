@@ -48,7 +48,19 @@ internal sealed class StorageEffects(ProgramModelClass model)
                         _ = alsoRead.Add(assignment.Target);
                     }
 
-                    Write(assignment.Target, assignment.Value, into);
+                    Write(assignment.Target, assignment.Value.Type, into);
+                    break;
+
+                case CompoundAssignmentExpression compound:
+                    _ = written.Add(compound.Target);
+                    _ = alsoRead.Add(compound.Target);
+                    Write(compound.Target, compound.Target.Type, into);
+
+                    if(compound.Operator is { } applied)
+                    {
+                        Operator(applied, [compound.Target.Type, compound.Value.Type], into);
+                    }
+
                     break;
 
                 case MemberAccessExpression { Member: PropertyResult property } access when Reads(access, written, alsoRead):
@@ -73,6 +85,10 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
                 case NewExpression creation:
                     Construction(creation, into);
+                    break;
+
+                case DefaultExpression fallback:
+                    DefaultOf(fallback.Type, into);
                     break;
 
                 case BinaryExpression { Operator: { } declared } binary:
@@ -103,7 +119,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         return !written.Contains(access) || alsoRead.Contains(access);
     }
 
-    private void Write(Expression target, Expression value, StorageEffect into)
+    private void Write(Expression target, IMistType value, StorageEffect into)
     {
         switch(target)
         {
@@ -112,15 +128,15 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 break;
 
             case MemberAccessExpression { Member: PropertyResult property } access:
-                Accessor(property.Property, StorageAccess.Write, ReceiverConstructed(access), property.BaseConstructions, [value.Type], into);
+                Accessor(property.Property, StorageAccess.Write, ReceiverConstructed(access), property.BaseConstructions, [value], into);
                 break;
 
             case PropertyReferenceExpression reference:
-                Accessor(reference.Property, StorageAccess.Write, receiver: null, reference.BaseConstructions, [value.Type], into);
+                Accessor(reference.Property, StorageAccess.Write, receiver: null, reference.BaseConstructions, [value], into);
                 break;
 
             case IndexExpression { Indexer: { } indexer } index:
-                Member(indexer, StorageAccess.Write, index.Receiver.Type, [index.Index.Type, value.Type], into);
+                Member(indexer, StorageAccess.Write, index.Receiver.Type, [index.Index.Type, value], into);
                 break;
 
             case IndexExpression element:
@@ -128,7 +144,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 break;
 
             case ExtensionPropertyAccessExpression extension:
-                ExtensionAccessor(extension.Property, StorageAccess.Write, extension.Receiver.Type, [value.Type], into);
+                ExtensionAccessor(extension.Property, StorageAccess.Write, extension.Receiver.Type, [value], into);
                 break;
 
             case SpreadExpression spread:
@@ -171,7 +187,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         {
             extensionProperties = new Dictionary<Property, ExtensionBlock>(ReferenceEqualityComparer.Instance);
 
-            foreach(var declaring in model.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks))
+            foreach(var declaring in model.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
             {
                 foreach(var declared in declaring.PropertiesList)
                 {
@@ -205,11 +221,12 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
     private void Call(InvocationExpression invocation, MistType? owner, StorageEffect into)
     {
-        var argumentTypes = invocation.Arguments.Select(argument => argument.Type).ToList();
+        var method = invocation.Method;
+        var declaration = method?.SourceDeclaration ?? method;
 
-        if(invocation.Method is not { } method || method.Body is null)
+        if(method is null || declaration?.Body is null)
         {
-            Foreign(argumentTypes, into);
+            Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
             return;
         }
 
@@ -222,14 +239,19 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
         if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
         {
-            var canonical = method.SourceDeclaration ?? method;
-            into.Edges.Add(new StorageEdge(canonical, StorageAccess.Read, method.BlockClosing.Extend(TypeSubstitution.ForMethod(canonical, typeArguments))));
+            into.Edges.Add(new StorageEdge(declaration, StorageAccess.Read, method.BlockClosing.Extend(TypeSubstitution.ForMethod(declaration, typeArguments))));
         }
         else if(method.DeclaringType is { } declaring)
         {
             var receiverType = ReceiverTypeOf(invocation.Receiver) ?? owner;
-            var substitution = receiverType is null ? null : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+            var slotOwner = DefaultAnswers.SlotOwner(method);
+            var substitution = ReceiverClosing(invocation, receiverType, declaring, slotOwner is not null);
             into.Edges.Add(new StorageEdge(method, StorageAccess.Read, (substitution ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForMethod(method, typeArguments))));
+
+            if(slotOwner is not null)
+            {
+                Default(invocation, method, slotOwner, receiverType, typeArguments, into);
+            }
         }
 
         for(var i = 0; i < method.ParametersList.Count && i < invocation.Arguments.Count; i++)
@@ -238,6 +260,34 @@ internal sealed class StorageEffects(ProgramModelClass model)
             {
                 Direct(invocation.Arguments[i].Type, into);
             }
+        }
+    }
+
+    private TypeSubstitution? ReceiverClosing(InvocationExpression invocation, IMistType? receiverType, MemberType declaring, bool selectsDefault)
+    {
+        if(receiverType is null)
+        {
+            return null;
+        }
+
+        return selectsDefault && invocation.ReceiverPath is { Count: > 0 } path
+            ? TypeSubstitution.ForPath(Ancestry.Unwrap(receiverType) as ConstructedType, path, interner)
+            : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+    }
+
+    private void Default(
+        InvocationExpression invocation, Method slot, AbstractType slotOwner, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments, StorageEffect into)
+    {
+        if(receiverType is null || DefaultAnswers.ClassAnswering(receiverType, slotOwner, interner) is not { } answering
+            || DefaultAnswers.Reimplementable(answering, slot, invocation.DefaultClosing))
+        {
+            Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
+            return;
+        }
+
+        foreach(var (filler, closing) in DefaultAnswers.Qualified(answering, slot, invocation.DefaultClosing, interner))
+        {
+            into.Edges.Add(new StorageEdge(filler, StorageAccess.Read, closing.Extend(TypeSubstitution.ForMethod(filler, typeArguments))));
         }
     }
 
@@ -255,6 +305,10 @@ internal sealed class StorageEffects(ProgramModelClass model)
             {
                 Foreign(creation.Arguments.Select(argument => argument.Type).ToList(), into);
             }
+        }
+        else
+        {
+            ConstructionOf(creation.Type, into);
         }
 
         foreach(var entry in creation.Initializer)
@@ -282,6 +336,53 @@ internal sealed class StorageEffects(ProgramModelClass model)
                     break;
             }
         }
+    }
+
+    public void DefaultOf(IMistType defaulted, StorageEffect into)
+    {
+        if(Ancestry.Unwrap(defaulted) is TypeParameter parameter)
+        {
+            _ = into.Defaulted.Add(parameter);
+        }
+        else if(ImplicitlyConstructed(defaulted) is { } built && Defaultability.IsDefaultable(built))
+        {
+            Implicit(defaulted, built, into);
+        }
+    }
+
+    public void ConstructionOf(IMistType constructed, StorageEffect into)
+    {
+        if(Ancestry.Unwrap(constructed) is TypeParameter parameter)
+        {
+            _ = into.Constructed.Add(parameter);
+        }
+        else if(ImplicitlyConstructed(constructed) is { } built)
+        {
+            var parameterless = built.ConstructorsList.Find(constructor => constructor is { Modifiers.IsStatic: false, ParametersList.Count: 0 });
+            Implicit(constructed, built, into, parameterless);
+        }
+    }
+
+    private void Implicit(IMistType created, ConcreteType built, StorageEffect into, Constructor? constructor = null)
+    {
+        if(Ancestry.SubstitutionTo(created, built, interner) is { } substitution)
+        {
+            into.Edges.Add(new StorageEdge((object?)constructor ?? built, StorageAccess.Read, substitution));
+        }
+    }
+
+    private static ConcreteType? ImplicitlyConstructed(IMistType created)
+    {
+        var target = Ancestry.Unwrap(created);
+        var definition = (target as ConstructedType)?.Definition ?? target;
+
+        if(definition is Newtype { SourceType: { } source })
+        {
+            target = Ancestry.Unwrap(source);
+            definition = (target as ConstructedType)?.Definition ?? target;
+        }
+
+        return definition as ConcreteType;
     }
 
     private void Operator(Method declared, IReadOnlyList<IMistType> operandTypes, StorageEffect into)

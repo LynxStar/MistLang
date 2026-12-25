@@ -86,7 +86,10 @@ public class Program
         Console.WriteLine($"ascii={char.IsAsciiDigit(unicodeDigit)},{char.IsAsciiLetterOrDigit(unicodeLetter)},{char.IsAsciiDigit('1')},{char.IsAsciiLetter('a')},{char.IsAsciiLetterOrDigit('Z')},{char.IsUpper('A')}");
         Console.WriteLine($"char-order={'a'.CompareTo('b')},{'b'.CompareTo('a')},{'a'.CompareTo('a')}");
         var utf16 = $"{System.Convert.ToChar(55357)}{System.Convert.ToChar(56832)}x";
-        Console.WriteLine($"utf16={utf16.Length},{Show(utf16.IndexOf('x'))},{utf16[2..]}");
+        if(utf16.Length >= 2)
+        {
+            Console.WriteLine($"utf16={utf16.Length},{Show(utf16.IndexOf('x'))},{utf16[2..]}");
+        }
         CultureInfo.CurrentCulture = saved;
         Console.WriteLine("=== Text Capabilities Done ===");
     }

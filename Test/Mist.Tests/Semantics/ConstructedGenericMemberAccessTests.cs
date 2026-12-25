@@ -3,7 +3,7 @@
 // the instantiation named rather than at the alias's void. A nested type is carried UNDER the
 // instantiation -- `Box<int>.Wrapper` is a construction of the nested definition enclosed by `Box<int>`,
 // distinct from `Box<string>.Wrapper`, with Box's T bound in its members -- and the same type whether
-// inferred from a member or written in a type position. See ProgramModelProbe for the harness.
+// inferred from a member or written in a type position.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
@@ -147,6 +147,19 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal("Base<int>.Inner", TypeDisplay.Mist(ReceiverTypeOf(call)));
     }
 
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("TextBox.Wrapper.Echo(\"a\")", "Box<string>.Wrapper")]
+    [InlineData("Swarm.Wrapper.Echo(\"a\")", "Box<string>.Wrapper")]
+    [InlineData("TextBox.Wrapper.Info()", "Box<string>.Wrapper")]
+    public void ANestedTypeReachedThroughANameOfAnInstantiationIsCarriedUnderIt(string call, string receiver)
+    {
+        var bound = InitializerOf<InvocationExpression>($"var reached = {call};", $"{Derivation}\npublic type TextBox = Box<string>;");
+
+        Assert.Equal(receiver, TypeDisplay.Mist(ReceiverTypeOf(bound)));
+        Assert.Equal(WellKnownTypes.String.FullyQualifiedName, bound.Type.FullyQualifiedName);
+    }
+
     [Fact]
     public void ANestedTypeWrittenInTypePositionIsTheCarriedType()
     {
@@ -259,11 +272,13 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
 
     [Fact]
     [Trait("Tier", "3")]
-    public void ADependentValueIsNotAnInstanceMember()
+    public void ADependentValueIsReadThroughAnInstanceAsTheParameterItself()
     {
-        var diagnostics = BuildRun("var s = new Sized<7>(); var n = s.N;", Projections);
+        var access = InitializerOf<MemberAccessExpression>("var s = new Sized<7>(); var n = s.N;", Projections);
 
-        Assert.Contains("'Sized<7>' has no member named 'N'", Assert.Single(Errors(diagnostics, "MIST0301")).Message, StringComparison.Ordinal);
+        Assert.Equal("N", Assert.IsType<TypeParameter>(Assert.IsType<TypeResult>(access.Member).Type).Name);
+        Assert.Equal("Standard.Int32", access.Type.FullyQualifiedName);
+        Assert.Equal(7L, Assert.IsType<LiftedType>(Assert.IsType<ConstructedType>(access.Receiver.Type).TypeArguments[0]).Value);
     }
 
     private static ConstructedType ReceiverTypeOf(InvocationExpression call)

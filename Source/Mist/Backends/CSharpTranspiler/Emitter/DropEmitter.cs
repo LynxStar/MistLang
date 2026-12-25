@@ -1,12 +1,15 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// The <c>Drop</c> a container never declared, releasing each droppable field in declaration order.
-/// See <see cref="DropInsertion.SynthesizesDrop"/> for which types get one and why writing none is not
-/// the author declining.
+/// The <c>Drop</c> a container never declared. See <see cref="DropSynthesis"/> for which types get one and why a struct
+/// releases its bases' fields itself, which it does base first, as they are laid out.
 /// </summary>
 internal static class DropEmitter
 {
@@ -19,14 +22,96 @@ internal static class DropEmitter
 
         anyEmitted = true;
 
-        writer.WriteLine("public void Drop()");
+        var tracked = ConstructionLowering.TracksStructFields(type);
+        var task = DropInsertion.TaskOfDrop(type);
+        const string state = "ǀconstruction";
+        if(tracked)
+        {
+            var name = ConstructionLowering.DropName("Drop");
+            writer.WriteLine($"public void Drop() => {name}(true);");
+            writer.WriteLine($"internal void {name}({ConstructionLowering.Runtime()}.State {state})");
+        }
+        else
+        {
+            writer.WriteLine($"public {DropInsertion.DropModifier(type)}{(task is null ? "void" : $"async {TypeNameEmitter.Emit(task)}")} Drop()");
+        }
 
         using(writer.Block())
         {
-            foreach(var field in DropInsertion.SyntheticDropFields(type))
+            var releases = Released(type, tracked ? state : null, task is not null);
+            var baseDrop = DropInsertion.BaseDrop(type, task is not null);
+            if(baseDrop is not null && StoredLists.Is(type))
             {
-                writer.WriteLine(DropInsertion.FieldDrop(field));
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    writeReleases();
+                }
+
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    writer.WriteLine(baseDrop);
+                }
+            }
+            else
+            {
+                writeReleases();
+                if(baseDrop is not null)
+                {
+                    writer.WriteLine(baseDrop);
+                }
+            }
+
+            void writeReleases()
+            {
+                foreach(var release in releases)
+                {
+                    writer.WriteLine(release);
+                }
             }
         }
+    }
+
+    public static void EmitReturnStep(MemberType type, CSharpWriter writer)
+    {
+        var modifier = type is AbstractType ? "internal sealed" : "internal";
+        var awaits = DropInsertion.AwaitsReturnStep(type);
+        writer.WriteLine($"{modifier} {(awaits ? $"async {TypeNames.Of("System.Threading.Tasks.Task")}" : "void")} {DropInsertion.ReturnStep}()");
+        using(writer.Block())
+        {
+            writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, awaits: awaits)};");
+        }
+
+        if(ConstructionLowering.TracksDeclaredDrop(type))
+        {
+            const string state = "ǀconstruction";
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal void {ConstructionLowering.DropName(DropInsertion.ReturnStep)}({ConstructionLowering.Runtime()}.State {state})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{DropInsertion.DropChain(ReceiverSpelling.This, type, construction: state)};");
+            }
+        }
+    }
+
+    private static IEnumerable<string> Released(ConcreteType type, string? state, bool awaits)
+    {
+        return InstanceStorage.Layout(type).SelectMany(DropInsertion.DroppableStorage)
+            .Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
+    }
+
+    public static void ReportUnshared(ConcreteType type, DiagnosticBag diagnostics)
+    {
+        if(DropInsertion.UnsharedDrop(type) is { } unshared && type.DeclarationNode is { } node)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsharedDrop, node, null, Declared(type), Declared(unshared));
+        }
+    }
+
+    private static TypeValue Declared(ConcreteType type)
+    {
+        var name = TypeDisplay.Mist(type);
+        return DiagnosticSnapshot.Type(type, type.TypeParametersList.Count == 0 ? name : $"{name}<{string.Join(", ", type.TypeParametersList.Select(parameter => parameter.Name))}>");
     }
 }

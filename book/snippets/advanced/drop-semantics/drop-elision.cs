@@ -14,18 +14,18 @@ public class Connection
 
     public void Drop()
     {
-        System.Console.WriteLine($"Connection({Host}) closed");
+        System.Console.WriteLine($"Connection({this.Host}) closed");
     }
 
     public string GetHost()
     {
-        return Host;
+        return this.Host;
     }
 }
 
 public class Program
 {
-    public static void Send(Snippets.Connection conn)
+    public static void Send(Connection conn)
     {
         try
         {
@@ -37,7 +37,7 @@ public class Program
         }
     }
 
-    public static Snippets.Connection Upgrade(Snippets.Connection conn)
+    public static Connection Upgrade(Connection conn)
     {
         var __e1 = true;
         try
@@ -56,10 +56,10 @@ public class Program
 
     public static void Main()
     {
-        Snippets.Connection c = new Snippets.Connection("example.com");
+        Connection c = new Connection("example.com");
         Send(c);
-        Snippets.Connection c2 = new Snippets.Connection("other.com");
-        Snippets.Connection c3 = Upgrade(c2);
+        Connection c2 = new Connection("other.com");
+        Connection c3 = Upgrade(c2);
         try
         {
         }

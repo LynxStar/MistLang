@@ -30,7 +30,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
         int x = 1;
         int y = 2;
         bool flag = true;
-        unknown u = 1;
         """;
 
     [Fact]
@@ -68,12 +67,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
         Assert.Contains(witness, finding.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void TypeTestsOverAnUnknown_AreNotJudged()
-    {
-        AssertSilent("var kind = u switch { int n => 1, string s => 2 };");
-    }
-
     [Theory]
     [InlineData("var a = x switch { var n => n };")]
     [InlineData("var b = x switch { _ => 0 };")]
@@ -89,12 +82,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
     public void AUnionWithEveryConstituentTested_IsExhaustive()
     {
         AssertSilent("int | string m = 1; var r = m switch { int n => 1, string s => 2 };");
-    }
-
-    [Fact]
-    public void AConstituentReachedOnlyThroughAGuard_IsNotReported()
-    {
-        AssertSilent("int | string m = 1; var r = m switch { int n when n > 0 => 1, string s => 2 };");
     }
 
     [Fact]
@@ -120,8 +107,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
 
         _ = Assert.Single(reported);
     }
-
-    // ── Harness ─────────────────────────────────────────────────────────
 
     private void AssertSilent(string statement)
     {

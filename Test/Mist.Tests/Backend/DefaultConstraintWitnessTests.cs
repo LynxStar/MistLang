@@ -20,6 +20,27 @@ public sealed class DefaultConstraintWitnessTests
 
     private readonly GenericDefaultShapes shapes = new();
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EachElementSuppliesItsOwnDefaultForATake(int width)
+    {
+        var owner = shapes.Type("Bag");
+        var pack = Parameter(owner, "Ts", defaultConstrained: true);
+        pack.PackKind = TypePackKind.Unbracketed;
+        var model = new HandBuiltModel();
+        var elements = new IMistType[] { shapes.Integer, shapes.String, shapes.Integer }.Take(width).ToList();
+        var closing = Construct(owner, new LiftedType(model.Type("Type"), new TypePackValue(elements)));
+
+        var supplied = DefaultWitnesses.ConstructionDefaults(owner, closing);
+        using var specialization = Monomorph.For(owner.TypeParametersList, [width])!.Enter();
+
+        Assert.Equal(Enumerable.Range(0, width).Select(pack.ElementAt), DefaultWitnesses.Stored(owner));
+        Assert.Equal(new[] { "() => default(int)", "() => \"\"", "() => default(int)" }.Take(width), supplied);
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void WitnessParameters_KeepConstraintDeclarationOrder()
@@ -45,6 +66,40 @@ public sealed class DefaultConstraintWitnessTests
         Assert.Equal([first, last], DefaultWitnesses.Stored(owner));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ATypePacksStoredWitnessesFollowItsSpecializedWidth(int width)
+    {
+        var owner = shapes.Type("Factory");
+        var pack = Parameter(owner, "Ts", defaultConstrained: true);
+        pack.PackKind = TypePackKind.Unbracketed;
+        var monomorph = Monomorph.For(owner.TypeParametersList, [width])!;
+        using var specialization = monomorph.Enter();
+
+        Assert.Equal(Enumerable.Range(0, width).Select(pack.ElementAt), DefaultWitnesses.Stored(owner));
+        Assert.Equal(Enumerable.Range(1, width).Select(index => $"System.Func<T{index}> __default_T{index}"),
+            DefaultWitnesses.Parameters(owner));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AClosedTypePackSuppliesOneDefaultForEveryStoredWitness(int width)
+    {
+        var owner = shapes.Type("Factory");
+        var pack = Parameter(owner, "Ts", defaultConstrained: true);
+        pack.PackKind = TypePackKind.Unbracketed;
+        var closed = Construct(owner, new LiftedType(shapes.Integer,
+            new TypePackValue(Enumerable.Repeat<IMistType>(shapes.String, width).ToList())));
+
+        Assert.Equal(Enumerable.Repeat("() => \"\"", width), DefaultWitnesses.Arguments(owner, closed));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ConstrainedMethod_DeclaresAFactoryBeforeDeclaredParameters()
@@ -62,6 +117,15 @@ public sealed class DefaultConstraintWitnessTests
         method.ParametersList.Add(new Parameter("value", method.ReturnType));
 
         Assert.Equal("T Plain<T>(T value)", MethodEmitter.EmitSignature(method, new DiagnosticBag()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void DefaultOfANewtypeOverText_WrapsTheEmptyText()
+    {
+        var name = new ClassType("Name", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsIntrinsic = true }, CloneSource = shapes.String };
+
+        Assert.Equal("new Name(\"\")", BodyEmitter.EmitTypeDefault(name));
     }
 
     [Fact]

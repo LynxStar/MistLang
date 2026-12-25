@@ -1,16 +1,16 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// Modifiers the grammar and the builders admit but a finished declaration's position rules out:
-/// <c>static</c> on a member of a Mist abstract type (abstract-type-unification Requirement 1.3), whose CLR
-/// counterparts are projected rather than declared here and fill no slot (Requirement 14.8), and <c>ref</c>
-/// or <c>readonly ref</c> on an operator or cast-operator parameter (ref-parameters Requirement 1.2).
+/// Static CLR abstract members are projected rather than declared in Mist and fill no slot
+/// (abstract-type-unification Requirement 14.8); declaration placement checks exclude them.
 /// </summary>
 internal sealed class DeclarationPlacementAnalyzer : IProgramAnalyzer
 {
@@ -43,6 +43,39 @@ internal sealed class DeclarationPlacementAnalyzer : IProgramAnalyzer
                 }
             }
         }
+
+        foreach(var parameter in DeclaredParameters(context))
+        {
+            if(WrittenOrderRefusal(parameter) is { } refusal)
+            {
+                Report(context, parameter.DeclarationNode, refusal.Descriptor, new NameValue(parameter.Name), new TextValue(refusal.Remedy));
+            }
+        }
+    }
+
+    public static (MistDiagnostic Descriptor, string Remedy)? WrittenOrderRefusal(Parameter parameter)
+    {
+        return parameter switch
+        {
+            { RefPrecedesOwnership: true, Modifier.Ownership: OwnershipKind.Borrowed } => (DeclarationModifierDiagnostics.SlotBorrowWrittenRefFirst,
+                "Write 'borrowed ref' to lend the location, or 'borrowed' to lend the object alone."),
+            { Modifier: { IsReadonly: true, IsRef: true, Ownership: OwnershipKind.Borrowed } } => (DeclarationModifierDiagnostics.ReadonlySlotBorrow,
+                "Write 'borrowed ref' for a callee that may write the location, 'borrowed' to lend the object alone, or 'readonly ref' for a read-only view."),
+            { Modifier: { IsRef: true, Ownership: OwnershipKind.Owned } } => (DeclarationModifierDiagnostics.RefWithOwned,
+                "Write 'owned' for a callee that takes the value, or 'borrowed ref' for one that may leave a different value in the caller's location."),
+            _ => null,
+        };
+    }
+
+    public static IEnumerable<Parameter> DeclaredParameters(AnalysisContext context)
+    {
+        var members = context.Types.OfType<MemberType>().Where(type => type is not ConcreteType { CloneSource: not null }).ToList();
+        var callables = members.SelectMany(type => type.EnumerateDelegates())
+            .Concat(context.Extensions.SelectMany(block => block.MethodsList))
+            .Concat(context.Nodes.OfType<LocalFunctionStatement>().Select(local => local.Function));
+
+        return callables.SelectMany(callable => callable.ParametersList)
+            .Concat(members.SelectMany(type => type.IndexersList).SelectMany(indexer => indexer.ParametersList));
     }
 
     public static IEnumerable<Parameter> RefParameters(Method callable)

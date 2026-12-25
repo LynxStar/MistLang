@@ -49,11 +49,18 @@ internal static class ConstantConversion
 
     public static Int128? IntegerConstant(Expression expression)
     {
+        if((expression is BinaryExpression binary && BitwiseOperators.IsBinary(binary.OperatorKind))
+            || expression is UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot })
+        {
+            return IntegralConstant.Fold(expression);
+        }
+
         return expression switch
         {
             LiteralExpression literal => IntegralConstant.Of(literal.Value),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => -IntegerConstant(negated.Operand),
             CloneExpression clone => IntegerConstant(clone.Source),
+            ResultIdentityExpression identity => IntegerConstant(identity.Operand),
             _ => null,
         };
     }

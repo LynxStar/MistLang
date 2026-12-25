@@ -20,9 +20,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Interval r = new Snippet.Interval(10, 50);
+        Interval r = new Interval(10, 50);
         {
-            if (r is Snippet.Interval and { Start: >= 0 } and var valid)
+            if (r is Interval and { Start: >= 0 } and var valid)
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"Valid: Start={valid.Start}"));
             }

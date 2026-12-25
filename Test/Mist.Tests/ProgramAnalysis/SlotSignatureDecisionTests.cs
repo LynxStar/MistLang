@@ -1,4 +1,6 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -10,9 +12,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 1: SlotSignatures, the one comparison of a slot with a member that might answer it, over methods,
-// indexers and types constructed directly. A slot is declared on the abstract IShape and a filler on the
-// class Thing, so each type parameter belongs to the declaration a real one would.
+// A slot is declared on the abstract IShape and a filler on the class Thing, so each type parameter belongs to the
+// declaration a real one would.
 [Trait("Tier", "1")]
 public sealed class SlotSignatureDecisionTests
 {
@@ -29,9 +30,105 @@ public sealed class SlotSignatureDecisionTests
         derived.BaseAbstractTypes.Add(show);
     }
 
+    [Theory]
+    [InlineData("x", "y", "Int32", true)]
+    [InlineData(null, null, "Int32", true)]
+    [InlineData("a", "b", "String", false)]
+    public void ATuplesElementNamesNeverCountAtAnyDepth(string? first, string? second, string element, bool answers)
+    {
+        IMistType filled = built.Interner.GetOrCreateTupleType([Int, built.Type(element)]);
+        var slot = named(built.Interner.GetOrCreateTupleType([Int, Int]), "a", "b");
+        var filler = first is null ? filled : named(filled, first, second);
+
+        Assert.Equal(answers, SlotSignatures.Agree(slot, filler));
+        Assert.Equal(answers, SlotSignatures.Agree(
+            built.Interner.GetOrCreateTupleType([slot, Int]), built.Interner.GetOrCreateTupleType([filler, Int])));
+
+        static NamedTupleType named(IMistType tuple, params string?[] names)
+        {
+            return new NamedTupleType((TupleType)tuple, names);
+        }
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Unrestricted, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    public void AnImplementationCanRetainOnlyWhatTheSlotDeclares(OwnershipKind declared, OwnershipKind implemented, bool answers)
+    {
+        var borrowed = LendFragments.Tier("borrowed");
+        var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = declared }], default);
+        var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = implemented }], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Owned, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Unrestricted, true, false)]
+    public void ALeaseParameterAllowsOnlyTheArgumentAccessOfferedByTheSlot(
+        OwnershipKind promised, OwnershipKind required, OwnershipKind retained, bool answers, bool slotCaptures = true)
+    {
+        var input = new Parameter("value", thing, new ParameterModifier(false, false, promised))
+        {
+            RetainedOwnership = slotCaptures ? OwnershipKind.Frozen : OwnershipKind.Unrestricted,
+        };
+        var implementation = new Parameter("value", thing, new ParameterModifier(false, false, required)) { RetainedOwnership = retained };
+        var slot = new Method("Add", Int, [input], default);
+        var filler = new Method("Add", Int, [implementation], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConditionalFillerRequiresEvidenceFromThePublicSlot(bool promised)
+    {
+        var declared = Owned("E", shape);
+        var implementing = Owned("T", thing);
+        var condition = new TypeParameter("T", 0, thing.Scope, thing) { EnclosingParameter = implementing };
+        condition.ConstraintsList.Add(new TypeConstraint(show));
+        var slot = Declare(shape, "Use", Int, [], Passed("x", declared, ByRefDirection.None));
+        if(promised)
+        {
+            var exposed = new TypeParameter("E", 0, shape.Scope, shape) { EnclosingParameter = declared };
+            exposed.ConstraintsList.Add(new TypeConstraint(show));
+            slot.EnclosingConditions.Add(exposed);
+        }
+
+        var filler = Declare(thing, "Use", Int, [], Passed("x", condition, ByRefDirection.None));
+        filler.EnclosingConditions.Add(condition);
+
+        Assert.Equal(promised, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty.With(declared, implementing), TypeSubstitution.Empty, built.Interner));
+    }
+
     private IMistType Int => built.Type("Int32");
 
     private IMistType Text => built.Type("String");
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void OptionalSlotProjectionsAgreeByReceiverAndArguments(bool sameReceiver, bool sameArgument, bool expected)
+    {
+        var held = new TypeSlot("Held<>", 0, shape.Scope, shape);
+        held.TypeParametersList.Add(Owned("Item", shape));
+        var receiver = Owned("T", thing);
+        var other = sameReceiver ? receiver : Owned("T", thing);
+        var left = new AssociatedType(receiver, held, shape, [Int]);
+        var right = new AssociatedType(other, held, shape, [sameArgument ? Int : Text]);
+        var absence = built.Type("Void");
+
+        Assert.Equal(expected, SlotSignatures.Agree(new UnionType([left, absence]), new UnionType([right, absence])));
+    }
 
     [Theory]
     [InlineData(ByRefDirection.Ref, ByRefDirection.Ref, true)]
@@ -291,6 +388,37 @@ public sealed class SlotSignatureDecisionTests
 
         Assert.Equal("T Act<T>(ref T, readonly ref int)", SlotSignatures.Display(slot, TypeSubstitution.Empty, built.Interner));
         Assert.Equal("ref int this[ref int]", SlotSignatures.Display(indexer, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData("owned-value", true)]
+    [InlineData("ordinary", false)]
+    [InlineData("copyable-owned-struct", false)]
+    public void TheIClonableSlotOwesAnOwnedReturnExactlyWhenItIsClosedOverAnOwnedValue(string argument, bool owed)
+    {
+        var clones = new CloneFragments();
+        var point = new StructType("Point", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsOwned = true, IsReadonly = true },
+        };
+        IMistType closing = argument switch
+        {
+            "owned-value" => CloneFragments.Class("Engine", owned: true),
+            "ordinary" => CloneFragments.Class("Cache"),
+            _ => point,
+        };
+        var substitution = TypeSubstitution.Empty.With(clones.Clonable.TypeParametersList[0], closing);
+
+        Assert.Equal(owed, SlotSignatures.OwesOwnedReturn(clones.Slot, substitution, built.Interner, new CloneDerivation([point])));
+        Assert.Equal(owed, SlotSignatures.Display(clones.Slot, substitution, built.Interner, owed).StartsWith("owned ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnOwnedSlotOwesAnOwnedReturnWhateverItIsClosedOver()
+    {
+        var slot = Declare(shape, "Make", Int, [], DeclarationFragments.Public with { IsOwned = true });
+
+        Assert.True(SlotSignatures.OwesOwnedReturn(slot, TypeSubstitution.Empty, built.Interner, new CloneDerivation([])));
     }
 
     private static Method Declare(

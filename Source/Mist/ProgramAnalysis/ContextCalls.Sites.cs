@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -16,10 +15,8 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The sites of <see cref="ContextCalls"/>: what each node of a body runs, and what each scope drops on
-/// its way out, which has one home, <see cref="PurityJudge.ExitDrops"/>. A property's direction is the
-/// assignment holding it as a target, read before its children are reached, so a getter is recorded for
-/// a read, a setter for a write and both for a <c>??=</c>.
+/// Read assignment direction before visiting its children to record the correct accessors.
+/// Scope cleanup follows <see cref="PurityJudge.ExitDrops"/>.
 /// </summary>
 internal sealed partial class ContextCalls
 {
@@ -39,7 +36,7 @@ internal sealed partial class ContextCalls
             switch(node)
             {
                 case WithBlockStatement scope:
-                    if(!LifetimeOwners.IsView(scope.Value))
+                    if(!tiers.IsView(scope))
                     {
                         Drop(scope.Value, frame);
                     }
@@ -80,8 +77,33 @@ internal sealed partial class ContextCalls
 
                     break;
 
+                case CompoundAssignmentExpression compound:
+                    _ = written.Add(compound.Target);
+                    _ = readBack.Add(compound.Target);
+
+                    if(compound.Operator is { } compoundOperator)
+                    {
+                        Record(compound.Node, compound, compoundOperator, ContextBinding.TypesOf(compoundOperator, type => compound.OperatorClosing.Apply(type, interner: null)), frame);
+                    }
+
+                    break;
+
+                case SwapExpression or ReplaceExpression:
+                    foreach(var exchanged in Exchanges.Written(node))
+                    {
+                        _ = written.Add(exchanged);
+                        _ = readBack.Add(exchanged);
+                    }
+
+                    break;
+
                 case InvocationExpression { Method: { } callee } call:
                     Record(call.Node, call, callee, call.ContextTypes, frame);
+                    foreach(var (_, drop) in PurityJudge.InheritedDropReleases(call))
+                    {
+                        Record(call.Node, call, drop, ContextBinding.TypesOf(drop), frame);
+                    }
+
                     break;
 
                 case NewExpression { Constructor: { } constructor } allocation:
@@ -219,7 +241,7 @@ internal sealed partial class ContextCalls
 
     private static AccessDirection DirectionOf(Expression access, HashSet<Expression> written, HashSet<Expression> readBack)
     {
-        if(!written.Contains(access))
+        if(!written.Contains(access) || StorageLocations.ReturnedReference(access) is not null)
         {
             return AccessDirection.Read;
         }
@@ -247,11 +269,11 @@ internal sealed partial class ContextCalls
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
-        foreach(var (abstractType, substitution, mappings, at) in Reaches(concrete, interner))
+        foreach(var (closing, abstractType, substitution, mappings, at) in Reaches(concrete, interner))
         {
             foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner) is { } answer)
+                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is { } answer)
                 {
                     yield return (abstractType, slot, answer, at);
                 }
@@ -259,21 +281,29 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
+    public static IEnumerable<(AbstractType Abstract, PropertyAccessor Slot, PropertyAccessor Answering)> AccessorAnswers(
         ConcreteType concrete, TypeInterner interner)
+    {
+        foreach(var (abstractType, slot, member) in PropertyAnswers(concrete, interner))
+        {
+            foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, member.Getter, member.Setter))
+            {
+                yield return (abstractType, answered, answering);
+            }
+        }
+    }
+
+    public static IEnumerable<(AbstractType Abstract, SlotMember Slot, SlotMember Member)> PropertyAnswers(ConcreteType concrete, TypeInterner interner)
     {
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
-        foreach(var (abstractType, substitution, mappings, _) in Reaches(concrete, interner))
+        foreach(var (closing, abstractType, substitution, mappings, _) in Reaches(concrete, interner))
         {
             foreach(var slot in abstractType.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
-                if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member is { } property)
+                if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member is { } property)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, property.Getter, property.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(property));
                 }
             }
 
@@ -281,10 +311,7 @@ internal sealed partial class ContextCalls
             {
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner) is { } indexer)
                 {
-                    foreach(var (answered, answering) in Paired(slot.Getter, slot.Setter, indexer.Getter, indexer.Setter))
-                    {
-                        yield return (abstractType, answered, answering);
-                    }
+                    yield return (abstractType, new SlotMember(slot), new SlotMember(indexer));
                 }
             }
         }
@@ -304,7 +331,7 @@ internal sealed partial class ContextCalls
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode? At)> Reaches(
+    internal static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode? At)> Reaches(
         ConcreteType concrete, TypeInterner interner)
     {
         var reaches = concrete.BaseAbstractTypes.Select(named => (Named: (IMistType)named, Mappings: (ConformanceDeclaration?)null))
@@ -312,9 +339,9 @@ internal sealed partial class ContextCalls
 
         foreach(var (named, mappings) in reaches)
         {
-            foreach(var (abstractType, substitution) in ConformanceAnalyzer.Reached([named], interner, concrete))
+            foreach(var (closing, abstractType, substitution) in ConformanceAnalyzer.ReachedTypes([named], interner, concrete))
             {
-                yield return (abstractType, substitution, mappings, mappings?.DeclarationNode ?? concrete.DeclarationNode);
+                yield return (closing, abstractType, substitution, mappings, mappings?.DeclarationNode ?? concrete.DeclarationNode);
             }
         }
     }

@@ -1,3 +1,7 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -6,87 +10,106 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Model.Scopes;
 
 /// <summary>
-/// What a name means on a type, read from the type itself.
-/// <para>
-/// Two callers ask, differing only in what they already know. An unqualified name reaches a
-/// <see cref="TypeScope"/> mid-walk without knowing whether it is a local, a member, a type or a
-/// namespace, and continues outward if this answers nothing. A qualified <c>receiver.X</c> knows
-/// which type to ask and must not continue anywhere. The question itself is identical, so it lives
-/// here once.
-/// </para>
+/// Two callers ask the same question, differing only in what they already know. An unqualified name
+/// reaches a <see cref="TypeScope"/> mid-walk and continues outward if this answers nothing; a
+/// qualified <c>receiver.X</c> knows which type to ask and must not continue anywhere.
 /// </summary>
 internal static class TypeMemberLookup
 {
-    public static LookupResult Find(MistType type, LookupRequest request)
+    private readonly record struct Reach(
+        MistType Type, int Depth, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> AbstractAncestors, bool FirstVisit);
+
+    public static LookupResult Find(IMistType receiver, LookupRequest request)
     {
-        var candidates = new CandidateSet();
+        if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
+        {
+            return new NotFoundResult();
+        }
+
+        if(type is TupleNewtype { Shape: not null } tuple && request.Permits(isStatic: false)
+            && TupleNewtypes.FindField(tuple, receiver as ConstructedType, request.Name) is { } field)
+        {
+            return new FieldResult(field, type, []);
+        }
+
+        var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
-        return candidates.Resolve();
+        return candidates.Resolve(receiver);
     }
 
     /// <summary>
-    /// Adds every match on the type and its bases to an existing set, for a caller weighing
-    /// candidates of its own alongside these.
-    /// <para>
-    /// The whole base graph is walked, never stopping early, because shadowing cannot be decided
-    /// until every depth has been seen -- see <see cref="CandidateSet"/>.
-    /// </para>
+    /// For a caller weighing candidates of its own alongside these. The whole base graph is walked,
+    /// never stopping early, because shadowing cannot be decided until every depth has been seen --
+    /// see <see cref="CandidateSet"/>.
     /// </summary>
     public static void Gather(MistType type, LookupRequest request, CandidateSet candidates)
     {
-        var queue = new Queue<(MistType Type, int Depth, IReadOnlyList<ConstructedType> Path)>();
+        var queue = new Queue<Reach>();
         var seen = new HashSet<MistType>();
+        List<IMistType>? closings = type is ConcreteType or TypeParameter && (type is TypeParameter || request.Permits(isStatic: false)) ? [] : null;
 
-        queue.Enqueue((type, 0, []));
+        queue.Enqueue(new Reach(type, 0, [], [], FirstVisit: true));
         _ = seen.Add(type);
 
         while(queue.Count > 0)
         {
-            var (current, depth, path) = queue.Dequeue();
+            var reach = queue.Dequeue();
+            if(reach.FirstVisit)
+            {
+                AddTypeNames(reach.Type, request, reach.Depth, reach.Path, candidates);
+            }
 
-            AddTypeNames(current, request, depth, path, candidates);
-            AddState(current, request, depth, path, candidates);
-            AddMethods(current, request, depth, path, candidates);
+            // No member answers a request for a type, so one is no reason to project any.
+            if(request.Visibility != MemberVisibility.None || reach.Type is not MemberType { OwesDeclarations: true })
+            {
+                if(reach.FirstVisit)
+                {
+                    AddState(reach.Type, request, reach.Depth, reach.Path, candidates, type);
+                }
 
-            EnqueueBases(current, depth, path, queue, seen);
+                var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
+                AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
+            }
+
+            EnqueueBases(reach, queue, seen, closings, request.ResolveBase);
         }
     }
 
     /// <summary>
-    /// Bases breadth-first, the concrete base before the declared abstracts. <paramref name="seen"/>
-    /// makes a diamond one visit rather than two, and stops a cycle from hanging the walk.
+    /// A CONSTRUCTED base is walked through its definition, where members are declared, and the
+    /// construction is recorded on the path for the caller to substitute through -- see
+    /// <see cref="FieldResult.BaseConstructions"/>.
     /// <para>
-    /// A CONSTRUCTED base is walked through its definition, since that is where members are declared,
-    /// and the construction is RECORDED on the path so a caller can substitute through it -- nothing
-    /// in this layer can apply it, substitution belonging to
-    /// <see cref="Construction.Binding.TypeSubstitution"/> in the layer above. The path accumulates
-    /// outward-to-inward, a base of a constructed base needing its ancestor's mapping as well as its
-    /// own before either means anything.
-    /// </para>
-    /// <para>
-    /// A TYPE PARAMETER's nominal constraints are bases of it in the only sense that matters here.
-    /// <c>where T : IOrderable</c> is the whole of what is known about a T, so it is exactly what a
-    /// member access on one may see -- and being all that is known, it is also the only thing that
-    /// could answer. A keyword or constructor constraint carries no members and contributes nothing.
+    /// A TYPE PARAMETER's nominal constraints are its bases: they are the whole of what is known about
+    /// it, so they are exactly what a member access on one may see.
     /// </para>
     /// </summary>
     private static void EnqueueBases(
-        MistType type,
-        int depth,
-        IReadOnlyList<ConstructedType> path,
-        Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings,
+        Func<MistType, MistType?>? resolveBase)
     {
-        if(type is ConcreteType { BaseType: { } concreteBase })
+        var type = reach.Type;
+        if(type is AbstractType abstractType && closings is not null)
         {
-            Enqueue(concreteBase, depth, path, queue, seen);
+            reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
+        }
+
+        if(type is EnumType { AmbientBase: { } enumBase } && enumBase() is MistType runtimeBase)
+        {
+            Enqueue(runtimeBase, reach, queue, seen, closings);
+        }
+
+        if(type is ConcreteType or Newtype
+            && ((type as ConcreteType)?.BaseType ?? resolveBase?.Invoke(type)) is { } concreteBase)
+        {
+            Enqueue(concreteBase, reach, queue, seen, closings);
         }
 
         if(type is MemberType memberType)
         {
             foreach(var abstractBase in memberType.BaseAbstractTypes.Where(abstractBase => Searches(memberType, abstractBase)))
             {
-                Enqueue(abstractBase, depth, path, queue, seen);
+                Enqueue(abstractBase, reach, queue, seen, closings);
             }
         }
 
@@ -96,7 +119,7 @@ internal static class TypeMemberLookup
             {
                 if(constraint is TypeConstraint { ConstraintType: MistType constraintType })
                 {
-                    Enqueue(constraintType, depth, path, queue, seen);
+                    Enqueue(constraintType, reach, queue, seen, closings);
                 }
             }
         }
@@ -106,7 +129,7 @@ internal static class TypeMemberLookup
         // The newtype stays nominally distinct; only member LOOKUP reaches through.
         if(type is Newtype { SourceType: MistType newtypeSource })
         {
-            Enqueue(newtypeSource, depth, path, queue, seen);
+            Enqueue(newtypeSource, reach, queue, seen, closings);
         }
     }
 
@@ -124,26 +147,48 @@ internal static class TypeMemberLookup
     }
 
     private static void Enqueue(
-        MistType baseType,
-        int depth,
-        IReadOnlyList<ConstructedType> path,
-        Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        MistType baseType, Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
     {
         var constructed = baseType as ConstructedType;
 
-        if((constructed?.Definition ?? baseType) is not MistType definition || !seen.Add(definition))
+        if((constructed?.Definition ?? baseType) is not MistType definition)
         {
             return;
         }
 
-        queue.Enqueue((definition, depth + 1, constructed is null ? path : [.. path, constructed]));
+        var firstVisit = seen.Add(definition);
+        if(closings is not null && constructed is not null && definition is AbstractType abstractType)
+        {
+            if(reach.AbstractAncestors.Contains(abstractType))
+            {
+                return;
+            }
+
+            // Slot matching needs each closed signature before the overload set collapses repeated declarations.
+            var closing = TypeSubstitution.Empty.ThroughPath(reach.Path, interner: null).Apply(constructed, interner: null);
+            if(closings.Exists(other => ContextKeys.Same(other, closing)
+                && !SlotIdentity.Compares(other, closing)))
+            {
+                return;
+            }
+
+            closings.Add(closing);
+        }
+        else if(!firstVisit)
+        {
+            return;
+        }
+
+        queue.Enqueue(new Reach(definition, reach.Depth + 1,
+            constructed is null ? reach.Path : [.. reach.Path, constructed], reach.AbstractAncestors, firstVisit));
     }
 
     /// <summary>
-    /// Nested types, and at depth 0 only, the type's own type parameters and abstract slots. A base's
-    /// type parameters are bound by its own declaration: in <c>class Derived&lt;T&gt; :
-    /// Base&lt;T&gt;</c> the <c>T</c> in scope is Derived's.
+    /// Type parameters and abstract slots come from depth 0 only: a base's type parameters are bound
+    /// by the base's own declaration, and the one in scope is the deriving type's. The one name a base's
+    /// parameter answers at any depth is a dependent parameter read through an instance,
+    /// <c>ring.Capacity</c>, which is the value the instance's type was closed with and so is met through
+    /// the construction on the path, as the static read <see cref="AddValueProperties"/> offers is.
     /// </summary>
     private static void AddTypeNames(
         MistType type, LookupRequest request, int depth, IReadOnlyList<ConstructedType> path, CandidateSet candidates)
@@ -156,22 +201,33 @@ internal static class TypeMemberLookup
             }
         }
 
-        if(depth != 0)
-        {
-            return;
-        }
-
         // A clone's body is its source's syntax, naming the source's parameters, which CloneScope answers;
         // the clone's own are named only by its newtype declaration.
-        if(type is IHasTypeParameters generic and not ConcreteType { CloneSource: not null } && !ProjectsInstead(type, request))
+        if(NamesParameters(type) is { } generic)
         {
+            var lexical = depth == 0 && !ProjectsInstead(type, request);
+
             foreach(var typeParameter in generic.TypeParametersList)
             {
-                if(typeParameter.Name == request.Name)
+                if(typeParameter.Name != request.Name)
+                {
+                    continue;
+                }
+
+                if(lexical)
                 {
                     candidates.Add(new TypeResult(typeParameter), depth);
                 }
+                else if(IsSlotRead(typeParameter, request))
+                {
+                    candidates.Add(new TypeResult(typeParameter, path), depth);
+                }
             }
+        }
+
+        if(depth != 0)
+        {
+            return;
         }
 
         if(type is AbstractType abstractType)
@@ -186,16 +242,13 @@ internal static class TypeMemberLookup
         }
     }
 
-    /// <summary>
-    /// Fields and properties, plus the two kinds reached by the same syntax without being stored as
-    /// ordinary members: tuple elements and enum variants.
-    /// </summary>
     private static void AddState(
         MistType type,
         LookupRequest request,
         int depth,
         IReadOnlyList<ConstructedType> path,
-        CandidateSet candidates)
+        CandidateSet candidates,
+        MistType asking)
     {
         foreach(var field in FieldsOf(type))
         {
@@ -209,7 +262,7 @@ internal static class TypeMemberLookup
         {
             foreach(var property in memberType.PropertiesList)
             {
-                if(property.Name == request.Name && Admits(property.Modifiers, request, depth))
+                if(property.Name == request.Name && property.ImplementedClosing is null && Admits(property.Modifiers, request, depth))
                 {
                     candidates.Add(new PropertyResult(property, type, path), depth);
                 }
@@ -217,7 +270,7 @@ internal static class TypeMemberLookup
         }
 
         AddFixedArityProjections(type, request, candidates, depth, path);
-        AddValueProperties(type, request, candidates, depth, path);
+        AddValueProperties(type, request, candidates, depth, path, asking);
 
         // An enum variant is named through the enum type, never through an instance, so it answers
         // to the same request a static member does.
@@ -272,6 +325,8 @@ internal static class TypeMemberLookup
                         new Property(request.Name, element, property.Modifiers)
                         {
                             DeclaringType = property.DeclaringType,
+                            StorageSource = property,
+                            StorageElementIndex = element.Index,
                             Getter = property.Getter,
                             Setter = property.Setter,
                         },
@@ -283,24 +338,44 @@ internal static class TypeMemberLookup
 
     /// <summary>
     /// The value a dependent parameter projects, met by a qualified name on the type or any type
-    /// deriving from it, and unqualified only from a deriving type, the declaring type's own body
-    /// reading the parameter itself.
+    /// deriving from it, and unqualified only from a deriving type, the declaring type's own body, with
+    /// every type nested in it, reading the parameter itself.
     /// </summary>
     private static void AddValueProperties(
-        MistType type, LookupRequest request, CandidateSet candidates, int depth, IReadOnlyList<ConstructedType> path)
+        MistType type, LookupRequest request, CandidateSet candidates, int depth, IReadOnlyList<ConstructedType> path, MistType asking)
     {
-        if(type is not IHasTypeParameters generic || !request.Permits(isStatic: true) || (depth == 0 && !request.IsQualified))
+        if(type is not IHasTypeParameters generic || !request.Permits(isStatic: true)
+            || (!request.IsQualified && (depth == 0 || IsWrittenInside(asking, type))))
         {
             return;
         }
 
         foreach(var parameter in generic.TypeParametersList)
         {
-            if(parameter.ValueProperty is { } property && property.Name == request.Name)
+            if(parameter.ValueProperty is { } property && property.Name == request.Name
+                && !(IsSlotRead(parameter, request) && NamesParameters(type) is not null))
             {
                 candidates.Add(new PropertyResult(property, type, path), depth);
             }
         }
+    }
+
+    private static bool IsWrittenInside(MistType type, MistType declaring)
+    {
+        for(var outer = (type as ConcreteType)?.CloneSource?.DeclaringType ?? type.DeclaringType; outer is not null; outer = outer.DeclaringType)
+        {
+            if(ReferenceEquals(outer, declaring))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IHasTypeParameters? NamesParameters(MistType type)
+    {
+        return type is ConcreteType { CloneSource: not null } ? null : type as IHasTypeParameters;
     }
 
     private static bool ProjectsInstead(MistType type, LookupRequest request)
@@ -310,14 +385,16 @@ internal static class TypeMemberLookup
             && type is MemberType { Modifiers.IsIntrinsic: false };
     }
 
+    private static bool IsSlotRead(TypeParameter parameter, LookupRequest request)
+    {
+        return request.IsQualified && request.Permits(isStatic: false) && parameter is { IsDependent: true, IsPack: false };
+    }
+
     private static PackElementType? ProjectedElement(IMistType declared, string stem, string requested)
     {
         if(declared is not TupleType { ElementTypes: [SpreadType spread] }
             || spread.Operand is not TypeParameter { PackLength: { } length } pack
-            || requested.Length <= stem.Length
-            || !requested.StartsWith(stem, StringComparison.Ordinal)
-            || !int.TryParse(requested.AsSpan(stem.Length), out var index)
-            || index < 1
+            || !SpreadProjectionName.TryGetIndex(stem, requested, out var index)
             || index > length)
         {
             return null;
@@ -327,13 +404,13 @@ internal static class TypeMemberLookup
     }
 
     /// <summary>
-    /// Declared fields for a concrete type; for a tuple, the synthesized element fields, which are
-    /// how <c>Item1</c> and a named element are reached.
+    /// A tuple's synthesized element fields are how <c>Item1</c> and a named element are reached.
     /// </summary>
     private static IReadOnlyList<Field> FieldsOf(MistType type)
     {
         return type switch
         {
+            TupleNewtype => [],
             ConcreteType concrete => concrete.FieldsList,
             TupleType tuple => tuple.PositionalFields,
             NamedTupleType named => named.Fields,
@@ -344,9 +421,8 @@ internal static class TypeMemberLookup
     }
 
     /// <summary>
-    /// The overloads declared at this depth, as a group. Constructors, operators and cast operators
-    /// are excluded by construction: they live in their own lists because they are not reached by
-    /// name.
+    /// Constructors, operators and cast operators are excluded by construction: they live in their own
+    /// lists because they are not reached by name.
     /// </summary>
     private static void AddMethods(
         MistType type,
@@ -361,9 +437,9 @@ internal static class TypeMemberLookup
         }
 
         var group = new List<Method>();
-        foreach(var method in memberType.MethodsList)
+        foreach(var method in memberType is ConcreteType { DerivedClone: { } derived } ? memberType.MethodsList.Append(derived) : memberType.MethodsList)
         {
-            if(method.Name == request.Name && Admits(method.Modifiers, request, depth))
+            if(method.Name == request.Name && method.ImplementedClosing is null && Admits(method.Modifiers, request, depth))
             {
                 group.Add(method);
             }
@@ -395,9 +471,8 @@ internal static class TypeMemberLookup
     }
 
     /// <summary>
-    /// Private members are visible only on the type that declared them. Coarser than C#: internal
-    /// and protected are not distinguished, because the model has no assembly boundary to measure
-    /// internal against.
+    /// Only an inherited private member is hidden here. <see cref="AccessibilityAnalyzer"/> judges every
+    /// other restriction, on the member lookup found.
     /// </summary>
     private static bool IsVisible(Accessibility accessibility, int depth)
     {

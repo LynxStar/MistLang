@@ -1,7 +1,5 @@
-// Tier 3 (Component): declaration and accessibility shapes deliberately admitted by the analyzers,
-// plus model reach facts. Fixtures pin private access from the declaring or nested type, protected
-// access from a derivation, internal access within a compilation, and a public class over an
-// internal abstract. AccessDomains and DeclarationShapeAnalyzer state the rules.
+// Tier 3 (Component): declaration and accessibility shapes the analyzers deliberately admit, plus
+// model reach facts. AccessDomains and DeclarationShapeAnalyzer state the rules.
 
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
@@ -80,7 +78,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
             private Unmarked Make() { return hidden; }
         }
 
-        abstract IShape
+        public abstract IShape
         {
             int Sides();
         }
@@ -351,7 +349,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
 
         public class Wider : Gauge
         {
-            protected type Low = Gauge ({ level: < 3 });
+            protected type Low = Wider ({ level: < 3 });
         }
 
         internal type Shared = Gauge ({ shared: < 3 });
@@ -545,8 +543,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
     }
 
     /// <summary>
-    /// Every pair complete, each over the same operands and result, and an operator whose declaring
-    /// type is only its RIGHT operand -- found there, since an operator is searched on either operand.
+    /// One operator's declaring type is only its RIGHT operand: an operator is searched on either operand.
     /// </summary>
     [Fact]
     public void ACompleteOperatorSetOnItsOwnType_IsAdmitted()
@@ -670,12 +667,12 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
     }
 
     private const string Closings = """
-        abstract IRank<T> { int CompareTo(T other); }
+        public abstract IRank<T> { int CompareTo(T other); }
         public class Score : IRank<Score> { public int CompareTo(Score other) { return 0; } }
         public class Grade : IRank<Score> { public int CompareTo(Score other) { return 0; } }
         public class Animal { }
         public class Dog : Animal { }
-        abstract IKeyed<K> { K Key(); }
+        public abstract IKeyed<K> { K Key(); }
         public class Badge : IKeyed<string> { public string Key() { return "b"; } }
         public class Widget { public Widget(int size) { } }
         public class Sorted<T> where T : IRank<T> { }
@@ -762,8 +759,6 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
         Assert.NotEmpty(expected);
         Assert.Equal(expected, Analyse(inferred, Closings).Select(d => d.Message));
     }
-
-    // ── Harness ─────────────────────────────────────────────────────────
 
     private void AssertSilent(string statement, string extraTypes = "")
     {

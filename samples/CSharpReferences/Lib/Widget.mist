@@ -1,6 +1,15 @@
+using Standard;
+
 namespace Lib;
 
 public class Widget
 {
     public string Name { get; set; } = "";
+    public List<int> Marks { get; } = new List<int>();
+
+    public static List<int> Counted(List<int> marks)
+    {
+        marks.Add(marks.Count);
+        return marks;
+    }
 }

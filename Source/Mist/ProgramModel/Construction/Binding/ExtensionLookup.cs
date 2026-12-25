@@ -9,12 +9,9 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// What an extension block offers a receiver, with call-site visibility and receiver specificity.
-/// <para>
 /// VISIBILITY IS A PROPERTY OF THE CALL SITE, not of the program. A block is reachable only from a
 /// file that is in its namespace or imports it, so the same receiver answers differently in two
 /// files and the scope chain of the USE is what decides.
-/// </para>
 /// </summary>
 internal static class ExtensionLookup
 {
@@ -48,7 +45,7 @@ internal static class ExtensionLookup
                     // Per BLOCK rather than per receiver key, because a generic block's own
                     // parameters are what its receiver has to be read against and two blocks filed
                     // under one key need not agree on them.
-                    if(!Accepts(blockReceiver, receiver, block, programModel.TypeInterner))
+                    if(!Accepts(blockReceiver, receiver, block, visibility, programModel.TypeInterner))
                     {
                         continue;
                     }
@@ -61,7 +58,7 @@ internal static class ExtensionLookup
                     {
                         applicable.Add(block);
 
-                        if(Closed(blockReceiver, receiver, block, programModel.TypeInterner) is { } arguments)
+                        if(Closed(blockReceiver, receiver, block, visibility, programModel.TypeInterner) is { } arguments)
                         {
                             closures[block] = arguments;
                         }
@@ -75,25 +72,18 @@ internal static class ExtensionLookup
             return new NotFoundResult();
         }
 
-        var winners = MostSpecific(applicable);
-        var methods = new List<Method>();
-
-        foreach(var block in winners)
-        {
-            foreach(var method in block.MethodsList)
-            {
-                if(method.Name == memberName && Permits(visibility, method.Modifiers.IsStatic))
-                {
-                    methods.Add(closures.TryGetValue(block, out var arguments)
-                        ? ExtensionSpecialization.Close(method, block, arguments, programModel.TypeInterner)
-                        : method);
-                }
-            }
-        }
+        var winners = MostSpecific(applicable, programModel.TypeInterner);
+        var methods = methodsOf(winners);
 
         if(methods.Count > 0)
         {
-            return new MethodGroupResult(methods);
+            var enclosing = EnclosingNamespaces(callSite);
+            var beaten = methodsOf(applicable.Except(winners));
+            var lessSpecific = beaten.Count == 0
+                ? beaten
+                : WithoutOutranked([.. methods, .. beaten], enclosing, programModel.TypeInterner).FindAll(beaten.Contains);
+
+            return new MethodGroupResult(WithoutOutranked(methods, enclosing, programModel.TypeInterner), LessSpecific: lessSpecific);
         }
 
         // Answered only where the caller can RECLASSIFY the access into a call to the carrier's
@@ -102,19 +92,76 @@ internal static class ExtensionLookup
         // member no emitted call reaches.
         if(allowProperties)
         {
+            var properties = new List<ExtensionPropertyResult>();
+
             foreach(var block in winners)
             {
                 foreach(var property in block.PropertiesList)
                 {
                     if(property.Name == memberName && Permits(visibility, property.Modifiers.IsStatic))
                     {
-                        return new ExtensionPropertyResult(property, block);
+                        var closing = closures.TryGetValue(block, out var arguments)
+                            ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
+                            : null;
+                        properties.Add(new ExtensionPropertyResult(property, block, closing));
                     }
                 }
+            }
+
+            var tied = properties.FindAll(property => !properties.Exists(other => Beats(other, property, programModel.TypeInterner)));
+
+            if(tied is [var chosen, .. var others])
+            {
+                return EnclosingNamespaces(callSite).Contains(chosen.Block.NamespaceName)
+                    || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName || !CloseAlike(chosen, other, programModel.TypeInterner))
+                        ? chosen
+                        : new AmbiguousResult(tied, Depth: 0);
             }
         }
 
         return new NotFoundResult();
+
+        List<Method> methodsOf(IEnumerable<ExtensionBlock> blocks)
+        {
+            return [.. blocks.SelectMany(block => block.MethodsList
+                .Where(method => method.Name == memberName && Permits(visibility, method.Modifiers.IsStatic))
+                .Select(method => closures.TryGetValue(block, out var arguments)
+                    ? ExtensionSpecialization.Close(method, block, arguments, programModel.TypeInterner)
+                    : method))];
+        }
+    }
+
+    private static List<Method> WithoutOutranked(List<Method> methods, HashSet<string> enclosing, TypeInterner interner)
+    {
+        bool outranks(Method other, Method method)
+        {
+            var closer = encloses(other, method);
+            return (closer || ExtensionRanking.Beats(other, method, interner))
+                && (ExtensionRanking.SameSignature(other, method, interner)
+                    || (closer && other is { ConstraintOverloadName: null, EnclosingConditions.Count: 0 } && ExtensionRanking.SameParameters(other, method, interner)));
+        }
+
+        bool encloses(Method other, Method method)
+        {
+            return ExtensionRanking.InDifferentNamespaces(other, method) && enclosing.Contains(other.ReceiverBlock!.NamespaceName)
+                && methods.IndexOf(other) < methods.IndexOf(method) && !ExtensionRanking.Beats(method, other, interner);
+        }
+
+        return methods.FindAll(method => !methods.Exists(other => outranks(other, method)));
+    }
+
+    private static bool Beats(ExtensionPropertyResult candidate, ExtensionPropertyResult incumbent, TypeInterner interner)
+    {
+        return ExtensionRanking.Beats(
+            candidate.Block, candidate.BlockClosing ?? TypeSubstitution.Empty,
+            incumbent.Block, incumbent.BlockClosing ?? TypeSubstitution.Empty, interner);
+    }
+
+    private static bool CloseAlike(ExtensionPropertyResult left, ExtensionPropertyResult right, TypeInterner interner)
+    {
+        return ExtensionRanking.CloseAlike(
+            left.Block, left.BlockClosing ?? TypeSubstitution.Empty,
+            right.Block, right.BlockClosing ?? TypeSubstitution.Empty, interner);
     }
 
     public static IReadOnlyList<string> NamespacesOffering(
@@ -128,7 +175,7 @@ internal static class ExtensionLookup
             {
                 foreach(var block in blocks)
                 {
-                    if(Accepts(blockReceiver, receiver, block, programModel.TypeInterner)
+                    if(Accepts(blockReceiver, receiver, block, visibility, programModel.TypeInterner)
                         && block.MethodsList.Exists(method => method.Name == methodName && Permits(visibility, method.Modifiers.IsStatic)))
                     {
                         _ = offering.Add(namespaceName);
@@ -168,7 +215,7 @@ internal static class ExtensionLookup
             }
         }
 
-        return new MethodGroupResult(methods);
+        return new MethodGroupResult(WithoutOutranked(methods, EnclosingNamespaces(callSite), programModel.TypeInterner));
     }
 
     internal static bool IsParameterlessToString(Method method)
@@ -181,17 +228,12 @@ internal static class ExtensionLookup
     /// or its project imports, and the global one. Walked outward from the use rather than read off
     /// the enclosing type, so a block declared beside a caller is reachable without an import.
     /// </summary>
-    private static HashSet<string> VisibleNamespaces(Scope callSite)
+    internal static HashSet<string> VisibleNamespaces(Scope callSite)
     {
-        var visible = new HashSet<string>(StringComparer.Ordinal) { "" };
+        var visible = EnclosingNamespaces(callSite);
 
         for(var scope = callSite; scope is not null; scope = scope.Parent)
         {
-            if(scope is NamespaceScope namespaceScope)
-            {
-                _ = visible.Add(namespaceScope.NamespaceName);
-            }
-
             if(scope is ImportingScope importing)
             {
                 foreach(var import in importing.Imports)
@@ -204,28 +246,42 @@ internal static class ExtensionLookup
         return visible;
     }
 
+    internal static HashSet<string> EnclosingNamespaces(Scope callSite)
+    {
+        var enclosing = new HashSet<string>(StringComparer.Ordinal) { "" };
+
+        for(var scope = callSite; scope is not null; scope = scope.Parent)
+        {
+            if(scope is NamespaceScope namespaceScope)
+            {
+                _ = enclosing.Add(namespaceScope.NamespaceName);
+            }
+        }
+
+        return enclosing;
+    }
+
     /// <summary>
-    /// Whether a block declared for <paramref name="blockReceiver"/> applies to an actual receiver.
     /// <c>unknown</c> accepts everything, which is what makes a universal extension universal, and
     /// is also why it must lose every ranking it takes part in.
     /// </summary>
     private static bool Accepts(
-        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, TypeInterner interner)
+        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, MemberVisibility visibility, TypeInterner interner)
     {
         return blockReceiver is UnknownType
             || ConversionRelation.IsIdentity(receiver, blockReceiver)
             || ConversionRelation.IsWithinAsItself(receiver, blockReceiver)
-            || Closed(blockReceiver, receiver, block, interner) is not null;
+            || Closed(blockReceiver, receiver, block, visibility, interner) is not null
+            || (UnsizedArray.Of(receiver, interner) is { } unsized && Accepts(blockReceiver, unsized, block, visibility, interner));
     }
 
     /// <summary>
     /// The type arguments that make a GENERIC block's receiver the actual one, or null where it has
-    /// none or they cannot be read off. <c>Count()</c> on an <c>int[]</c> reaches
-    /// <c>TSource[]</c>, and nothing but the receiver says what TSource is -- an extension's
+    /// none or they cannot be read off. Only the receiver can say what they are: an extension's own
     /// arguments are bound after the member is found, so they cannot help.
     /// </summary>
     private static IReadOnlyList<IMistType>? Closed(
-        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, TypeInterner interner)
+        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, MemberVisibility visibility, TypeInterner interner)
     {
         if(block.TypeParametersList.Count == 0)
         {
@@ -237,18 +293,42 @@ internal static class ExtensionLookup
         // interface it reaches -- which is also where TSource is found.
         foreach(var candidate in Reachable(receiver, interner))
         {
-            if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed)
+            if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed
+                && TypeSubstitution.ForParameters(block.TypeParametersList, closed).Apply(blockReceiver, interner) is var taken
+                && !HoldsStructsAsAbstract(candidate, taken)
+                && (visibility == MemberVisibility.StaticOnly || !ReceiverVariance.Refuses(candidate, taken)))
             {
                 return closed;
             }
         }
 
-        return null;
+        return UnsizedArray.Of(receiver, interner) is { } unsized ? Closed(blockReceiver, unsized, block, visibility, interner) : null;
     }
 
     /// <summary>
-    /// The receiver and everything it IS, with its own type arguments carried down: an
-    /// <c>int[]</c> reaches <c>IEnumerable&lt;int&gt;</c>, not <c>IEnumerable&lt;TValue&gt;</c>.
+    /// Inference reads a type argument through its bases, but the elements of a <c>B[]</c> are no <c>IShape[]</c>'s when
+    /// <c>B</c> is a struct: covariance covers reference types only.
+    /// </summary>
+    private static bool HoldsStructsAsAbstract(IMistType receiver, IMistType closed)
+    {
+        return closed is ConstructedType taken && TypeArgumentInference.Construction(receiver, taken.Definition) is { } given
+            && given.TypeArguments.Zip(taken.TypeArguments).Any(pair =>
+                (IsStruct(pair.First) && IsAbstract(pair.Second)) || HoldsStructsAsAbstract(pair.First, pair.Second));
+    }
+
+    private static bool IsStruct(IMistType type)
+    {
+        return ConversionRelation.Unrefined(type) is StructType or ConstructedType { Definition: StructType };
+    }
+
+    private static bool IsAbstract(IMistType type)
+    {
+        return ConversionRelation.Unrefined(type) is AbstractType or ConstructedType { Definition: AbstractType };
+    }
+
+    /// <summary>
+    /// The receiver and everything it IS, with its own type arguments carried down in place of the
+    /// parameters each base is declared over.
     /// </summary>
     private static List<IMistType> Reachable(IMistType receiver, TypeInterner interner)
     {
@@ -332,7 +412,7 @@ internal static class ExtensionLookup
     /// return types differ.
     /// </para>
     /// </summary>
-    private static List<ExtensionBlock> MostSpecific(List<ExtensionBlock> blocks)
+    private static List<ExtensionBlock> MostSpecific(List<ExtensionBlock> blocks, TypeInterner interner)
     {
         var winners = new List<ExtensionBlock>();
 
@@ -342,7 +422,7 @@ internal static class ExtensionLookup
 
             foreach(var other in blocks)
             {
-                if(!ReferenceEquals(block, other) && Beats(other, block))
+                if(!ReferenceEquals(block, other) && Beats(other, block, interner))
                 {
                     beaten = true;
                     break;
@@ -358,7 +438,7 @@ internal static class ExtensionLookup
         return winners;
     }
 
-    private static bool Beats(ExtensionBlock candidate, ExtensionBlock incumbent)
+    private static bool Beats(ExtensionBlock candidate, ExtensionBlock incumbent, TypeInterner interner)
     {
         if(candidate.ResolvedReceiverType is not { } mine || incumbent.ResolvedReceiverType is not { } theirs)
         {
@@ -375,6 +455,12 @@ internal static class ExtensionLookup
             return true;
         }
 
-        return ConversionRelation.IsWithin(mine, theirs) && !ConversionRelation.IsWithin(theirs, mine);
+        return IsNarrower(mine, theirs, interner) && !IsNarrower(theirs, mine, interner);
+    }
+
+    private static bool IsNarrower(IMistType from, IMistType to, TypeInterner interner)
+    {
+        return ConversionRelation.IsNarrower(from, to)
+            || (UnsizedArray.Of(from, interner) is { } unsized && ConversionRelation.IsNarrower(unsized, to));
     }
 }

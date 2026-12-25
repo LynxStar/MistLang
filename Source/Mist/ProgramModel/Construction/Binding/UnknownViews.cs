@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -29,9 +31,6 @@ internal static class UnknownViews
         return Ancestry.Unwrap(receiverType) is ConstructedType constructed && TypeParameterOccurrences.BearsUnknown(constructed);
     }
 
-    /// <summary>
-    /// The first written parameter the receiver binds to an argument bearing <c>unknown</c>, or null.
-    /// </summary>
     public static TypeParameter? HiddenBy(
         IEnumerable<TypeParameter> writes, TypeSubstitution substitution, TypeInterner? interner)
     {
@@ -47,9 +46,7 @@ internal static class UnknownViews
     }
 
     /// <summary>
-    /// The group without its hidden overloads, or null when nothing survives, with the first hidden
-    /// member for the diagnostic. Readers of the same name stay selectable, so a hidden writer costs the
-    /// program only itself.
+    /// Readers of the same name stay selectable, so a hidden writer costs the program only itself.
     /// </summary>
     public static MethodGroupResult? Filter(
         MethodGroupResult group, ConstructedType receiver, BuilderContext context, out HiddenMember? hidden)
@@ -61,8 +58,9 @@ internal static class UnknownViews
         foreach(var method in group.Methods)
         {
             var path = group.Paths is { } paths && paths.TryGetValue(method, out var reached) ? reached : null;
+            var substitution = TypeSubstitution.ForPath(receiver, path, interner);
 
-            if(HiddenMethod(method, TypeSubstitution.ForPath(receiver, path, interner), context) is { } found)
+            if((HiddenMethod(method, substitution, context) ?? HiddenDefault(method, receiver, substitution, context)) is { } found)
             {
                 hidden ??= found;
                 continue;
@@ -104,7 +102,11 @@ internal static class UnknownViews
             return null;
         }
 
-        return kept.Count == group.Methods.Count ? group : new MethodGroupResult(kept, group.Paths);
+        return group with
+        {
+            Methods = kept,
+            LessSpecific = group.LessSpecific?.Where(method => HiddenMethod(method, method.BlockClosing, context) is null).ToList(),
+        };
     }
 
     private static HiddenMember? HiddenMethod(Method method, TypeSubstitution substitution, BuilderContext context)
@@ -115,6 +117,27 @@ internal static class UnknownViews
         }
 
         return HiddenBy(writes, substitution, context.ProgramModel.TypeInterner) is { } parameter
+            ? new HiddenMember(method.Name, "called", parameter)
+            : null;
+    }
+
+    private static HiddenMember? HiddenDefault(Method method, ConstructedType receiver, TypeSubstitution substitution, BuilderContext context)
+    {
+        if(DefaultAnswers.SlotOwner(method) is not { } slotOwner || !context.StorageWrites.TryWrites(method, StorageAccess.Read, context, out _))
+        {
+            return null;
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+
+        if(DefaultAnswers.ClassAnswering(receiver, slotOwner, interner) is { } answering)
+        {
+            return DefaultAnswers.Qualified(answering, method, method.DefaultClosing, interner)
+                .Select(answer => HiddenMethod(answer.Filler, answer.Closing, context))
+                .FirstOrDefault(hidden => hidden is not null);
+        }
+
+        return HiddenBy(StorageWriteSummaries.FromSignature(method, StorageAccess.Read), substitution, interner) is { } parameter
             ? new HiddenMember(method.Name, "called", parameter)
             : null;
     }
@@ -140,6 +163,28 @@ internal static class UnknownViews
     public static HiddenMember? Hidden(Indexer indexer, StorageAccess access, TypeSubstitution substitution, BuilderContext context)
     {
         return Hidden(indexer, "this[]", access, substitution, context);
+    }
+
+    public static (HiddenMember Member, IMistType Receiver)? HiddenWrite(Expression target, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var (receiver, hidden) = target switch
+        {
+            MemberAccessExpression { Member: FieldResult or PropertyResult } access when closedWithUnknown(access.Receiver) is { } owner
+                => (owner, Hidden(access.Member, StorageAccess.Write, owner, context)),
+            IndexExpression { Indexer: { DeclaringType: { } declaring } indexer } index when closedWithUnknown(index.Receiver) is { } owner
+                && Ancestry.SubstitutionTo(owner, declaring, interner) is { } substitution
+                => (owner, Hidden(indexer, StorageAccess.Write, substitution, context)),
+            _ => default((ConstructedType, HiddenMember?)),
+        };
+
+        return hidden is { } member ? (member, receiver) : null;
+
+        static ConstructedType? closedWithUnknown(Expression receiver)
+        {
+            var type = receiver is TypeReferenceExpression reference ? reference.ReferencedType : receiver.Type;
+            return Ancestry.Unwrap(type) is ConstructedType closed && IsClosedWithUnknown(closed) ? closed : null;
+        }
     }
 
     /// <summary>

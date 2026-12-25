@@ -9,11 +9,15 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramModel.Model.Types;
 
 /// <summary>
-/// Intermediate base for types that participate in inheritance and have
-/// method/property declarations: classes, structs, and abstracts.
+/// Base of the types that inherit and declare members: classes, structs and abstracts.
 /// </summary>
 internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes
 {
+    public List<PackedRegion> PackedRegions { get; } = [];
+
+    private MemberSupply? supply;
+    private MemberParts owed;
+
     protected MemberType(
         string name,
         string namespaceName,
@@ -26,61 +30,136 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
     }
 
     /// <summary>
-    /// The AST declaration node for this type. Stashed during Phase 1
-    /// so Phase 2 can access member declarations without re-walking.
-    /// Null for assembly-projected types (which have no source AST).
+    /// Kept from Phase 1 so Phase 2 reaches member declarations without re-walking. Null for an
+    /// assembly-projected type.
     /// </summary>
     internal TypeDeclarationNode? DeclarationNode { get; }
 
-    /// <summary>
-    /// The type parameters declared on this type. Empty for non-generic types.
-    /// Populated during Phase 1 when the type is registered.
-    /// </summary>
     public List<TypeParameter> TypeParametersList { get; } = [];
 
-    /// <summary>
-    /// The modifiers declared on this type.
-    /// </summary>
     public MemberModifiers Modifiers { get; internal set; }
 
-    /// <summary>
-    /// Whether this type is declared as readonly.
-    /// </summary>
+    public virtual bool IsSupplied => Modifiers.IsIntrinsic;
+
     public bool IsReadonly => Modifiers.IsReadonly;
 
-    /// <summary>
-    /// The attributes applied to this type.
-    /// </summary>
-    public List<AttributeData> AttributesList { get; } = [];
+    public List<AttributeData> AttributesList
+    {
+        get
+        {
+            Settle(MemberParts.Attributes);
+            return field;
+        }
+    } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
-    /// <summary>
-    /// Abstracts that this type implements or refines.
-    /// </summary>
     public List<MistType> BaseAbstractTypes { get; } = [];
 
-    public List<Method> MethodsList { get; } = [];
+    /// <summary>
+    /// What the CLR type behind a built-in derives from and implements, which its Mist declaration leaves out and Mist does
+    /// not convert it to. A base over parameters the declaration does not share is held as its bare definition.
+    /// </summary>
+    internal Lazy<IReadOnlyList<IMistType>>? ClrBases { get; set; }
 
-    public List<Property> PropertiesList { get; } = [];
+    public List<Method> MethodsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<Indexer> IndexersList { get; } = [];
+    public List<Property> PropertiesList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
+
+    public List<Indexer> IndexersList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
+
+    // This slot is language-visible, but has no CLR accessor to emit, override, or implement.
+    public Indexer? ProjectedRangeIndexer { get; set; }
 
     // CLR declarations can reserve names even when their members cannot be projected into Mist.
-    public HashSet<string> UnprojectedMemberNames { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> UnprojectedMemberNames
+    {
+        get
+        {
+            Settle(MemberParts.Names);
+            return field;
+        }
+    } = new(StringComparer.Ordinal);
 
-    public List<WithholdingFrame> WithheldMembers { get; } = [];
+    public List<WithholdingFrame> WithheldMembers
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<Operator> OperatorsList { get; } = [];
+    public List<Operator> OperatorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
+
+    public List<CastOperator> CastOperatorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
+
+    internal bool OwesDeclarations => (owed & MemberParts.Declarations) != 0;
+
+    internal void Owe(MemberSupply source, MemberParts parts)
+    {
+        supply = source;
+        Owe(parts);
+    }
+
+    internal void Owe(MemberParts parts)
+    {
+        owed |= parts;
+    }
 
     /// <summary>
-    /// Every delegate declared on this type, regardless of which list it is stored in.
-    /// Constructors, operators, and cast operators all derive from <see cref="Method"/>,
-    /// but are kept in separate lists because different type kinds admit different
-    /// subsets of them. This walk restores the single view of them that the grammar's
-    /// <c>Delegate</c> trait describes, so consumers that treat all delegates alike
-    /// (body binding, emission) do not have to enumerate each list by hand.
-    /// Includes bodiless delegates: filter on <see cref="Method.Body"/> if that matters.
+    /// A part stops being owed before it is supplied, so a supply that reads what it is filling sees it as far as
+    /// it has got.
+    /// </summary>
+    internal void Settle(MemberParts parts)
+    {
+        while((owed & parts) is var due and not MemberParts.None)
+        {
+            var next = (MemberParts)((int)due & -(int)due);
+            owed &= ~next;
+            supply!.Supply(this, next);
+        }
+    }
+
+    /// <summary>
+    /// Constructors, operators and cast operators derive from <see cref="Method"/> but are kept in
+    /// separate lists because type kinds admit different subsets of them; this walk restores the single
+    /// view the grammar's <c>Delegate</c> trait describes. Includes bodiless delegates.
     /// </summary>
     internal virtual IEnumerable<Method> EnumerateDelegates()
     {
@@ -103,7 +182,9 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     IReadOnlyList<IProperty> IMemberType.Properties => PropertiesList;
 
-    IReadOnlyList<IIndexer> IMemberType.Indexers => IndexersList;
+    IReadOnlyList<IIndexer> IMemberType.Indexers => ProjectedRangeIndexer is { } range
+        ? [.. IndexersList, range]
+        : IndexersList;
 
     IReadOnlyList<IOperator> IMemberType.Operators => OperatorsList;
 

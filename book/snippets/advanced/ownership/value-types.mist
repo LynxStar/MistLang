@@ -1,6 +1,6 @@
 using Standard;
 
-public struct Vec2
+public owned struct Vec2
 {
     public int X;
     public int Y;
@@ -30,14 +30,14 @@ public class ValueTypeDemo
         Console.WriteLine($"owned vec={v.Describe()}");
     }
 
-    public static void Run()
+    public static void Main()
     {
         var v = new Vec2(3, 4);
         AcceptReadonly(v);
         AcceptFrozen(v);
         AcceptBorrowed(v);
         AcceptOwned(v);
-        // Original is unaffected — each call received a copy
+
         Console.WriteLine($"original after all passes={v.Describe()}");
     }
 }

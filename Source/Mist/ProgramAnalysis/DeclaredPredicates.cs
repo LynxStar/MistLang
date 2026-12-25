@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -8,11 +9,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Every refinement predicate a declaration carries -- an alias's, a dependent parameter's, a parameter's
-/// `where` -- on a type, in an extension block or on a local function, each with where it is written: the
-/// type whose code it counts as, the assembly, how far the declaration is visible, and how a message names
-/// it. One enumeration for every rule that judges a predicate where it is declared, so that no such rule
-/// reaches a position another misses.
+/// All declaration-predicate rules share this enumeration so aliases, dependent parameters,
+/// extension blocks and local functions cannot receive different coverage.
 /// </summary>
 internal static class DeclaredPredicates
 {
@@ -56,9 +54,9 @@ internal static class DeclaredPredicates
 
             foreach(var constituent in aliased is UnionType union ? union.Constituents : [aliased])
             {
-                if(constituent is RefinedType { Predicate: { } predicate })
+                if(constituent is RefinedType { Predicate: { } predicate } refined)
                 {
-                    yield return new DeclaredPredicate(predicate, TypeDisplay.Mist(alias), site);
+                    yield return new DeclaredPredicate(predicate, TypeDisplay.Mist(alias), site, refined.BaseType);
                 }
             }
         }
@@ -112,7 +110,7 @@ internal static class DeclaredPredicates
         {
             if(parameter.Refinement is { } predicate)
             {
-                yield return new DeclaredPredicate(predicate, parameter.Name, site);
+                yield return new DeclaredPredicate(predicate, parameter.Name, site, parameter.Domain);
             }
         }
     }
@@ -121,14 +119,14 @@ internal static class DeclaredPredicates
     {
         foreach(var parameter in parameters)
         {
-            if(parameter.Type is RefinedType { IsAnonymous: true, Predicate: { } predicate })
+            if(parameter.Type is RefinedType { IsAnonymous: true, Predicate: { } predicate } refined)
             {
-                yield return new DeclaredPredicate(predicate, parameter.Name, site);
+                yield return new DeclaredPredicate(predicate, parameter.Name, site, refined.BaseType);
             }
         }
     }
 }
 
-internal sealed record DeclaredPredicate(Pattern Predicate, string Constrained, PredicateSite Site);
+internal sealed record DeclaredPredicate(Pattern Predicate, string Constrained, PredicateSite Site, IMistType? Refines = null);
 
 internal sealed record PredicateSite(MistType? Owner, MistAssembly? Assembly, Accessibility Reach, string Kind, string Name);

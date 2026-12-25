@@ -4,27 +4,29 @@ namespace Snippet;
 
 public class KeyValueStore<K, V>
 {
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private K key;
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private V value;
 
     public KeyValueStore(K key, V value)
     {
-        this.key = key;
-        this.value = value;
+        MistǀReceiver<K>.Rebind(ref this.key, key);
+        MistǀReceiver<V>.Rebind(ref this.value, value);
     }
 
     public K GetKey()
     {
-        return key;
+        return this.key;
     }
 
     public V GetValue()
     {
-        return value;
+        return this.value;
     }
 
     public string Describe()
     {
-        return $"{MistInvariant.Text(key)} => {MistInvariant.Text(value)}";
+        return $"{MistInvariant.Text(this.key)} => {MistInvariant.Text(this.value)}";
     }
 }

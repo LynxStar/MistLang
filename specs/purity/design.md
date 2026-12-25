@@ -93,7 +93,7 @@ invariantly, so a value quoted in build output reads the same on every machine.
 
 ## Analysis phase
 
-Three classes under `Source/Mist/ProgramAnalysis/` carry the rule, each split into partial files: `Origins` (`Origins.Survey`), `PurityInference` (`.Roots`, `.Abstract`) and `PurityJudge` (`.Calls`, `.Reads`, `.Exits`). Five helpers each answer one question the three ask about code the program runs without writing it: `TypeInitializer`, `ThisEscapes`, `ElementComparisons`, `ClrCallbacks` and `Deconstructions`. One new analyzer, `PurityAnalyzer`, reports the judge's findings, and the existing rules listed under Amendments change to agree with it.
+Three classes under `Source/Mist/ProgramAnalysis/` carry the rule, the last two split into partial files: `Origins` (which reads an `OriginSurvey`), `PurityInference` (`.Settling`, `.Roots`, `.Abstract`) and `PurityJudge` (`.Calls`, `.Reads`, `.Exits`). Five helpers each answer one question the three ask about code the program runs without writing it: `TypeInitializer`, `ThisEscapes`, `ElementComparisons`, `ClrCallbacks` and `Deconstructions`. One new analyzer, `PurityAnalyzer`, reports the judge's findings, and the existing rules listed under Amendments change to agree with it.
 
 ### `Origins`
 
@@ -104,21 +104,55 @@ A scope owns:
 - a local or parameter declared `owned`;
 - a fresh allocation used directly -- `new`, unless its constructor lets `this` escape (`ThisEscapes`) or the type is a view; an array creation or literal; a tuple or anonymous object; a clone whose type is a copy, or whose `Clone` returns `owned` (one declared on an owned `this` answers its source's origin, since it may return its receiver); a call whose method returns `owned` (an instance method with an owned `this` answers its receiver's origin, for the same reason);
 - a local (never a parameter) whose every assignment is one of those, and which is never passed by `ref` -- the "what it created" of the glossary, read off the body without flow, since the value is fresh at every assignment;
-- a struct held by value: a struct-typed local, parameter (not `ref` or `in`) or field, read as a copy;
+- a struct held by value: a struct-typed local, pattern binding, parameter (not `ref` or `in`) or field, read as a copy;
+- the elements of a tuple held by value, in the same places, and of a tuple a call or a property returns (`Origins.OfStorage`). The tuple itself is still external when it was handed in, since an element may hold an object the scope does not own: such a tuple is not stored in an instance the scope owns (Requirement 6.4), and the object is read as any external one;
+- the struct or tuple in an optional held by value, in the same places: an optional of a value is copied whole ([optional-types Requirement 7.1](../optional-types/requirements.md)), so what a readonly field holds in one cannot change. Any other union boxes a struct, and another reference to the box can change it, so reading a struct out of one is a read of external storage unless the struct is readonly;
 - for a local scope only, `this` and every owned field of it (`ThisTiers.IsOwned`), and what those own in turn;
+- a private array field reached through an owned class instance when `InstanceArrays` proves that its stores allocate storage for that instance and its uses cannot expose the reference or an element location. The proof follows aliases through locals, parameters of checked static calls and constructors, and private storage. Such aliases may observe the elements. A write through an alias, an unclassified use or a shallow copy disqualifies the field. Intrinsic growth back into the same field preserves the proof.
 - for a lambda or local function, a captured variable the enclosing scope owns.
 
 A value is frozen when it is a `frozen` parameter or local, or `this` in a method declared `with frozen`.
 
-Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and any reference-typed field reached from anything -- an owned root included -- unless that field is itself owned (`ThisTiers.IsOwned`) and the holder is an owning reference: through a by-value struct, `this` of a struct's own member included, an owned reference field is shared with every other copy and so external. A field hop through an unowned reference field is external because the object behind it may be shared, whatever holds the reference.
+Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and reference-typed fields without an owned slot or an instance array proof. An owned reference field reached through a by-value struct is shared with every other copy and so external.
 
-`Origins.Survey` reads the body once, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender.
+`OriginSurvey` reads the body once per compile, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender. It holds only what the body says. Whether a constructor keeps its receiver, what the ownership check found and what a member promises can differ between two questions about one body, so each `Origins` asks for those itself.
 
 ### `PurityInference`
 
-Requirement 8's greatest fixpoint. Every member with a body -- methods, constructors, operators, cast operators, accessors with bodies, local functions and lambdas -- starts with all three promises. Each round re-judges every body under each promise it still holds, given the promises callees currently hold, and drops what the judge refuses; rounds repeat until nothing changes. A member with no body keeps what its modifiers state (Requirement 9.1); an auto getter over stable storage is pure, over mutable storage is local readonly; an auto setter or init is local. An abstract member keeps what it declares, or else the meet of what every implementation in the program keeps, found through `ConformanceAnalyzer.Fillers` over every concrete type in scope (Requirement 8.4).
+`ProjectionLocality` selects where a `local` declaration applies directly. The ordinary projection keeps the declared promise and the other `@discipline` projections use the existing fixed point to establish it from their bodies. Cleanup and retained element operations affect the projection that performs them. A constrained slot, such as `where T : linear`, has no ordinary projection, and a member `where T : owned` is absent from it. `PurityAnalyzer` then judges the written `local` on every projection that declares the member and reports the operations refused on all of them. During that check a call to the same projection trusts the callee's written promise, since its own body is judged separately.
 
-A member is pure only when it is also readonly by `ReadonlyInference`, and local readonly only when it is local and readonly by it, so Requirement 2.1 holds by construction rather than by argument. `PurityInference` owns the `ReadonlyInference` it asks, and asks it afresh each round, because Requirement 11's admission of a local call on an owned receiver depends on the round's local answers.
+Compute the possible implementations before the greatest fixpoint for promises. For an
+unmarked Clone slot, keep every explicit implementation. Add the automatically derived
+implementations that can participate under [Requirement 8](requirements.md#requirement-8-declaration-and-inference).
+Use resolved generic substitutions and conformance information. Keep a reason for each
+inclusion so a diagnostic can distinguish a demonstrated path from uncertainty. Do not use
+a hoped-for purity result to eliminate a candidate.
+
+Within each body use `FlowSolution` over finite sets of possible methods and generic closings
+with an unknown state. Track shared locations separately from copies of their contents.
+A definite write to a single location replaces its targets. A conditional write or a join
+retains all possibilities. A method group alone does not run a static constructor. An
+invocation can reach one through a delegate, initializer or accessor.
+
+Between bodies, maintain an entry state and a summary of target and storage effects. Revisit
+callers and recursive callees as inputs or effects grow. For example, if a local function
+writes a captured delegate and calls itself, propagate that write to the recursive invocation
+even if the function is already being analyzed. Without the write the recursive call adds
+no new target. Widen unbounded generic shapes to compatible unknowns and retain the reason.
+Publish the resulting slot-to-implementation relation separately from the immutable model.
+
+For promise inference, start every Mist body with all promises and remove each promise its
+body breaks or a callee has lost until nothing changes. A member with no body keeps the
+promises of Requirement 9.1. An auto getter over stable storage is pure, over mutable storage
+it is local readonly, and an auto setter or init is local. An abstract member keeps its
+declared promises or the intersection of the published promises of its implementations.
+`PurityInference.Abstract` uses the resolved implementation set for Clone and ordinary
+conformance lookup for other slots. It does not inspect implementation bodies to take that
+intersection.
+
+A member is pure only when it is also readonly by `ReadonlyInference`, and local readonly only when it is local and readonly by it, so Requirement 2.1 holds by construction rather than by argument. `PurityInference` owns the `ReadonlyInference` it asks, and asks it afresh each round, because Requirement 11's admission of a local call on an owned receiver depends on the round's local answers. After the first round it judges again only the members that read an answer which has changed since, in the order a full round would take them, because which promise falls first can decide what is left.
+
+A compile infers three times: to publish the constructors' signatures, for the ownership check, and for the analyzers. The three can answer differently, because the first two run before those signatures or the check's results exist, so they share no promise. They share, through the compile's `FlowGraphs`, each body's `OriginSurvey` and the drops its exits run, and keep the drops found before the check's results exist apart from those found after.
 
 `PurityInference.Roots` decides what the fixpoint judges as one member. A constructor's roots are its body and the instance initializers it runs, which one chaining to a sibling leaves to that one. A type's implicit constructor is a member keyed by the type, whose body is its instance initializers, and an allocation through it is a call to it. `PurityInference.Abstract` finds an abstract member's implementations for the meet; an abstract member the CLR can implement too, a projected interface's or Standard's enumerables', keeps only what it declares, since the meet cannot see those implementers. Reached through a slot, an implementation that reads a context the slot does not declare is neither pure nor local.
 
@@ -190,7 +224,7 @@ Id `purity-checking`, order 13 of the analysis register. It walks every body who
 - `Math`, `Convert`, `Index` and `Range` are declared `pure` types.
 - `Array` needs no declaration: element access is intrinsic and the judge reads it as a field of the receiver.
 - `Console`, `Task`, `Type` and `Span` state nothing.
-- `Source/Standard/Experimental/List.mist`, which only the experimental pipeline loads, declares `intrinsic public class List<T> : IEnumerable<T>` over `System.Collections.Generic.List<T>`, never `owned` (a container cannot keep the cooperation contract for what callers hand it): the constructor `pure`; `Count`, `Contains`, `IndexOf`, `ToArray`, `GetEnumerator` and the indexer's getter `local readonly`; `Add`, `Insert`, `Remove`, `RemoveAt`, `Clear`, `Sort`, `Reverse` and the indexer's setter `local`; its `Enumerator` struct's `MoveNext` local and `Current` local readonly. The surface is what the samples, tests and snippets use, found by measurement. The indexer's two accessors differ, which is why an accessor may state its own promise (Requirement 1.5): `PropertyAccessor.OwnModifiers` records it, and it replaces the declaration's for that accessor everywhere a promise is read.
+- `Source/Standard/Experimental/List.mist`, which only the experimental pipeline loads, writes `List<T>` in Mist as `@discipline class List<@discipline T> : IEnumerable<T>`, which the C# backend stores in `System.Collections.Generic.List<T>`. A member whose body cannot prove its promise is marked `intrinsic` (standard-library Requirement 5.16). It is never `owned` (a container cannot keep the cooperation contract for what callers hand it): the constructor `pure`; `Count`, `Contains`, `IndexOf`, `ToArray`, `GetEnumerator` and the indexer's getter `local readonly`; `Add`, `Insert`, `Remove`, `RemoveAt`, `Clear`, `Sort`, `Reverse` and the indexer's setter `local`; its `Enumerator` struct's `MoveNext` local and `Current` local readonly. The surface is what the samples, tests and snippets use, found by measurement. The indexer's two accessors differ, which is why an accessor may state its own promise (Requirement 1.5): `PropertyAccessor.OwnModifiers` records it, and it replaces the declaration's for that accessor everywhere a promise is read.
 
 ## Verification
 

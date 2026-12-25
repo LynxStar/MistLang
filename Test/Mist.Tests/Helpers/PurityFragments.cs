@@ -98,7 +98,7 @@ internal sealed partial class PurityFragments
             "pure-function-type-tested-at-runtime" => PureFunctionTypeTestedAtRuntime(),
             "pure-lambda-writes-a-captured-local" => PureLambdaWritesACapturedLocal(),
             "pure-method-allocates-through-an-implicit-constructor-with-an-impure-initializer" => PureMethodAllocatesThroughAnImplicitConstructorWithAnImpureInitializer(),
-            "pure-method-awaits-a-task" => PureMethodAwaitsATask(),
+            "pure-method-awaits-an-impure-call" => PureMethodAwaitsAnImpureCall(),
             "pure-method-calls-an-impure-conversion" => PureMethodCallsAnImpureConversion(),
             "pure-method-calls-an-impure-operator" => PureMethodCallsAnImpureOperator(),
             "pure-method-calls-an-unmarked-method" => PureMethodCallsAnUnmarkedMethod(),
@@ -161,11 +161,11 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> FrozenMethodGroupToPureFunc()
     {
-        var cold = HandBuiltModel.Class("Cold");
+        var cold = HandBuiltModel.OwnedClass("Cold");
         var held = Field(cold, "Count", integer);
         var peek = Method(cold, "Peek", integer, Pure, Returning(new FieldReferenceExpression(Node(), held)));
         peek.DeclaredThisTier = ThisTier.Frozen;
-        var c = new LocalVariable("c", cold) { Ownership = OwnershipKind.Owned };
+        var c = new LocalVariable("c", cold) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
         var f = new LocalVariable("f", Function(pure: true, integer));
         var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
             new LocalDeclarationStatement(c, new NewExpression(Node(), cold, [], PureConstructor(cold), [], [])),
@@ -278,13 +278,14 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), direct);
     }
 
-    private IReadOnlyList<Diagnostic> PureMethodAwaitsATask()
+    private IReadOnlyList<Diagnostic> PureMethodAwaitsAnImpureCall()
     {
         var task = model.Type("Task<>");
         var drop = Method(task, "Drop", integer, Public with { IsIntrinsic = true }, null);
-        var t = Input("t", model.Interner.GetOrCreateConstructedType(task, [integer]));
+        var pending = model.Interner.GetOrCreateConstructedType(task, [integer]);
+        var callee = Method(probe, "Impure", pending, Static, null);
         var wait = Method(probe, "Wait", integer, PureStatic,
-            Returning(new InvocationExpression(Node(37), new MemberAccessExpression(Node(), Ref(t), "Drop", integer), [], integer, drop, [])), t);
+            Returning(Call(drop, Call(callee, null, 37), 37)));
         return Judge(new PurityAnalyzer(), wait);
     }
 

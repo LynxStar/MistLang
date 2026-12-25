@@ -13,9 +13,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <summary>
 /// Binds every refinement predicate the program declares -- a refined alias's, a dependent type
 /// parameter's `where`, a parameter's `where` -- ONCE, onto the model, before any body is bound.
-/// A predicate is written in one place and read from many: every `is` against the alias, every
-/// assignment into it, every index into an array. Bound here it is one pattern those sites share;
-/// bound at each site it would be re-resolved and, when malformed, complained of once per use.
+/// A predicate is written in one place and read from many: every assignment into the alias, every
+/// index into an array, every `is` against it. Bound here it is one pattern that every reader asking
+/// what the type admits shares, and the one binding that complains of a malformed predicate. For the
+/// nodes an `is` carries, see <see cref="PatternBinder.PredicateOfTest"/>.
 /// </summary>
 internal static class PredicateBinder
 {
@@ -32,9 +33,9 @@ internal static class PredicateBinder
 
             if(type is TypeAlias { AliasedType: { } aliased } alias)
             {
-                foreach(var refined in Refinements(aliased))
+                foreach(var refined in Refinements(aliased).Where(refined => refined is { Predicate: null, PredicateScope: null }))
                 {
-                    refined.Predicate ??= PatternBinder.BindRefinement(refined, Context(alias.Scope), context);
+                    BindAliasPredicate(refined, alias.Scope, context);
                 }
             }
 
@@ -43,7 +44,7 @@ internal static class PredicateBinder
                 BindTypeParameters(generic.TypeParametersList, type.Scope, context);
             }
 
-            if(type is MemberType member)
+            if(type is MemberType { OwesDeclarations: false } member)
             {
                 foreach(var method in member.EnumerateDelegates())
                 {
@@ -58,7 +59,7 @@ internal static class PredicateBinder
             }
         }
 
-        foreach(var block in programModel.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks))
+        foreach(var block in programModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
         {
             foreach(var method in block.MethodsList)
             {
@@ -68,14 +69,31 @@ internal static class PredicateBinder
         }
     }
 
+    private static void BindAliasPredicate(RefinedType refined, Scope scope, BuilderContext context)
+    {
+        var diagnostics = context.Diagnostics;
+        var priorCount = diagnostics.Admitted.Count;
+        refined.Predicate = PatternBinder.BindRefinement(refined, Context(scope), context);
+        refined.PredicateScope = scope;
+
+        if(refined is { Predicate: null, BaseType: UnknownType }
+            && !diagnostics.Admitted.Skip(priorCount).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidUnknownRefinementPredicate, refined.PredicateNode, null,
+                DiagnosticSnapshot.Type(refined, refined.Name));
+        }
+    }
+
     private static void BindTypeParameters(IEnumerable<TypeParameter> parameters, Scope scope, BuilderContext context)
     {
         foreach(var parameter in parameters)
         {
             if(parameter.RefinementNode is AndPatternNode predicate && parameter.Refinement is null)
             {
-                parameter.Refinement = PatternBinder.BindPredicate(
-                    predicate, parameter.Domain ?? context.Resolver.LookupWellKnown(WellKnownTypes.Int32), Context(scope), context);
+                var valueType = parameter.Domain is { } domain
+                    ? OperatorAdmissibility.Underlying(domain)
+                    : context.Resolver.LookupWellKnown(WellKnownTypes.Int32);
+                parameter.Refinement = PatternBinder.BindPredicate(predicate, valueType, Context(scope), context);
             }
         }
     }
@@ -102,6 +120,7 @@ internal static class PredicateBinder
             if(parameter.Type is RefinedType { Predicate: null } refined)
             {
                 refined.Predicate = PatternBinder.BindRefinement(refined, new BindingContext(siblings, returnType: null), context);
+                refined.PredicateScope = siblings;
             }
         }
     }

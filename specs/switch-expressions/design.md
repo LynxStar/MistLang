@@ -15,7 +15,7 @@ The implementation touches every stage of the compiler pipeline:
 5. **Semantic Model** — Resolves arm result types, registers pattern variables in arm scopes, determines the unified result type.
 6. **Type Checker** — Validates guard types, arm result type compatibility, and delegates to the exhaustiveness checker.
 7. **Exhaustiveness Checker** — New analysis pass verifying complete coverage of the scrutinee type.
-8. **C# Emitter** — Emits Mist switch expressions as C# switch expressions.
+8. **C# Emitter** — Preserves the evaluation and cleanup plan in a native switch expression or equivalent statements.
 9. **Syntax Highlighting** — TextMate grammar updates for `switch` and `when` keywords.
 
 ## Architecture
@@ -60,7 +60,7 @@ flowchart LR
 
 5. **Result type via common type algorithm** — The result type of a switch expression is determined by finding the common type of all arm result expressions, using the same algorithm as the existing ternary/conditional type unification (when it's added). For now, all arms must have the same type or share a common base type.
 
-6. **C# emission is nearly 1:1** — Since C# has switch expressions with essentially the same syntax, emission is straightforward. The main complexity is union type scrutinees, which must be emitted against the union's helper type using discriminator-based pattern matching consistent with existing union emission patterns.
+6. **One evaluation per switch** — Both emission forms share the same decisions about observations, selected locations, binding scopes and pending cleanup.
 
 7. **Discard pattern `_` as universal catch-all** — The existing `_` discard pattern (already in the grammar as a valid pattern) serves as the universal catch-all in switch arms. No new syntax is needed.
 
@@ -177,9 +177,9 @@ The `TypeCheckerAnalyzer` is extended with the following checks for switch expre
 | Non-exhaustive switch | MIST_TC_0060 (historical) | Switch expression does not cover all possible values of the scrutinee type |
 | Incompatible arm types | MIST_TC_0061 (historical) | Switch arms have incompatible result types (no common type) |
 | Non-bool guard | MIST_TC_0062 (historical) | When guard expression does not evaluate to bool |
-| Unreachable arm | MIST_TC_0063 (historical) | Switch arm is unreachable (subsumed by preceding arm) — warning |
+| Unreachable arm | MIST_TC_0063 (historical) | Switch arm is unreachable (subsumed by preceding arm) |
 
-Note: Diagnostic IDs MIST_TC_0060 (historical)–0062 are errors; MIST_TC_0063 (historical) is a warning.
+All four are errors.
 
 The type checker processes switch expressions by:
 1. Walking each arm's guard (if present) and verifying it resolves to `bool`.
@@ -231,37 +231,29 @@ After exhaustiveness checking, the type checker performs a second pass to detect
 
 ### C# Emitter Changes
 
-The `EmitPostfixSuffix` method in `CSharpSourceWriter` is extended with a new case:
+Plan one decision graph for the entire switch. Start from the resolved model and the
+selection edges in `FlowGraphBuilder`. Distinguish an unmatched pattern, a completed match,
+a rejected guard, a selected result and an exceptional exit before paths join. The lifetime
+plan associates a pending release with the evaluation of a relevant call result. Only a
+complete named match acquires it. A subsequent arm can inherit it.
 
-```csharp
-case SwitchExpressionSuffixPostfixSuffixNode switchExpr:
-{
-    var sb = new StringBuilder();
-    sb.Append($"{target} switch\n");
-    sb.Append(Indent("{"));
-    _indentLevel++;
-    
-    if (switchExpr.Arms is not null)
-    {
-        foreach (var arm in switchExpr.Arms.SwitchArm)
-        {
-            sb.Append('\n');
-            sb.Append(IndentStr());
-            sb.Append(EmitPattern(arm.Pattern));
-            if (arm.Guard is not null)
-            {
-                sb.Append($" when {EmitExpression(arm.Guard.Condition)}");
-            }
-            sb.Append($" => {EmitExpression(arm.Result)},");
-        }
-    }
-    
-    _indentLevel--;
-    sb.Append('\n');
-    sb.Append(Indent("}"));
-    return sb.ToString();
-}
-```
+Key property observations by the input evaluation and the full path of resolved members,
+including type substitutions. Retain each demanded prefix and nested result. When paths
+join, an evaluated flag distinguishes a cached absent optional from an unread property.
+For example, if the first arm reads `Info.Next` and rejects 7 because it expects 8, a later
+arm testing the same path for 7 reuses that read even after a guard mutates `Info`. If only
+the later arm tests `Next`, an earlier successful guard must leave the getter untouched.
+Keep any borrowed location separately from this observation.
+
+At a suspension, close completed cleanup regions first. Carry only the observations, branch
+tags and recoverable storage selections still needed. Include implicit awaits introduced
+by named task cleanup. Never bring an unread getter forward to avoid retaining its receiver.
+If the remaining computation genuinely needs an unrecoverable stack-only receiver after
+suspension, preserve the refusal. A binding that already ended creates no such conflict.
+
+Use a native C# switch when it guarantees these effects. Otherwise emit the decision graph
+as statements. Preserve result typing, including anonymous results, evaluate the selected
+result before discharging its cleanup and protect exceptional exits with the same plan.
 
 #### Union Type Scrutinee Emission
 
@@ -377,7 +369,7 @@ The "Other" category (relational, property, list, logical patterns) is conservat
 
 ### Property 5: Unreachable Arm Detection
 
-*For any* switch expression where an unguarded catch-all arm (`_` or `var`) appears at position `i`, the type checker SHALL emit an unreachable warning for every arm at position `j > i`. *For any* switch expression where a constant pattern arm at position `i` duplicates a preceding unguarded constant pattern arm at position `j < i`, the type checker SHALL emit an unreachable warning for the arm at position `i`.
+*For any* switch expression where an unguarded catch-all arm (`_` or `var`) appears at position `i`, the type checker SHALL emit an unreachable error for every arm at position `j > i`. *For any* switch expression where a constant pattern arm at position `i` duplicates a preceding unguarded constant pattern arm at position `j < i`, the type checker SHALL emit an unreachable error for the arm at position `i`.
 
 **Validates: Requirements 7.1, 7.2, 7.3**
 
@@ -401,9 +393,9 @@ The "Other" category (relational, property, list, logical patterns) is conservat
 
 ### Property 9: End-to-End Emission Correctness
 
-*For any* valid, exhaustive Mist switch expression (with all pattern types, guards, and various scrutinee types including unions), the C# emitter SHALL produce output that compiles as valid C# and produces the same runtime result as the Mist source semantics specify.
+*For any* supported switch, both emission forms must preserve the selected result, the order and number of getter calls, the storage selected by a loan and the releases on each path. Compare a getter read before a rejected guard with one first needed after the guard. Include a guard that succeeds without needing the later getter.
 
-**Validates: Requirements 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.8, 10.9, 10.10, 10.11, 10.12**
+**Validates: Requirements 8.5–8.7, 9.5, 10.1–10.12**
 
 ## Error Handling
 
@@ -420,7 +412,7 @@ The "Other" category (relational, property, list, logical patterns) is conservat
 | MIST_TC_0060 (historical) | Error | "Switch expression is not exhaustive. Missing cases: {cases}" |
 | MIST_TC_0061 (historical) | Error | "Switch arms have incompatible types: '{type1}' and '{type2}'" |
 | MIST_TC_0062 (historical) | Error | "When guard must be a boolean expression, got '{actualType}'" |
-| MIST_TC_0063 (historical) | Warning | "Switch arm is unreachable" |
+| MIST_TC_0063 (historical) | Error | "Switch arm is unreachable" |
 
 Each diagnostic includes:
 - The diagnostic ID
@@ -430,7 +422,7 @@ Each diagnostic includes:
 
 ### Emitter Error Handling
 
-The emitter does not produce diagnostics for switch expression issues — all validation happens in earlier stages. If an unrecognized pattern variant is encountered in a switch arm, the emitter falls through to emit the pattern using the existing `EmitPattern` method (which handles all known pattern types).
+Pattern validity and exhaustiveness are checked before emission. A backend inability to preserve a required location or lifetime across suspension is diagnosed at the affected source use. A second getter call, an early read or a private copy cannot repair a failed lifetime check.
 
 ## Testing Strategy
 

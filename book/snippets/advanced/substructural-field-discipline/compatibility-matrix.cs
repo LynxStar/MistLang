@@ -14,7 +14,7 @@ public class Resource
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Resource({Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Resource({this.Id}).Drop()"));
     }
 }
 
@@ -30,7 +30,7 @@ public class Token
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Token({Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Token({this.Id}).Drop()"));
     }
 }
 
@@ -49,39 +49,48 @@ public class Subscription
 
     public void Drop()
     {
-        if (Dropped)
+        if (this.Dropped)
         {
             return;
         }
         this.Dropped = true;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
     }
 }
 
-public class PlainData
+public class Label
 {
-    private int Value;
+    private readonly string Text;
 
-    public PlainData(int v)
+    public Label(string text)
     {
-        this.Value = default(int);
-        this.Value = v;
+        this.Text = "";
+        this.Text = text;
+    }
+}
+
+public class Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = default(int);
+        this.Count = count;
     }
 }
 
 public class LinearHolder
 {
-    private Snippets.Resource Lin;
-    private Snippets.Token Aff;
-    private Snippets.Subscription Rel;
-    private Snippets.PlainData Plain;
+    private Resource Lin;
+    private Token Aff;
+    private Label Name;
 
     public LinearHolder()
     {
-        this.Lin = new Snippets.Resource(1);
-        this.Aff = new Snippets.Token(2);
-        this.Rel = new Snippets.Subscription(3);
-        this.Plain = new Snippets.PlainData(4);
+        this.Lin = new Resource(1);
+        this.Aff = new Token(2);
+        this.Name = new Label("holder");
     }
 
     public void Drop()
@@ -90,19 +99,48 @@ public class LinearHolder
         {
             try
             {
-                try
-                {
-                    System.Console.WriteLine("LinearHolder.Drop()");
-                }
-                finally
-                {
-                    this.Lin.Drop();
-                }
+                System.Console.WriteLine("LinearHolder.Drop()");
             }
             finally
             {
-                this.Aff.Drop();
+                this.Lin.Drop();
             }
+        }
+        finally
+        {
+            this.Aff.Drop();
+        }
+    }
+}
+
+public class RelevantHolder
+{
+    private Subscription Rel;
+    internal Subscription ǀconstructed_Snippets_dRelevantHolderǀRelǀinit
+    {
+        set => MistExchange.Assign<Subscription>(ref this.Rel, value, static __e1 => { if (__e1 is not null) { __e1.Drop(); } });
+    }
+    private Tally Seen;
+    private bool Dropped;
+
+    public RelevantHolder()
+    {
+        this.Dropped = default(bool);
+        this.Rel = new Subscription(3);
+        this.Seen = new Tally(0);
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        try
+        {
+            if (this.Dropped)
+            {
+                return;
+            }
+            this.Dropped = true;
+            System.Console.WriteLine("RelevantHolder.Drop()");
         }
         finally
         {
@@ -115,10 +153,18 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.LinearHolder holder = new Snippets.LinearHolder();
+        LinearHolder holder = new LinearHolder();
         try
         {
-            System.Console.WriteLine("Linear container holds all four disciplines:");
+            RelevantHolder feed = new RelevantHolder();
+            try
+            {
+                System.Console.WriteLine("Each container holds what its discipline can promise:");
+            }
+            finally
+            {
+                feed.Drop();
+            }
         }
         finally
         {

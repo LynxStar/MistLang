@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,9 +13,9 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Binds lambda expressions. The target type says what the parameters are and what the result should be,
-/// and inference supplies whatever it does not -- so a lambda in a typed slot need not restate the slot,
-/// and one in an untyped slot must state enough to stand on its own.
+/// The target type says what the parameters are and what the result should be, and inference supplies
+/// whatever it does not -- so a lambda in a typed slot need not restate the slot, and one in an untyped
+/// slot must state enough to stand on its own.
 /// </summary>
 internal static class LambdaBinder
 {
@@ -34,20 +35,29 @@ internal static class LambdaBinder
 
         var unionArm = ContextualLambdaTarget.GeneralUnionArmOf(ctx.TargetType, interner);
         var isGeneralUnion = ContextualLambdaTarget.IsGeneralUnion(ctx.TargetType, interner);
-        return Bind(node, target?.ParameterTypes, target?.ReturnType, target?.IsPure ?? false, unionArm, isGeneralUnion, ctx, context);
+        var signatureIsFailed = ctx.TargetTypeIsFailed
+            && (target is not null || ContextualLambdaTarget.HasUnresolvedArm(ctx.TargetType));
+        return Bind(node, target?.ParameterTypes, target?.ReturnType, target?.IsPure ?? false, unionArm, isGeneralUnion,
+            signatureIsFailed, ctx, context);
     }
 
     internal static Expression BindWithParameters(
         LambdaExpressionNode node, IReadOnlyList<IMistType> parameterTypes, BindingContext ctx, BuilderContext context)
     {
         return parameterTypes.Count == DeclaredParameterCount(node)
-            ? Bind(node, parameterTypes, returnType: null, targetIsPure: false, unionArm: null, isGeneralUnion: false, ctx, context)
+            ? Bind(node, parameterTypes, returnType: null, targetIsPure: false, unionArm: null, isGeneralUnion: false,
+                signatureIsFailed: false, ctx, context)
             : new ErrorExpression(node);
     }
 
     internal static int DeclaredParameterCount(LambdaExpressionNode node)
     {
         return ParameterNodes(Parts(node).Params).Count;
+    }
+
+    internal static bool NeedsParameterTypes(LambdaExpressionNode node)
+    {
+        return ParameterNodes(Parts(node).Params).Exists(parameter => parameter.Type is null);
     }
 
     internal static List<IMistType?> StatedParameterTypes(
@@ -64,6 +74,7 @@ internal static class LambdaBinder
         bool targetIsPure,
         IMistType? unionArm,
         bool isGeneralUnion,
+        bool signatureIsFailed,
         BindingContext ctx,
         BuilderContext context)
     {
@@ -88,7 +99,7 @@ internal static class LambdaBinder
 
         try
         {
-            if(DeclareParameters(declared, parameterTypes, scope, ctx, context) is not { } parameters)
+            if(DeclareParameters(declared, parameterTypes, signatureIsFailed, scope, ctx, context) is not { } parameters)
             {
                 return new ErrorExpression(node);
             }
@@ -101,10 +112,16 @@ internal static class LambdaBinder
             ctx.IsAsyncContext = isAsync || enclosingIsAsync;
             ctx.InLambda = true;
 
-            var bodyTarget = isAsync && returnType is { } asyncReturn
-                ? TaskResult.Of(asyncReturn) ?? asyncReturn
-                : returnType
-                ;
+            TypeResolution? bodyTarget = null;
+            if(returnType is not null)
+            {
+                var result = isAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
+                bodyTarget = new TypeResolution(result, PriorFailure.InTypeSlot(result, signatureIsFailed));
+            }
+            else if(signatureIsFailed)
+            {
+                bodyTarget = new TypeResolution(ErrorType.Instance, IsFailed: true);
+            }
 
             try
             {
@@ -135,20 +152,38 @@ internal static class LambdaBinder
         bool isAsync,
         LambdaPromises promises,
         IMistType? returnType,
-        IMistType? bodyTarget,
+        TypeResolution? bodyTarget,
         IMistType? unionArm,
         bool isGeneralUnion,
         BindingContext ctx,
         BuilderContext context)
     {
         Expression result;
-        using(ctx.PushTargetType(bodyTarget))
+        var enclosingReturn = ctx.ReturnType;
+        var enclosingReturnFailed = ctx.ReturnTypeIsFailed;
+        ctx.ReturnType = bodyTarget?.Type;
+        ctx.ReturnTypeIsFailed = bodyTarget?.IsFailed == true;
+        try
         {
-            result = ImplicitConversions.At(ExpressionBinder.BindExpression(body, ctx, context), bodyTarget, context.ProgramModel.TypeInterner);
+            using(ctx.PushTargetType(ctx.ReturnType, ctx.ReturnTypeIsFailed))
+            {
+                result = ImplicitConversions.At(ExpressionBinder.BindExpression(body, ctx, context), bodyTarget?.Type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+            }
+        }
+        finally
+        {
+            ctx.ReturnType = enclosingReturn;
+            ctx.ReturnTypeIsFailed = enclosingReturnFailed;
         }
 
+        var produced = CaptureScope.Leaving(result.Type, result, context.ProgramModel.TypeInterner);
         var declared = returnType
-            ?? (isAsync ? context.Resolver.ConstructTask(result.Type) : result.Type);
+            ?? (isAsync ? context.Resolver.ConstructTask(produced) : produced);
+
+        if(returnType is null && bodyTarget?.IsFailed != true && HasUnboundPropagation(result))
+        {
+            return BindExpressionBodied(node, body, parameters, isStatic, isAsync, promises, declared, new TypeResolution(produced), unionArm, isGeneralUnion, ctx, context);
+        }
 
         var functionType = FunctionTypeOf(parameters, declared, promises, context);
         return new LambdaExpression(
@@ -157,8 +192,14 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
+    }
+
+    private static bool HasUnboundPropagation(object root)
+    {
+        return BodyWalker.DescendantsAndSelf(root).OfType<ResultPropagationExpression>().Any(propagation => propagation.FailureReturn.TargetType is null);
     }
 
     /// <summary>
@@ -173,7 +214,7 @@ internal static class LambdaBinder
         bool isAsync,
         LambdaPromises promises,
         IMistType? returnType,
-        IMistType? bodyTarget,
+        TypeResolution? bodyTarget,
         IMistType? unionArm,
         bool isGeneralUnion,
         BindingContext ctx,
@@ -184,28 +225,36 @@ internal static class LambdaBinder
         // A nested block inherits the enclosing ReturnType where it is handed none, which is right for
         // a block and wrong for a lambda: an untargeted lambda's returns answer to it alone.
         var enclosingReturn = ctx.ReturnType;
+        var enclosingReturnFailed = ctx.ReturnTypeIsFailed;
         var enclosingExitCode = ctx.ExitCodeType;
-        ctx.ReturnType = bodyTarget;
+        ctx.ReturnType = bodyTarget?.Type;
+        ctx.ReturnTypeIsFailed = bodyTarget?.IsFailed == true;
         ctx.ExitCodeType = null;
 
         try
         {
-            BodyBinder.BindNestedBlock(body, ctx.Scope, ctx, context, bodyTarget);
+            BodyBinder.BindNestedBlock(body, ctx.Scope, ctx, context, bodyTarget?.Type);
         }
         finally
         {
             ctx.ReturnType = enclosingReturn;
+            ctx.ReturnTypeIsFailed = enclosingReturnFailed;
             ctx.ExitCodeType = enclosingExitCode;
         }
 
         var produced = returnType is { } declared && !isAsync
             ? declared
-            : InferredReturnType(body, node, context)
+            : InferredReturnType(body, node, context, ctx.Scope)
                 ?? context.Resolver.LookupWellKnown(WellKnownTypes.Void)
             ;
 
         var lambdaReturn = returnType
             ?? (isAsync ? context.Resolver.ConstructTask(produced) : produced);
+
+        if(returnType is null && bodyTarget?.IsFailed != true && produced is not ErrorType && HasUnboundPropagation(body))
+        {
+            return BindBlockBodied(node, bodyNode, parameters, isStatic, isAsync, promises, lambdaReturn, new TypeResolution(produced), unionArm, isGeneralUnion, ctx, context);
+        }
 
         var functionType = FunctionTypeOf(parameters, lambdaReturn, promises, context);
         return new LambdaExpression(
@@ -214,6 +263,7 @@ internal static class LambdaBinder
             IsAsync = isAsync,
             IsPure = promises.IsPure,
             IsLocal = promises.IsLocal,
+            IsTargetTyped = returnType is not null,
             UnionCarrierDelegateType = isGeneralUnion ? unionArm ?? functionType : null,
         };
     }
@@ -236,7 +286,7 @@ internal static class LambdaBinder
     /// async BLOCK expression, which is the same question about the same shape -- a braced body with no
     /// declared result -- reached through different syntax.
     /// </summary>
-    internal static IMistType? InferredReturnType(Block body, SyntaxNode node, BuilderContext context)
+    internal static IMistType? InferredReturnType(Block body, SyntaxNode node, BuilderContext context, Scope? scope = null)
     {
         var values = Returns(body).Select(returned => returned.Value).OfType<Expression>().ToList();
         if(values.Count == 0)
@@ -245,54 +295,66 @@ internal static class LambdaBinder
         }
 
         var common = CommonTypeInference.Infer(values, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
+        common = common is null ? CommonLeavingType(values, body, context) : CaptureScope.Leaving(common, body, context.ProgramModel.TypeInterner);
         if(common is null)
         {
             var (first, other) = CommonTypeInference.Disagreement(values);
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaReturnsNoCommonType, node, null, DiagnosticSnapshot.Type(first, first.Name), DiagnosticSnapshot.Type(other, other.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaReturnsNoCommonType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
             return ErrorType.Instance;
         }
 
         if(common is not ErrorType)
         {
-            _ = SettleReturns(body, common, context);
+            _ = SettleReturns(body, common, context, scope);
         }
 
         return common;
     }
 
-    private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context)
+    private static IMistType? CommonLeavingType(List<Expression> values, Block body, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var leaving = values.ConvertAll(value => CaptureScope.Leaving(value.Type, body, interner) is var left && ReferenceEquals(left, value.Type)
+            ? value : new ImplicitConversionExpression(value.Node, value, left, []));
+        return CommonTypeInference.Infer(leaving, context.Resolver.LookupWellKnown, interner);
+    }
+
+    private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context, Scope? scope)
     {
         switch(statement)
         {
             case ReturnStatement returned:
                 var returnTarget = returned.TargetType ?? target;
                 return new ReturnStatement(
-                    returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner) : null,
-                    returnTarget, returned.IsRef);
+                    returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner, scope is null ? null : (scope, context)) : null,
+                    returnTarget, returned.IsRef)
+                {
+                    Node = returned.Node,
+                };
 
             case Block block:
-                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context)).ToList();
+                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context, scope)).ToList();
                 break;
 
             case IfStatement branch:
                 return new IfStatement(
-                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context),
-                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context) : null, branch.ConditionBinds);
+                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context, scope),
+                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context, scope) : null, branch.ConditionBinds);
 
             case WhileStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case ForStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case ForEachStatement loop:
-                _ = SettleReturns(loop.Body, target, context);
+                _ = SettleReturns(loop.Body, target, context, scope);
                 break;
 
             case WithBlockStatement scoped:
-                _ = SettleReturns(scoped.Body, target, context);
+                _ = SettleReturns(scoped.Body, target, context, scope);
                 break;
         }
 
@@ -376,6 +438,7 @@ internal static class LambdaBinder
     private static List<LocalVariable>? DeclareParameters(
         List<DeclaredParameter> declared,
         IReadOnlyList<IMistType>? parameterTypes,
+        bool signatureIsFailed,
         BodyScope scope,
         BindingContext ctx,
         BuilderContext context)
@@ -391,19 +454,22 @@ internal static class LambdaBinder
             }
             else if(parameterTypes?[i] is { } inferred)
             {
-                resolution = new TypeResolution(inferred);
+                resolution = new TypeResolution(inferred, PriorFailure.InTypeSlot(inferred, signatureIsFailed));
             }
 
             var type = resolution?.Type;
 
             if(type is null)
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaParameterNeedsAType, declared[i].Node, null, new NameValue(declared[i].Name));
+                if(!signatureIsFailed)
+                {
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaParameterNeedsAType, declared[i].Node, null, new NameValue(declared[i].Name));
+                }
 
                 return null;
             }
 
-            var local = new LocalVariable(declared[i].Name, type) { IsFailed = resolution?.IsFailed == true };
+            var local = new LocalVariable(declared[i].Name, type) { TypeIsFailed = resolution?.IsFailed == true };
             scope.DeclareLocal(local, declared[i].Node, context.Diagnostics, declared[i].NameSpan);
             parameters.Add(local);
         }

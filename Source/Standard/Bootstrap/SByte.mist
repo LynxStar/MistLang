@@ -5,6 +5,9 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     intrinsic public static readonly SByte MinValue;
     intrinsic public static readonly SByte MaxValue;
     intrinsic public string ToString(System.IFormatProvider? provider);
+    public type Nonzero = SByte not 0;
+    public type QuotientDividend = SByte not (>= -128 and <= -128);
+    public type QuotientDivisor = SByte not (>= -1 and <= -1);
 
     // IClonable base case — value-type identity copy (Requirement 8.6)
     intrinsic public pure owned SByte Clone();
@@ -13,8 +16,9 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     intrinsic public pure static SByte operator +(SByte a, SByte b);
     intrinsic public pure static SByte operator -(SByte a, SByte b);
     intrinsic public pure static SByte operator *(SByte a, SByte b);
-    intrinsic public pure static SByte operator /(SByte a, SByte b);
-    intrinsic public pure static SByte operator %(SByte a, SByte b);
+
+    intrinsic public pure static Result<SByte, DivisionError> operator /(SByte a, SByte b);
+    intrinsic public pure static Result<SByte, DivisionError> operator %(SByte a, SByte b);
 
     // Comparison operators — Requirement 3.2
     intrinsic public pure static Boolean operator <(SByte a, SByte b);
@@ -27,11 +31,157 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     // Unary negation — Requirement 3.3
     intrinsic public pure static SByte operator -(SByte a);
 
-    // Implicit widening conversions
     intrinsic public pure static implicit operator Int16(SByte value);
     intrinsic public pure static implicit operator Int32(SByte value);
     intrinsic public pure static implicit operator Int64(SByte value);
     intrinsic public pure static implicit operator Single(SByte value);
     intrinsic public pure static implicit operator Double(SByte value);
     intrinsic public pure static implicit operator Decimal(SByte value);
+
+    public static Result<SByte, E> operator +<E>(Result<SByte, E> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av + bv)!;
+    }
+
+    public static Result<SByte, E> operator +<E>(SByte a, Result<SByte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<SByte, E | F> operator +<E, F>(Result<SByte, E> a, Result<SByte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av + bv)!;
+    }
+
+    public static Result<SByte, E> operator -<E>(Result<SByte, E> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av - bv)!;
+    }
+
+    public static Result<SByte, E> operator -<E>(SByte a, Result<SByte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<SByte, E | F> operator -<E, F>(Result<SByte, E> a, Result<SByte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av - bv)!;
+    }
+
+    public static Result<SByte, E> operator *<E>(Result<SByte, E> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av * bv)!;
+    }
+
+    public static Result<SByte, E> operator *<E>(SByte a, Result<SByte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<SByte, E | F> operator *<E, F>(Result<SByte, E> a, Result<SByte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av * bv)!;
+    }
+
+    public static Result<SByte, Error> operator /(Result<SByte, Error> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, Error> operator /(SByte a, Result<SByte, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, Error> operator /(Result<SByte, Error> a, Result<SByte, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, E | DivisionError> operator /<E>(Result<SByte, E> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, E | DivisionError> operator /<E>(SByte a, Result<SByte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, E | F | DivisionError> operator /<E, F>(Result<SByte, E> a, Result<SByte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av / bv)!;
+    }
+
+    public static Result<SByte, Error> operator %(Result<SByte, Error> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<SByte, Error> operator %(SByte a, Result<SByte, Error> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<SByte, Error> operator %(Result<SByte, Error> a, Result<SByte, Error> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<SByte, E | DivisionError> operator %<E>(Result<SByte, E> a, SByte b)
+    {
+        var av = a!;
+        var bv = b;
+        return (av % bv)!;
+    }
+
+    public static Result<SByte, E | DivisionError> operator %<E>(SByte a, Result<SByte, E> b)
+    {
+        var av = a;
+        var bv = b!;
+        return (av % bv)!;
+    }
+
+    public static Result<SByte, E | F | DivisionError> operator %<E, F>(Result<SByte, E> a, Result<SByte, F> b)
+    {
+        var av = a!;
+        var bv = b!;
+        return (av % bv)!;
+    }
 }

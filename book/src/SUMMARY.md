@@ -1,7 +1,6 @@
 # Summary
 
-[Introduction](introduction.md)
-[What's New](updates/index.md)
+[Mist](introduction.md)
 
 # Getting Started
 
@@ -9,12 +8,15 @@
 - [Hello, World!](getting-started/hello-world.md)
 - [Project Structure](getting-started/project-structure.md)
 - [Top-Level Statements](getting-started/top-level-statements.md)
+- [Ticket Desk](getting-started/ticket-desk.md)
 
 # Basics
 
 - [Intrinsic Types](basics/intrinsic-types.md)
 - [Void and Unit Type](basics/void-type.md)
 - [Variables](basics/variables.md)
+- [Operators](basics/operators.md)
+- [Compound Assignment and Increment](basics/compound-assignment.md)
 - [Namespaces](basics/namespaces.md)
 - [Control Flow](basics/control-flow.md)
 - [Methods](basics/functions.md)
@@ -27,6 +29,7 @@
 - [Concrete Types](object-model/concrete-types.md)
 - [Properties](object-model/properties.md)
 - [Classes vs Structs](object-model/structs.md)
+- [Packed Structs and Enums](object-model/packed-structs.md)
 - [Readonly](object-model/readonly.md)
 - [Inheritance](object-model/inheritance.md)
 - [Abstract Types](object-model/abstract-types.md)
@@ -77,6 +80,7 @@
 # Standard Library
 
 - [Overview](standard-library/overview.md)
+- [Results](standard-library/results.md)
 
 # Tooling
 
@@ -90,4 +94,8 @@
 
 ---
 
+[Design Tenets](tenets.md)
+[What's New](updates/index.md)
+[December 16, 2026 — Refinements, Runtime Dependent Types, Ownership v3 and Results](updates/2026-12-16.md)
+[November 2, 2026 — Diagnostics, Ownership, and the Next Language Foundations](updates/2026-11-02.md)
 [October 28, 2026 — Mist Goes Public](updates/2026-10-28.md)

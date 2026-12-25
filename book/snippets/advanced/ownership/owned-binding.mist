@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Point
+public owned class Point
 {
     public int X;
     public int Y;
@@ -21,9 +21,9 @@ public class Point
 
 public class OwnedBindingDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        // An owned binding is the unique owner of a freshly allocated value.
+
         owned Point p = new Point(3, 7);
         Console.WriteLine($"owned binding={p.Describe()}");
     }

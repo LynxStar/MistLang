@@ -8,6 +8,19 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class StorageProjector
 {
+    /// <summary>
+    /// A reference assembly reduces these structs' one <c>IntPtr</c> to a private <c>int</c>, which reads as unchangeable,
+    /// yet that pointer names a GC handle-table slot whose target any copy of the struct can set.
+    /// </summary>
+    private static readonly HashSet<string> GcHandles = new(StringComparer.Ordinal)
+    {
+        "System.Runtime.InteropServices.GCHandle",
+        "System.Runtime.InteropServices.GCHandle`1",
+        "System.Runtime.InteropServices.PinnedGCHandle`1",
+        "System.Runtime.InteropServices.WeakGCHandle`1",
+        "System.Runtime.DependentHandle",
+    };
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
     {
@@ -16,10 +29,16 @@ internal static class StorageProjector
         var complete = false;
         try
         {
-            complete = !clrType.Assembly.GetCustomAttributesData().Any(attribute =>
-                attribute.AttributeType.FullName == "System.Runtime.CompilerServices.ReferenceAssemblyAttribute");
-            complete &= !clrType.GetCustomAttributesData().Any(attribute =>
-                attribute.AttributeType.FullName == "System.Runtime.CompilerServices.InlineArrayAttribute");
+            complete = !ClrAttributes.Contain(
+                clrType.Assembly.GetCustomAttributesData(), "System.Runtime.CompilerServices.ReferenceAssemblyAttribute");
+            if(!complete && resolver.RuntimeStorage.Implementation(clrType) is { } implementation)
+            {
+                clrType = implementation;
+                complete = true;
+            }
+
+            complete &= !ClrAttributes.Contain(
+                clrType.GetCustomAttributesData(), "System.Runtime.CompilerServices.InlineArrayAttribute");
             if(clrType.BaseType is { FullName: not "System.Object" and not "System.ValueType" } baseClrType)
             {
                 baseType = Resolve(baseClrType, concreteType.Scope, resolver);
@@ -32,8 +51,14 @@ internal static class StorageProjector
                 complete &= IsResolved(type);
                 var visible = concreteType.FieldsList.Find(projected => !projected.Modifiers.IsStatic && projected.Name == field.Name);
                 fields.Add(new StorageField(field.Name, type, visible));
-                complete &= !field.GetCustomAttributesData().Any(attribute =>
-                    attribute.AttributeType.FullName == "System.Runtime.CompilerServices.FixedBufferAttribute");
+                complete &= !ClrAttributes.Contain(
+                    field.GetCustomAttributesData(), "System.Runtime.CompilerServices.FixedBufferAttribute");
+            }
+
+            if(clrType.FullName is { } name && GcHandles.Contains(name))
+            {
+                fields.Add(new StorageField("<handle>", ErrorType.Instance));
+                complete = false;
             }
         }
         catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))

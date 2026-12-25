@@ -35,7 +35,8 @@ ids and messages, as the specs and canonical evidence record them, are observabl
   walks statements with its own notion of a join breaks the shared-flow-framework invariant.
 - What a predicate admits has one home too: `Refinements/` reads a bound predicate into an interval
   set (`Requirement`, `Admitted`) and every proof -- a constant, an implication, a narrowing -- is a
-  subset question there. What a receiver gives `this` and what a method needs of it is `ThisTiers`.
+  subset question there. A member’s receiver requirement is its `MemberSignature.Level` in
+  `OwnershipResults.Signatures`.
 - Where predicates are declared has one home as well: `DeclaredPredicates` yields every alias, parameter
   and dependent-parameter predicate -- extension blocks and local functions included -- with the type it
   counts as and how far it is visible. A rule that walks declarations for predicates itself will miss one.

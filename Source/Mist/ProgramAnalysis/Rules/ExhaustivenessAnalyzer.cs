@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,18 +9,18 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A switch expression some value of its scrutinee reaches no arm of.
+/// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
+/// on unbounded inputs only guarded, constant or narrower-type arms prove a gap, since finitely many cannot cover it.
+/// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
+/// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
+/// A type test covers the constituent's type, or is read for the part its refinement admits. One that does
+/// neither covers nothing alone, and beside other arms leaves the constituent unjudged, since it may hold what they miss.
+/// Constant arms alone prove a gap only in a string, an unsigned 64-bit or a real type, which has more values than any switch has arms.
 /// <para>
-/// IT REPORTS ONLY WHAT THE MODEL PROVES: a case is named missing when no unguarded arm could match it,
-/// never merely because this rule cannot see how the arms cover it. Over a bool, an enum, an integral or a
-/// tuple of them, <see cref="FiniteCoverage"/> searches the arms' value sets for a cell they leave --
-/// samples/TuplePatternMatching switches over (int, int) with seven relational arms and no catch-all, and
-/// is proven exhaustive rather than merely unrefused -- and gives no verdict when an arm has no reading,
-/// which leaves anything unbounded reported only when every arm is guarded or a constant, since finitely
-/// many constants cannot cover it. A union's constituent is missing when no arm, guarded or not, could
-/// match a value of it: a type test of another constituent cannot, nor can a constant no value of the
-/// constituent equals, which is how value arms over an optional leave `void` missing; a partially covered
-/// constituent is not reported.
+/// A type test that differs from the type it meets only in a dependent slot is emitted as a `when` that compares the slot
+/// when the program runs (runtime-dependent-values Requirement 9.2), so it is read as a guard: it covers that type only
+/// where the two slots are one refinement -- the same capture, literal, refinement argument or parameter -- and otherwise
+/// leaves the type to the other arms.
 /// </para>
 /// </summary>
 internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
@@ -34,7 +33,8 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
-            if(node is SwitchExpression switchExpression && Missing(switchExpression, context.Model.TypeInterner) is { Count: > 0 } missing)
+            if(node is SwitchExpression switchExpression
+                && Missing(switchExpression, context.Model.TypeInterner) is { Count: > 0 } missing)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.SwitchNotExhaustive,
@@ -70,35 +70,64 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         return scrutinee switch
         {
             UnionType union
-                => [.. union.Constituents
-                    .Where(constituent => !Flatten(arms.Select(arm => arm.Pattern)).Any(pattern => MightMatch(pattern, constituent, interner)))
-                    .Select(TypeDisplay.Mist)],
-            _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyConstants(arms) ? ["_"] : null),
+                => MissingUnion(union, unguarded, interner),
+            _ => FiniteCoverage.Missing(scrutinee, unguarded, interner) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
         };
     }
 
-    private static bool CoversAll(Pattern pattern, IMistType scrutinee)
+    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    {
+        return [.. union.Constituents.Where(constituent => Misses(constituent, patterns, interner)).Select(TypeDisplay.Mist)];
+    }
+
+    private static bool Misses(IMistType constituent, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    {
+        var reading = new List<Pattern>();
+
+        foreach(var pattern in patterns)
+        {
+            var reach = pattern switch
+            {
+                TuplePattern { Constituent: { } selected }
+                    => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent) ? ConstituentReach.Whole : ConstituentReach.None,
+                _ => ConstituentCoverage.Of(pattern, constituent, interner),
+            };
+
+            if(reach == ConstituentReach.Whole)
+            {
+                return false;
+            }
+
+            if(reach == ConstituentReach.Read)
+            {
+                reading.Add(pattern);
+            }
+        }
+
+        if(FiniteCoverage.Missing(constituent, reading, interner, held: true) is { } missing)
+        {
+            return missing.Count > 0;
+        }
+
+        var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
+
+        return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant));
+    }
+
+    internal static bool CoversAll(Pattern pattern, IMistType scrutinee)
     {
         return pattern is CatchAllPattern
             || (pattern is TypeTestPattern { Refinement: null } test
-                && ConversionRelation.IsIdentity(test.NarrowedType, scrutinee));
+                && (ConversionRelation.IsIdentity(test.NarrowedType, scrutinee)
+                    || (ConversionClassifier.AgreesUpToProof(scrutinee, test.NarrowedType) && !SlotIdentity.Compares(scrutinee, test.NarrowedType))));
     }
 
-    private static bool MightMatch(Pattern pattern, IMistType constituent, TypeInterner? interner)
-    {
-        return pattern switch
-        {
-            TypeTestPattern test => ReferenceEquals(test.Constituent ?? test.NarrowedType, constituent)
-                || ConversionRelation.IsIdentity(test.Constituent ?? test.NarrowedType, constituent),
-            ComparisonPattern comparison => !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner),
-            _ => true,
-        };
-    }
-
-    private static bool OnlyConstants(IReadOnlyList<SwitchArm> arms)
+    private static bool OnlyBounded(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
     {
         return arms.All(arm => arm.Guard is not null
-            || Flatten([arm.Pattern]).All(pattern => pattern is ComparisonPattern { Kind: ComparisonKind.Equal }));
+            || Flatten([arm.Pattern]).All(pattern => FiniteCoverage.IsConstant(pattern)
+                || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))
+                || FiniteCoverage.TestsNarrower(scrutinee, pattern)));
     }
 
     private static IEnumerable<Pattern> Flatten(IEnumerable<Pattern> patterns)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -19,21 +20,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class LengthErasure
 {
-    private static readonly HashSet<string> LengthIndexed = new(StringComparer.Ordinal)
-    {
-        WellKnownTypes.Array.FullyQualifiedName,
-        WellKnownTypes.Span.FullyQualifiedName,
-        WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
-    };
-
     /// <summary>
-    /// The C# spelling of a length-indexed construction, or null when the definition is not one. The
-    /// element type is emitted through the caller's own <paramref name="emit"/> so a nested
-    /// construction takes the same route this one did.
+    /// The element type is emitted through the caller's own <paramref name="emit"/> so a nested
+    /// construction takes the same route as this one.
     /// </summary>
     public static string? Emit(ConstructedType constructed, Func<IMistType, string> emit)
     {
-        if(!LengthIndexed.Contains(constructed.Definition.FullyQualifiedName)
+        if(!WellKnownTypes.HasErasedLength(constructed.Definition)
             || constructed.TypeArguments.Count == 0)
         {
             return null;
@@ -41,8 +34,6 @@ internal static class LengthErasure
 
         var element = emit(constructed.TypeArguments[0]);
 
-        // An array has no generic spelling at all: C# writes the element type and brackets, where a
-        // span is an ordinary one-argument generic.
         return ClrSpelling.Spelling(constructed.Definition) is { } clrName
             ? $"{clrName}<{element}>"
             : $"{element}[]"
@@ -52,14 +43,28 @@ internal static class LengthErasure
     public static bool IsSpan(IMistType type)
     {
         return type is ConstructedType constructed
-            && LengthIndexed.Contains(constructed.Definition.FullyQualifiedName)
+            && WellKnownTypes.HasErasedLength(constructed.Definition)
             && constructed.Definition.FullyQualifiedName != WellKnownTypes.Array.FullyQualifiedName
             ;
     }
 
     public static bool IsLengthIndexed(ConstructedType constructed)
     {
-        return LengthIndexed.Contains(constructed.Definition.FullyQualifiedName) && constructed.TypeArguments.Count == 2;
+        return WellKnownTypes.HasErasedLength(constructed.Definition) && constructed.TypeArguments.Count == 2;
+    }
+
+    public static (TypeParameter Slot, IMistType Argument)? RuntimeLength(ConstructedType constructed)
+    {
+        return IsLengthIndexed(constructed)
+            && constructed.Definition is IHasTypeParameters { TypeParametersList: [_, var slot] }
+            && constructed.TypeArguments[1] is CapturedValue or RefinementArgument or TypeParameter { IsDependent: true }
+                ? (slot, constructed.TypeArguments[1])
+                : null;
+    }
+
+    public static bool IsLengthSlot(TypeParameter slot)
+    {
+        return slot is { Ordinal: 1, DeclaringType: { } declaring } && WellKnownTypes.HasErasedLength(declaring);
     }
 
     public static long? ErasedLength(ConstructedType constructed)

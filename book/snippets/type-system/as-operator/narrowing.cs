@@ -9,18 +9,18 @@ public class Animal
     public Animal(string name)
     {
         this.Name = "";
-        Name = name;
+        this.Name = name;
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
     public Dog(string name, string breed) : base(name)
     {
         this.Breed = "";
-        Breed = breed;
+        this.Breed = breed;
     }
 }
 
@@ -28,10 +28,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Animal animal = new Snippet.Dog("Fido", "Beagle");
-        Snippet.Dog? maybeDog = (animal as Snippet.Dog);
+        Animal animal = new Dog("Fido", "Beagle");
+        Dog? maybeDog = (animal as Dog);
         {
-            if (maybeDog is Snippet.Dog d)
+            if (maybeDog is Dog d)
             {
                 System.Console.WriteLine($"Got a dog: {d.Breed}");
             }

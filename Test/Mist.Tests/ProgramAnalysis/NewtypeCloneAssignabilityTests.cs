@@ -104,6 +104,24 @@ public sealed class NewtypeCloneAssignabilityTests
     }
 
     [Fact]
+    public void ALiteralEntersThroughTheConversionItsSourceDeclares()
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var length = HandBuiltModel.Class("Length");
+        var declared = new CastOperator(length, new Parameter("x", integer), isImplicit: true, default) { DeclaringType = length };
+        length.CastOperatorsList.Add(declared);
+        var literal = HandBuiltModel.Literal(integer, 6L);
+
+        var admitted = Assert.IsType<CastExpression>(NewtypeLiterals.Admit(literal, Clone("Width", length, length), built.Interner));
+        var entered = Assert.IsType<CastExpression>(admitted.Operand);
+
+        Assert.Same(declared, entered.Operator);
+        Assert.Same(length, entered.Type);
+        Assert.Same(literal, entered.Operand);
+    }
+
+    [Fact]
     public void ALiteralTheRootCannotHold_EntersNoLinkOfTheChain()
     {
         var built = new HandBuiltModel();

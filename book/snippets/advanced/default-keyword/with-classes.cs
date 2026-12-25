@@ -25,7 +25,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Config cfg = Snippet.Config.__CreateDefault();
+        Config cfg = Config.__CreateDefault();
         System.Console.WriteLine(System.FormattableString.Invariant($"MaxRetries={cfg.MaxRetries} Verbose={cfg.Verbose} Label={cfg.Label}"));
     }
 

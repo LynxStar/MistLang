@@ -10,7 +10,7 @@ public class Tiger : IClonable<Tiger>
         this.stripes = stripes;
     }
 
-    public owned Tiger Clone()
+    public Tiger Clone()
     {
         made = made + 1;
         return new Tiger(stripes + made);
@@ -32,7 +32,7 @@ public class Program
         var first = (Jaguar)tiger;
         var second = (Jaguar)tiger;
         var back = (Tiger)second;
-        owned Jaguar kept = (Jaguar)tiger;
+        var kept = (Jaguar)tiger;
 
         Console.WriteLine($"first {first.Describe()}");
         Console.WriteLine($"second {second.Describe()}");

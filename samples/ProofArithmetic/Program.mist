@@ -1,0 +1,400 @@
+using Standard;
+
+namespace ProofArithmetic;
+
+public type Count = new int;
+public type SmallCount = new short;
+
+public readonly struct MessageError : IError
+{
+    public string Message { get; }
+
+    public MessageError(string message)
+    {
+        Message = message;
+    }
+}
+
+public class Weight
+{
+    public int Amount { get; }
+
+    public Weight(int amount) { Amount = amount; }
+
+    public static int operator +(Result<int, DivisionError> a, Weight b)
+    {
+        return Program.Value(a) + b.Amount;
+    }
+
+    public static int operator +(Weight a, Result<int, DivisionError> b)
+    {
+        return a.Amount + Program.Value(b);
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static int Value(Result<int, DivisionError> result)
+    {
+        return result switch
+        {
+            int payload => payload,
+            DivisionError error => -1
+        };
+    }
+
+    public static string Message(Result<int, DivisionError> result)
+    {
+        return result switch
+        {
+            int payload => "ok",
+            DivisionError error => error.Message
+        };
+    }
+
+    public static Result<int, DivisionError> Scale(int x, int y, int factor)
+    {
+        var scaled = (x / y * factor)!;
+        return (scaled + 1).AsSuccess();
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== ProofArithmetic Sample ===");
+
+        int a = 20;
+        int four = 4;
+        int provenQuotient = a / four;
+        Console.WriteLine($"proven int: {a} / {four} = {provenQuotient}");
+
+        int d = Divisor();
+        if (d > 0)
+        {
+            int guarded = a / d;
+            Console.WriteLine($"guarded int: {a} / d = {guarded}");
+        }
+
+        var uncertain = a / d;
+        Console.WriteLine($"uncertain Result -> {Value(uncertain)}");
+
+        var byZero = a / Zero();
+        Console.WriteLine($"divide by zero -> {Message(byZero)}");
+
+        var composed = a / d * 3;
+        Console.WriteLine($"compose (a/d)*3 -> {Value(composed)}");
+
+        var composedError = a / Zero() * 3;
+        Console.WriteLine($"compose carries error -> {Message(composedError)}");
+
+        Console.WriteLine($"propagated (a/d*factor)! + 1 -> {Value(Scale(a, d, 3))}");
+        Console.WriteLine($"propagated through zero -> {Message(Scale(a, Zero(), 3))}");
+
+        int m = 1;
+        if (Divisor() > 0)
+        {
+            m = 0;
+        }
+        var mutated = a / m;
+        Console.WriteLine($"mutated divisor -> {Message(mutated)}");
+
+        int counter = 2;
+        while (counter >= 0)
+        {
+            var step = a / counter;
+            Console.WriteLine($"loop {counter} -> {Value(step)}");
+            counter = counter - 1;
+        }
+
+        int low = Minimum();
+        int negOne = Divisor() - 6;
+        var checkedRem = low % negOne;
+        Console.WriteLine($"checked min % -1 -> {Value(checkedRem)}");
+
+        if (negOne != 0)
+        {
+            int guardedRem = low % negOne;
+            Console.WriteLine($"guarded min % -1 -> {guardedRem}");
+        }
+
+        Console.WriteLine($"ref call divisor -> {Message(RefCall())}");
+        Console.WriteLine($"ref alias divisor -> {Message(RefAlias())}");
+        Console.WriteLine($"inferred ref alias divisor -> {Message(InferredRefAlias())}");
+        Console.WriteLine($"byte wrap divisor -> {Division(ByteWrap(255, 1))}");
+        Console.WriteLine($"short min / -1 -> {Division(Narrow(-32768, -1))}");
+        Console.WriteLine($"sbyte min / -1 -> {Division(NarrowByte(-128, -1))}");
+        Console.WriteLine($"int / -1 -> {Value(DivideByNegativeOne(20))}");
+        Console.WriteLine($"short / -1 -> {Division(Narrow(20, -1))}");
+        Console.WriteLine($"sbyte / -1 -> {Division(NarrowByte(20, -1))}");
+        Console.WriteLine($"short min % -1 -> {NarrowRemainder(-32768, -1)}");
+        Count count = (Count)20;
+        Count minus = (Count)(-1);
+        Console.WriteLine($"numeric clone / -1 -> {CountValue(count / minus)}");
+        SmallCount smallMinimum = (SmallCount)(-32768);
+        SmallCount smallMinus = (SmallCount)(-1);
+        Console.WriteLine($"narrow clone min / -1 -> {Division(smallMinimum / smallMinus)}");
+        Console.WriteLine($"long composition -> {LongChain(20, 4, 3)}");
+        Console.WriteLine($"decimal composition -> {Decimals(DecimalChain(10m, 2m, 3m))}");
+        Decimal safeMoney = 4m / 2m;
+        Console.WriteLine($"decimal constant -> {safeMoney}");
+        Decimal smallRemainder = 79228162514264337593543950335m % 0.1m;
+        Console.WriteLine($"decimal small remainder -> {smallRemainder}");
+        Console.WriteLine($"mixed errors -> {MixedErrors()}");
+        Console.WriteLine($"custom error -> {CustomError()}");
+        Console.WriteLine($"error union -> {ErrorUnion()}");
+        Console.WriteLine($"generic mixed errors -> {MixedDomains()}");
+
+        Decimal money = 100.0m;
+        Decimal rate = 3.0m;
+        var product = money * rate;
+        Console.WriteLine($"decimal product -> {Decimals(product)}");
+        var byZeroDecimal = money / DecimalZero();
+        Console.WriteLine($"decimal / 0 -> {Decimals(byZeroDecimal)}");
+        Console.WriteLine($"wrapped integer guard -> {Division(WrappedIntegerGuard(Minimum()))}");
+        Console.WriteLine($"wrapped decimal guard -> {Failed(WrappedDecimalGuard(-2147483648m))}");
+        Console.WriteLine($"upper ulong constant -> {UpperConstant()}");
+        Console.WriteLine($"upper ulong local -> {UpperLocal()}");
+        Console.WriteLine($"upper ulong folded -> {UpperFolded()}");
+        Result<int, DivisionError> success = 3;
+        Result<int, DivisionError> failure = DivisionError.DivideByZero();
+        var weight = new Weight(4);
+        Console.WriteLine($"user Result operator -> {success + weight}");
+        Console.WriteLine($"user mirrored operator -> {weight + success}");
+        Console.WriteLine($"user receives failure -> {failure + weight}");
+    }
+
+    public static Result<int, DivisionError> WrappedIntegerGuard(int a)
+    {
+        if (a >= -(-2147483648)) { return a / -1; }
+        return 0;
+    }
+
+    public static Result<Decimal, System.Exception> WrappedDecimalGuard(Decimal a)
+    {
+        if (a >= -(-2147483648)) { return a - 79228162514264337593543950335m; }
+        return 0m;
+    }
+
+    public static bool Failed<T, E>(Result<T, E> result)
+    {
+        return !result.IsSuccess;
+    }
+
+    public static ulong UpperConstant() { return 1UL / 18446744073709551615UL; }
+
+    public static ulong UpperLocal()
+    {
+        ulong d = 18446744073709551615UL;
+        return 1UL / d;
+    }
+
+    public static ulong UpperFolded()
+    {
+        ulong d = 0UL - 1UL;
+        return 1UL / d;
+    }
+
+    public static void Clear(ref int value)
+    {
+        value = 0;
+    }
+
+    public static Result<int, DivisionError> RefCall()
+    {
+        int d = 1;
+        Clear(ref d);
+        return 20 / d;
+    }
+
+    public static Result<int, DivisionError> RefAlias()
+    {
+        int d = 1;
+        ref int alias = d;
+        alias = 0;
+        return 20 / d;
+    }
+
+    public static Result<int, DivisionError> InferredRefAlias()
+    {
+        int d = 1;
+        ref var alias = d;
+        alias = 0;
+        return 20 / d;
+    }
+
+    public static Result<byte, DivisionError> ByteWrap(byte a, byte b)
+    {
+        byte n = 20;
+        return n / (a + b);
+    }
+
+    public static Result<int, DivisionError> DivideByNegativeOne(int a)
+    {
+        return a / -1;
+    }
+
+    public static Result<short, DivisionError> Narrow(short a, short b)
+    {
+        return a / b;
+    }
+
+    public static Result<sbyte, DivisionError> NarrowByte(sbyte a, sbyte b)
+    {
+        return a / b;
+    }
+
+    public static short NarrowRemainder(short a, short b)
+    {
+        if (b != 0) { return a % b; }
+        return 1;
+    }
+
+    public static string Division<T>(Result<T, DivisionError> result)
+    {
+        if (result.IsSuccess)
+        {
+            return "ok";
+        }
+
+        return result switch
+        {
+            DivisionError error => error.Message,
+            _ => "unreachable"
+        };
+    }
+
+    public static int CountValue(Result<Count, DivisionError> result)
+    {
+        return result switch
+        {
+            Count value => (int)value,
+            DivisionError error => -999
+        };
+    }
+
+    public static Result<Decimal, System.Exception> DecimalChain(Decimal a, Decimal b, Decimal c)
+    {
+        return (a + b) * c;
+    }
+
+    public static long LongChain(long a, long b, long c)
+    {
+        var result = a / b * c;
+        return result switch
+        {
+            long value => value,
+            DivisionError error => -1L
+        };
+    }
+
+    public static Result<int, DivisionError> RightError()
+    {
+        Console.WriteLine("right operand evaluated");
+        return DivisionError.DivideByZero();
+    }
+
+    public static string MixedErrors()
+    {
+        Result<int, Error> left = new Error("left wins");
+        var result = left + RightError();
+        return result switch
+        {
+            int value => "ok",
+            DivisionError division => MixedMessage(division),
+            Error general => MixedMessage(general)
+        };
+    }
+
+    public static string MixedMessage(Error | DivisionError error)
+    {
+        return error switch
+        {
+            DivisionError division => division.Message,
+            Error general => general.Message,
+            _ => "unreachable"
+        };
+    }
+
+    public static string CustomError()
+    {
+        Result<int, MessageError> left = new MessageError("custom retained");
+        var result = 1 + left;
+        return result switch
+        {
+            int value => "ok",
+            MessageError error => error.Message
+        };
+    }
+
+    public static Result<int, MessageError | DivisionError> SumUnion(Result<int, MessageError | DivisionError> left)
+    {
+        return left + 1;
+    }
+
+    public static string ErrorUnion()
+    {
+        Result<int, MessageError | DivisionError> left = new MessageError("union retained");
+        var result = SumUnion(left);
+        return result switch
+        {
+            int value => "ok",
+            MessageError message => UnionMessage(message),
+            DivisionError division => UnionMessage(division)
+        };
+    }
+
+    public static string MixedDomains()
+    {
+        Result<int, MessageError> left = new MessageError("domain left wins");
+        var result = left + RightError();
+        return result switch
+        {
+            int value => "ok",
+            MessageError message => UnionMessage(message),
+            DivisionError division => UnionMessage(division)
+        };
+    }
+
+    public static string UnionMessage(MessageError | DivisionError error)
+    {
+        return error switch
+        {
+            MessageError message => message.Message,
+            DivisionError division => division.Message,
+            _ => "unreachable"
+        };
+    }
+
+    public static string Decimals(Result<Decimal, System.Exception> result)
+    {
+        return result switch
+        {
+            Decimal payload => "ok",
+            System.Exception error => error.Message
+        };
+    }
+
+    public static Decimal DecimalZero()
+    {
+        return 0.0m;
+    }
+
+    public static int Minimum()
+    {
+        return -2147483648;
+    }
+
+    public static int Divisor()
+    {
+        return 5;
+    }
+
+    public static int Zero()
+    {
+        return 0;
+    }
+}

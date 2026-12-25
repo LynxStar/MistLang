@@ -10,7 +10,7 @@ public class DependentMethods
         System.Console.WriteLine(System.FormattableString.Invariant($"  Repeat<{((int)TN.Value)}>: {text}"));
     }
 
-    public static string Process<TN>(Snippet.FixedBuffer<TN> buf)
+    public static string Process<TN>(FixedBuffer<TN> buf)
         where TN : IConstIntegral
     {
         return System.FormattableString.Invariant($"Processed buffer of size {buf.GetSize()}");

@@ -73,25 +73,25 @@ The `mist build` command compiles your `.mist` source files into a .NET executab
 Let's walk through each part of the program:
 
 ```mist
-{{#include ../../snippets/getting-started/hello-world-using.mist}}
+{{#include ../../snippets/getting-started/hello-world.mist:1}}
 ```
 
 The `using` declaration imports the `Standard` namespace, which gives you access to `Console` and other fundamental types. Without this line, you'd need to write `Standard.Console.WriteLine(...)` instead.
 
 ```mist
-{{#include ../../snippets/getting-started/hello-world-namespace.mist}}
+{{#include ../../snippets/getting-started/hello-world.mist:3}}
 ```
 
 The `namespace` declaration places your code inside the `Hello` namespace. The semicolon-terminated form is a file-scoped namespace — it applies to everything in the file. This matches the project name from `mist.toml`.
 
 ```mist
-{{#include ../../snippets/getting-started/hello-world-class.mist}}
+{{#include ../../snippets/getting-started/hello-world.mist:5:6}}
 ```
 
 This declares a public class named `Program`. In Mist, all executable code lives inside classes. The `public` modifier makes the class accessible from outside its namespace.
 
 ```mist
-{{#include ../../snippets/getting-started/hello-world-main.mist}}
+{{#include ../../snippets/getting-started/hello-world.mist:7:8}}
 ```
 
 The `Main` method is the entry point of your program — the method the runtime calls when you execute the compiled output. This is the traditional way to specify where execution begins: a `public static void Main` method inside a class. It's `static` because it's called without creating an instance of `Program`, and the `string[] args` parameter receives any command-line arguments.
@@ -99,7 +99,7 @@ The `Main` method is the entry point of your program — the method the runtime 
 The return type here is `void`, which works the same as in C — the method runs and exits. Mist's `void` type has some additional nuances covered in the [Void Type](../basics/void-type.md) chapter, but for now you can treat it exactly as you would in C or C#.
 
 ```mist
-{{#include ../../snippets/getting-started/hello-world-writeline.mist}}
+{{#include ../../snippets/getting-started/hello-world.mist:9}}
 ```
 
 This calls the `WriteLine` method on the `Console` class from the `Standard` namespace, printing the string `"Hello, World!"` followed by a newline to standard output.

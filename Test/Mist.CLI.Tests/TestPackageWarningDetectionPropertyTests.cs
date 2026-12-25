@@ -1,15 +1,7 @@
-// Feature: attributes-and-test-command, Property 5: Test Package Warning Detection
-// **Validates: Requirements 6.3**
-//
-// For any Mist program where at least one method has an attribute whose unqualified
-// name ends in Fact, Theory, Test, or TestMethod, and the project's package list does
-// not contain any package name matching "Test" or "xunit" (case-insensitive substring),
-// the system SHALL emit warning diagnostic MIST0102. If the package list does
-// contain such a package, no warning SHALL be emitted.
-
 using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
+using Mist.Driver;
 using Mist.Driver.Contracts;
 
 namespace Mist.CLI.Tests;
@@ -17,13 +9,6 @@ namespace Mist.CLI.Tests;
 [Trait("Tier", "1")]
 public sealed class TestPackageWarningDetectionPropertyTests
 {
-    // ═══════════════════════════════════════════════════════════════════════
-    // Generators
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Generates attribute names that end in one of the test-matching suffixes.
-    /// </summary>
     private static Gen<string> GenTestAttributeName()
     {
         var suffixes = new[] { "Fact", "Theory", "Test", "TestMethod" };
@@ -34,9 +19,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
                select prefix + suffix;
     }
 
-    /// <summary>
-    /// Generates attribute names that do NOT match any test suffix.
-    /// </summary>
     private static Gen<string> GenNonTestAttributeName()
     {
         return Gen.Elements(
@@ -47,21 +29,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
             "MyCustom", "Facts", "Testing", "Theoretical");
     }
 
-    /// <summary>
-    /// Generates a Mist source file content string containing an attribute on a method.
-    /// The attribute name may or may not match the test-attribute pattern.
-    /// </summary>
-    private static Gen<string> GenSourceWithAttribute(Gen<string> attributeNameGen)
-    {
-        return from attrName in attributeNameGen
-               from hasArgs in Gen.Elements(true, false)
-               let attrSyntax = hasArgs ? $"[{attrName}(1, 2, 3)]" : $"[{attrName}]"
-               select $"class MyTests\n{{\n    {attrSyntax}\n    public void SomeMethod()\n    {{\n    }}\n}}";
-    }
-
-    /// <summary>
-    /// Generates package names that contain "Test" or "xunit" (case-insensitive).
-    /// </summary>
     private static Gen<string> GenTestFrameworkPackageName()
     {
         return Gen.Elements(
@@ -71,9 +38,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
             "Xunit", "XUNIT.Runner", "nunit.testing.extensions");
     }
 
-    /// <summary>
-    /// Generates package names that do NOT contain "Test" or "xunit".
-    /// </summary>
     private static Gen<string> GenNonTestPackageName()
     {
         return Gen.Elements(
@@ -84,9 +48,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
             "Moq", "BenchmarkDotNet", "Humanizer");
     }
 
-    /// <summary>
-    /// Generates a package list that contains at least one test framework package.
-    /// </summary>
     private static Gen<ImmutableArray<NuGetPackageReference>> GenPackagesWithTestFramework()
     {
         return from testPkg in GenTestFrameworkPackageName()
@@ -98,9 +59,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
                select allPkgs;
     }
 
-    /// <summary>
-    /// Generates a package list that does NOT contain any test framework package.
-    /// </summary>
     private static Gen<ImmutableArray<NuGetPackageReference>> GenPackagesWithoutTestFramework()
     {
         return from count in Gen.Choose(0, 4)
@@ -109,13 +67,8 @@ public sealed class TestPackageWarningDetectionPropertyTests
                    .ToImmutableArray();
     }
 
-    // ─── Scenario model ──────────────────────────────────────────────────
-
-    /// <summary>
-    /// Represents a test scenario combining source content and package list.
-    /// </summary>
     private record Scenario(
-        string SourceContent,
+        string AttributeName,
         ImmutableArray<NuGetPackageReference> Packages,
         bool ExpectTestAttributes,
         bool ExpectTestFrameworkPackage)
@@ -123,34 +76,23 @@ public sealed class TestPackageWarningDetectionPropertyTests
         public bool ExpectWarning => ExpectTestAttributes && !ExpectTestFrameworkPackage;
     }
 
-    /// <summary>
-    /// Generates scenarios covering all four quadrants:
-    /// (has test attrs, has framework pkg) => no warning
-    /// (has test attrs, no framework pkg) => WARNING
-    /// (no test attrs, has framework pkg) => no warning
-    /// (no test attrs, no framework pkg) => no warning
-    /// </summary>
     private static Gen<Scenario> GenScenario()
     {
-        // Quadrant 1: test attrs + framework pkg => no warning
-        var q1 = from source in GenSourceWithAttribute(GenTestAttributeName())
+        var q1 = from attribute in GenTestAttributeName()
                  from packages in GenPackagesWithTestFramework()
-                 select new Scenario(source, packages, true, true);
+                 select new Scenario(attribute, packages, true, true);
 
-        // Quadrant 2: test attrs + no framework pkg => WARNING
-        var q2 = from source in GenSourceWithAttribute(GenTestAttributeName())
+        var q2 = from attribute in GenTestAttributeName()
                  from packages in GenPackagesWithoutTestFramework()
-                 select new Scenario(source, packages, true, false);
+                 select new Scenario(attribute, packages, true, false);
 
-        // Quadrant 3: no test attrs + framework pkg => no warning
-        var q3 = from source in GenSourceWithAttribute(GenNonTestAttributeName())
+        var q3 = from attribute in GenNonTestAttributeName()
                  from packages in GenPackagesWithTestFramework()
-                 select new Scenario(source, packages, false, true);
+                 select new Scenario(attribute, packages, false, true);
 
-        // Quadrant 4: no test attrs + no framework pkg => no warning
-        var q4 = from source in GenSourceWithAttribute(GenNonTestAttributeName())
+        var q4 = from attribute in GenNonTestAttributeName()
                  from packages in GenPackagesWithoutTestFramework()
-                 select new Scenario(source, packages, false, false);
+                 select new Scenario(attribute, packages, false, false);
 
         return Gen.Frequency(
             (3, q1),
@@ -159,17 +101,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
             (2, q4));
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Property tests
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Property 5: Test Package Warning Detection.
-    /// For any combination of method attribute names and package lists, the warning
-    /// presence/absence matches the expected condition:
-    /// - Warning emitted when test-attributed methods exist AND no test framework package
-    /// - No warning when no test-attributed methods exist OR test framework packages present
-    /// </summary>
     [Fact]
     public void Warning_PresenceMatchesExpectedCondition()
     {
@@ -178,7 +109,8 @@ public sealed class TestPackageWarningDetectionPropertyTests
         for(var i = 0; i < samples.Count; i++)
         {
             var scenario = samples[i];
-            var actualWarning = TestFrameworkDetection.ShouldWarn([scenario.SourceContent], scenario.Packages);
+            var method = TestFrameworkDetectionTests.Method(scenario.AttributeName);
+            var actualWarning = TestFrameworkDetection.ShouldWarn([TestFrameworkDetectionTests.Unit(method)], scenario.Packages);
 
             if(actualWarning != scenario.ExpectWarning)
             {
@@ -188,7 +120,7 @@ public sealed class TestPackageWarningDetectionPropertyTests
 
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
-                    $"  Source snippet: {scenario.SourceContent.ReplaceLineEndings(" | ")}\n" +
+                    $"  Attribute name: {scenario.AttributeName}\n" +
                     $"  Packages: [{packageNames}]\n" +
                     $"  Expected test attributes: {scenario.ExpectTestAttributes}\n" +
                     $"  Expected test framework pkg: {scenario.ExpectTestFrameworkPackage}\n" +
@@ -198,62 +130,48 @@ public sealed class TestPackageWarningDetectionPropertyTests
         }
     }
 
-    /// <summary>
-    /// Property 5 (regex sub-property): Test attribute names ending in the expected
-    /// suffixes always match the regex pattern, regardless of prefix or qualifier.
-    /// </summary>
     [Fact]
-    public void TestAttributeNames_AlwaysMatchRegex()
+    public void TestAttributeNames_AlwaysDetected()
     {
         var samples = GenTestAttributeName().Sample(100).ToList();
 
         for(var i = 0; i < samples.Count; i++)
         {
             var attrName = samples[i];
-            var source = $"[{attrName}]";
-            var matches = TestFrameworkDetection.HasTestAttributes(source);
+            var method = TestFrameworkDetectionTests.Method(attrName);
+            var detected = TestFrameworkDetection.HasTestAttributes(method);
 
-            if(!matches)
+            if(!detected)
             {
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
                     $"  Attribute name: \"{attrName}\"\n" +
-                    $"  Source: \"{source}\"\n" +
-                    $"  Expected regex match but got no match.");
+                    $"  Expected a test attribute.");
             }
         }
     }
 
-    /// <summary>
-    /// Property 5 (regex sub-property): Non-test attribute names never match
-    /// the test attribute regex pattern.
-    /// </summary>
     [Fact]
-    public void NonTestAttributeNames_NeverMatchRegex()
+    public void NonTestAttributeNames_NeverDetected()
     {
         var samples = GenNonTestAttributeName().Sample(100).ToList();
 
         for(var i = 0; i < samples.Count; i++)
         {
             var attrName = samples[i];
-            var source = $"[{attrName}]";
-            var matches = TestFrameworkDetection.HasTestAttributes(source);
+            var method = TestFrameworkDetectionTests.Method(attrName);
+            var detected = TestFrameworkDetection.HasTestAttributes(method);
 
-            if(matches)
+            if(detected)
             {
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
                     $"  Attribute name: \"{attrName}\"\n" +
-                    $"  Source: \"{source}\"\n" +
-                    $"  Expected no regex match but got a match.");
+                    $"  Unexpected test attribute.");
             }
         }
     }
 
-    /// <summary>
-    /// Property 5 (package sub-property): Package lists with at least one
-    /// test framework package are always detected as having a framework.
-    /// </summary>
     [Fact]
     public void PackagesWithTestFramework_AlwaysDetected()
     {
@@ -275,10 +193,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
         }
     }
 
-    /// <summary>
-    /// Property 5 (package sub-property): Package lists without any test
-    /// framework package are never falsely detected.
-    /// </summary>
     [Fact]
     public void PackagesWithoutTestFramework_NeverDetected()
     {

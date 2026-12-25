@@ -11,5 +11,13 @@ public class Program
         var widget = new Widget();
         widget.Name = "widget-1";
         Console.WriteLine(Gateway.Describe(widget));
+
+        var marks = new List<int> { 7 };
+        List<int> marked = Gateway.Mark(marks);
+        Console.WriteLine($"list:{marked == marks}:{marks.Count}");
+
+        widget.Marks.Add(3);
+        _ = Gateway.Mark(widget.Marks);
+        Console.WriteLine($"owner:{Gateway.Score(widget)}");
     }
 }

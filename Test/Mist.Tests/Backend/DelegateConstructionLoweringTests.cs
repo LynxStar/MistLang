@@ -1,13 +1,15 @@
-// Tier 1 (Unit): whether a value crossing between Mist's structural func and a CLR delegate of the
-// same signature needs constructing in C#. Hand-built types, no pipeline. The two sides are ONE
-// type to Mist, so nothing in the model or in a program's output distinguishes them -- a sample
-// passing a func where a Predicate is declared fails at the C# compiler, which is a whole pipeline
-// away from the predicate deciding it.
+// Mist's structural func and a CLR delegate of the same signature are ONE type to Mist, so nothing in the
+// model or in a program's output distinguishes them -- a sample passing a func where a Predicate is declared
+// fails at the C# compiler, a whole pipeline away from the predicate deciding it.
 
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
@@ -52,6 +54,43 @@ public sealed class DelegateConstructionLoweringTests
     public void AClassThatIsNotADelegateIsLeftAlone()
     {
         Assert.False(DelegateLowering.NeedsConstruction(Function, Declare("Plain", "Probe")));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("func value", true)]
+    [InlineData("lambda", false)]
+    [InlineData("value of the delegate", false)]
+    [InlineData("value of another signature", false)]
+    [InlineData("structural target", false)]
+    public void OnlyAFunctionValueMeetsAProjectedDelegateThroughItsNominalType(string shape, bool constructed)
+    {
+        var nominal = Declare("Named", "Probe");
+        var projected = new FunctionType([Arg], Result, clrDelegateType: nominal);
+        Expression value = shape switch
+        {
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(), false, Function),
+            "value of the delegate" => HandBuiltModel.Literal(projected),
+            "value of another signature" => HandBuiltModel.Literal(new FunctionType([Result], Result)),
+            _ => HandBuiltModel.Literal(Function),
+        };
+
+        Assert.Same(constructed ? nominal : null, DelegateLowering.ClrDelegate(value, shape == "structural target" ? Function : projected));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADelegateAnIntrinsicTakesIsHeldByItsShapeAndRemembered(bool nominal)
+    {
+        var declared = nominal ? Delegate(Arg, Result) : (IMistType)Function;
+
+        var projected = Assert.IsType<FunctionType>(DelegateShape.Projected(declared, new TypeInterner()));
+
+        Assert.Equal([Arg], projected.ParameterTypes);
+        Assert.Same(Result, projected.ReturnType);
+        Assert.Same(nominal ? declared : null, projected.ClrDelegateType);
     }
 
     private static ClassType Delegate(IMistType parameter, IMistType result)

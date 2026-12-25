@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -7,37 +8,50 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Refinements;
 
 /// <summary>
-/// Whether evaluating one node may write a field whose fact the refinement flow holds. A call -- a user
-/// operator or conversion is one too -- keeps the facts only when the method it selected is readonly,
-/// declared or inferred by <see cref="ReadonlyInference"/> from a body this program owns, and nothing
-/// else the call runs could write: no argument is passed by reference, no argument is a function value
-/// that is not pure, and no type initializer with work to do is triggered. A read asks only the getter
-/// it runs and a write only the setter, and an accessor with no body here keeps the facts only as an
-/// auto accessor touching its own storage or an intrinsic one, since a CLR getter can run code it was
-/// handed. Readonly is a promise about the callee, so a member of an abstract type, whose body is its
-/// implementers', and a method with no body here count only what they declare; a delegate call and an
-/// object creation never keep anything.
+/// Readonly describes the selected callee, not argument callbacks, ref writes or type initializers;
+/// those can invalidate field facts independently. <see cref="ReadonlyInference"/> supplies the promise
+/// only for local bodies; abstract instance dispatch and external bodies need declared readonly.
+/// Reads judge the getter and writes the setter. A bodyless accessor needs declared readonly, auto storage
+/// or intrinsic status: a CLR getter may run supplied code. Delegate calls and creation keep no facts.
 /// </summary>
-internal sealed class FieldEffects
+internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
 {
-    private readonly ReadonlyInference inference = new();
+    private readonly ReadonlyInference inference = new(constructors: constructors);
 
     public bool MayWrite(object node)
     {
+        return Writes(node, handed: true);
+    }
+
+    public bool MayWriteUnhanded(object node)
+    {
+        return Writes(node, handed: false);
+    }
+
+    private bool Writes(object node, bool handed)
+    {
         return node switch
         {
-            InvocationExpression call => !Keeps(call, call.Method, call.Arguments, call.Parameters),
-            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary => !Keeps(binary, called, [binary.Left, binary.Right], called.ParametersList),
-            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary => !Keeps(unary, called, [unary.Operand], called.ParametersList),
-            CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast => !Keeps(cast, called, [cast.Operand], called.ParametersList),
+            InvocationExpression call => !Keeps(call, call.Method, call.Arguments, call.Parameters, handed),
+            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary => !Keeps(binary, called, [binary.Left, binary.Right], called.ParametersList, handed),
+            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } unary => !Keeps(unary, called, [unary.Operand], called.ParametersList, handed),
+            CastExpression { Operator: { Modifiers.IsIntrinsic: false } called } cast => !Keeps(cast, called, [cast.Operand], called.ParametersList, handed),
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion =>
-                !Keeps(conversion, called, [conversion.Operand], called.ParametersList),
+                !Keeps(conversion, called, [conversion.Operand], called.ParametersList, handed),
             NewExpression => true,
+            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
+                !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
+                || !ArgumentKeepsFields(entry.Value, add.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(add.ParametersList, 1, 0)), handed),
+            ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { } setter } property } } =>
+                !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
+                && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
             AssignmentExpression { Target: MemberAccessExpression { Member: PropertyResult { Property: var property } } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: PropertyReferenceExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: IndexExpression { Indexer: { } indexer } } => !Keeps(indexer.Setter, indexer, indexer.Modifiers, indexer.DeclaringType),
             AssignmentExpression => false,
+            CompoundAssignmentExpression compound => Writes(CompoundAssignments.LongForm(compound), handed)
+                || Writes(CompoundAssignments.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
             PropertyReferenceExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
             ExtensionPropertyAccessExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
@@ -46,7 +60,7 @@ internal sealed class FieldEffects
         };
     }
 
-    private bool Keeps(Expression node, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private bool Keeps(Expression node, Method? selected, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool handed)
     {
         if(selected is null)
         {
@@ -57,8 +71,7 @@ internal sealed class FieldEffects
         {
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
 
-            if(parameter is null || parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None
-                || arguments[i].Type is IFunctionType { IsPure: false })
+            if(!ArgumentKeepsFields(arguments[i], parameter, handed))
             {
                 return false;
             }
@@ -73,6 +86,12 @@ internal sealed class FieldEffects
 
         return method.Modifiers.IsReadonly || method is CastOperator { CopiesClone: true }
             || (method is not { DeclaringType: AbstractType, Modifiers.IsStatic: false } && method.Body is not null && inference.IsReadonly(method));
+    }
+
+    private static bool ArgumentKeepsFields(Expression argument, Parameter? parameter, bool handed)
+    {
+        return parameter is not null && (!handed || parameter.Modifier is { IsRef: false, Direction: ByRefDirection.None })
+            && argument.Type is not IFunctionType { IsPure: false };
     }
 
     private bool Keeps(PropertyAccessor? accessor, object member, MemberModifiers owner, MemberType? declaring)

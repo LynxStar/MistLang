@@ -1,5 +1,9 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -9,7 +13,10 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args);
+internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args)
+{
+    public ImmutableArray<RelatedLocation> Related { get; init; } = [];
+}
 
 internal readonly record struct ScopeDescription(string Text)
 {
@@ -67,34 +74,40 @@ internal readonly record struct ScopeDescription(string Text)
 }
 
 /// <summary>
-/// One walk over a body under a scope kind, yielding a finding for each operation the purity design's
-/// table refuses. Nested lambdas and local functions are scopes of their own and are not walked; calling
-/// one is judged as a call to the member whose promise <c>promiseOf</c> answers, with its captures as the
-/// receiver. A lambda root judged with a member's Origins rather than a closure's is an initializer
-/// written as a bare lambda: the scope's VALUE, whose creation is admitted (Requirement 7.4) and whose
-/// body is judged as a closure where it converts. A struct-typed storage read is judged once, at the
-/// outermost hop, because a field of a by-value copy is the copy's and only the copy's source could be
-/// external; and a refused operation silences the reads along its receiver chain, which fail for the
-/// same reason it did. A local scope may keep an argument it was handed (Requirement 5.2), but only in
-/// an unowned slot of its own instance: an owned slot, or any slot of something else the scope owns,
-/// would make the scope's next read through it answer Own for an object other references share.
+/// Nested closures are separate scopes; calls use their captures as the receiver. A bare
+/// lambda initializer creates the scope's value (Requirement 7.4); its body is judged at
+/// conversion. Judge struct and tuple storage reads at the outermost hop, since fields belong to the
+/// copy; a refusal silences its receiver chain to avoid duplicate findings.
+/// Requirement 5.2 lets a local scope retain inputs only in unowned slots of its own instance:
+/// other owned storage would falsely give shared objects Own provenance on the next read.
 /// </summary>
 internal static partial class PurityJudge
 {
     public static IEnumerable<Finding> Judge(
-        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation = null)
     {
-        var walk = new Walk(kind, scope, origins, promiseOf);
+        var walk = new Walk(kind, scope, origins, promiseOf, refusingImplementation);
         walk.Run(root);
         return walk.Findings;
     }
 
-    private sealed partial class Walk(ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+    internal static bool IsValueStorage(Expression expression)
+    {
+        return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+            or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
+            && (OwnedTypes.IsValueHolder(expression.Type) || Origins.HeldInOptional(expression.Type));
+    }
+
+    private sealed partial class Walk(
+        ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation)
     {
         private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<TypeInitializer> initialized = new(ReferenceEqualityComparer.Instance);
+        private readonly List<IndexExpression> deferredViewReads = [];
 
         public List<Finding> Findings { get; } = [];
 
@@ -120,32 +133,54 @@ internal static partial class PurityJudge
                 MarkWritten(assignment);
             }
 
+            foreach(var compound in nodes.OfType<CompoundAssignmentExpression>())
+            {
+                MarkWritten(compound.Target, alsoRead: true);
+            }
+
+            foreach(var exchanged in nodes.SelectMany(Exchanges.Written))
+            {
+                MarkWritten(exchanged, alsoRead: true);
+            }
+
             foreach(var node in nodes)
             {
                 JudgeNode(node);
             }
 
-            foreach(var exit in ExitDrops(root, origins.Member, nodes))
+            JudgeDeferredViewReads();
+
+            foreach(var exit in ExitDropEffects(root, origins.Member, nodes))
             {
-                _ = JudgeCall(exit.Drop, Origin.Own, $"{(exit.IsAwait ? "await" : "drop")} '{exit.Name}' at scope exit", exit.At, []);
+                _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
             }
         }
 
         private void MarkWritten(AssignmentExpression assignment)
         {
-            foreach(var (target, _) in Deconstructions.Pairs(assignment))
+            foreach(var (target, _) in Deconstructions.Stores(assignment))
             {
-                _ = written.Add(target);
+                MarkWritten(target, assignment.IsCoalescing);
+            }
+        }
 
-                if(assignment.IsCoalescing)
-                {
-                    _ = readBack.Add(target);
-                }
+        private void MarkWritten(Expression target, bool alsoRead)
+        {
+            if(StorageLocations.ReturnedReference(target) is not null)
+            {
+                return;
+            }
 
-                for(var hop = ReceiverOf(target); hop is not null && IsValueStorage(hop); hop = ReceiverOf(hop))
-                {
-                    _ = written.Add(hop);
-                }
+            _ = written.Add(target);
+
+            if(alsoRead)
+            {
+                _ = readBack.Add(target);
+            }
+
+            for(var hop = ReceiverOf(target); hop is not null && IsValueStorage(hop); hop = ReceiverOf(hop))
+            {
+                _ = written.Add(hop);
             }
         }
 
@@ -160,6 +195,30 @@ internal static partial class PurityJudge
             {
                 case AssignmentExpression assignment:
                     JudgeAssignment(assignment);
+                    break;
+
+                case CompoundAssignmentExpression compound:
+                    JudgeAssignment(compound.Target, compound);
+
+                    if(compound.Operator is { } compoundOperator)
+                    {
+                        _ = JudgeCall(compoundOperator, Origin.External, $"call operator {compoundOperator.Symbol}", compound.Node, [compound]);
+                    }
+                    else if(compound.OperatorKind == BinaryOperatorKind.Add && DefinitionOf(compound.ResultType) is ConcreteType { IsIntrinsic: true, Name: "String" })
+                    {
+                        JudgeFormat(compound.Target);
+                        JudgeFormat(compound.Value);
+                    }
+
+                    break;
+
+                case SwapExpression or ReplaceExpression:
+                    var rearranges = FlowGraphs.Shared.InstanceArrays.ExchangesOwnElements(node);
+                    foreach(var (target, value) in Exchanges.Stores(node))
+                    {
+                        JudgeAssignment(target, value, rearranges);
+                    }
+
                     break;
 
                 case ObjectInitializerAssignment entry:
@@ -252,13 +311,13 @@ internal static partial class PurityJudge
                     break;
 
                 case IsPatternExpression test:
-                    JudgePattern(test.Pattern, origins.Of(test.Scrutinee), test.Scrutinee, test.Scrutinee.Type);
+                    JudgePattern(test.Pattern, test.Scrutinee);
                     break;
 
                 case SwitchExpression chosen:
                     foreach(var arm in chosen.Arms)
                     {
-                        JudgePattern(arm.Pattern, origins.Of(chosen.Scrutinee), chosen.Scrutinee, chosen.Scrutinee.Type);
+                        JudgePattern(arm.Pattern, chosen.Scrutinee);
                     }
 
                     break;
@@ -287,20 +346,26 @@ internal static partial class PurityJudge
 
         private void JudgeAssignment(AssignmentExpression assignment)
         {
-            foreach(var (target, value) in Deconstructions.Pairs(assignment))
+            foreach(var (target, value) in Deconstructions.Stores(assignment))
             {
                 JudgeAssignment(target, value);
             }
         }
 
-        private void JudgeAssignment(Expression target, Expression value)
+        private void JudgeAssignment(Expression target, Expression value, bool rearranges = false)
         {
+            if(StorageLocations.ReturnedReference(target) is { } returned)
+            {
+                JudgeReturnedReference(target, returned, value);
+                return;
+            }
+
             switch(target)
             {
                 case LocalReferenceExpression local:
-                    if(JudgeLocalWrite(local) && origins.ReferentOf(local.Local) is { } referent)
+                    if(JudgeLocalWrite(local) && origins.ReferentsOf(local.Local).ToList() is [_, ..] referents)
                     {
-                        JudgeStore(value, new Slot(origins.Of(local), origins.IsOwnedSlot(referent), OfThis: false));
+                        JudgeStore(value, new Slot(origins.Of(local), referents.Any(origins.IsOwnedSlot), OfThis: false));
                     }
 
                     break;
@@ -342,9 +407,11 @@ internal static partial class PurityJudge
                     break;
 
                 case IndexExpression { Indexer: null } element:
-                    if(JudgeWrite(origins.Of(element.Receiver), $"an element of {Spell(element.Receiver)}", target))
+                    if(JudgeWrite(origins.Of(element.Receiver), $"an element of {Spell(element.Receiver)}", target) && !rearranges)
                     {
-                        JudgeStore(value, new Slot(origins.Of(element.Receiver), Owned: false, OfThis: false));
+                        var ownArray = FlowGraphs.Shared.InstanceArrays.ControlsOwn(element.Receiver);
+                        var ownedElement = ownArray && (OwnedTypes.IsOwnedValue(element.Type, OwnedSlots.Clones) || BorrowedElements.In(element.Receiver.Type));
+                        JudgeStore(value, new Slot(origins.Of(element.Receiver), ownedElement, ownArray));
                     }
 
                     break;
@@ -359,23 +426,34 @@ internal static partial class PurityJudge
                     break;
 
                 case InvocationExpression { Signature: { Modifiers.IsRef: true } method }:
-                    if(JudgeWrite(origins.OfReferent(target), $"through the reference '{method.Name}' returns", target))
-                    {
-                        JudgeStore(value, new Slot(origins.OfReferent(target), Owned: true, OfThis: false));
-                    }
-
+                    JudgeReturnedReference(target, method.Name, value);
                     break;
+            }
+        }
+
+        private void JudgeReturnedReference(Expression target, string name, Expression value)
+        {
+            if(JudgeWrite(origins.OfReferent(target), $"through the reference '{name}' returns", target))
+            {
+                JudgeStore(value, new Slot(origins.OfReferent(target), Owned: true, OfThis: false));
             }
         }
 
         private Slot SlotOf(Field field, Expression? receiver)
         {
-            return new Slot(HolderOf(field, receiver), ThisTiers.IsOwned(field), receiver is null or ThisExpression);
+            return new Slot(HolderOf(field, receiver), IsOwningSlot(field, receiver?.Type), receiver is null or ThisExpression);
         }
 
         private Slot SlotOf(Property property, Expression? receiver)
         {
-            return new Slot(HolderOf(property, receiver), property.Modifiers.IsOwned && !property.Modifiers.IsStatic, receiver is null or ThisExpression);
+            return new Slot(HolderOf(property, receiver), Owned: false, receiver is null or ThisExpression);
+        }
+
+        // An 'owned' field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but no rule
+        // refuses one whose type takes a tier without being an Owned_Value, so a field either answer calls owning is one.
+        private static bool IsOwningSlot(Field field, IMistType? holder)
+        {
+            return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, OwnedSlots.Clones) || OwnedProvenance.IsOwned(field);
         }
 
         private bool JudgeLocalWrite(LocalReferenceExpression reference)
@@ -398,7 +476,7 @@ internal static partial class PurityJudge
                 return false;
             }
 
-            return local.IsRef && JudgeWrite(origins.Of(reference), $"'{local.Name}'", reference);
+            return local.IsRef && JudgeWrite(origins.OfStorage(reference), $"'{local.Name}'", reference);
         }
 
         private bool JudgeWrite(Origin holder, string what, Expression at)
@@ -453,8 +531,7 @@ internal static partial class PurityJudge
 
             var owned = entry.Member switch
             {
-                PropertyResult { Property: var property } => property.Modifiers.IsOwned,
-                FieldResult { Field: var field } => ThisTiers.IsOwned(field),
+                FieldResult { Field: var field } => IsOwningSlot(field, holder: null),
                 _ => false,
             };
 
@@ -474,14 +551,6 @@ internal static partial class PurityJudge
             }
 
             var origin = origins.Of(value);
-
-            if(slot.Owned && origin is Origin.Own && OwnershipAnalyzer.HeldByAnotherOwner(value, origins.Member as Method) is { } field)
-            {
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeStoresUnowned, value.Node, [value], new NameValue(Spell(value)), new NameValue(scope.Text),
-                    new NameValue($"held by the owned field '{field}', which keeps it,"));
-                return;
-            }
 
             if(origin is Origin.Own || (origin is Origin.External && kind is ScopeKind.Local && slot is { Owned: false, OfThis: true } && IsInput(value)))
             {
@@ -503,7 +572,7 @@ internal static partial class PurityJudge
                 return origins.InitializesStatics(field.DeclaringType) ? Origin.Own : Origin.External;
             }
 
-            return receiver is null ? origins.This : origins.Of(receiver);
+            return receiver is null ? origins.This : origins.OfStorage(receiver);
         }
 
         private Origin HolderOf(Property property, Expression? receiver)
@@ -533,7 +602,7 @@ internal static partial class PurityJudge
         {
             return expression switch
             {
-                InvocationExpression call => ThisTiers.ReceiverOf(call),
+                InvocationExpression call => Operands.ReceiverOf(call),
                 _ => ReceiverOf(expression) ?? Operand(expression),
             };
         }
@@ -552,13 +621,6 @@ internal static partial class PurityJudge
                 ExtensionPropertyAccessExpression extension => extension.Receiver,
                 _ => null,
             };
-        }
-
-        private static bool IsValueStorage(Expression expression)
-        {
-            return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-                or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && ThisTiers.IsValue(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)
@@ -592,6 +654,8 @@ internal static partial class PurityJudge
                 ExtensionPropertyAccessExpression extension => Path(extension.Receiver) is { } receiver ? $"{receiver}.{extension.Property.Name}" : null,
                 IndexExpression index => Path(index.Receiver) is { } receiver ? $"{receiver}[]" : null,
                 ImplicitConversionExpression { Operator: null } conversion => Path(conversion.Operand),
+                SpreadSourceExpression source => Path(source.Operand),
+                SpreadSourceReadExpression read => Path(read.Source),
                 _ => null,
             };
         }

@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -9,8 +11,32 @@ internal static partial class BodyEmitter
     private static void EmitTuplePattern(
         TuplePattern tuple, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(tuple.TestedType is { } named)
+        {
+            ReportUnstatedArguments(named, heldSubject, tuple.Node, diagnostics);
+        }
+
+        var matched = MatchedElements(tuple, matchedSubject);
+        var opened = OpenedTuple(tuple.TestedType, patternSubject ?? matchedSubject);
+        using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);
 
+        if(!widthMissed && EmitOpenedTuple(opened, tuple.Node, hoisted, writer, diagnostics) is { } rebuilt)
+        {
+            var (inner, nested) = (new CSharpWriter(), new List<HoistedTest>());
+            EmitTupleElements(tuple, tested: null, widthMissed, matched, nested, inner, diagnostics);
+            hoisted!.Add(new HoistedTest($"({rebuilt} is {inner})"));
+            hoisted.AddRange(nested);
+            return;
+        }
+
+        EmitTupleElements(tuple, tested, widthMissed, matched, hoisted, writer, diagnostics);
+    }
+
+    private static void EmitTupleElements(
+        TuplePattern tuple, IMistType? tested, bool widthMissed, IReadOnlyList<IMistType>? matched,
+        List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(widthMissed)
         {
             writer.Append("(object and ");
@@ -43,23 +69,38 @@ internal static partial class BodyEmitter
             {
                 var bound = TemporaryName();
                 writer.Append($"var {bound}");
-                hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
+                hoisted.Add(new HoistedTest(VariantTest(bound, variant, diagnostics)));
                 continue;
             }
 
-            EmitPattern(element, 0, hoisted, writer, diagnostics);
+            using var held = Subject(null, matched?[i]);
+            EmitStoredElementPattern(element, hoisted, writer, diagnostics);
         }
 
         writer.Append(")");
 
         if(tuple.Binding is { } whole)
         {
-            writer.Append($" {LocalNames.Of(whole)}");
+            writer.Append($" {LocalNames.Designation(whole)}");
         }
 
         if(widthMissed)
         {
             writer.Append(")");
         }
+    }
+
+    internal static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple, IMistType? subject)
+    {
+        var types = WrittenSlots(tuple.TestedType ?? tuple.Constituent ?? subject) ?? WrittenSlots(tuple.NarrowedType);
+        return types?.Count == tuple.Elements.Count ? types : null;
+    }
+
+    // An element written as a type parameter stays one, so a copy closed with a union still tests the object that union holds.
+    private static IReadOnlyList<IMistType>? WrittenSlots(IMistType? type)
+    {
+        return type is not null && Unaliased(type) is ITupleType tuple && !tuple.ElementTypes.Any(element => element is SpreadType)
+            ? tuple.ElementTypes
+            : TypeNameEmitter.TupleSlots(type);
     }
 }

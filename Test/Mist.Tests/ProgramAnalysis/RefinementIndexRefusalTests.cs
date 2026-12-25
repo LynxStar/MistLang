@@ -11,6 +11,65 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class RefinementIndexRefusalTests
 {
     [Theory]
+    [InlineData("Array")]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    public void ARefinedSequenceKeepsItsBaseLengthForBoundsChecks(string kind)
+    {
+        var h = new HandBuiltRefinements();
+        var items = HandBuiltRefinements.Local(HandBuiltModel.Refined(h.Sequence(kind, length: 3), "RefinedItems"), "items");
+        var safe = h.At(items, h.Literal(2L));
+        var outside = h.At(items, h.Literal(3L));
+
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(safe), HandBuiltRefinements.Evaluate(outside));
+        var diagnostics = h.Built.Analyze(new RefinementAnalyzer(), body);
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("MIST0274", diagnostic.Number.Value);
+        Assert.Contains("Index 3", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(2L, false, 0)]
+    [InlineData(2L, true, 0)]
+    [InlineData(3L, false, 1)]
+    [InlineData(3L, true, 1)]
+    public void AnElementSpreadOverSeveralSlotsIsJudgedOnceByTheIndexAsWritten(long position, bool kept, int expected)
+    {
+        var h = new HandBuiltRefinements();
+        var items = HandBuiltRefinements.Local(h.Sequence(length: 3), "items");
+        var index = h.Literal(position);
+        var array = new SpreadSourceExpression(HandBuiltModel.Node(), items);
+        var place = new SpreadSourceExpression(HandBuiltModel.Node(), index);
+        var first = kept ? h.At(array, place) : h.At(items, index);
+        var later = new IndexExpression(
+            HandBuiltModel.Node(), kept ? new SpreadSourceReadExpression(HandBuiltModel.Node(), array) : items,
+            kept ? new SpreadSourceReadExpression(HandBuiltModel.Node(), place) : index, h.Int)
+        { ParameterType = h.Int, IsRepeated = true };
+
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(first), HandBuiltRefinements.Evaluate(later));
+        var diagnostics = h.Built.Analyze(new RefinementAnalyzer(), body);
+
+        Assert.Equal(Enumerable.Repeat("MIST0274", expected), diagnostics.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(1L, null)]
+    [InlineData(0L, "MIST0274")]
+    public void ARefinedStringStillChecksFromEndBounds(long offset, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var text = HandBuiltRefinements.Local(HandBuiltModel.Refined(h.String, "LongText"), "text");
+        var read = new IndexExpression(HandBuiltModel.Node(), text, h.Back(h.Literal(offset)), h.Built.Type("Char"));
+        var guard = h.Binary(h.Length(text), BinaryOperatorKind.Equal, h.Literal(6L));
+        var body = HandBuiltModel.Block(HandBuiltRefinements.If(guard, HandBuiltRefinements.Evaluate(read)));
+
+        var diagnostics = h.Built.Analyze(new RefinementAnalyzer(), body);
+
+        Assert.Equal(expected is null ? [] : new[] { expected }, diagnostics.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData("constant-index-out-of-bounds", "MIST0274")]
     [InlineData("constant-index-write-out-of-bounds", "MIST0274")]
     [InlineData("enum-index-unproven", "MIST0275")]

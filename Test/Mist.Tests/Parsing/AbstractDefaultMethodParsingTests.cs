@@ -6,23 +6,6 @@ using Mist.Parsing.Contracts;
 
 namespace Mist.Tests.Parsing;
 
-/// <summary>
-/// Unit tests for default method implementation parsing inside abstract types
-/// (Phase 3, task 3.1).
-///
-/// Validates that:
-/// <list type="bullet">
-///   <item>A method WITHOUT a body (semicolon-terminated) is classified as a slot
-///   (<see cref="MethodMemberMemberDeclarationNode"/> with <see cref="CallableNoBodyCallableBodyNode"/>).</item>
-///   <item>A method WITH a braced body is classified as a default implementation
-///   (<see cref="MethodMemberMemberDeclarationNode"/> with <see cref="CallableBlockBodyCallableBodyNode"/>).</item>
-///   <item>Slots and defaults may be freely mixed in any order.</item>
-///   <item>A property with a body inside an abstract type produces the
-///   <c>MIST0127</c> diagnostic.</item>
-/// </list>
-///
-/// **Validates: Requirements 13.1, 13.2, 13.3, 13.4, 13.5**
-/// </summary>
 public class AbstractDefaultMethodParsingTests
 {
     private static readonly ILexer Lexer = new Mist.Lexing.MistLexer();
@@ -89,7 +72,6 @@ public class AbstractDefaultMethodParsingTests
         var member = Assert.Single(typeBody.Members);
         var methodMember = Assert.IsType<MethodMemberMemberDeclarationNode>(member);
         Assert.Equal("Greet", methodMember.Method.Name.Lexeme);
-        // The captured method retains its block body.
         _ = Assert.IsType<CallableBlockBodyCallableBodyNode>(methodMember.Method.Body);
     }
 
@@ -252,8 +234,6 @@ public class AbstractDefaultMethodParsingTests
     [Fact]
     public void NestedAbstractPropertyWithBody_IsFlagged()
     {
-        // A property-with-body directly inside a NESTED abstract type is still
-        // subject to the rule and reported.
         var source = """
             abstract IOuter
             {
@@ -267,5 +247,81 @@ public class AbstractDefaultMethodParsingTests
         var (_, diagnostics) = Parse(source);
 
         Assert.Contains(diagnostics, d => d.Number.Value == "MIST0127");
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { (int, int) Pair { get { return (1, 2); } } }")]
+    [InlineData("abstract Shape { (int, int) Pair { get => (1, 2); } }")]
+    [InlineData("abstract Shape { (int, int) Pair => (1, 2); }")]
+    [InlineData("abstract Shape { public (int x, (int, int) y) Pair { get => (1, (2, 3)); } }")]
+    [InlineData("abstract Shape { (int | string) Value { get { return 1; } } }")]
+    [InlineData("abstract Shape { (int, int)[] Pairs { get { return [(1, 2)]; } } }")]
+    [InlineData("abstract Shape { List<(int, int)> Pairs { get { return new List<(int, int)>(); } } }")]
+    public void ParenthesizedTypePropertyWithBody_EmitsDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        _ = Assert.Single(diagnostics, d => d.Number.Value == "MIST0127");
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { (int, int) Pair { get; } }")]
+    [InlineData("abstract Shape { (int, int) Pair(); }")]
+    [InlineData("abstract Shape { (int, int) Pair() { return (1, 2); } }")]
+    [InlineData("abstract Shape { (T, T) Twice<T>(T value) { return (value, value); } }")]
+    [InlineData("abstract Shape { int Sum((int, int) pair) { return pair.Item1; } }")]
+    [InlineData("abstract Shape { (int, int) Pair { get; } class Helper { (int, int) Pair { get { return (1, 2); } } } }")]
+    public void ParenthesizedTypeSlotOrMethod_DoesNotEmitDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        Assert.DoesNotContain(diagnostics, d => d.Number.Value == "MIST0127");
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get => 1; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int P => 1; }")]
+    [InlineData("abstract Shape { [Foo<int>(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo([1, 2])] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo] [Bar(1), Baz(Size = 2)] public (int, int) P { get { return (1, 2); } } }")]
+    [InlineData("abstract Shape { int Q { get; } [Foo(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { int M(); [Foo(1)] int P { get { return 1; } } }")]
+    public void PropertyWithBodyAfterAttributeArguments_EmitsDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        _ = Assert.Single(diagnostics, d => d.Number.Value == "MIST0127");
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int[] P { get; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int M() { var f = (x) => x + 1; return f(2); } }")]
+    [InlineData("abstract Shape { [Foo(1)] (int, int) M() { return (1, 2); } }")]
+    [InlineData("abstract Shape { [Foo(1)] class Helper { int X { get { return 1; } } } }")]
+    [InlineData("abstract Shape { [Foo(1)] int this[int i] { get { return i; } } }")]
+    public void OtherMemberAfterAttributeArguments_DoesNotEmitDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        Assert.DoesNotContain(diagnostics, d => d.Number.Value == "MIST0127");
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { Shape operator +(Shape a, Shape b) { return a; } }")]
+    [InlineData("abstract Shape { implicit operator (int, int)(Shape s) { return (1, 2); } }")]
+    public void OperatorWithBody_InsideAbstract_IsNotFlagged(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        Assert.DoesNotContain(diagnostics, d => d.Number.Value == "MIST0127");
     }
 }

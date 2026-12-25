@@ -1,0 +1,43 @@
+using Standard;
+
+type Slot = int >= 0 and < 3;
+
+public class Picker
+{
+    public int Calls;
+    public string Log = "";
+
+    public Slot Next()
+    {
+        Calls++;
+        var next = Calls - 1;
+        if (next is Slot slot)
+        {
+            return slot;
+        }
+        return 0;
+    }
+
+    public T Logged<T>(string step, T result)
+    {
+        Log += step + " ";
+        return result;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int[] items = [10, 20, 30];
+
+        var picker = new Picker();
+        items[picker.Next()] += 5;
+        items[picker.Next()] *= 3;
+        Console.WriteLine($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times");
+
+        var order = new Picker();
+        items[order.Logged<Slot>("index", 2)] += order.Logged("value", 100);
+        Console.WriteLine($"{order.Log}-> items[2] is {items[2]}");
+    }
+}

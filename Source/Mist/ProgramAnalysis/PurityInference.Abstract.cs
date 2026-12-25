@@ -10,6 +10,11 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed partial class PurityInference
 {
+    public IReadOnlyList<object> AnswersTo(object slot, AbstractType abstractType)
+    {
+        return Settled(() => ImplementationsOf(slot, abstractType));
+    }
+
     private IReadOnlyList<object> ImplementationsOf(object slot, AbstractType abstractType)
     {
         if(implementations.TryGetValue(slot, out var known))
@@ -17,24 +22,29 @@ internal sealed partial class PurityInference
             return known;
         }
 
-        var interner = context.Model.TypeInterner;
         var found = new List<object>();
 
-        foreach(var concrete in context.Types.OfType<ConcreteType>())
+        foreach(var concrete in seeded.Types.OfType<ConcreteType>())
         {
             var reaches = concrete.BaseAbstractTypes.Concat(concrete.ConformancesList.Select(conformance => conformance.AbstractType));
 
-            foreach(var (definition, substitution) in ConformanceAnalyzer.Reached(reaches, interner, concrete))
+            foreach(var (closing, definition, substitution) in ConformanceAnalyzer.ReachedTypes(reaches, interner, concrete))
             {
                 if(!ReferenceEquals(definition, abstractType))
                 {
                     continue;
                 }
 
-                object? answering = slot switch
+                if(slot is Method clone && CloneCalls.IsSlot(clone) && ReferenceEquals(concrete.DerivedCloneConformance, closing)
+                    && seeded.DerivedCloneDispatch?.Value.ContainsKey(concrete) == false)
                 {
-                    Method method => AnsweringMethod(concrete, method, substitution, interner),
-                    PropertyAccessor accessor => AnsweringAccessor(concrete, accessor, substitution, interner),
+                    continue;
+                }
+
+                var answering = slot switch
+                {
+                    Method method => QualifiedAnswers.Method(concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
+                    PropertyAccessor accessor => QualifiedAccessor(concrete, closing, accessor, substitution) ?? AnsweringAccessor(concrete, accessor, substitution, interner),
                     _ => null,
                 };
 
@@ -49,16 +59,51 @@ internal sealed partial class PurityInference
         return found;
     }
 
-    private Method? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
+    internal CloneImplementationRefusal? RefusingCloneImplementation(Method slot, ScopeKind kind, Origin receiver)
+    {
+        slot = slot.SourceDeclaration ?? slot;
+
+        if(slot.DeclaringType is not AbstractType abstractType || !CloneCalls.IsSlot(slot))
+        {
+            return null;
+        }
+
+        var method = Settled(() => ImplementationsOf(slot, abstractType).OfType<Method>()
+            .FirstOrDefault(filler => !PurityJudge.Admits(kind, Through(slot, filler), receiver)));
+        if(method is null)
+        {
+            return null;
+        }
+
+        var dispatch = method is { IsDerivedClone: true, DeclaringType: ConcreteType concrete }
+            ? seeded.DerivedCloneDispatch?.Value.GetValueOrDefault(concrete)
+            : null;
+        return new CloneImplementationRefusal(method, dispatch);
+    }
+
+    private object? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
     {
         var fillers = FillersOf(concrete);
         var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
             .FirstOrDefault(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType)
                 && SlotSignatures.Answers(slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
 
-        return mapped?.Source
+        var answering = mapped?.Source
             ?? SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
                 && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))?.Method;
+
+        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(concrete)
+            ? (object)concrete
+            : null);
+    }
+
+    private PropertyAccessor? QualifiedAccessor(ConcreteType concrete, IMistType closing, PropertyAccessor slot, TypeSubstitution substitution)
+    {
+        var owner = accessors[slot];
+
+        return owner.Property is { } property && QualifiedAnswers.Property(concrete, closing, property, substitution, interner) is { } answering
+            ? owner.IsSetter ? answering.Setter : answering.Getter
+            : null;
     }
 
     private static bool Declares(IMistType declarer, MemberType? slotOwner)
@@ -100,5 +145,21 @@ internal sealed partial class PurityInference
         }
 
         return known;
+    }
+}
+
+internal sealed record CloneImplementationRefusal(Method Method, CloneDispatch.Evidence? Dispatch)
+{
+    public string Describe()
+    {
+        var reason = Dispatch switch
+        {
+            { UnresolvedArgument: { } argument } => $"dispatch unresolved because type argument '{argument.Name}' is open",
+            { Escaped: true } => "dispatch unresolved because an escaped callable may be invoked",
+            not null => "established dispatch",
+            null when Method.IsDerivedClone => "possible derived dispatch",
+            _ => "explicit implementation",
+        };
+        return $"implementation '{Method.DeclaringType?.FullyQualifiedName}.{Method.Name}' ({reason})";
     }
 }

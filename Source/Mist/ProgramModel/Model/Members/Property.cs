@@ -1,13 +1,11 @@
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
-/// <summary>
-/// A property declared on a type.
-/// </summary>
 internal sealed class Property(
     string name,
     IMistType type,
@@ -17,38 +15,54 @@ internal sealed class Property(
 
     public IMistType Type { get; } = type;
 
+    public bool TypeIsFailed { get; init; }
+
     public MemberModifiers Modifiers { get; } = modifiers;
 
+    public bool IsSupplied => (Modifiers.IsIntrinsic && Getter is not { Body: not null }) || DeclaringType is ConcreteType { IsTargetStored: true };
+
+    public Property? StorageSource { get; init; }
+
+    public int? StorageElementIndex { get; init; }
+
+    public Scope? Scope { get; init; }
+
     public MemberType? DeclaringType { get; init; }
+
+    public ExtensionBlock? DeclaringBlock { get; init; }
 
     public Storm.Runtime.SyntaxNode? DeclarationNode { get; init; }
 
     public TypeParameter? ProjectedParameter { get; init; }
 
-    /// <summary>
-    /// The attributes applied to this property.
-    /// </summary>
+    public NativeSlotKind SlotKind { get; init; }
+
+    public IMistType? ImplementedClosing { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
-    /// <summary>
-    /// The getter accessor, or null if the property has no getter.
-    /// </summary>
     public PropertyAccessor? Getter { get; init; }
 
-    /// <summary>
-    /// The setter accessor, or null if the property has no setter.
-    /// </summary>
     public PropertyAccessor? Setter { get; init; }
 
     public bool UsesBackingField { get; internal set; }
 
+    public bool IsProjectedStorage => !Modifiers.IsStatic && Getter is { IsAuto: true } && Setter is null or { IsAuto: true }
+        && DeclaringType is ClassType { DisciplineSlot: { } slot } holder
+        && (Type is UnionType union ? union.Constituents.Any(part => Holds(part, slot)) && union.Constituents.All(part => Holds(part, slot)
+            || (part is TypeParameter { DeclaringMethod: null } companion && holder.TypeParametersList.Contains(companion))) : Holds(Type, slot));
+
+    private static bool Holds(IMistType type, TypeParameter slot)
+    {
+        return ReferenceEquals(type is IQualifiedType qualified ? qualified.ReferentType : type, slot);
+    }
+
     public bool HasBackingStorage => UsesBackingField || Getter is { IsAuto: true } || Setter is { IsAuto: true };
 
     /// <summary>
-    /// The property initializer expression, or null if none. Settable for the same reason
-    /// <see cref="Field.Initializer"/> is: Phase 2 parks the unbound expression, Phase 3 replaces it.
+    /// Settable for the same reason <see cref="Field.Initializer"/> is.
     /// </summary>
     public Expression? Initializer { get; internal set; }
 

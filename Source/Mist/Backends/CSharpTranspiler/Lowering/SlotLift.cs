@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -10,16 +12,14 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How an associated type slot is spelled in C#, which has no abstract nested type. A slot with no
 /// type parameters of its own LIFTS to a type parameter on the emitted interface, and the
-/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot cannot: it would
-/// need a higher-kinded parameter, so it ERASES to its bound instead, closed by whatever the use
-/// site applied it to.
+/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot on the interface
+/// would need a higher-kinded parameter, so it erases to its bound. A generic method can lift a
+/// particular application from its signature because that application stands for one type.
 /// <para>
-/// A lifted parameter is named for its slot rather than being prefixed, which is what lets a member
-/// signature go on emitting a slot-typed member through <see cref="Emitter.TypeNameEmitter"/>'s
-/// ordinary type-parameter path with no substitution anywhere. Renaming would instead put a
-/// rewrite on every position a type can occupy, and the name is already the one Mist resolves --
-/// inside the abstract, the slot shadows an outer type of the same name, so a parameter carrying
-/// the slot's name reproduces the scoping the source already has rather than inventing one.
+/// A lifted parameter is named for its slot rather than being prefixed, so a slot-typed member is
+/// emitted through <see cref="Emitter.TypeNameEmitter"/>'s ordinary type-parameter path, with no
+/// rewrite at each position a type can occupy, and the parameter shadows an outer type of the same
+/// name as the slot does in Mist.
 /// </para>
 /// </summary>
 internal static class SlotLift
@@ -63,85 +63,198 @@ internal static class SlotLift
             {
                 lifted.Add(slot);
             }
+
+            if(SlotOptionals.Lifted(slot) is { } optional && names.Add(optional.Name))
+            {
+                lifted.Add(optional);
+            }
         }
     }
 
     public static IEnumerable<IMistType> Reached(MemberType type)
     {
-        return TypeSlots.Reached(type);
+        return type is ConcreteType concrete
+            ? AbsorbedAbstracts.Declared(concrete).Concat(AbsorbedAbstracts.Conformances(concrete).Select(conformance => conformance.AbstractType))
+            : type.BaseAbstractTypes;
+    }
+
+    public static IReadOnlyList<AssociatedType> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
+    {
+        return [.. typeParameters.SelectMany(Through)];
     }
 
     /// <summary>
-    /// The slots a method's type parameters reach through their constraints, each once, in the
-    /// order the parameters and their constraints declare them. A method generic over a lifting
-    /// abstract declares one extra type parameter per slot, named for the slot as the interface's
-    /// is, so a member typed with the slot inside the body spells the parameter untouched; the
-    /// constraint names it, <c>where T : IProducer&lt;Output&gt;</c>, and a call supplies the filler.
+    /// What the C# declaration of a generic type carries for the slots its own parameters reach, each construction
+    /// passing <see cref="Fillers"/> in the same order. A method nested in the type synthesizes its own beside them.
     /// </summary>
-    public static IReadOnlyList<TypeSlot> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
+    public static IReadOnlyList<AssociatedType> Synthesized(IMistType definition)
     {
-        return Through(typeParameters).Select(pair => pair.Slot).ToList();
+        return definition is MemberType { TypeParametersList: { Count: > 0 } parameters } ? Synthesized(parameters) : [];
     }
 
-    public static IMistType Constraint(IMistType constraintType)
+    public static IEnumerable<AssociatedType> Forwarded(IReadOnlyList<TypeParameter> promised, IReadOnlyList<TypeParameter> required)
+    {
+        var substitution = TypeSubstitution.ForParameters(required, promised);
+        foreach(var (contract, answer) in promised.Zip(required))
+        {
+            var available = Through(contract).ToList();
+            foreach(var slot in Through(answer))
+            {
+                if(slot.Arguments.Count > 0)
+                {
+                    yield return (AssociatedType)substitution.Apply(slot, interner: null);
+                    continue;
+                }
+
+                var index = SuppliedIndex(contract, slot.Slot, available);
+                yield return index >= 0 ? available[index] : slot;
+            }
+        }
+    }
+
+    private static int SuppliedIndex(TypeParameter receiver, TypeSlot slot, List<AssociatedType> available)
+    {
+        var index = available.FindIndex(type => ReferenceEquals(type.Slot, slot));
+        if(index < 0 && InheritedArgument(receiver, slot) is { } lifted)
+        {
+            return available.FindIndex(type => ReferenceEquals(type.Slot, lifted));
+        }
+
+        return index;
+    }
+
+    private static TypeSlot? InheritedArgument(TypeParameter contract, TypeSlot slot)
+    {
+        foreach(var constraint in contract.ConstraintsList.OfType<TypeConstraint>())
+        {
+            if(Definition(constraint.ConstraintType) is AbstractType root
+                && AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                    .Any(reached => ReferenceEquals(reached.Definition, slot.DeclaringType))
+                && Argument(slot, root) is TypeSlot lifted)
+            {
+                return lifted;
+            }
+        }
+
+        return null;
+    }
+
+    public static string Name(AssociatedType type)
+    {
+        var available = Through(type.Receiver).ToList();
+        var index = type.Arguments.Count == 0 ? SuppliedIndex(type.Receiver, type.Slot, available)
+            : available.FindIndex(slot => ConversionRelation.IsIdentity(slot, type));
+        var name = $"__associated_{Level(type.Receiver)}{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
+        var methodParameters = type.Receiver.DeclaringMethod?.TypeParametersList ?? [];
+        var outerParameters = (type.Receiver.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
+        while(methodParameters.Concat(outerParameters).Any(parameter => DependentCarrierNames.Parameter(parameter) == name))
+        {
+            name += "_";
+        }
+
+        return name;
+    }
+
+    private static string Level(TypeParameter receiver)
+    {
+        if(receiver.DeclaringMethod is not null || receiver.DeclaringType is not { } owner)
+        {
+            return "";
+        }
+
+        var depth = 0;
+        while(owner.DeclaringType is { } outer)
+        {
+            owner = outer;
+            depth++;
+        }
+
+        return $"type{depth}_";
+    }
+
+    public static IMistType Constraint(IMistType constraintType, TypeParameter? receiver = null)
     {
         var lifted = Lifted(constraintType);
-
         if(lifted.Count == 0)
         {
             return constraintType;
         }
 
         var arguments = new List<IMistType>();
-
         if(constraintType is ConstructedType constructed)
         {
             arguments.AddRange(constructed.TypeArguments);
         }
 
-        arguments.AddRange(lifted);
+        foreach(var slot in lifted)
+        {
+            arguments.Add(receiver is null ? slot : TypeSlots.Reference(receiver, slot, constraintType, [], interner: null));
+        }
+
         return new ConstructedType(Definition(constraintType), arguments);
     }
 
-    /// <summary>
-    /// The type arguments a call adds for the slots its callee synthesized: the filler declared on
-    /// the concrete argument, or the slot itself when the argument is a type parameter, since the
-    /// caller then synthesized the same parameter under the same name.
-    /// </summary>
     public static IReadOnlyList<IMistType> Fillers(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter> typeParameters)
     {
         var fillers = new List<IMistType>();
+        TypeSubstitution? substitution = null;
 
-        foreach(var (ordinal, slot) in Through(typeParameters))
+        for(var index = 0; index < typeParameters.Count; index++)
         {
-            var argument = ordinal < typeArguments.Count ? typeArguments[ordinal] : null;
-            var conformer = argument is ConstructedType constructed ? constructed.Definition : argument;
+            if(typeParameters[index].IsPack)
+            {
+                continue;
+            }
 
-            fillers.Add(conformer is MemberType member && argument is not TypeParameter
-                ? Filler(slot, member) ?? slot
-                : slot);
+            foreach(var type in Through(typeParameters[index]))
+            {
+                if(type.Arguments.Count > 0)
+                {
+                    substitution ??= TypeSubstitution.ForParameters(typeParameters, typeArguments);
+                    fillers.Add(substitution.Apply(type, interner: null));
+                }
+                else
+                {
+                    fillers.Add(index < typeArguments.Count ? CloseArgument(type, typeArguments[index]) ?? type.Slot : type.Slot);
+                }
+            }
         }
 
         return fillers;
     }
 
-    private static IEnumerable<(int Ordinal, TypeSlot Slot)> Through(IReadOnlyList<TypeParameter> typeParameters)
+    private static IMistType? CloseArgument(AssociatedType type, IMistType receiver)
+    {
+        if(receiver is not TypeParameter parameter)
+        {
+            return TypeSlots.Close(type, receiver, [], interner: null);
+        }
+
+        var available = Through(parameter).ToList();
+        var index = SuppliedIndex(parameter, type.Slot, available);
+        return index >= 0 ? available[index] : null;
+    }
+
+    private static IEnumerable<AssociatedType> Through(TypeParameter receiver)
     {
         var seen = new HashSet<TypeSlot>(ReferenceEqualityComparer.Instance);
-
-        for(var ordinal = 0; ordinal < typeParameters.Count; ordinal++)
+        foreach(var constraint in receiver.ConstraintsList.OfType<TypeConstraint>())
         {
-            foreach(var constraint in typeParameters[ordinal].ConstraintsList.OfType<TypeConstraint>())
+            foreach(var slot in Lifted(constraint.ConstraintType))
             {
-                foreach(var slot in Lifted(constraint.ConstraintType))
+                if(seen.Add(slot))
                 {
-                    if(seen.Add(slot))
-                    {
-                        yield return (ordinal, slot);
-                    }
+                    var closing = AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                        .First(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Type;
+                    yield return TypeSlots.Reference(receiver, slot, closing, [], interner: null);
                 }
             }
+        }
+
+        foreach(var applied in AppliedSlotLifts.Through(receiver))
+        {
+            yield return applied;
         }
     }
 
@@ -150,8 +263,8 @@ internal static class SlotLift
     /// <paramref name="conformer"/>, with the argument for each lifted slot appended to whatever type
     /// arguments were already written: the filler a concrete conformer declares, or the same-named
     /// parameter a derived abstract lifted for itself. Null when the abstract lifts nothing, or when
-    /// an argument is missing, leaving the entry to be spelled as it always was -- which
-    /// the conformance rule has already refused by then.
+    /// an argument is missing, which the conformance rule has already refused, leaving the entry as
+    /// written.
     /// </summary>
     public static IMistType? Base(IMistType abstractRef, MemberType conformer)
     {
@@ -180,6 +293,44 @@ internal static class SlotLift
         return new ConstructedType(Definition(abstractRef), arguments);
     }
 
+    public static TypeSubstitution? Filling(AbstractType definition, ConcreteType conformer)
+    {
+        return Lifted(definition).Count == 0 ? null
+            : TypeSlots.Closing(conformer, AbstractInheritance.Reached([definition], interner: null).Select(reached => reached.Definition));
+    }
+
+    /// <summary>
+    /// The slots that share one lifted parameter of <paramref name="type"/>, which one filler answers and so is bound by
+    /// them all. An inherited slot's constraint is written over the type parameters of the abstract that declares it, so
+    /// it is spelled once for each closing <paramref name="type"/> inherits that abstract at.
+    /// </summary>
+    public static IEnumerable<(TypeSlot Slot, TypeSubstitution Closing)> Sharing(AbstractType type, TypeSlot slot)
+    {
+        return type.TypeSlotsList.Select(own => (Slot: own, Closing: TypeSubstitution.Empty))
+            .Concat(AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+                .SelectMany(reached => reached.Definition.TypeSlotsList.Select(inherited => (Slot: inherited, Closing: reached.Substitution))))
+            .Where(each => ReferenceEquals(each.Slot, slot) || Shares(each.Slot, slot));
+    }
+
+    public static IReadOnlyList<AssociatedType> AtEachClosing(AssociatedType type)
+    {
+        return type.Arguments.Count > 0 ? [type]
+            : [.. type.Receiver.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                    .SelectMany(reached => reached.Definition.TypeSlotsList.Select(slot => (Slot: slot, Closing: reached.Type))).ToList())
+                .Where(slots => slots.Exists(each => ReferenceEquals(each.Slot, type.Slot)))
+                .SelectMany(slots => slots.Where(each => ReferenceEquals(each.Slot, type.Slot) || Shares(each.Slot, type.Slot)))
+                .OrderBy(each => !ReferenceEquals(each.Slot, type.Slot))
+                .Select(each => TypeSlots.Reference(type.Receiver, each.Slot, each.Closing, [], interner: null))];
+    }
+
+    private static bool Shares(TypeSlot other, TypeSlot slot)
+    {
+        return other.TypeParametersList.Count == 0 && slot.TypeParametersList.Count == 0 && slot.Optional is null
+            && MistType.StripArity(other.Name) == MistType.StripArity(slot.Name)
+            && other.DeclaringType is AbstractType declaring && !ClrProjection.Projects(declaring);
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)
@@ -191,33 +342,66 @@ internal static class SlotLift
         return Lifted(conformer).FirstOrDefault(own => MistType.StripArity(own.Name) == name);
     }
 
-    /// <summary>
-    /// The bound a parameterized slot erases to, with the slot's own parameters closed by the
-    /// arguments the use site applied. Null when <paramref name="type"/> is not such a slot, or
-    /// declares no bound to erase to.
-    /// </summary>
-    public static IMistType? Erased(IMistType type)
+    public static IMistType? Erased(IMistType type, TypeInterner? interner = null)
     {
-        if(type is not ConstructedType { Definition: TypeSlot slot } constructed
-            || slot.TypeParametersList.Count == 0)
+        if(type is AssociatedType { Arguments.Count: > 0 } associated)
         {
-            return null;
+            return associated.ConstraintsList.OfType<TypeConstraint>()
+                .FirstOrDefault(constraint => Definition(constraint.ConstraintType) is AbstractType)?.ConstraintType;
         }
 
-        if(Bound(slot) is not { } bound)
-        {
-            return null;
-        }
-
-        return TypeSubstitution
-            .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
-            .Apply(bound, interner: null);
+        return TypeSlots.Bound(type, interner);
     }
 
     /// <summary>
-    /// Reports every parameterized slot that has no bound to erase to. Separate from
-    /// <see cref="Erased"/> so the report happens once per declaration rather than once per use,
-    /// and so a slot used nowhere is still refused.
+    /// A signature spells an application of a parameterized slot as its bound, so what that bound names has to be interned
+    /// for its carriers and copies to be emitted. A bound names only slots declared before its own, which ends the walk.
+    /// </summary>
+    public static void InternBounds(TypeInterner interner)
+    {
+        var pending = new Queue<ConstructedType>(interner.ConstructedTypes.Where(type => type.Definition is TypeSlot));
+        var seen = new HashSet<ConstructedType>(ReferenceEqualityComparer.Instance);
+        while(pending.TryDequeue(out var application))
+        {
+            if(!seen.Add(application) || Erased(application, interner) is not { } bound)
+            {
+                continue;
+            }
+
+            foreach(var nested in Applications(bound))
+            {
+                pending.Enqueue(nested);
+            }
+        }
+    }
+
+    private static IEnumerable<ConstructedType> Applications(IMistType type)
+    {
+        return type switch
+        {
+            ConstructedType constructed => (constructed.Definition is TypeSlot ? [constructed] : Enumerable.Empty<ConstructedType>())
+                .Concat(constructed.TypeArguments.SelectMany(Applications)),
+            UnionType union => union.Constituents.SelectMany(Applications),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(Applications),
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType).SelectMany(Applications),
+            RefinedType refined => Applications(refined.BaseType),
+            _ => [],
+        };
+    }
+
+    public static TypeSubstitution? BoundClosing(IMistType type, IMistType declarer)
+    {
+        return ErasesResult(type) ? TypeSubstitution.ForReceiver(declarer as ConstructedType) : null;
+    }
+
+    public static bool ErasesResult(IMistType type)
+    {
+        return Erased(OptionalUnion.InnerType(type) ?? type) is not null;
+    }
+
+    /// <summary>
+    /// Separate from <see cref="Erased"/> so the report happens once per declaration rather than once
+    /// per use, and so a slot used nowhere is still refused.
     /// </summary>
     public static void ReportUnboundedParameterized(MemberType type, DiagnosticBag diagnostics)
     {
@@ -228,7 +412,7 @@ internal static class SlotLift
 
         foreach(var slot in abstractType.TypeSlotsList)
         {
-            if(slot.TypeParametersList.Count > 0 && Bound(slot) is null)
+            if(slot.TypeParametersList.Count > 0 && TypeSlots.BoundConstraint(slot) is null)
             {
                 Report(BackendDiagnostics.UnboundedParameterizedTypeSlot, type, diagnostics,
                     DiagnosticSnapshot.Type(type), new NameValue(MistType.StripArity(slot.Name)));
@@ -239,20 +423,6 @@ internal static class SlotLift
     private static IMistType? Filler(TypeSlot slot, MemberType conformer)
     {
         return TypeSlots.Filler(slot, conformer);
-    }
-
-    private static IMistType? Bound(TypeSlot slot)
-    {
-        foreach(var constraint in slot.ConstraintsList)
-        {
-            if(constraint is TypeConstraint typeConstraint
-                && Definition(typeConstraint.ConstraintType) is AbstractType)
-            {
-                return typeConstraint.ConstraintType;
-            }
-        }
-
-        return null;
     }
 
     private static void Report(

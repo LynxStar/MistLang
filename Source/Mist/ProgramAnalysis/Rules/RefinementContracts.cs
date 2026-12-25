@@ -45,8 +45,8 @@ internal static class RefinementContracts
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var interner = context.Model.TypeInterner;
-        var judged = ConformanceAnalyzer.Reached(concrete.BaseAbstractTypes, interner, concrete)
-            .Select(reached => Conformed.Of(reached.Abstract, reached.Substitution, fillers, null, at, interner))
+        var judged = ConformanceAnalyzer.ReachedTypes(concrete.BaseAbstractTypes, interner, concrete)
+            .Select(reached => Conformed.Of(reached, concrete, fillers, null, at, interner))
             .ToList();
         var reached = concrete.BaseAbstractTypes.Select(type => type.FullyQualifiedName).ToHashSet(StringComparer.Ordinal);
 
@@ -57,8 +57,8 @@ internal static class RefinementContracts
                 continue;
             }
 
-            judged.AddRange(ConformanceAnalyzer.Reached([conformance.AbstractType], interner, concrete)
-                .Select(conformed => Conformed.Of(conformed.Abstract, conformed.Substitution, fillers, conformance, conformance.DeclarationNode, interner)));
+            judged.AddRange(ConformanceAnalyzer.ReachedTypes([conformance.AbstractType], interner, concrete)
+                .Select(conformed => Conformed.Of(conformed, concrete, fillers, conformance, conformance.DeclarationNode, interner)));
         }
 
         var symbols = SymbolCorrespondence.OfMembers(judged.SelectMany(conformed => conformed.Properties
@@ -76,11 +76,11 @@ internal static class RefinementContracts
         List<ConformanceAnalyzer.Filler> fillers, SymbolCorrespondence symbols, LiftedReturns lifted)
     {
         var interner = context.Model.TypeInterner;
-        var (abstractType, substitution, mappings, at, properties) = conformed;
+        var (closing, abstractType, substitution, mappings, at, properties) = conformed;
 
         foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
         {
-            if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner) is not { } answer)
+            if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete) is not { } answer)
             {
                 continue;
             }
@@ -197,21 +197,22 @@ internal static class RefinementContracts
     }
 
     private sealed record Conformed(
-        AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode At,
+        IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings, SyntaxNode At,
         IReadOnlyList<(Property Slot, ConformanceAnswers.PropertyAnswer Answer)> Properties)
     {
         public static Conformed Of(
-            AbstractType abstractType, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers,
-            ConformanceDeclaration? mappings, SyntaxNode at, TypeInterner interner)
+            (IMistType Type, AbstractType Abstract, TypeSubstitution Substitution) reached, ConcreteType concrete,
+            List<ConformanceAnalyzer.Filler> fillers, ConformanceDeclaration? mappings, SyntaxNode at, TypeInterner interner)
         {
+            var (closing, abstractType, substitution) = reached;
             var properties = abstractType.PropertiesList
                 .Where(property => !property.Modifiers.IsStatic)
-                .Select(slot => (Slot: slot, Answer: ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)))
+                .Select(slot => (Slot: slot, Answer: ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)))
                 .Where(answered => answered.Answer is not null)
                 .Select(answered => (answered.Slot, answered.Answer!))
                 .ToList();
 
-            return new Conformed(abstractType, substitution, mappings, at, properties);
+            return new Conformed(closing, abstractType, substitution, mappings, at, properties);
         }
     }
 }

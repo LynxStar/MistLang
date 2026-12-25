@@ -1,0 +1,70 @@
+[
+  {
+    "command": [
+      "git",
+      "diff",
+      "--exit-code",
+      "--",
+      "Source",
+      "Test"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "git",
+      "-C",
+      "Source/Storm.SourceGenerator",
+      "diff",
+      "--exit-code"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "git",
+      "diff",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "format",
+      "tools/test-ledger/syntax-lifetime/probe4/Probe.csproj",
+      "--no-restore",
+      "--verify-no-changes"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "/Users/lynxstar/.dotnet/dotnet",
+      "format",
+      "tools/test-ledger/syntax-lifetime/probe5/Probe.csproj",
+      "--no-restore",
+      "--verify-no-changes"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "command": "ast.parse each of four Python scripts",
+    "exit": 0
+  },
+  {
+    "command": "analyze.py extract then analyze",
+    "exit": 0,
+    "result": "all checks passed; 55 keys, 16 replay sets, 36 combined and 36 parse-only allocation pairs; no elapsed claim"
+  }
+]

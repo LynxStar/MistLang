@@ -1,0 +1,23 @@
+using Standard;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes now =
+            FileAttributes.ReadOnly | FileAttributes.Hidden;
+        FileAttributes before = now;
+
+        now &= ~ FileAttributes.Hidden;
+        now |= FileAttributes.System;
+        Console.WriteLine($"now: {now}");
+        Console.WriteLine($"before: {before}");
+
+        var options = new EnumerationOptions();
+        Console.WriteLine($"skipped: {options.AttributesToSkip}");
+
+        options.AttributesToSkip &= ~ FileAttributes.Hidden;
+        Console.WriteLine($"skipped: {options.AttributesToSkip}");
+    }
+}

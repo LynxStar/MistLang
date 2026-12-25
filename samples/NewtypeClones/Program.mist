@@ -4,8 +4,7 @@ namespace NewtypeClones;
 
 // A newtype is a renamed clone of its source with no nominal relationship to it: a copyable source is
 // left for implicitly and entered by a cast, a literal enters only where the slot's type is in sight, and
-// a class that defines its own copy converts by running that Clone with the operand as this. Classic
-// implements the earlier revision of the newtypes spec, so this sample is banked on AllFeaturesV2 alone.
+// a class that defines its own copy converts by running that Clone with the operand as this.
 public struct Point
 {
     public int X;
@@ -95,13 +94,10 @@ public class Tiger : Cat, IClonable<Tiger>
         return new Tiger(Name + "-twin", stripes);
     }
 
-    public owned Tiger Clone()
+    public Tiger Clone()
     {
         made = made + 1;
-        var copy = new Tiger(Inherited());
-        copy.Name = $"{Name}#{made}";
-        copy.keeper = keeper;
-        return copy;
+        return new Tiger(Inherited()) { Name = $"{Name}#{made}", keeper = keeper };
     }
 
     public string Describe()
@@ -124,7 +120,7 @@ public class Lion : IClonable<Lion>
         this.mane = mane;
     }
 
-    public owned Lion Clone()
+    public Lion Clone()
     {
         return new Lion(0) { mane = mane + 1 };
     }
@@ -195,7 +191,7 @@ public class Cell<T> : IClonable<Cell<T>>
         this.label = label;
     }
 
-    public owned Cell<T> Clone()
+    public Cell<T> Clone()
     {
         made = made + 1;
         return new Cell<T>(content, $"{label}#{made}");
@@ -264,7 +260,7 @@ public class Lynx : IClonable<Lynx>
         spots = spots + 100;
     }
 
-    public owned Lynx Clone()
+    public Lynx Clone()
     {
         var copy = new Lynx(spots);
         copy[1] = this[1] + 10;
@@ -278,7 +274,7 @@ public class Lynx : IClonable<Lynx>
         int fromRead = read ?? 0;
         int tagged = Shown<Mark>(new Mark("ab")).Length + copy.Shown<Mark>(new Mark("xyz")).Length;
         copy.spots = copy.spots + three() + copyThree() + fromRead + tagged;
-        return copy;
+        return new Lynx(copy.spots) { Spare = copy.Spare };
     }
 
     public string Describe()
@@ -309,13 +305,11 @@ public class Node<T> : IClonable<Node<T>>
         return depth;
     }
 
-    public owned Node<T> Clone()
+    public Node<T> Clone()
     {
         if(this.Next is Node<T> next)
         {
-            var copy = new Node<T>(this.Item, next.Clone());
-            copy.depth = next.depth + 1;
-            return copy;
+            return new Node<T>(this.Item, next.Clone()) { depth = next.depth + 1 };
         }
 
         Node<T>? end = void;
@@ -334,7 +328,7 @@ public class Link : IClonable<Link>
         this.Next = next;
     }
 
-    public owned Link Clone()
+    public Link Clone()
     {
         return new Link(this.Item, this.Next?.Clone());
     }

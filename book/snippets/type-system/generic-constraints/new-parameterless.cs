@@ -19,6 +19,7 @@ public class Widget
 
 public class Box<T>
 {
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Value;
 
     public Box() : this(default(Mist.Emission.CSharp.__DefaultInit), () => default(T) ?? throw new System.InvalidOperationException("A semantic default witness is required when the CLR default is null."))
@@ -73,8 +74,8 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Creator<Snippet.Box<Snippet.Widget>> creator = new Snippet.Creator<Snippet.Box<Snippet.Widget>>(() => new Snippet.Box<Snippet.Widget>(() => Snippet.Widget.__CreateDefault()));
-        Snippet.Box<Snippet.Widget> box = creator.Create();
+        Creator<Box<Widget>> creator = new Creator<Box<Widget>>(() => new Box<Widget>(() => Widget.__CreateDefault()));
+        Box<Widget> box = creator.Create();
         System.Console.WriteLine(System.FormattableString.Invariant($"value={box.Value.Value}"));
     }
 

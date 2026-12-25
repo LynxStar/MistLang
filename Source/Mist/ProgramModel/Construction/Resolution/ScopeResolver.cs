@@ -1,38 +1,30 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
-/// <summary>
-/// Resolves AST type reference nodes into <see cref="IMistType"/> by performing
-/// scope-based name lookup against the program model.
-/// </summary>
 internal sealed partial class ScopeResolver
 {
-    /// <summary>
-    /// The prefix shared by every reserved positional tuple accessor
-    /// (<c>Item1</c>, <c>Item2</c>, ...). The positional digits follow this prefix.
-    /// </summary>
     private const string PositionalAccessorPrefix = "Item";
 
     private readonly BuilderContext context;
 
-    /// <summary>
-    /// Builds an alias whose target is not resolved yet, so <see cref="ExpandAlias(TypeAlias,
-    /// IReadOnlyList{IMistType}?, Storm.Runtime.SyntaxNode?)"/> can expand chains regardless of declaration order. Set by
-    /// <see cref="ProgramModelBuilder"/> to the Phase 2a alias builder; cycle detection lives
-    /// with the builder, which is why this completes rather than merely tolerates a null target.
-    /// </summary>
     private int? widestVariadicFamily;
 
-    internal Action<TypeAlias>? AliasCompleter { get; set; }
+    internal Func<TypeAlias, IMistType?>? AliasTarget { get; set; }
+
+    internal Action<TypeParameter>? DomainCompleter { get; set; }
+
+    internal Func<MistType, MistType?>? ResolveBase { get; set; }
+
+    internal Action<AbstractType>? AbstractCompleter { get; set; }
 
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
@@ -61,9 +53,6 @@ internal sealed partial class ScopeResolver
         this.context = context;
     }
 
-    /// <summary>
-    /// Resolves a <see cref="TypeReferenceNode"/> to an <see cref="IMistType"/>.
-    /// </summary>
     public IMistType Resolve(TypeReferenceNode typeRef, Scope scope)
     {
         if(typeRef.SingleTypeRefs.Length > 0)
@@ -74,10 +63,6 @@ internal sealed partial class ScopeResolver
         return Resolve(typeRef.First, scope);
     }
 
-    /// <summary>
-    /// Resolves a union type reference (multiple pipe-separated constituents) into
-    /// an interned <see cref="UnionType"/>.
-    /// </summary>
     private IMistType ResolveUnion(TypeReferenceNode typeRef, Scope scope)
     {
         var constituents = new List<IMistType>(typeRef.SingleTypeRefs.Length + 1)
@@ -125,22 +110,18 @@ internal sealed partial class ScopeResolver
     }
 
     /// <summary>
-    /// Resolves a function type reference. The LAST type argument is the result and the rest are the
-    /// parameters, so <c>func&lt;bool&gt;</c> takes nothing -- one syntax across every arity, which is
-    /// what makes the grammar need no separate zero-parameter form.
+    /// The LAST type argument is the result and the rest are the parameters, so a single argument
+    /// takes nothing -- one syntax across every arity, so the grammar needs no zero-parameter form.
     /// </summary>
     internal IMistType ResolveFunction(TypeArgumentListNode arguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
         var typeArguments = ResolveTypeArguments(arguments, scope);
 
-        if(typeArguments.Count == 0)
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.FunctionTypeNeedsAResult, node, null);
-            return ErrorType.Instance;
-        }
-
-        return context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
+        context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, typeArguments, node, scope);
+        var function = context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
             [.. typeArguments.Take(typeArguments.Count - 1)], typeArguments[^1]);
+        context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(function, scope);
+        return function;
     }
 
     private void ResolveTupleElement(TupleTypeElementNode element, Scope scope, List<IMistType> types, List<string?> names)
@@ -160,11 +141,6 @@ internal sealed partial class ScopeResolver
         names.Add(name);
     }
 
-    /// <summary>
-    /// Determines whether a tuple element name collides with the reserved positional
-    /// accessors (<c>Item1</c>, <c>Item2</c>, ...). Such names are rejected because the
-    /// structural tuple already exposes every element positionally under these names.
-    /// </summary>
     private static bool IsReservedTupleElementName(string name)
     {
         if(!name.StartsWith(PositionalAccessorPrefix, StringComparison.Ordinal)
@@ -185,9 +161,6 @@ internal sealed partial class ScopeResolver
         return name[PositionalAccessorPrefix.Length] != '0';
     }
 
-    /// <summary>
-    /// Resolves a single (non-union) type reference node.
-    /// </summary>
     public IMistType Resolve(SingleTypeRefNode singleRef, Scope scope)
     {
         if(PackTypePositions.NarrowedElement(singleRef, scope, context.Diagnostics, MarkResolutionFailure) is { } narrowed)
@@ -200,8 +173,8 @@ internal sealed partial class ScopeResolver
             VoidSingleTypeRefSingleTypeRefNode => LookupWellKnown(WellKnownTypes.Void),
             UnknownSingleTypeRefSingleTypeRefNode => UnknownType.Instance,
             PrimitiveSingleTypeRefSingleTypeRefNode { Pure: not null } primitiveRef => PureFunctionReference.Apply(
-                ResolveReservedAlias(primitiveRef), primitiveRef, context, MarkResolutionFailure),
-            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef),
+                ResolveReservedAlias(primitiveRef.PrimitiveType), primitiveRef, context, MarkResolutionFailure),
+            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef.PrimitiveType),
             NamedSingleTypeRefSingleTypeRefNode { Pure: not null } namedRef => PureFunctionReference.Apply(
                 ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef), namedRef, context, MarkResolutionFailure),
             NamedSingleTypeRefSingleTypeRefNode namedRef => ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef),
@@ -212,9 +185,15 @@ internal sealed partial class ScopeResolver
             FuncSingleTypeRefSingleTypeRefNode { Pure: not null } funcRef => PureFunctionReference.Apply(
                 ResolveFunction(funcRef.TypeArgs, scope, funcRef), funcRef, context, MarkResolutionFailure),
             FuncSingleTypeRefSingleTypeRefNode funcRef => ResolveFunction(funcRef.TypeArgs, scope, funcRef),
+            ResultlessFuncSingleTypeRefSingleTypeRefNode resultless => ResolveResultlessFunction(resultless.ResultlessFunctionType, scope),
             SpreadSingleTypeRefSingleTypeRefNode spread => ResolveSpread(spread, scope),
             _ => ReportUnsupported(singleRef),
         };
+
+        if(inner is TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } projected)
+        {
+            inner = Interner.GetOrCreateQualifiedType(projected, projected.ProjectedOwnership.Value);
+        }
 
         // A sized rank is left to pass: `TArgs[1]` indexes the pack, where `TArgs[]` is an array of it.
         if(GetArrayRank(singleRef) is not SizedArrayRankArrayRankSuffixNode)
@@ -222,8 +201,6 @@ internal sealed partial class ScopeResolver
             inner = PackPosition.AsSingleType(inner, scope, singleRef, context.Diagnostics, MarkResolutionFailure);
         }
 
-        // If the type reference has an array rank suffix, wrap the inner type
-        // in a constructed Standard.Array<TValue, Length>.
         if(GetArrayRank(singleRef) is { } rank)
         {
             if(PackTypePositions.Indexed(inner, rank, singleRef, context.Diagnostics, MarkResolutionFailure) is { } indexed)
@@ -233,7 +210,8 @@ internal sealed partial class ScopeResolver
             else
             {
                 context.ProgramModel.CompositeApplications.Record(CompositeKind.Array, [inner], singleRef, scope);
-                inner = ResolveArrayType(singleRef, inner);
+                inner = ResolveArrayType(singleRef, inner, scope);
+                context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(inner, scope);
             }
         }
 
@@ -275,13 +253,9 @@ internal sealed partial class ScopeResolver
             [inner, LookupWellKnown(WellKnownTypes.Void)]);
     }
 
-    /// <summary>
-    /// Resolves a reserved keyword to its corresponding type in the Standard namespace.
-    /// All reserved type aliases (primitives, void) funnel through here.
-    /// </summary>
-    private IMistType ResolveReservedAlias(PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef)
+    internal IMistType ResolveReservedAlias(PrimitiveTypeNode primitiveType)
     {
-        var wellKnown = primitiveRef.PrimitiveType switch
+        var wellKnown = primitiveType switch
         {
             IntTypePrimitiveTypeNode => WellKnownTypes.Int32,
             UintTypePrimitiveTypeNode => WellKnownTypes.UInt32,
@@ -309,17 +283,11 @@ internal sealed partial class ScopeResolver
         return LookupWellKnown(wellKnown);
     }
 
-    /// <summary>
-    /// Resolves a <see cref="WellKnownType"/> by looking up its name in its namespace.
-    /// </summary>
     public IMistType LookupWellKnown(WellKnownType wellKnown)
     {
         return context.ProgramModel.FindType(wellKnown.Namespace, wellKnown.Name) ?? ErrorType.Instance;
     }
 
-    /// <summary>
-    /// Resolves a named type reference by looking up the name in the scope.
-    /// </summary>
     internal IMistType ResolveNamed(
         QualifiedIdentifierNode name, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
@@ -330,16 +298,38 @@ internal sealed partial class ScopeResolver
 
         var arity = GetTypeArgumentArity(typeArguments);
 
-        if(arity == 0 && stem.Split('.') is [var parameterName, var slotName]
-            && SlotThrough(parameterName, slotName, scope) is { } slot)
+        (TypeParameter Receiver, string Slot)? missingSlot = null;
+        if(AssociatedReceiver(name, scope) is { } receiver)
         {
-            return slot;
+            var slotName = name.IDENTIFIERs[0].Lexeme;
+            var slot = ResolveAssociatedType(receiver, slotName, arity, typeArguments, scope, node, out var foundName);
+            if(slot is not null)
+            {
+                return slot;
+            }
+
+            if(!foundName && receiver.ConstraintsList.Count > 0
+                && !receiver.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ErrorType }))
+            {
+                missingSlot = (receiver, slotName);
+            }
         }
 
-        var baseType = ResolveGenericDefinition(stem, arity, scope, node);
+        if(name.IDENTIFIERs.Length > 0 && TryResolveDottedType(stem, typeArguments, arity, scope, node) is { } nested)
+        {
+            return nested;
+        }
+
+        var baseType = ResolveGenericDefinition(stem, typeArguments, scope, node, missingSlot);
 
         if(baseType is ErrorType)
         {
+            return ErrorType.Instance;
+        }
+
+        if(arity == 0 && baseType.FullyQualifiedName == WellKnownTypes.Func.FullyQualifiedName)
+        {
+            ReportResolutionFailure(ProgramModelDiagnostics.FunctionTypeNeedsAResult, node, null);
             return ErrorType.Instance;
         }
 
@@ -348,9 +338,8 @@ internal sealed partial class ScopeResolver
             return ExpandAlias(alias, typeArguments, scope, node);
         }
 
-        // If type arguments are present, resolve them and wrap in a ConstructedType. A variadic
-        // family is constructed even when NONE are written, since absorbing nothing is a binding
-        // like any other -- a bare `Action` is Action<[]>, not an unconstructed definition.
+        // A variadic family is constructed even when NONE are written, since absorbing nothing is a
+        // binding like any other -- a bare `Action` is Action<[]>, not an unconstructed definition.
         var written = typeArguments is { } typeArgList
             ? ResolveTypeArguments(typeArgList, scope, baseType)
             : [];
@@ -359,139 +348,26 @@ internal sealed partial class ScopeResolver
         {
             var typeArgs = BindPack(baseType, written, node);
 
-            if(AsFunctionType(baseType, typeArgs) is { } functionType)
+            if(AsFunctionType(baseType, typeArgs) is FunctionType functionType)
             {
+                context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, [.. functionType.ParameterTypes, functionType.ReturnType], node, scope);
+                context.ProgramModel.ConstructorConstraintClosures.RecordSubstitutionTargetComposite(functionType, scope);
                 return functionType;
             }
 
-            var enclosing = InheritedEnclosing(baseType, scope);
+            var enclosing = EnclosingConstruction(baseType, scope);
             context.ProgramModel.ConstructorConstraintClosures.RecordType(baseType, typeArgs, node, enclosing, scope);
             return Construct(baseType, typeArgs, scope, enclosing);
         }
 
-        return baseType;
-    }
-
-    /// <summary>
-    /// The definition a generic reference names, whether its arity matches a declaration's slot
-    /// count or is absorbed by a pack. Shared so that every place naming a generic type agrees --
-    /// a type reference, an alias expansion and a `new` all reach a variadic family the same way.
-    /// </summary>
-    /// <summary>
-    /// <c>T.Output</c>: the associated type slot named on an abstract that constrains the type
-    /// parameter <c>T</c>. Resolved to the slot itself, which is what the abstract's own members are
-    /// typed with, so a value one of them returns and a local declared <c>T.Output</c> agree without a
-    /// substitution. Two parameters constrained by the same abstract therefore share the slot type,
-    /// which is the one distinction this reading cannot draw.
-    /// </summary>
-    private static IMistType? SlotThrough(string parameterName, string slotName, Scope scope)
-    {
-        if(TryLookupType(parameterName, scope) is not TypeParameter parameter || parameter is TypeSlot)
-        {
-            return null;
-        }
-
-        foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
-        {
-            var definition = constraint.ConstraintType is ConstructedType constructed
-                ? constructed.Definition
-                : constraint.ConstraintType;
-
-            if(definition is not AbstractType abstractType)
-            {
-                continue;
-            }
-
-            foreach(var slot in abstractType.TypeSlotsList)
-            {
-                if(MistType.StripArity(slot.Name) == slotName && slot.TypeParametersList.Count == 0)
-                {
-                    return slot;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// <c>Box&lt;int&gt;.Wrapper</c> in a type position: the outer instantiation resolved as any generic
-    /// reference is, then each further segment looked up as a nested type on the definition reached so
-    /// far and carried under the instantiation -- the same carrying a member's declared type gets, so a
-    /// local written this way and one inferred from <c>Box&lt;int&gt;.Wrapper.Make()</c> hold one type.
-    /// A generic last segment is constructed over its own arguments, enclosed by its declaring type as the
-    /// path to it closes that type -- the instantiation written, or the base it was reached through.
-    /// </summary>
-    internal IMistType ResolveNestedGeneric(
-        QualifiedIdentifierNode outer,
-        TypeArgumentListNode outerArgs,
-        QualifiedIdentifierNode nested,
-        TypeArgumentListNode? typeArgs,
-        Scope scope,
-        Storm.Runtime.SyntaxNode node)
-    {
-        var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var definition = ResolveGenericDefinition(stem, GetTypeArgumentArity(outerArgs), scope, node);
-
-        if(definition is ErrorType)
-        {
-            return ErrorType.Instance;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var arguments = BindPack(definition, ResolveTypeArguments(outerArgs, scope, definition), node);
-        IMistType current;
-
-        if(definition is TypeAlias alias)
-        {
-            current = ExpandAlias(alias, arguments, node, scope);
-        }
-        else
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, boundIn: scope);
-            current = interner.GetOrCreateConstructedType(definition, arguments);
-        }
-
-        var segments = new List<Storm.Runtime.Token> { nested.IDENTIFIER };
-        segments.AddRange(nested.IDENTIFIERs);
-
-        for(var i = 0; i < segments.Count; i++)
-        {
-            var name = segments[i].Lexeme;
-            var generic = i == segments.Count - 1 && typeArgs is not null;
-            var lookupName = generic ? BuildArityName(name, GetTypeArgumentArity(typeArgs)) : name;
-
-            if(current is not ConstructedType instantiation || instantiation.Definition is not MistType declaring
-                || TypeMemberLookup.Find(declaring, LookupRequest.Member(lookupName, MemberVisibility.None, node))
-                    is not TypeResult { Type: DeclaredType member } found)
-            {
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, node, null, new NameValue($"{TypeDisplay.Mist(current)}.{name}"));
-
-                return ErrorType.Instance;
-            }
-
-            context.ProgramModel.TypeNamings.Record(member, scope, node);
-            var substitution = TypeSubstitution.ForPath(instantiation, found.BaseConstructions, interner);
-
-            if(generic)
-            {
-                var own = BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node);
-                var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope);
-                current = interner.GetOrCreateConstructedType(member, own, enclosing);
-            }
-            else
-            {
-                current = substitution.Apply(member is TypeAlias { AliasedType: { } aliased } ? aliased : member, interner);
-            }
-        }
-
-        return current;
+        return EnclosingConstruction(baseType, scope, stem) is { } enclosingType
+            ? Construct(baseType, [], scope, enclosingType)
+            : baseType;
     }
 
     public IMistType Construct(IMistType definition, IReadOnlyList<IMistType> typeArguments, Scope scope)
     {
-        return Construct(definition, typeArguments, scope, InheritedEnclosing(definition, scope));
+        return Construct(definition, typeArguments, scope, EnclosingConstruction(definition, scope));
     }
 
     public IMistType Construct(
@@ -504,24 +380,41 @@ internal sealed partial class ScopeResolver
     }
 
     /// <summary>
-    /// The instantiation a nested generic named by its simple name is carried under when the scope
-    /// found it through a constructed base: inside <c>Deriv : Outer of Score</c>, <c>Inner of U</c> is
-    /// Outer of Score's, as a member of Outer read there is typed through the same base. Null where it
-    /// was found in its declaration's own body, where a definition stays itself.
+    /// Carries the arguments of the source's lexical parent into a clone, and a construction's into its body bound for a
+    /// conversion, including through any constructed base the lookup crossed. Ordinary lexical definitions stay open, and so
+    /// does a clone <paramref name="written"/> as its source: the name is the clone itself, declared where the newtype is.
     /// </summary>
-    public ConstructedType? InheritedEnclosing(IMistType definition, Scope scope)
+    public ConstructedType? EnclosingConstruction(IMistType definition, Scope scope, string? written = null)
     {
-        if(definition is not MemberType { DeclaringType: { } declaring } nested
-            || scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null))
-                is not TypeResult { BaseConstructions: [_, ..] path } found
-            || !ReferenceEquals(found.Type, nested))
+        if(definition is not DeclaredType { DeclaringType: { } declaring } nested)
         {
             return null;
         }
 
+        TypeSubstitution? closing = null;
+        TypeSubstitution? lexical = null;
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is ConstructionScope closed)
+            {
+                closing = TypeSubstitution.ForReceiver(closed.Construction);
+            }
+            else if(current is CloneScope clone)
+            {
+                lexical = ReferenceEquals(definition, clone.Clone) && written == clone.Source.Name ? null
+                    : TypeSubstitution.ForReceiver(clone.Enclosing)
+                        .Extend(TypeSubstitution.ForParameters(clone.Source.TypeParametersList, clone.Arguments ?? []));
+                break;
+            }
+        }
+
+        var found = scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) as TypeResult;
+        var path = found is not null && ReferenceEquals(found.Type, nested) ? found.BaseConstructions : null;
         var interner = context.ProgramModel.TypeInterner;
 
-        return TypeSubstitution.ForPath(receiver: null, path, interner).EnclosingInstantiation(declaring, interner);
+        var enclosing = (lexical ?? closing ?? TypeSubstitution.Empty).ThroughPath(path, interner).EnclosingInstantiation(declaring, interner);
+
+        return lexical is not null && closing is not null && enclosing is not null ? (ConstructedType)closing.Apply(enclosing, interner) : enclosing;
     }
 
     public IMistType? FindGenericDefinition(string stem, int arity, Scope scope)
@@ -532,9 +425,17 @@ internal sealed partial class ScopeResolver
         return TryLookupType(lookupName, scope) ?? FindByArity(lookupName, stem, arity, scope);
     }
 
+    /// <summary>
+    /// The definition a generic reference names, whether its arity matches a declaration's slot
+    /// count or is absorbed by a pack. Shared so that every place naming a generic type agrees --
+    /// a type reference, an alias expansion and a `new` all reach a variadic family the same way.
+    /// </summary>
     public IMistType ResolveGenericDefinition(
-        string stem, int arity, Scope scope, Storm.Runtime.SyntaxNode locationNode)
+        string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode,
+        (TypeParameter Receiver, string Slot)? missingSlot = null)
     {
+        var arity = GetTypeArgumentArity(typeArguments);
+        var writtenStem = stem;
         stem = ClrCallableNames.StandardFamily(stem, arity) ?? stem;
         var lookupName = arity > 0 ? BuildArityName(stem, arity) : stem;
 
@@ -544,7 +445,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot);
     }
 
     /// <summary>
@@ -572,15 +473,35 @@ internal sealed partial class ScopeResolver
         return null;
     }
 
+    /// <summary>
+    /// The abstract a with block or a qualified member names, and the arguments it closes it with, which are null where
+    /// the abstract takes none.
+    /// </summary>
+    public (IMistType Definition, IReadOnlyList<IMistType>? Arguments) ResolveAbstract(
+        string name, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var arity = GetTypeArgumentArity(typeArguments);
+        var lookupName = arity > 0 ? BuildArityName(name, arity) : name;
+        var absorbing = FindByArity(lookupName, name, arity, scope);
+        if(absorbing is not null)
+        {
+            context.ProgramModel.TypeNamings.Record(absorbing, scope, node);
+        }
+
+        var definition = absorbing ?? ResolveNamedType(lookupName, scope, node);
+        var written = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, definition);
+        return (definition, typeArguments is null && absorbing is null ? null : Absorbs(definition) ? BindPack(definition, written, node) : written);
+    }
+
     public static bool Absorbs(IMistType type)
     {
         return type is IHasTypeParameters generic
             && PackBinding.AbsorbingSlot(generic.TypeParametersList) is not null;
     }
 
-    private static IMistType? TryLookupType(string name, Scope scope)
+    private IMistType? TryLookupType(string name, Scope scope)
     {
-        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) is TypeResult found
+        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) is TypeResult found
             ? found.Type
             : null;
     }
@@ -589,11 +510,9 @@ internal sealed partial class ScopeResolver
     /// A construction of <c>Standard.Func</c> collapsed into the structural function type it means.
     /// Null for anything else.
     /// <para>
-    /// THE TWO SPELLINGS HAVE TO MEET SOMEWHERE, and this is the only place they can: Func is
-    /// nominal and <c>func&lt;...&gt;</c> is structural, so without this a lambda assigned to a
-    /// Func has no parameter types to read, and a Func-typed value cannot be invoked as a function.
-    /// Collapsing needs the pack already bound, which is why it could not be done before packs
-    /// existed -- see <see cref="FunctionType"/>, which has said so all along.
+    /// The only place the two spellings can meet: Func is nominal and <c>func</c> is structural, and
+    /// only the structural type gives a lambda its parameter types and lets a value be invoked as a
+    /// function. Collapsing needs the pack already bound.
     /// </para>
     /// </summary>
     public IMistType? AsFunctionType(IMistType definition, IReadOnlyList<IMistType> typeArgs)
@@ -631,7 +550,7 @@ internal sealed partial class ScopeResolver
         return typeArgs;
     }
 
-    private IMistType ExpandAlias(
+    internal IMistType ExpandAlias(
         TypeAlias alias, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
         // Bound before substituting, exactly as a class's arguments are: an alias declaring a pack
@@ -646,10 +565,10 @@ internal sealed partial class ScopeResolver
 
     /// <summary>
     /// A type alias is transparent: a use names the aliased type, never the alias. Expanding
-    /// here, at resolution, is what makes <c>Optional&lt;int&gt;</c> and <c>int?</c> reach the
+    /// here, at resolution, is what makes the Optional alias over int and <c>int?</c> reach the
     /// same interned union, so every later phase sees one type. An alias whose own target is
     /// not resolved yet -- an alias naming another alias, ahead of it in the Phase 2a pass --
-    /// is completed on demand through <see cref="AliasCompleter"/>, so an expansion never
+    /// is completed on demand through <see cref="AliasTarget"/>, so an expansion never
     /// returns another alias: a chain bottoms out and a cycle resolves to an error type.
     /// </summary>
     internal IMistType ExpandAlias(TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node = null)
@@ -657,403 +576,42 @@ internal sealed partial class ScopeResolver
         return ExpandAlias(alias, typeArgs, node, boundIn: null);
     }
 
-    internal IMistType ExpandAlias(TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn)
+    internal IMistType ExpandAlias(
+        TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn,
+        bool isQualifier = false)
     {
-        if(alias.AliasedType is null)
-        {
-            AliasCompleter?.Invoke(alias);
-        }
+        var enclosing = boundIn is null ? null : EnclosingConstruction(alias, boundIn);
+        return ExpandAlias(alias, typeArgs, node, boundIn, isQualifier, enclosing);
+    }
+
+    private IMistType ExpandAlias(
+        TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn,
+        bool isQualifier, ConstructedType? enclosing)
+    {
+        var target = alias.AliasedType ?? WithSlotValues(null, () => AliasTarget?.Invoke(alias));
 
         if(alias.IsFailed)
         {
             MarkResolutionFailure();
         }
 
-        if(alias.AliasedType is not { } aliased)
+        if(target is not { } aliased)
         {
             return alias;
         }
 
-        if(typeArgs is null)
-        {
-            return aliased;
-        }
+        var substitution = TypeSubstitution.ForReceiver(enclosing).Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArgs ?? []));
 
         if(node is not null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs, node, boundIn: boundIn);
-            context.ProgramModel.CompositeApplications.RecordClosing(aliased, alias.TypeParametersList, typeArgs, node, boundIn);
-        }
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, enclosing, boundIn, isQualifier);
 
-        return TypeSubstitution
-            .ForParameters(alias.TypeParametersList, typeArgs)
-            .Apply(aliased, context.ProgramModel.TypeInterner);
-    }
-
-    /// <summary>
-    /// Returns the number of type arguments in a type argument list, or 0 if absent.
-    /// </summary>
-    internal static int GetTypeArgumentArity(TypeArgumentListNode? typeArgList)
-    {
-        if(typeArgList is null)
-        {
-            return 0;
-        }
-
-        // First argument + trailing arguments.
-        return 1 + typeArgList.TypeArguments.Length;
-    }
-
-    /// <summary>
-    /// Builds the arity-bearing lookup name for a generic type reference.
-    /// E.g., ("List", 1) → "List&lt;&gt;", ("Dict", 2) → "Dict&lt;,&gt;".
-    /// </summary>
-    internal static string BuildArityName(string baseName, int arity)
-    {
-        var commas = new string(',', arity - 1);
-        return $"{baseName}<{commas}>";
-    }
-
-    /// <summary>
-    /// Resolves a TypeArgumentList into a list of resolved types.
-    /// Non-type arguments (integer literals, etc.) are reported as unsupported
-    /// and replaced with ErrorType.
-    /// </summary>
-    public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode typeArgList, Scope scope)
-    {
-        var args = new List<IMistType>();
-
-        ResolveTypeArgument(typeArgList.TypeArgument, scope, args);
-
-        foreach(var arg in typeArgList.TypeArguments)
-        {
-            ResolveTypeArgument(arg, scope, args);
-        }
-
-        return args;
-    }
-
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args)
-    {
-        switch(arg)
-        {
-            case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:
-                args.Add(Resolve(typeRefArg.Type, scope));
-                break;
-
-            case IntegerLiteralTypeArgumentTypeArgumentNode intLit:
-                args.Add(LiftIntegerLiteral(intLit, intLit.Literal.Lexeme, negated: false));
-                break;
-
-            case NegatedIntegerTypeArgumentTypeArgumentNode negLit:
-                args.Add(LiftIntegerLiteral(negLit, negLit.Literal.Lexeme, negated: true));
-                break;
-
-            case HexLiteralTypeArgumentTypeArgumentNode hexLit:
-                args.Add(LiftIntegerLiteral(hexLit, hexLit.Literal.Lexeme, negated: false));
-                break;
-
-            case BinaryLiteralTypeArgumentTypeArgumentNode binLit:
-                args.Add(LiftIntegerLiteral(binLit, binLit.Literal.Lexeme, negated: false));
-                break;
-
-            case TrueLiteralTypeArgumentTypeArgumentNode:
-                args.Add(LiftBool(true));
-                break;
-
-            case FalseLiteralTypeArgumentTypeArgumentNode:
-                args.Add(LiftBool(false));
-                break;
-
-            case CharLiteralTypeArgumentTypeArgumentNode charLit:
-                args.Add(LiftCharLiteral(charLit.Literal.Lexeme));
-                break;
-
-            // Brackets supply a pack DIRECTLY, which is what lets a list carry more than one: the
-            // argument count then matches the slot count, so nothing has to work out where one pack
-            // ends and the next begins.
-            case BracketedPackTypeArgumentTypeArgumentNode bracketed:
-                args.Add(ResolveBracketedPack(bracketed, scope));
-                break;
-
-            default:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, arg, null, new NameValue(arg.GetType().Name));
-                args.Add(ErrorType.Instance);
-                break;
-        }
-    }
-
-    /// <summary>
-    /// A bracketed pack argument, lifted to the same comptime <c>Type[]</c> value the binding rule
-    /// produces from a flat list -- so <c>Foo&lt;[int, string]&gt;</c> and <c>Foo&lt;int, string&gt;</c>
-    /// are one type rather than two spellings that happen to agree.
-    /// </summary>
-    private IMistType ResolveBracketedPack(
-        BracketedPackTypeArgumentTypeArgumentNode bracketed, Scope scope)
-    {
-        var elements = new List<IMistType>();
-
-        if(bracketed.PackElements is { } list)
-        {
-            elements.Add(Resolve(list.TypeReference, scope));
-
-            foreach(var element in list.TypeReferences)
+            if(substitution.Bindings.Count > 0)
             {
-                elements.Add(Resolve(element, scope));
+                context.ProgramModel.CompositeApplications.RecordClosing(aliased, substitution.Bindings, node, boundIn);
             }
         }
 
-        return context.ProgramModel.TypeInterner.LiftPack(
-            ConstructArray(LookupWellKnown(WellKnownTypes.Type), length: null),
-            new TypePackValue(elements));
-    }
-
-    /// <summary>
-    /// Lifts an integral type argument as an <c>int</c>. Every integral value the
-    /// TypeArgument grammar admits sits in the int domain — dependent parameters are
-    /// constrained by refinements over int, such as <c>ZeroOrPositiveInt</c> — so the
-    /// lifted type does not vary with the literal's spelling.
-    /// </summary>
-    private IMistType LiftInt(long value)
-    {
-        return context.ProgramModel.TypeInterner.LiftLiteral(LookupWellKnown(WellKnownTypes.Int32), value);
-    }
-
-    private IMistType LiftBool(bool value)
-    {
-        return context.ProgramModel.TypeInterner.LiftLiteral(LookupWellKnown(WellKnownTypes.Boolean), value);
-    }
-
-    private IMistType LiftIntegerLiteral(TypeArgumentNode node, string lexeme, bool negated)
-    {
-        var magnitude = IntegralConstant.Of(IntegerLiterals.Read(lexeme)?.Value);
-        var value = negated ? -magnitude : magnitude;
-
-        if(value is { } signed && signed >= long.MinValue && signed <= long.MaxValue)
-        {
-            return LiftInt((long)signed);
-        }
-
-        if(value is { } unsigned && unsigned > long.MaxValue && unsigned <= ulong.MaxValue)
-        {
-            return context.ProgramModel.TypeInterner.LiftLiteral(LookupWellKnown(WellKnownTypes.Int32), (ulong)unsigned);
-        }
-
-        var widest = negated ? WellKnownTypes.Int64 : WellKnownTypes.UInt64;
-        ReportResolutionFailure(
-            ProgramModelDiagnostics.NumericLiteralOutOfRange, node, null, new TextValue(negated ? $"-{lexeme}" : lexeme), new TypeValue(widest.FullyQualifiedName, widest.Keyword ?? widest.Name));
-        return ErrorType.Instance;
-    }
-
-    private IMistType LiftCharLiteral(string lexeme)
-    {
-        var charValue = CharacterLiterals.Decode(lexeme);
-        return context.ProgramModel.TypeInterner.LiftLiteral(LookupWellKnown(WellKnownTypes.Char), charValue);
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Name Lookup
-    //
-    // Resolving a bare name is the scopes' own job -- see Scope.Lookup. What remains here
-    // are the two callers that need something narrower than a raw symbol: a type reference,
-    // which must reject non-types, and a qualification step off a namespace.
-    // ═══════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// One qualification step off a namespace. Exposed here so binders have a single resolution
-    /// facade to talk to; the semantics are <see cref="Model.ProgramModel.LookupQualified"/>'s.
-    /// </summary>
-    public LookupResult LookupQualified(string namespaceName, string memberName)
-    {
-        return context.ProgramModel.LookupQualified(namespaceName, memberName);
-    }
-
-    /// <summary>
-    /// Looks up a type name through the scope chain and filters to types only. Emits
-    /// diagnostics for wrong-kind or not-found.
-    /// <para>
-    /// Requests <see cref="MemberVisibility.None"/>: a type-reference position can never
-    /// denote a field, property or method, so members are excluded from consideration rather
-    /// than matched and then rejected. Excluding them lets the lookup continue outward, so a
-    /// field sharing its name with a type does not mask the type here -- while in an
-    /// expression position, where both are legal, the field still wins.
-    /// </para>
-    /// </summary>
-    public IMistType ResolveNamedType(string name, Scope scope, Storm.Runtime.SyntaxNode locationNode)
-    {
-        // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
-        // unknown, which the backend lowers to object, and a program naming the C# spelling means the
-        // same thing -- so it resolves here rather than failing to find a type nothing declares.
-        if(string.Equals(name, "object", StringComparison.Ordinal))
-        {
-            return UnknownType.Instance;
-        }
-
-        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode));
-
-        switch(result)
-        {
-            case TypeResult typeResult:
-                if(typeResult.IsFailed)
-                {
-                    MarkResolutionFailure();
-                }
-
-                context.ProgramModel.TypeNamings.Record(typeResult.Type, scope, locationNode);
-                return typeResult.Type;
-
-            case AmbiguousResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousType, locationNode, null, new NameValue(name), new NameValue("<scope>"), new NameValue("<scope>"));
-                return ErrorType.Instance;
-
-            case VariableResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
-                return ErrorType.Instance;
-
-            default:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
-                return ErrorType.Instance;
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════════════════════════════════
-
-    private static ArrayRankSuffixNode? GetArrayRank(SingleTypeRefNode singleRef)
-    {
-        return singleRef switch
-        {
-            PrimitiveSingleTypeRefSingleTypeRefNode p => p.ArrayRank,
-            NamedSingleTypeRefSingleTypeRefNode n => n.ArrayRank,
-            NestedGenericSingleTypeRefSingleTypeRefNode nested => nested.ArrayRank,
-            ParenthesizedTypeRefSingleTypeRefNode pr => pr.ArrayRank,
-            FuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
-            _ => null,
-        };
-    }
-
-    /// <summary>
-    /// Constructs <c>Standard.Array&lt;elementType, length&gt;</c>. A null
-    /// <paramref name="length"/> means the length is not statically known and yields
-    /// <c>Array&lt;elementType, unknown&gt;</c>; a known length is lifted into a
-    /// <see cref="LiftedType"/> so <c>ArrayBounds</c> can constrain indexing.
-    /// <para>
-    /// This is the single place an array type is built. Callers that hold array syntax
-    /// report their own diagnostic when this returns <see cref="ErrorType"/>, which
-    /// happens only when <c>Standard.Array&lt;,&gt;</c> is not registered.
-    /// </para>
-    /// </summary>
-    /// <summary>
-    /// Constructs <c>Standard.Task&lt;result&gt;</c>. A method with no result asks for
-    /// <c>Task&lt;void&gt;</c> rather than a second type, void being the unit value here.
-    /// </summary>
-    public IMistType ConstructTask(IMistType result)
-    {
-        return ConstructTask(WellKnownTypes.TaskGeneric, result);
-    }
-
-    /// <summary>
-    /// The same construction over either task kind. They differ in what they promise about
-    /// allocation and in nothing this layer cares about, so the caller names which.
-    /// </summary>
-    public IMistType ConstructTask(WellKnownType kind, IMistType result)
-    {
-        var definition = LookupWellKnown(kind);
-
-        return definition is ErrorType
-            ? definition
-            : context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, new[] { result })
-            ;
-    }
-
-    public IMistType ConstructArray(IMistType elementType, int? length)
-    {
-        return ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
-    }
-
-    /// <summary>
-    /// The same construction for any of the length-indexed Standard types, the spans included: they
-    /// differ in where the memory lives and not in how the length is carried.
-    /// </summary>
-    public IMistType ConstructLengthIndexed(WellKnownType definition, IMistType elementType, int? length)
-    {
-        var arrayDefinition = LookupWellKnown(definition);
-        if(arrayDefinition is ErrorType)
-        {
-            return arrayDefinition;
-        }
-
-        // Lifted through the same helper as an explicit type argument, so a length
-        // written as string[7] and one written as Array<string, 7> reach the same type.
-        //
-        // An unknown length carries its DOMAIN rather than being the bare top type, so a
-        // `arr.Length` read can still be emitted as an int. The domain is int for the same
-        // reason LiftInt lifts as int -- a length inhabits a refinement over int -- and it is
-        // hardcoded here rather than read off the Length parameter because
-        // TypeParameter.Domain is not populated yet.
-        var lengthArgument = length is { } known
-            ? LiftInt(known)
-            : context.ProgramModel.TypeInterner.GetOrCreateUnknownValue(LookupWellKnown(WellKnownTypes.Int32))
-            ;
-
-        return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(arrayDefinition, new IMistType[] { elementType, lengthArgument });
-    }
-
-    /// <summary>
-    /// Wraps an element type in a <c>Standard.Array&lt;,&gt;</c> constructed type,
-    /// taking the length from the rank suffix: sized arrays (<c>int[5]</c>) carry the
-    /// literal length, unsized arrays (<c>int[]</c>) carry none.
-    /// </summary>
-    private IMistType ResolveArrayType(SingleTypeRefNode singleRef, IMistType elementType)
-    {
-        var rank = GetArrayRank(singleRef)!;
-        int? length = null;
-
-        if(rank is SizedArrayRankArrayRankSuffixNode sized)
-        {
-            length = IntegerLiterals.Length(sized.Size.Lexeme);
-
-            if(length is null)
-            {
-                ReportResolutionFailure(
-                    ProgramModelDiagnostics.NumericLiteralOutOfRange, sized, null, new TextValue(sized.Size.Lexeme), new TypeValue(WellKnownTypes.Int32.FullyQualifiedName, WellKnownTypes.Int32.Keyword ?? WellKnownTypes.Int32.Name));
-                return ErrorType.Instance;
-            }
-        }
-
-        var arrayType = ConstructArray(elementType, length);
-        if(arrayType is ErrorType)
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, singleRef, null, new NameValue(WellKnownTypes.Array.FullyQualifiedName));
-        }
-
-        return arrayType;
-    }
-
-    /// <summary>
-    /// Resolves a spread type reference (<c>TArgs...</c>) by looking up the named type
-    /// parameter and checking it is a pack. The spread resolves
-    /// to the type parameter itself — the semantics of unpacking are handled at the
-    /// use site (e.g., type alias expansion).
-    /// </summary>
-    private IMistType ResolveSpread(SpreadSingleTypeRefSingleTypeRefNode spread, Scope scope)
-    {
-        var name = spread.Name.IDENTIFIER.Lexeme;
-        var resolved = ResolveNamedType(name, scope, spread);
-
-        if(resolved is TypeParameter { IsPack: true } or LiftedType { Value: TypePackValue })
-        {
-            return new SpreadType(resolved);
-        }
-
-        ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, spread, null, new NameValue(name));
-        return ErrorType.Instance;
-    }
-
-    private IMistType ReportUnsupported(SingleTypeRefNode node)
-    {
-        ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, node, null, new NameValue(node.GetType().Name));
-        return ErrorType.Instance;
+        return substitution.Apply(aliased, context.ProgramModel.TypeInterner);
     }
 }

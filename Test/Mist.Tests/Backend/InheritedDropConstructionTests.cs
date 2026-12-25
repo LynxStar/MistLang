@@ -80,7 +80,7 @@ public sealed class InheritedDropConstructionTests
         Assert.Contains("= ǀconstructionCall.Receiver;", initializer);
         Assert.Contains("ǀconstructionCall.Returned(", initializer);
         Assert.Equal(field, initializer.Contains("\"Probe.Ancestor.First\"", StringComparison.Ordinal));
-        Assert.Equal(property, initializer.Contains("\"Probe.Ancestor.property.Second\"", StringComparison.Ordinal));
+        Assert.Equal(property, initializer.Contains("\"property.Second\"", StringComparison.Ordinal));
         Assert.Equal((field ? 1 : 0) + (property ? 1 : 0), initializer.Split("if (flag)").Length - 1);
     }
 

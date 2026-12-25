@@ -13,6 +13,50 @@ public sealed class OwnedJudgmentAgreementTests
     private readonly OwnedTypeArgumentShapes s = new();
 
     [Theory]
+    [InlineData("int", true)]
+    [InlineData("optional-int", true)]
+    [InlineData("ordinary-class", true)]
+    [InlineData("relevant-class", true)]
+    [InlineData("int-and-list", true)]
+    [InlineData("engine", false)]
+    [InlineData("affine", false)]
+    [InlineData("token", false)]
+    [InlineData("optional-token", false)]
+    [InlineData("engine-tuple", false)]
+    [InlineData("owned-parameter", false)]
+    public void AReadMayLeaveOnlyACopyableOrAliasableValueInPlace(string shape, bool allowed)
+    {
+        var element = s.Of(shape);
+        var expected = allowed ? StoredRead.CopyOrAlias : StoredRead.Move;
+        Assert.Equal(expected, OwnedTypes.ReadOf(element, s.Clones));
+        Assert.Equal(expected, OwnedTypes.ArrayRead(s.ArrayOf(element), s.Clones));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Owned, true)]
+    [InlineData(OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.ReadonlyRef, false)]
+    public void ACopyableReferentDoesNotMakeItsLoanAnOrdinaryValue(OwnershipKind qualification, bool allowed)
+    {
+        var element = QualifiedType.Create(s.Text, qualification);
+        var optional = new UnionType([element, s.Void]);
+
+        Assert.Equal(allowed ? StoredRead.CopyOrAlias : StoredRead.Lease, OwnedTypes.ReadOf(optional, s.Clones));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnionCannotHideALeaseBehindAnOwnedAlternative(bool first)
+    {
+        var loan = QualifiedType.Create(s.Engine, OwnershipKind.Borrowed);
+        var mixed = new UnionType(first ? [loan, s.Token] : [s.Token, loan]);
+
+        Assert.Equal(StoredRead.Lease, OwnedTypes.ArrayRead(s.ArrayOf(mixed), s.Clones));
+    }
+
+    [Theory]
     [InlineData("engine", true)]
     [InlineData("unmodified-subclass", true)]
     [InlineData("newtype-of-engine", true)]

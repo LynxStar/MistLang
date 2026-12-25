@@ -1237,9 +1237,9 @@ internal static partial class BodyEmitter
                 ClrCatchEmitter.Emit(caught, writer, diagnostics);
                 break;
 
-            case InvocationExpression { Type: ConstructedType { TypeArguments: [_, var capacity] }, Arguments: [var sourceArray] } resize
+            case InvocationExpression { Type: ConstructedType { TypeArguments: [var element, var capacity] }, Arguments: [var sourceArray] } resize
                 when BorrowedElements.IsRelocation(resize.Method) && SlotValue(capacity, diagnostics) is { } lengthValue:
-                writer.Append($"{TypeNames.Of(ArrayLowering.FromSource())}({lengthValue}, {Render(sourceArray, diagnostics)})");
+                EmitRelocation(resize, element, lengthValue, sourceArray, writer, diagnostics);
                 break;
 
             case InvocationExpression respelled when IntrinsicCalls.Respells(respelled.Method):

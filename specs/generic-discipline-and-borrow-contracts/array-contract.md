@@ -12,8 +12,10 @@ The caller proves it lies in `ZeroOrPositiveInt` and the type retains the evalua
 value. Indexing requires proof of both bounds against that length.
 
 A list stores a `private (T | void)[] backing` and a count. It initializes unused
-capacity with `new Array<T | void, 2>(i => void)`. Absence has no payload lifetime.
-Each present value preserves its own obligations. A loan of an optional location
+capacity with `[void, void]`. This literal creates no loans, so it can initialize
+the field directly in a pure constructor. A literal that retains an actual lease
+still needs a local owner with a known lifetime. Each present value preserves its
+own obligations. A loan of an optional location
 continues to restrict that location even if the payload happens to be absent.
 
 A callback may create a fresh value on each invocation. It cannot repeatedly hand
@@ -57,6 +59,10 @@ established on all incoming paths.
 | `a[i] =: value` | Install the replacement and account for the displaced value |
 | `a[i] =: void` | Clear an optional slot and account for its previous contents |
 | `owned var first = a[0] =: void` | Move out an owned entry and its obligations |
+
+`Insert` appends the input once and swaps adjacent entries toward the insertion
+point. `RemoveAt` exchanges the selected entry with `void` and swaps the gap to
+the end. `RemoveFirst` uses the same gap closing loop after taking the first value.
 
 When an owning exchange discards the old value, the compiler emits its required
 cleanup once. The list can replace or clear a retained entry in place. Its caller

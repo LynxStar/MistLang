@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,6 +12,19 @@ internal static partial class BodyEmitter
 {
     [ThreadStatic]
     private static bool registeringStamps;
+
+    private static void EmitRelocation(
+        InvocationExpression resize, IMistType element, string length, Expression source, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append($"{TypeNames.Of(ArrayLowering.FromSource())}({length}, {Render(source, diagnostics)}");
+        if(UnknownUnions.Carrier(element)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
+        {
+            writer.Append(", ");
+            EmitEntering(new VoidLiteralExpression(resize.Node, VoidReading.Singleton, absent), element, writer, diagnostics);
+        }
+
+        writer.Append(")");
+    }
 
     private static void EmitBareStorage(
         string keyword, IMistType elementType, Expression size, CSharpWriter writer, DiagnosticBag diagnostics)

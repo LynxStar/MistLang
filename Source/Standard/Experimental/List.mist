@@ -6,7 +6,7 @@ intrinsic public class List<T> : IEnumerable<T>
 
     intrinsic public local readonly int Count { get; }
 
-    intrinsic public T this[int index] { local readonly get; local set; }
+    intrinsic public local T this[int index] { local readonly get; set; }
 
     intrinsic public local readonly bool Contains(T item);
     intrinsic public local readonly int IndexOf(T item);

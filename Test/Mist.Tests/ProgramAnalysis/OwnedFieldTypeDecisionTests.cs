@@ -72,6 +72,23 @@ public sealed class OwnedFieldTypeDecisionTests
         Assert.Equal(Ordinary, OwnedFieldTypes.WhyRefused(RefusedOrdinary(shape), Clones));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AProjectedFieldIsJudgedByTheClosedContainer(bool owned, bool withEngine)
+    {
+        var list = owned ? Owned("UserList<>") : Declared("UserList<>");
+        var field = new ConstructedType(list, [withEngine ? engine : int32]);
+        var ordinary = Declared("Ordinary");
+        var owner = Owned("Owner");
+        Hold(ordinary, "Items", field);
+        Hold(owner, "Items", field);
+
+        Assert.Equal(owned, OwnedFieldTypes.OrdinaryHolds(ordinary, Clones).Any());
+        Assert.Equal(!owned, OwnedFieldTypes.Of(owner, Clones).Any());
+    }
+
     [Fact]
     public void AnArrayIsRefusedAsAnOrdinaryType()
     {

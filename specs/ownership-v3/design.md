@@ -254,8 +254,8 @@ container that loss is part of Gap G1. For a non-generic type the author declare
 
 The chain of dependencies is this spec, then runtime dependent values, then generic disciplines.
 Generic disciplines let a type parameter follow its argument's discipline, so that `List<owned T>`,
-an ownable `List<int>`, and a `Result` with an owned payload become possible. Gaps G1 to G3 are exactly
-what that work restores. Requirement 14.2 makes their probes acceptance criteria of that spec.
+an owned `List<owned int>` alongside ordinary `List<int>`, and a `Result` with an owned payload become
+possible. Gaps G1 to G3 are exactly what that work restores. Requirement 14.2 makes their probes acceptance criteria of that spec.
 
 Nothing in the repository is a work queue. When generic disciplines has a Carbonek record, the gaps
 become a task it depends on.

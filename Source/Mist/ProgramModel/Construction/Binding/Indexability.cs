@@ -224,7 +224,21 @@ internal static class Indexability
             }
         }
 
+        _ = found.RemoveAll(item => item.Indexer.ReadCondition is not null
+            && !Available(item.Indexer, TypeSubstitution.ForPath(receiver as ConstructedType, item.Path, interner: null)));
         return found;
+    }
+
+    internal static bool Available(Indexer indexer, TypeSubstitution closing)
+    {
+        if(indexer is not { ReadCondition: { } slot, DeclaringType: ClassType holder })
+        {
+            return true;
+        }
+
+        var argument = closing.Apply(slot, interner: null);
+        var clones = (holder.ProjectionSource ?? holder).ProjectionClones;
+        return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.ReadOf(argument, clones) == StoredRead.CopyOrAlias;
     }
 
     private static bool IsFurtherClosing(
@@ -308,6 +322,7 @@ internal static class Indexability
     {
         return new Indexer(indexer.Type, [.. ValuePack.Expand(indexer.ParametersList, closing, interner)], indexer.Modifiers)
         {
+            ReadCondition = indexer.ReadCondition,
             Scope = indexer.Scope,
             DeclaringType = indexer.DeclaringType,
             DeclarationNode = indexer.DeclarationNode,

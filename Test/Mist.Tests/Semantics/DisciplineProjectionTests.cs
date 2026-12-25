@@ -2,6 +2,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -46,18 +47,99 @@ public sealed class DisciplineProjectionTests
     }
 
     [Theory]
-    [InlineData(true, OwnershipKind.Owned)]
-    [InlineData(false, OwnershipKind.Unrestricted)]
-    public void AnUndisciplinedStructSelectsItsDeclaredStorage(bool owned, OwnershipKind mode)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CopyableStorageFollowsTheWrittenQualificationThroughSubstitution(bool intern)
     {
-        var list = new ClassType("List<>", "Demo", new Scope(null), null, null);
-        var variant = new ClassType("Variant<>", "Demo", list.Scope, null, null) { ProjectionSource = list, ProjectionMode = mode, IsUndisciplinedProjection = true };
-        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list) { ProjectedOwnership = OwnershipKind.Owned });
-        list.UndisciplinedProjections.Add(mode, variant);
-        var element = new StructType("Value", "Demo", list.Scope, null, null);
-        element.Modifiers = element.Modifiers with { IsOwned = owned };
+        var list = HandBuiltModel.Class("List<>");
+        var slot = new TypeParameter("T", 0, list.Scope, list) { ProjectedOwnership = OwnershipKind.Owned };
+        list.TypeParametersList.Add(slot);
+        var ordinary = HandBuiltModel.Class("Ordinary<>");
+        var owned = HandBuiltModel.OwnedClass("Owned<>");
+        list.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
+        list.UndisciplinedProjections.Add(OwnershipKind.Owned, owned);
+        var element = HandBuiltModel.OwnedStruct("Value");
+        var types = new TypeInterner();
+        var explicitOwner = types.GetOrCreateQualifiedType(element, OwnershipKind.Owned);
+        var open = new ConstructedType(list, [slot]);
+        var plain = TypeSubstitution.Empty.With(slot, element).Apply(open, intern ? types : null);
+        var qualified = TypeSubstitution.Empty.With(slot, explicitOwner).Apply(open, intern ? types : null);
 
-        Assert.Same(variant, ClassType.Project(list, [element]).Definition);
+        Assert.Same(ordinary, Assert.IsType<ConstructedType>(plain).Definition);
+        Assert.Same(owned, Assert.IsType<ConstructedType>(qualified).Definition);
+        Assert.True(TypeIdentity.Same(plain, types.GetOrCreateConstructedType(list, [element])));
+        Assert.True(TypeIdentity.Same(qualified, types.GetOrCreateConstructedType(list, [explicitOwner])));
+        Assert.False(TypeIdentity.Same(plain, qualified));
+        Assert.Same(ordinary, ClassType.Project(list, [HandBuiltModel.Struct("Plain")]).Definition);
+        Assert.Same(owned, ClassType.Project(list, [HandBuiltModel.OwnedClass("Engine")]).Definition);
+    }
+
+    [Fact]
+    public void OrdinaryArgumentsComposeThroughOpenAndNestedStorage()
+    {
+        var (list, ordinary) = OrdinaryList();
+        var number = HandBuiltModel.OwnedStruct("Number");
+        var text = HandBuiltModel.Class("Text");
+        var parameter = new TypeParameter("U", 0, new Scope(null), null);
+        var optional = new UnionType([parameter, new HandBuiltModel().Type("Void")]);
+        var inner = new ConstructedType(ordinary, [number]);
+
+        Assert.Same(ordinary, ClassType.Project(list, [new FunctionType([number], number)]).Definition);
+        Assert.Same(ordinary, ClassType.Project(list, [new UnionType([number, text])]).Definition);
+        Assert.Same(ordinary, ClassType.Project(list, [new TupleType([number, text])]).Definition);
+        Assert.Same(ordinary, ClassType.Project(list, [inner]).Definition);
+        Assert.Same(ordinary, ClassType.Project(list, [optional]).Definition);
+        Assert.Same(ordinary, ClassType.Project(list, [ordinary.DisciplineSlot!]).Definition);
+        var types = new TypeInterner();
+        var open = types.GetOrCreateConstructedType(list, [parameter]);
+        Assert.Same(ordinary, open.Definition);
+        var closed = TypeSubstitution.Empty.With(parameter, inner).Apply(open, types);
+        Assert.True(TypeIdentity.Same(closed, types.GetOrCreateConstructedType(list, [inner])));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Owned)]
+    [InlineData(OwnershipKind.Borrowed)]
+    [InlineData(OwnershipKind.Frozen)]
+    [InlineData(OwnershipKind.ReadonlyRef)]
+    public void CompositeStorageCannotEraseAQualification(OwnershipKind mode)
+    {
+        var (list, ordinary) = OrdinaryList();
+        var qualified = QualifiedType.Create(HandBuiltModel.OwnedClass("Engine"), mode);
+        var optional = new UnionType([qualified, new HandBuiltModel().Type("Void")]);
+        var tuple = new TupleType([HandBuiltModel.Struct("Count"), optional]);
+        Assert.NotSame(ordinary, ClassType.Project(list, [optional]).Definition);
+        Assert.NotSame(ordinary, ClassType.Project(list, [tuple]).Definition);
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Linear)]
+    [InlineData(TypeParameterConstraintKind.Affine)]
+    [InlineData(TypeParameterConstraintKind.Relevant)]
+    [InlineData(TypeParameterConstraintKind.Owned)]
+    public void AnOpenStorageObligationPrecludesTheOrdinaryProjection(TypeParameterConstraintKind constraint)
+    {
+        var (list, ordinary) = OrdinaryList();
+        var parameter = new TypeParameter("U", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new KeywordConstraint(constraint));
+
+        Assert.NotSame(ordinary, ClassType.Project(list, [parameter]).Definition);
+        Assert.NotSame(ordinary, ClassType.Project(list, [list.DisciplineSlot!]).Definition);
+    }
+
+    private static (ClassType List, ClassType Ordinary) OrdinaryList()
+    {
+        var list = HandBuiltModel.Class("List<>");
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list) { ProjectedOwnership = OwnershipKind.Owned });
+        var ordinary = new ClassType("Ordinary<>", "Demo", null, null, null)
+        {
+            ProjectionSource = list,
+            IsUndisciplinedProjection = true,
+            ProjectionMode = OwnershipKind.Unrestricted,
+        };
+        ordinary.TypeParametersList.Add(new TypeParameter("T", 0, ordinary.Scope, ordinary) { ProjectedOwnership = OwnershipKind.Unrestricted });
+        list.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
+        return (list, ordinary);
     }
 
     [Theory]

@@ -240,6 +240,11 @@ internal static class ModifierBuilder
             : string.Empty;
     }
 
+    internal static bool DeclaresIntrinsic(TypeBodyDeclarationNode declaration)
+    {
+        return Wrote<IntrinsicModifierModifierNode>(declaration.Modifiers);
+    }
+
     private static bool Wrote<TModifier>(ImmutableArray<ModifierNode> modifiers)
         where TModifier : ModifierNode
     {

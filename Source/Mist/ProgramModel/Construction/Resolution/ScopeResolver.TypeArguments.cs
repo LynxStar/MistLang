@@ -39,17 +39,22 @@ internal sealed partial class ScopeResolver
         return args;
     }
 
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsLease = false)
+    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, StoragePosition position = StoragePosition.None)
     {
         switch(arg)
         {
             case QualifiedTypeArgumentTypeArgumentNode storage:
-                args.Add(ResolveStorageArgument(storage, scope, allowsLease));
+                args.Add(ResolveStorageArgument(storage, scope, position));
                 break;
 
             case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:
                 var argument = Resolve(typeRefArg.Type, scope);
-                if(!allowsLease && (OptionalUnion.InnerType(argument) ?? argument) is IQualifiedType)
+                if(position == StoragePosition.ProjectedArgument)
+                {
+                    PrepareProjectionStorage(argument);
+                }
+
+                if(position == StoragePosition.None && (OptionalUnion.InnerType(argument) ?? argument) is IQualifiedType)
                 {
                     ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, typeRefArg, null);
                     argument = ErrorType.Instance;

@@ -43,6 +43,19 @@ public sealed class VoidPatternEmissionTests
         Assert.Equal(expected, Test(new LocalVariable("value", optional), pattern));
     }
 
+    [Theory]
+    [InlineData(false, "value is { IsVoid: true }")]
+    [InlineData(true, "value is not ({ IsVoid: true })")]
+    public void AnOptionalClosedOverAUnionTestsItsVoidTag(bool negated, string expected)
+    {
+        var nothing = built.Type("Void");
+        var closed = new UnionType([built.Type("Int32"), built.Type("String"), nothing]);
+        var absence = new TypeTestPattern(node, nothing, binding: null) { TestsAbsence = true };
+        Pattern pattern = negated ? new NegatedPattern(node, closed, absence) : absence;
+
+        Assert.Equal(expected, Test(new LocalVariable("value", closed), pattern));
+    }
+
     [Fact]
     public void VoidInASwitchOverAnOptionalBecomesANullPattern()
     {
@@ -95,6 +108,26 @@ public sealed class VoidPatternEmissionTests
 
         Assert.Equal(expected, writer.ToString().Trim());
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, "MistArray.FromSource(4, source)")]
+    [InlineData(true, "MistArray.FromSource(4, source, Standard.Void.Instance)")]
+    public void RelocationSuppliesTheAbsentValueWhenANewSlotNeedsATag(bool tagged, string expected)
+    {
+        var nothing = built.Type("Void");
+        nothing.Assembly = Standard;
+        var element = tagged
+            ? new UnionType([built.Type("Int32"), built.Type("String"), nothing])
+            : new UnionType([built.Type("Int32"), nothing]);
+        var array = built.Type("Array<,>");
+        var small = new ConstructedType(array, [element, new LiftedType(built.Type("Int32"), 2)]);
+        var large = new ConstructedType(array, [element, new LiftedType(built.Type("Int32"), 4)]);
+        var source = new LocalReferenceExpression(node, new LocalVariable("source", small));
+        var factory = new Method("FromSource", large, [], new MemberModifiers { IsStatic = true, IsIntrinsic = true }) { DeclaringType = array };
+        var call = new InvocationExpression(node, HandBuiltModel.Literal(large), [source], large, factory, [small]);
+
+        Assert.Equal(expected, Emit(call));
     }
 
     [Fact]

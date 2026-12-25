@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -342,19 +341,13 @@ internal static partial class UsesTable
     {
         if(step.Kind == FlowStepKind.Run)
         {
-            if(BorrowedElements.In(node.Collection.Type))
+            return OwnedTypes.ArrayRead(node.Collection.Type, view.Clones) switch
             {
-                return [RetainedRefusal(node.Collection, "enumerating would export an element lease")];
-            }
-
-            if(OwnedTypes.OwnedArrayElement(node.Collection.Type, view.Clones) is not null)
-            {
-                return [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)];
-            }
-
-            return node.GetEnumerator is { } made
-                ? CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType))
-                : [];
+                StoredRead.Lease => [RetainedRefusal(node.Collection, "enumerating would export an element lease")],
+                StoredRead.Move => [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)],
+                _ when node.GetEnumerator is { } made => CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType)),
+                _ => [],
+            };
         }
 
         if(step.Kind != FlowStepKind.Introduce)

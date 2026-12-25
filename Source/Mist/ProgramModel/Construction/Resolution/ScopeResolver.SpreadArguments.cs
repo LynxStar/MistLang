@@ -41,15 +41,61 @@ internal sealed partial class ScopeResolver
         return arguments;
     }
 
-    private IMistType ResolveStorageArgument(QualifiedTypeArgumentTypeArgumentNode storage, Scope scope, bool allowsLease)
+    internal Action<ConcreteType>? CompleteProjectionStorage { get; set; }
+
+    private void PrepareProjectionStorage(IMistType type)
     {
-        if(!allowsLease)
+        if(CompleteProjectionStorage is not { } complete)
+        {
+            return;
+        }
+
+        var seen = new HashSet<ConcreteType>();
+        visit(type);
+
+        void visit(IMistType current)
+        {
+            if((current is ConstructedType closed ? closed.Definition : current) is not ConcreteType concrete
+                || concrete.IsIntrinsic || !seen.Add(concrete))
+            {
+                return;
+            }
+
+            complete(concrete);
+            if(concrete is ClassType { Modifiers.IsReadonly: false })
+            {
+                return;
+            }
+
+            if(concrete.BaseType is { } parent)
+            {
+                visit(parent);
+            }
+
+            foreach(var field in InstanceStorage.Of(concrete))
+            {
+                visit(field.Type);
+            }
+        }
+    }
+
+    private enum StoragePosition
+    {
+        None,
+        ArrayElement,
+        ProjectedArgument,
+    }
+
+    private IMistType ResolveStorageArgument(QualifiedTypeArgumentTypeArgumentNode storage, Scope scope, StoragePosition position)
+    {
+        if(position == StoragePosition.None)
         {
             ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, storage, null);
             return ErrorType.Instance;
         }
 
-        if(storage.SingleTypeRefs.IsEmpty && storage.StorageAlternatives.IsEmpty)
+        var single = storage.SingleTypeRefs.IsEmpty && storage.StorageAlternatives.IsEmpty;
+        if(single)
         {
             return resolvePart(storage.First);
         }
@@ -72,9 +118,14 @@ internal sealed partial class ScopeResolver
                 return Interner.GetOrCreateQualifiedType(referent, mode);
             }
 
+            if(position == StoragePosition.ProjectedArgument)
+            {
+                PrepareProjectionStorage(referent);
+            }
+
             if(referent is not IQualifiedType && (referent is TypeParameter ? !ClassType.IsSharedRelevant(referent) : OwnedDeclarations.IsOwned(referent)))
             {
-                return referent;
+                return single && position == StoragePosition.ProjectedArgument ? Interner.GetOrCreateQualifiedType(referent, mode) : referent;
             }
 
             ReportResolutionFailure(ProgramModelDiagnostics.InvalidDisciplineProjection, part, null,
@@ -102,8 +153,9 @@ internal sealed partial class ScopeResolver
                 continue;
             }
 
-            var projects = slot?.ProjectedOwnership is not null;
-            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: (array && i == 0) || projects);
+            var position = slot?.ProjectedOwnership is not null ? StoragePosition.ProjectedArgument
+                : array && i == 0 ? StoragePosition.ArrayElement : StoragePosition.None;
+            ResolveTypeArgument(nodes[i], scope, arguments, position);
 
             if(slot is not null && RefinementArgumentFor(arguments[^1], slot) is { } refinement)
             {

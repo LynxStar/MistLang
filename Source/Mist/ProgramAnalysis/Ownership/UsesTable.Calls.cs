@@ -154,30 +154,27 @@ internal static partial class UsesTable
 
     private static Stands Indexed(IndexExpression node, BodyView view)
     {
-        return OwningElement(node, view) || BorrowedElements.In(node.Receiver.Type)
+        return ArrayRead(node, view) != StoredRead.CopyOrAlias
             ? Field(node, Operand(node.Receiver, view), [Place.ArrayElements], node.Type, view)
             : StoredCopy(node, view, Yielded(node, view));
     }
 
-    private static bool OwningElement(IndexExpression node, BodyView view)
+    private static StoredRead ArrayRead(IndexExpression node, BodyView view)
     {
-        return node.Indexer is null && OwnedTypes.OwnedArrayElement(node.Receiver.Type, view.Clones) is not null;
+        if(node.Indexer is not null)
+        {
+            return StoredRead.CopyOrAlias;
+        }
+
+        var receiver = node.Receiver.Type;
+        return view.ReadCondition is not null && Indexability.ArrayElement(receiver) is { } element && view.ReadsCopy(element)
+            ? StoredRead.CopyOrAlias : OwnedTypes.ArrayRead(receiver, view.Clones);
     }
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
-        if(BorrowedElements.In(node.Receiver.Type))
-        {
-            var taker = view.Taker(node);
-            return ((taker is IsPatternExpression { Pattern: TypeTestPattern pattern } && PermitsOverwrite(pattern, view))
-                    || (taker is AssignmentExpression assignment && ReferenceEquals(assignment.Target, node))
-                    || (taker is ReplaceExpression replace && ReferenceEquals(replace.Slot, node)) || taker is SwapExpression)
-                && !Lengths.IsRangeSlice(node)
-                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
-                : [RetainedRefusal(node, "this access would expose or replace an element lease")];
-        }
-
-        if(OwningElement(node, view))
+        var read = ArrayRead(node, view);
+        if(read != StoredRead.CopyOrAlias)
         {
             var permitted = view.Taker(node) switch
             {
@@ -188,8 +185,13 @@ internal static partial class UsesTable
                 _ => false,
             };
 
-            return permitted && !Lengths.IsRangeSlice(node)
-                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
+            if(permitted && !Lengths.IsRangeSlice(node))
+            {
+                return Made(Takes.Location(Operand(node, view), UseAction.Read, node, view));
+            }
+
+            return read == StoredRead.Lease
+                ? [RetainedRefusal(node, "this access would expose or replace an element lease")]
                 : [RefusedAt(RowReason.ArrayElementAccess, node, node.Receiver.Type)];
         }
 

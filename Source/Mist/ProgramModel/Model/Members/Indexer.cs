@@ -12,6 +12,8 @@ internal sealed class Indexer(
 {
     public IMistType Type { get; } = type;
 
+    internal TypeParameter? ReadCondition { get; init; }
+
     internal bool TypeIsFailed { get; init; }
 
     public List<Parameter> ParametersList { get; } = parameters;

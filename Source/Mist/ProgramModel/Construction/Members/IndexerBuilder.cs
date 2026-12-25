@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -86,8 +87,26 @@ internal sealed class IndexerBuilder
             }
         }
 
+        TypeParameter? readCondition = null;
+        if(getter is not null && !modifiers.IsRef && memberType is ClassType { DisciplineSlot: { } slot } holder)
+        {
+            var result = OptionalUnion.InnerType(declared.Type) ?? declared.Type;
+            if(ReferenceEquals(result is QualifiedType storage ? storage.ReferentType : result, slot))
+            {
+                if(holder is { ProjectionMode: OwnershipKind.Owned, IsUndisciplinedProjection: true })
+                {
+                    readCondition = slot;
+                }
+                else if(OwnedTypes.ReadOf(result, holder.ProjectionClones) != StoredRead.CopyOrAlias)
+                {
+                    return;
+                }
+            }
+        }
+
         var indexer = new Indexer(declared.Type, parameters, modifiers)
         {
+            ReadCondition = readCondition,
             TypeIsFailed = declared.IsFailed,
             Scope = scope,
             DeclaringType = memberType,

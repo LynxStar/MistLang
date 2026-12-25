@@ -79,6 +79,7 @@ internal static class BodyCheck
         var shape = BodyView.Over(body.Roots, tiers.Of, body.This, signatures, clones) with
         {
             Body = body.Body,
+            ReadCondition = (body.Member as Indexer)?.ReadCondition,
             SlotIndex = SlotIndices.Resolve(flows, steps),
             Parameters = body.Parameters,
             Receiver = body is { This: Holder.Owner, Nesting: Nesting.None, Member: Method taking } ? OwnedReceivers.Declared(taking) : null,

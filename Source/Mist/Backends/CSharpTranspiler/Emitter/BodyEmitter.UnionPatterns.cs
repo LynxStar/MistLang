@@ -95,6 +95,10 @@ internal static partial class BodyEmitter
 
         switch(pattern)
         {
+            case TypeTestPattern { TestsAbsence: true } when TaggedOptional.VoidArm(union) is { } tag:
+                writer.Append($"{{ Is{tag}: true }}");
+                break;
+
             case CatchAllPattern:
                 EmitPattern(pattern, 0, hoisted, writer, diagnostics, matchCarrier: false);
                 break;

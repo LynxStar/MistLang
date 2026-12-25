@@ -109,6 +109,15 @@ internal static class ArrayLowering
                     writer.WriteLine($"{TypeNames.Of("System.Array")}.Copy(source, result, source.Length);");
                     writer.WriteLine("return result;");
                 }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("public static T[] FromSource<T>(int length, T[] source, T empty)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("var result = FromSource(length, source);");
+                    writer.WriteLine($"{TypeNames.Of("System.Array")}.Fill(result, empty, source.Length, length - source.Length);");
+                    writer.WriteLine("return result;");
+                }
             }
 
             if((used || relocated) && stamped)

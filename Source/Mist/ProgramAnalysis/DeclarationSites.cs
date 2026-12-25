@@ -78,7 +78,8 @@ internal static class DeclarationSites
 
     public static DeclarationSite Site(Indexer indexer)
     {
-        return new DeclarationSite(SiteKind.Indexer, "this[]", indexer.Type, WrittenTiers.OfResult(indexer.Modifiers), indexer.DeclarationNode);
+        return new DeclarationSite(SiteKind.Indexer, "this[]", indexer.Type, WrittenTiers.OfResult(indexer.Modifiers), indexer.DeclarationNode,
+            IsProjectedStorage: indexer.ReadCondition is not null);
     }
 
     public static DeclarationSite Site(Field field)

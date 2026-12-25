@@ -10,6 +10,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
+internal enum StoredRead
+{
+    CopyOrAlias,
+    Move,
+    Lease,
+}
+
 /// <summary>
 /// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what each type's own
 /// declaration settled, so no judgment is recomputed from an owner (ownership-v3 Requirement 4.1). It leaves out a
@@ -63,6 +70,42 @@ internal static class OwnedTypes
             var array when Indexability.ArrayElement(array) is { } element => BorrowedElements.Lease(element) is not null || IsOwnedValue(element, clones),
             var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };
+    }
+
+    internal static StoredRead ReadOf(IMistType element, CloneDerivation clones)
+    {
+        return Unwrapped(element) switch
+        {
+            IQualifiedType { Ownership: OwnershipKind.Owned } owner => ReadOf(owner.ReferentType, clones),
+            IQualifiedType => StoredRead.Lease,
+            TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } => StoredRead.Lease,
+            UnionType union => combine(union.Constituents),
+            ITupleType tuple => combine(tuple.ElementTypes),
+            var value => IsOwnedValue(value, clones) ? StoredRead.Move : StoredRead.CopyOrAlias,
+        };
+
+        StoredRead combine(IReadOnlyList<IMistType> parts)
+        {
+            var read = StoredRead.CopyOrAlias;
+            foreach(var part in parts)
+            {
+                switch(ReadOf(part, clones))
+                {
+                    case StoredRead.Lease:
+                        return StoredRead.Lease;
+                    case StoredRead.Move:
+                        read = StoredRead.Move;
+                        break;
+                }
+            }
+
+            return read;
+        }
+    }
+
+    internal static StoredRead ArrayRead(IMistType type, CloneDerivation clones)
+    {
+        return Indexability.ArrayElement(Unwrapped(type)) is { } element ? ReadOf(element, clones) : StoredRead.CopyOrAlias;
     }
 
     public static IMistType? OwnedArrayElement(IMistType type, CloneDerivation clones)

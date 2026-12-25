@@ -94,7 +94,7 @@ internal sealed class LengthClosings
 
     private static bool IsList(IMistType definition)
     {
-        return definition.FullyQualifiedName == "Standard.List<>";
+        return definition is ClassType { IsIntrinsic: true, FullyQualifiedName: "Standard.List<>" };
     }
 
     public static IEnumerable<IMistType> Enumerated(IEnumerable<object> nodes)

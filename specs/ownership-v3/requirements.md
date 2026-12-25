@@ -396,6 +396,10 @@ the owner.
    In `Array<T | void, N>` the same guarded assignment moves an owned input or
    retains the declared lease on a borrowed, frozen or readonly ref input. Each path through the owning
    method accounts for the input, including dropping an owned linear input if the method exits without storing it. An owned affine input may be left undropped.
+   For an unconstrained slot, a bare copyable argument such as `int` selects an ordinary
+   shell. Explicit `owned int` selects an owned shell while the integer stays copyable.
+   A bare Owned_Value or an explicitly owned argument selects the owning reading.
+   The usual field rules apply to the projected shell.
    A plain relevant class argument selects shared storage when the slot's written constraints admit it.
    A successful store adds a reference to the backing array. Existing aliases can still read and mutate
    the value. Each occupied relevant element receives its idempotent `Drop()` when the list drops.
@@ -865,7 +869,7 @@ work that must restore it, so that the restoring work cannot land without it.
 
    | Gap | Lost | Probe that shows it is restored |
    |---|---|---|
-   | G1 | A pure helper reading a changeable ordinary input, and a pure caller owning a generic container a factory returns | `pure int Size(frozen List<int> xs)` compiles and a pure scope calls it with a list it owns; a pure scope owns the `List<int>` an `owned List<int> Make()` returns |
+   | G1 | A pure helper reading a changeable ordinary input, and a pure caller owning a generic container a factory returns | `pure int Size(frozen List<owned int> xs)` compiles and a pure scope calls it with a list it owns; a pure scope owns the `List<owned int>` an `owned List<owned int> Make()` returns |
    | G2 | A `Result` carrying an owned payload ([exceptions](../exceptions/requirements.md) Requirement 2.6) | `Result<Token, string> Make(int id)` compiles where `Token` is linear, and inspecting it moves the payload once |
    | G3 | Generic and array containers of owned values; owned containers of changeable ordinary payloads; functions and async results over owned values | `List<Engine>`, `Engine[]`, `Func<Engine, int>`, `ValueTask<List<int>>` and an async member returning `owned Engine` compile, and an owned type holds a `byte[]` field |
 

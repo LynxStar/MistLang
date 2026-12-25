@@ -27,7 +27,9 @@ The compiler checks the declaration under every admitted storage mode. It keeps 
 field and its projected owner correlated in each check. Independently constrained
 parameters still vary independently. A method with an additional condition only needs
 to hold where that condition is satisfied. These checks apply even if the current
-program happens to construct a single closing.
+program happens to construct a single closing. Each projection has its own nested
+declarations. A nested enumerator resolves the enclosing parameter and members
+through the scope of the projection that declares it.
 
 | Storage in the list | Effect of Add | Effect of ending storage |
 |---|---|---|
@@ -72,6 +74,15 @@ owns the element. `T` in this condition denotes the qualified slot. Thus an owni
 closing over a linear page can extract it, and a borrowed closing over the same page
 cannot. The method uses a mutable receiver loan. After the call the caller still
 owns the list.
+
+A by-value indexer returning the projected parameter `T` or its optional `T?`
+requires the same proof as a read of the array element. The result type supplies
+the condition. It needs no additional syntax. In a projection that can store
+either a copyable owned value or a move-only value, check the getter under the
+copy assumption for that parameter alone. Resolve each use against the actual
+argument, including through a constructed base. A generic caller that knows only
+`where T : owned` cannot assume the value can be copied. A reference result,
+a write and a read of an unrelated field receive no such permission.
 
 Apply existing overload ranking to applicable candidates. If two candidates tie,
 the call remains ambiguous. A result type never breaks the tie. Inside open generic

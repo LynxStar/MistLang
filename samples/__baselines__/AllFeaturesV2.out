@@ -2953,6 +2953,14 @@ list dropped empty
 released loan owners 106 107
 drop 107
 drop 106
+drop 122
+after removal 2
+list dropped with item
+drop 121
+drop 123
+list dropped empty
+released after removal 124
+drop 124
 list dropped empty
 removed inner list True
 list dropped with item
@@ -2970,6 +2978,13 @@ drop ring 2 of size 9
 drop ring 3 of size 9
 stored integer True
 integer capacity 4
+ordinary read 7
+owned reads 7 7 count 1
+read alias at revision 8
+ticket drop at revision 8
+list dropped with item
+ticket drop at revision 8
+ordinary counts 5 3 1 2
 restored page 43
 drop 43
 === Explicit Closing Implementations Sample ===

@@ -19,6 +19,10 @@ internal static class CloneSynthesis
         var types = WithNested(sourceTypes.OfType<MistType>()).Distinct().ToList();
         var clones = new CloneDerivation(types);
         model.Clones = clones;
+        foreach(var source in types.OfType<ClassType>().Where(source => source.UndisciplinedProjections.Count > 0))
+        {
+            source.ProjectionClones = clones;
+        }
 
         var clonable = model.TypesByFQN.GetValueOrDefault(WellKnownTypes.IClonable.FullyQualifiedName) as AbstractType;
         var deriving = types.OfType<ConcreteType>().Where(clones.Derives).ToList();

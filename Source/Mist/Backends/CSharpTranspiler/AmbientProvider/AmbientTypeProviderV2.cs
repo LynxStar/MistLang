@@ -159,6 +159,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     private static IEnumerable<KeyValuePair<string, IMistType>> NamedIntrinsics(ProgramModelType programModel)
     {
         return ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<DeclaredType>()
+            .Where(declared => declared is AbstractType or ConcreteType { IsIntrinsic: true })
             .Select(declared => KeyValuePair.Create(ClrSpelling.MetadataName(declared)!, (IMistType)declared));
     }
 

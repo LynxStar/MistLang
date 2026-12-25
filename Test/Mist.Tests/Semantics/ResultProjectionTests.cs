@@ -51,18 +51,18 @@ public sealed class ResultProjectionTests
     }
 
     [Theory]
-    [InlineData("readonly-struct", "owner")]
+    [InlineData("readonly-struct", "ordinary")]
     [InlineData("readonly-class", "ordinary")]
-    [InlineData("owned-readonly-class", "owner")]
+    [InlineData("owned-readonly-class", "ordinary")]
     [InlineData("optional-readonly-struct", "ordinary")]
     [InlineData("void", "ordinary")]
     [InlineData("plain-parameter", "ordinary")]
     [InlineData("owned-struct", "owner")]
     [InlineData("linear-class", "source")]
-    [InlineData("refined-readonly-struct", "owner")]
+    [InlineData("refined-readonly-struct", "ordinary")]
     [InlineData("refined-linear-class", "source")]
     [InlineData("abstract", "ordinary")]
-    public void AClassOtherThanResultStaysTheOwnerOfAnOwnedDeclaredCopyableArgument(string argument, string expected)
+    public void AUserClassProjectsCopyableArgumentsByValue(string argument, string expected)
     {
         var (slots, ordinary, owner) = Projected("Demo", "Slots");
 
@@ -392,9 +392,14 @@ public sealed class ResultProjectionTests
             return name.StartsWith("optional-", StringComparison.Ordinal) ? new UnionType([refined, shapes.Void]) : refined;
         }
 
-        var value = Struct("Amount");
+        var value = new StructType("Amount", "Probe", null, null, new BodyTypeTypeDeclarationNode());
         value.Modifiers = value.Modifiers with { IsOwned = true, IsReadonly = name != "owned-struct" };
-        var text = Class("Text");
+        if(name == "owned-struct")
+        {
+            value.FieldsList.Add(new Field("State", OwnedClass("State"), default, default) { DeclaringType = value });
+        }
+
+        var text = new ClassType("Text", "Probe", null, null, new BodyTypeTypeDeclarationNode());
         text.Modifiers = text.Modifiers with { IsReadonly = true, IsOwned = name == "owned-readonly-class" };
         var token = Class("Token");
         token.Modifiers = token.Modifiers with { Discipline = SubstructuralDiscipline.Linear };

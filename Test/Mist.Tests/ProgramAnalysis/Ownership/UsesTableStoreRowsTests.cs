@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,6 +27,26 @@ public sealed class UsesTableStoreRowsTests
         a = u.Local("a", u.F.Engine);
         b = u.Local("b", u.F.Engine);
         g = u.Local("g", u.Gauge);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AGetterCanOnlyCopyTheSlotItsCallerProved(bool sameSlot, bool optional)
+    {
+        var types = new OwnedTypeArgumentShapes();
+        var slot = types.BoxParameter;
+        var held = sameSlot ? slot : (TypeParameter)types.Of("owned-parameter");
+        IMistType elementType = optional ? new UnionType([held, types.Void]) : held;
+        var array = u.Local("array", types.ArrayOf(elementType));
+        var element = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(array), f.One(), elementType);
+        var view = f.View(element) with { ReadCondition = slot };
+
+        var rows = UsesTable.Of(new FlowStep(FlowStepKind.Evaluate, element), view);
+        Assert.Equal(sameSlot, rows.All(row => row.Refused.IsEmpty));
+        Assert.Equal(sameSlot ? StandsAs.Copy : StandsAs.Places, UsesTable.Operand(element, view).As);
     }
 
     [Fact]

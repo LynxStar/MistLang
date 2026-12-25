@@ -134,16 +134,19 @@ public sealed class LengthClosingDecisionTests
         Assert.Equal(splits ? [tally] : [], Sized(fills));
     }
 
-    [Fact]
-    public void AStructInAListLosesItsSplitWhereTheProgramNamesTheListsEnumerator()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAnIntrinsicListEnumeratorCanSupplyAClrZero(bool intrinsic)
     {
-        var (fills, _, list) = Listed("List<>", "Standard");
+        var (fills, counted, list) = Listed("List<>", "Standard");
+        list.Modifiers = list.Modifiers with { IsIntrinsic = intrinsic };
         var enumerator = new StructType("Enumerator", "Standard", new Scope(null), list, null);
         var closing = new ConstructedType(enumerator, [], enclosing: new ConstructedType(list, fills[^1].Arguments));
         var named = LengthClosings.Enumerated([new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("e", closing))]).ToList();
 
-        Assert.Equal(fills[^1].Arguments, named);
-        Assert.Empty(Sized(fills, stackAllocated: named));
+        Assert.Equal(intrinsic ? fills[^1].Arguments : [], named);
+        Assert.Equal(intrinsic ? [] : [counted], Sized(fills, stackAllocated: named));
     }
 
     [Fact]

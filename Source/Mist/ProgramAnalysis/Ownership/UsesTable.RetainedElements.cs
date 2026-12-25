@@ -211,6 +211,11 @@ internal static partial class UsesTable
                 UseAction.Move, YieldedBy(literal, view), view, "in an array", new RetainedDestination(literal, _ => true));
         }
 
+        if(literal.Elements.All(entry => entry is VoidLiteralExpression { Reading: VoidReading.Absence }))
+        {
+            return [new Call { Starts = YieldedBy(literal, view) }];
+        }
+
         if(view.Taker(literal) is not LocalDeclarationStatement holder || view.TierOf(holder.Local) != Holder.Owner)
         {
             return [RetainedRefusal(literal, "the literal must initialize a local owner with a known lifetime")];

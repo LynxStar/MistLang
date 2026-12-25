@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -298,12 +299,10 @@ internal sealed class TypeBuilder
         }
 
         if(definition is not ClassType { DeclaringType: null } source
-            || source.TypeParametersList.Count(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) != 1
-            || body.TypeBody.Members.Any(member => member is NestedBodyTypeMemberMemberDeclarationNode or NestedTypeAliasMemberMemberDeclarationNode
-                or NestedEnumMemberMemberDeclarationNode or NestedNewtypeMemberMemberDeclarationNode))
+            || source.TypeParametersList.Count(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) != 1)
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
-                new TextValue("expected a top-level class with one @discipline parameter and no nested declarations"));
+                new TextValue("expected a top-level class with one @discipline parameter"));
             return;
         }
 
@@ -343,6 +342,7 @@ internal sealed class TypeBuilder
             (undisciplined ? source.UndisciplinedProjections : source.StorageProjections).Add(mode, variant);
             PopulateTypeParameters(variant, body.TypeBody.TypeParams);
             FinalizeRegistration(variant, declaringType: null);
+            RegisterNestedTypes(variant.Scope, syntax, variant);
         }
     }
 
@@ -377,6 +377,10 @@ internal sealed class TypeBuilder
     private void FinalizeRegistration(DeclaredType typeDef, MistType? declaringType)
     {
         typeDef.Assembly = currentAssembly;
+        if(typeDef is ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } concrete && ModifierBuilder.DeclaresIntrinsic(body.TypeBody))
+        {
+            concrete.Modifiers = concrete.Modifiers with { IsIntrinsic = true };
+        }
 
         var declared = typeDef switch
         {

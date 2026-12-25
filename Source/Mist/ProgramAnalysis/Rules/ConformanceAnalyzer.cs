@@ -583,7 +583,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 yield return new Filler(null, property, null, substitution);
             }
 
-            foreach(var indexer in type.IndexersList.Where(indexer => IsPublicInstance(indexer.Modifiers)))
+            foreach(var indexer in type.IndexersList.Where(indexer => IsPublicInstance(indexer.Modifiers) && Indexability.Available(indexer, substitution)))
             {
                 yield return new Filler(null, null, indexer, substitution);
             }

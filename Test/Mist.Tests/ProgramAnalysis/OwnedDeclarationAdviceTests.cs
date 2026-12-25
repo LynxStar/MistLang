@@ -19,6 +19,21 @@ public sealed class OwnedDeclarationAdviceTests
 
     private readonly ClassType pass = Declared("Pass", new MemberModifiers { Discipline = SubstructuralDiscipline.Affine });
 
+    [Fact]
+    public void AnOrdinaryProjectionHasNoSeparateDeclarationToEdit()
+    {
+        var source = Declared("UserList<>", default);
+        var variant = new ClassType("Generated<>", "Probe", source.Scope, null, source.DeclarationNode)
+        {
+            ProjectionSource = source,
+            IsUndisciplinedProjection = true,
+            ProjectionMode = OwnershipKind.Unrestricted,
+        };
+        var field = new ConstructedType(variant, [f.Int32]);
+
+        Assert.Equal("Remove 'owned'.", DeclarationTierAnalyzer.OrdinaryRemedy(Site(SiteKind.Local, field, Tier.Owned), f.Clones));
+    }
+
     [Theory]
     [InlineData("an owned field", "declare 'Hold' 'owned'")]
     [InlineData("a linear field", "declare 'Hold' 'linear'")]

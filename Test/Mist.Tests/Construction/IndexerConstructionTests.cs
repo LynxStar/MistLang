@@ -1,6 +1,9 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -108,18 +111,78 @@ public sealed class IndexerConstructionTests
         Assert.Equal(31, diagnostic.Position().Start.Column);
     }
 
+    [Theory]
+    [InlineData(OwnershipKind.Owned, true, true)]
+    [InlineData(OwnershipKind.Owned, false, false)]
+    [InlineData(OwnershipKind.Unrestricted, true, true)]
+    [InlineData(OwnershipKind.Unrestricted, false, true)]
+    [InlineData(OwnershipKind.Borrowed, false, false)]
+    [InlineData(OwnershipKind.Frozen, false, false)]
+    [InlineData(OwnershipKind.ReadonlyRef, false, false)]
+    public void AProjectedGetterRequiresAnElementThatCanStayInPlace(OwnershipKind mode, bool undisciplined, bool present)
+    {
+        var host = new ClassType("Holder<>", "Probe", f.Types, null, null)
+        {
+            ProjectionMode = mode,
+            IsUndisciplinedProjection = undisciplined,
+        };
+        var slot = new TypeParameter("T", 0, host.Scope, host) { ProjectedOwnership = mode };
+        if(mode == OwnershipKind.Owned)
+        {
+            slot.ConstraintsList.Add(new KeywordConstraint(undisciplined ? TypeParameterConstraintKind.Owned : TypeParameterConstraintKind.Affine));
+        }
+
+        host.TypeParametersList.Add(slot);
+        Resolve(host, "T", [], BlockGet(40));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(present, host.IndexersList.Count != 0);
+        if(present)
+        {
+            Assert.Same(mode == OwnershipKind.Owned ? slot : null, Assert.Single(host.IndexersList).ReadCondition);
+        }
+    }
+
+    [Theory]
+    [InlineData("int", true)]
+    [InlineData("engine", false)]
+    [InlineData("owned-parameter", false)]
+    public void AGetterOnOwnedStorageRequiresProofAtTheActualClosing(string argument, bool available)
+    {
+        var types = new OwnedTypeArgumentShapes();
+        var host = new ClassType("Holder<>", "Probe", f.Types, null, null)
+        {
+            IsUndisciplinedProjection = true,
+            ProjectionClones = types.Clones,
+        };
+        var slot = new TypeParameter("T", 0, host.Scope, host) { ProjectedOwnership = OwnershipKind.Owned };
+        slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        host.TypeParametersList.Add(slot);
+        Resolve(host, "T", [], BlockGet(40));
+        var closing = new ConstructedType(host, [types.Of(argument)]);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(available, Indexability.Indexers(closing).Count != 0);
+        Assert.Empty(Indexability.Indexers(host));
+    }
+
     private Indexer Build(MemberType host, ModifierNode[] modifiers, params AccessorDeclarationNode[] accessors)
+    {
+        Resolve(host, "Int32", modifiers, accessors);
+        return Assert.Single(host.IndexersList);
+    }
+
+    private void Resolve(MemberType host, string result, ModifierNode[] modifiers, params AccessorDeclarationNode[] accessors)
     {
         var declaration = BindingFragments.At<IndexerDeclarationNode>();
         declaration.Modifiers = [.. modifiers];
-        declaration.Type = BindingFragments.TypeName("Int32");
+        declaration.Type = BindingFragments.TypeName(result);
         declaration.Parameters = new ParameterListNode { Parameter = new ParameterNode { Type = BindingFragments.TypeName("Int32"), Name = BindingFragments.Token("slot") }, Parameters = [] };
         declaration.Body = new BlockIndexerBodyIndexerBodyNode { Accessors = [.. accessors] };
 
         var resolver = f.Builder.Resolver;
         new IndexerBuilder(f.Builder, resolver, new AccessorBuilder(f.Builder),
             new ParameterBuilder(resolver, f.Builder.Attributes, f.Diagnostics), new ConstraintResolver(f.Builder, resolver)).Resolve(declaration, host);
-        return Assert.Single(host.IndexersList);
     }
 
     private ClassType Class(bool intrinsic = false)

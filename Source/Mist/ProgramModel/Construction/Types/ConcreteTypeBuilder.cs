@@ -112,8 +112,7 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
             }
 
-            var ordinary = projected.IsUndisciplinedProjection && projected.ProjectionMode == OwnershipKind.Unrestricted;
-            if(!ordinary && bound is null or SubstructuralDiscipline.Relevant)
+            if(!projected.IsOrdinaryProjection && bound is null or SubstructuralDiscipline.Relevant)
             {
                 var reading = projected.IsUndisciplinedProjection ? TypeParameterConstraintKind.Owned
                     : projected.ProjectionMode == OwnershipKind.Unrestricted ? TypeParameterConstraintKind.Relevant
@@ -122,7 +121,7 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 slot.ConstraintsList.Add(new KeywordConstraint(reading));
             }
 
-            typeDef.Modifiers = modifiers with { Discipline = OwnedTypes.DeclaredDiscipline(slot) ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || (projected.IsUndisciplinedProjection && !ordinary) };
+            typeDef.Modifiers = modifiers with { Discipline = OwnedTypes.DeclaredDiscipline(slot) ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || (projected.IsUndisciplinedProjection && !projected.IsOrdinaryProjection) };
         }
     }
 

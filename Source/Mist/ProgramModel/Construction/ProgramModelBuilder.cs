@@ -45,66 +45,12 @@ public sealed class ProgramModelBuilder
         NewtypeCloner.CloneAll(context);
 
         // Phase 2a: Resolve member signatures on all registered types.
-        var typeAliasBuilder = new TypeAliasBuilder(context, context.Resolver);
-
         var sourceTypes = programModel
             .TypesByFQN
             .Values
             .Where(t => t.Assembly.HasMistSource)
             .ToList()
             ;
-
-        // Aliases resolve ahead of every other kind because alias expansion happens at
-        // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
-        // needs the alias's target already in place when the signature is resolved.
-        context.Resolver.AliasTarget = alias =>
-        {
-            typeAliasBuilder.Build(alias);
-            return alias.AliasedType;
-        };
-
-        var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
-        var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();
-
-        void completeDomain(TypeParameter parameter)
-        {
-            // A domain can name an alias and an alias body can need a slot's domain. Take the slot
-            // out of the pending set before resolving it so this dependency cannot re-enter it.
-            if(pendingDomains.Remove(parameter))
-            {
-                context.Domains.Resolve(parameter, DeclarationOf(parameter.DeclaringType));
-            }
-        }
-
-        context.Resolver.DomainCompleter = completeDomain;
-        context.Resolver.ResolveBase = new NewtypeSourceDeclarations(context).ResolveBase;
-
-        foreach(var typeDef in sourceTypes)
-        {
-            if(typeDef is TypeAlias typeAliasDef)
-            {
-                typeAliasBuilder.Build(typeAliasDef);
-            }
-        }
-
-        foreach(var typeDef in parameterizedTypes)
-        {
-            foreach(var parameter in typeDef.TypeParametersList)
-            {
-                completeDomain(parameter);
-            }
-
-            if(typeDef is MemberType memberType)
-            {
-                TypeParameterDomainResolver.ProjectValues(memberType);
-            }
-            else if(typeDef is TypeAlias alias)
-            {
-                TypeParameterDomainResolver.ProjectValues(alias);
-            }
-        }
-
-        context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         var bindAttributes = BuildMemberSignatures(sourceTypes, clones, context);
@@ -157,6 +103,62 @@ public sealed class ProgramModelBuilder
         return programModel;
     }
 
+    private static void ResolveAliasesAndDomains(IReadOnlyList<IMistType> sourceTypes, BuilderContext context)
+    {
+        var typeAliasBuilder = new TypeAliasBuilder(context, context.Resolver);
+
+        // Aliases resolve ahead of every other kind because alias expansion happens at
+        // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
+        // needs the alias's target already in place when the signature is resolved.
+        context.Resolver.AliasTarget = alias =>
+        {
+            typeAliasBuilder.Build(alias);
+            return alias.AliasedType;
+        };
+
+        var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
+        var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).Where(parameter => parameter.Domain is null).ToHashSet();
+
+        void completeDomain(TypeParameter parameter)
+        {
+            // Remove the slot first because resolving its domain can reach an alias that needs the same slot.
+            if(pendingDomains.Remove(parameter))
+            {
+                context.Domains.Resolve(parameter, DeclarationOf(parameter.DeclaringType));
+            }
+        }
+
+        context.Resolver.DomainCompleter = completeDomain;
+        context.Resolver.ResolveBase = new NewtypeSourceDeclarations(context).ResolveBase;
+
+        foreach(var typeDef in sourceTypes)
+        {
+            if(typeDef is TypeAlias typeAliasDef)
+            {
+                typeAliasBuilder.Build(typeAliasDef);
+            }
+        }
+
+        foreach(var typeDef in parameterizedTypes)
+        {
+            foreach(var parameter in typeDef.TypeParametersList)
+            {
+                completeDomain(parameter);
+            }
+
+            if(typeDef is MemberType memberType)
+            {
+                TypeParameterDomainResolver.ProjectValues(memberType);
+            }
+            else if(typeDef is TypeAlias alias)
+            {
+                TypeParameterDomainResolver.ProjectValues(alias);
+            }
+        }
+
+        context.Resolver.DomainCompleter = null;
+    }
+
     internal static Action BuildMemberSignatures(
         IReadOnlyList<IMistType> sourceTypes, IReadOnlyList<ConcreteType> clones, BuilderContext context)
     {
@@ -165,15 +167,26 @@ public sealed class ProgramModelBuilder
         var enumTypeBuilder = new EnumTypeBuilder(context, context.Resolver);
         var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
 
-        foreach(var concrete in sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.DeclarationNode is not null && concrete.CloneSource is null))
+        var pending = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.DeclarationNode is not null && concrete.CloneSource is null).ToHashSet();
+        foreach(var concrete in pending)
         {
             concreteTypeBuilder.SetModifiers(concrete);
+        }
+
+        void complete(ConcreteType concrete)
+        {
+            if(pending.Remove(concrete))
+            {
+                concreteTypeBuilder.BuildWithModifiers(concrete);
+            }
         }
 
         // Attribute suffix lookup needs the base chains of all candidate classes, including forward declarations.
         context.Resolver.AbstractCompleter = abstractTypeBuilder.Prepare;
         var bindAttributes = context.Attributes.Defer(() =>
         {
+            context.Resolver.CompleteProjectionStorage = complete;
+            ResolveAliasesAndDomains(sourceTypes, context);
             NewtypeCloner.BindSources(clones, context);
             TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
 
@@ -184,7 +197,7 @@ public sealed class ProgramModelBuilder
                     case ConcreteType { CloneSource: not null }:
                         break;
                     case ConcreteType concrete when concrete.DeclarationNode is not null:
-                        concreteTypeBuilder.BuildWithModifiers(concrete);
+                        complete(concrete);
                         break;
                     case AbstractType abstractDef:
                         abstractTypeBuilder.Build(abstractDef);
@@ -198,6 +211,7 @@ public sealed class ProgramModelBuilder
                 }
             }
         });
+        context.Resolver.CompleteProjectionStorage = null;
         context.Resolver.AbstractCompleter = null;
 
         newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());

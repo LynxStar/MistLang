@@ -95,17 +95,65 @@ public class Program
         ExchangeBorrowedPages();
         StoreMixedPages();
         ReplaceAndClear();
+        InsertAndRemove();
         MoveBorrowingList();
         StoreDifferentLeases();
         RetainPendingTask();
         GrowWithRuntimeArgument(9);
         var numbers = new UserList<int>();
+        var alias = numbers;
         Console.WriteLine($"stored integer {numbers.Add(7)}");
         numbers.Add(8);
         numbers.Add(9);
-        Console.WriteLine($"integer capacity {numbers.Capacity()}");
+        Console.WriteLine($"integer capacity {alias.Capacity()}");
+        Console.WriteLine($"ordinary read {Read(alias, 0)}");
+        ReadStoredValues();
+        StoreOrdinaryValues();
         owned var holder = new PageHolder(43);
         holder.Restore();
+    }
+
+    private static int Size<T>(UserList<T> items) { return items.Count; }
+
+    private static T? Read<T>(UserList<T> items, int index) { return items[index]; }
+
+    private static void ReadStoredValues()
+    {
+        owned var numbers = new UserList<owned int>();
+        numbers.Add(7);
+        Console.WriteLine($"owned reads {numbers[0]} {numbers[0]} count {numbers.Count}");
+
+        var tickets = new UserList<Ticket>();
+        tickets.Add(new Ticket());
+        var entry = tickets[0];
+        if (entry is Ticket alias)
+        {
+            alias.Revision = 8;
+            Console.WriteLine($"read alias at revision {alias.Revision}");
+        }
+    }
+
+    private static void StoreOrdinaryValues()
+    {
+        var choices = new UserList<int | string>();
+        choices.Add(7);
+        choices.Add("second");
+        choices.Add(8);
+        choices.Add("fourth");
+        choices.Add(9);
+
+        var optional = new UserList<int?>();
+        optional.Add(void);
+        optional.Add(7);
+        optional.Add(8);
+
+        var nested = new UserList<UserList<int>>();
+        nested.Add(new UserList<int>());
+
+        var callbacks = new UserList<func<int, int>>();
+        callbacks.Add(x => x + 1);
+        callbacks.Add(x => x * 2);
+        Console.WriteLine($"ordinary counts {Size(choices)} {Size(optional)} {Size(nested)} {Size(callbacks)}");
     }
 
     private static void ReplaceAndClear()
@@ -132,6 +180,27 @@ public class Program
         }
 
         Console.WriteLine($"released loan owners {first.Id} {next.Id}");
+    }
+
+    private static void InsertAndRemove()
+    {
+        {
+            owned var pages = new UserList<owned Page>();
+            pages.Add(new Page(121));
+            pages.Add(new Page(123));
+            pages.Insert(1, new Page(122));
+            pages.RemoveAt(1);
+            Console.WriteLine($"after removal {pages.Count}");
+        }
+
+        owned var page = new Page(124);
+        {
+            owned var loans = new UserList<borrowed Page>();
+            loans.Insert(0, page);
+            loans.RemoveAt(0);
+        }
+
+        Console.WriteLine($"released after removal {page.Id}");
     }
 
     private static void MoveBorrowingList()

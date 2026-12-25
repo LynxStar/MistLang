@@ -105,7 +105,7 @@ internal static class DeclarationTiers
         return Definition(type) is ConcreteType
         {
             IsIntrinsic: false, DeclarationNode: not null, CloneSource: null, Modifiers.IsClrProjected: false, Discipline: not SubstructuralDiscipline.Relevant,
-        };
+        } and not ClassType { ProjectionSource: not null };
     }
 
     public static IMistType? UndeclarableBase(IMistType? type)

@@ -13,6 +13,29 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ClosedContainmentDecisionTests
 {
     [Theory]
+    [InlineData(SubstructuralDiscipline.None, false)]
+    [InlineData(SubstructuralDiscipline.Relevant, true)]
+    [InlineData(SubstructuralDiscipline.Linear, true)]
+    [InlineData(SubstructuralDiscipline.Affine, true)]
+    public void AnOrdinaryProjectionCannotAcquireADisciplineThroughAnOpenParameter(SubstructuralDiscipline discipline, bool refused)
+    {
+        var list = new ClassType("List<>", "Probe", null, null, null)
+        {
+            IsUndisciplinedProjection = true,
+            ProjectionMode = OwnershipKind.Unrestricted,
+        };
+        var slot = DeclarationFragments.Parameter(list, list.Scope, "T");
+        slot.ProjectedOwnership = OwnershipKind.Unrestricted;
+        var model = new HandBuiltModel();
+        var optional = new UnionType([slot, model.Type("Void")]);
+        AddStorage(list, "items", new ConstructedType(model.Type("Array<,>"), [optional, new LiftedType(model.Type("Int32"), 2L)]), false);
+        var item = HandBuiltModel.Class("Item");
+        item.Modifiers = new MemberModifiers { Discipline = discipline };
+
+        Assert.Equal(refused, JudgeStorage(new ConstructedType(list, [item])).Any());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AClosingDoesNotRepeatTheLinearCounterexampleForOptionalStorage(bool property)

@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,6 +13,10 @@ internal sealed class ClassType(
     : ConcreteType(name, namespaceName, parentScope, declaringType, declarationNode),
     IClassType
 {
+    private static readonly CloneDerivation NoClones = new([]);
+
+    internal CloneDerivation ProjectionClones { get; set; } = NoClones;
+
     public Dictionary<OwnershipKind, ClassType> StorageProjections { get; } = [];
 
     public Dictionary<OwnershipKind, ClassType> UndisciplinedProjections { get; } = [];
@@ -20,15 +25,21 @@ internal sealed class ClassType(
 
     public OwnershipKind ProjectionMode { get; init; } = OwnershipKind.Owned;
 
+    public bool IsOrdinaryProjection => IsUndisciplinedProjection && ProjectionMode == OwnershipKind.Unrestricted;
+
     internal TypeParameter? ClonedDisciplineSlot { get; set; }
 
     public TypeParameter? DisciplineSlot => ClonedDisciplineSlot ?? TypeParametersList.Find(parameter => parameter.ProjectedOwnership is not null);
 
     public static IMistType? DisciplineArgument(IMistType type)
     {
-        return type is ConstructedType { Definition: ClassType { DisciplineSlot: { } slot } } closed && slot.Ordinal < closed.TypeArguments.Count
-            ? closed.TypeArguments[slot.Ordinal]
-            : (type as ClassType)?.DisciplineSlot;
+        var definition = type is ConstructedType closed ? closed.Definition : type;
+        if(definition is not ClassType { IsOrdinaryProjection: false, DisciplineSlot: { } slot })
+        {
+            return null;
+        }
+
+        return type is ConstructedType construction ? construction.TypeArguments.ElementAtOrDefault(slot.Ordinal) : slot;
     }
 
     public ClassType? ProjectionSource { get; init; }
@@ -50,47 +61,28 @@ internal sealed class ClassType(
             || (definition is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Owned));
     }
 
-    private static bool IsOrdinary(IMistType argument)
+    private bool ProjectsOrdinary(IMistType type)
     {
-        argument = ConversionRelation.Unrefined(argument);
-        var definition = argument is ConstructedType closed ? closed.Definition : argument;
+        var argument = OwnedTypes.Unwrapped(type);
         return argument switch
         {
-            UnionType union => union.Constituents.All(IsOrdinary),
-            ITupleType tuple => tuple.ElementTypes.All(IsOrdinary),
-            _ when OptionalUnion.IsVoid(argument) => true,
-            TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } } => true,
-            TypeParameter { ProjectedOwnership: null } plain => !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-            { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
-            _ => definition is AbstractType or EnumType or FunctionType
-                or ConcreteType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None }
-                or ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted }
-                || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && !OwnedDeclarations.IsOwned(argument)),
-        };
-    }
-
-    private static bool Owns(IMistType argument)
-    {
-        argument = ConversionRelation.Unrefined(argument);
-        return argument switch
-        {
-            IQualifiedType => true,
-            UnionType union => union.Constituents.Any(Owns),
-            ITupleType tuple => tuple.ElementTypes.Any(Owns),
-            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-            { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
-            _ => !IsOrdinary(argument) && OwnedDeclarations.IsOwned(argument),
+            TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsOrdinaryProjection: true } } => true,
+            TypeParameter parameter => parameter.ProjectedOwnership is null && OwnedTypes.DeclaredDiscipline(parameter) is null,
+            UnionType union => union.Constituents.All(ProjectsOrdinary),
+            ITupleType tuple => tuple.ElementTypes.All(ProjectsOrdinary),
+            IQualifiedType => false,
+            _ when ResultTypes.IsProjection(this) && IsSharedRelevant(argument) => true,
+            _ when(argument is ConstructedType closed ? closed.Definition : argument) is ClassType { DisciplineSlot: not null, IsOrdinaryProjection: false } => false,
+            _ => OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None && !OwnedTypes.IsOwnedValue(argument, ProjectionClones),
         };
     }
 
     public static (IMistType Definition, IReadOnlyList<IMistType> Arguments) Project(IMistType definition, IReadOnlyList<IMistType> arguments)
     {
-        // The ordinary projection is chosen from its argument, so a substitution that closes it with a
-        // non-ordinary argument -- an alias such as Result<T> closed over a linear Token -- selects again.
-        if(definition is ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted, ProjectionSource: { } origin }
-            && origin.DisciplineSlot is { } originSlot
+        if(definition is ClassType { IsOrdinaryProjection: true, ProjectionSource: { DisciplineSlot: { } originSlot } origin }
             && originSlot.Ordinal < arguments.Count
-            && Owns(arguments[originSlot.Ordinal]))
+            && !origin.ProjectsOrdinary(arguments[originSlot.Ordinal])
+            && !IsSharedRelevant(ConversionRelation.Unrefined(arguments[originSlot.Ordinal])))
         {
             definition = origin;
         }
@@ -100,21 +92,26 @@ internal sealed class ClassType(
             && slot.Ordinal < arguments.Count)
         {
             var argument = arguments[slot.Ordinal];
-            // Only Result and its projections read a bare owned declaration such as int as copyable (specs/exceptions Requirement 1.17).
-            var isOrdinary = ResultTypes.IsProjection(source) ? !Owns(argument)
-                : argument is not IQualifiedType && IsOrdinary(argument) && (!HasUndisciplinedOwner(argument) || ResultTypes.IsResult(source));
-            if(isOrdinary && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
-            {
-                return (ordinary, arguments);
-            }
-
             var projections = HasUndisciplinedOwner(argument is IQualifiedType qualified ? qualified.ReferentType : argument)
                 && source.UndisciplinedProjections.Count > 0 ? source.UndisciplinedProjections : source.StorageProjections;
-            if(argument is IQualifiedType loan && projections.TryGetValue(loan.Ownership, out var variant))
+            if(argument is IQualifiedType storage)
             {
                 var referents = arguments.ToArray();
-                referents[slot.Ordinal] = loan.ReferentType;
-                return (variant, referents);
+                referents[slot.Ordinal] = storage.ReferentType;
+                if(projections.TryGetValue(storage.Ownership, out var variant))
+                {
+                    return (variant, referents);
+                }
+
+                if(storage.Ownership == OwnershipKind.Owned)
+                {
+                    return (definition, referents);
+                }
+            }
+
+            if(source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary) && source.ProjectsOrdinary(argument))
+            {
+                return (ordinary, arguments);
             }
 
             if(ReferenceEquals(projections, source.UndisciplinedProjections) && projections.TryGetValue(OwnershipKind.Owned, out var owner))

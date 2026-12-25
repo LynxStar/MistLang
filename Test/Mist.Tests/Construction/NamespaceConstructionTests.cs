@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -29,6 +30,59 @@ public sealed class NamespaceConstructionTests
         Assert.Equal($"{expected}.Value", type.FullyQualifiedName);
         Assert.Equal(new[] { outer, expected }.Order(), f.Model.Namespaces.Keys.Order());
         Assert.Same(type, Assert.IsType<TypeResult>(f.File.Lookup(Request(type.FullyQualifiedName))).Type);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IntrinsicIdentityIsAvailableBeforeAmbientRegistration(bool intrinsic)
+    {
+        var f = new Construction();
+        var declaration = Type("Collection");
+        var body = Assert.IsType<BodyTypeTypeDeclarationNode>(declaration.TypeDeclaration).TypeBody;
+        body.Modifiers = intrinsic ? [new IntrinsicModifierModifierNode()] : [];
+        var type = Assert.IsType<ClassType>(Assert.Single(f.Build(Block("Standard", declaration)).Types));
+
+        Assert.Equal(intrinsic, type.IsIntrinsic);
+    }
+
+    [Fact]
+    public void EachProjectionDeclaresItsOwnEnumeratorInItsOwnScope()
+    {
+        var f = new Construction();
+        var declaration = Type("Container");
+        var body = Assert.IsType<BodyTypeTypeDeclarationNode>(declaration.TypeDeclaration).TypeBody;
+        body.Projection = BindingFragments.Token("@discipline");
+        body.TypeParams = new TypeParameterListNode
+        {
+            TypeParameter = new RegularTypeParameterTypeParameterNode
+            {
+                Projection = BindingFragments.Token("@discipline"),
+                Name = BindingFragments.Token("T"),
+            },
+            TypeParameters = [],
+        };
+        body.Members = [new NestedBodyTypeMemberMemberDeclarationNode
+        {
+            NestedBody = new TypeBodyDeclarationNode
+            {
+                Keyword = new StructKeywordTypeKeywordNode(),
+                Name = BindingFragments.Token("Enumerator"),
+                Members = [],
+            },
+        }];
+
+        var types = f.Build(Block("Demo", declaration)).Types;
+        var source = Assert.Single(types.OfType<ClassType>(), type => type.ProjectionSource is null);
+        Assert.NotEmpty(source.StorageProjections);
+        Assert.NotEmpty(source.UndisciplinedProjections);
+        foreach(var container in source.StorageProjections.Values.Concat(source.UndisciplinedProjections.Values).Append(source))
+        {
+            var nested = Assert.IsType<StructType>(Assert.Single(container.NestedTypes));
+            Assert.Same(container, nested.DeclaringType);
+            Assert.Same(container.Scope, nested.Scope.Parent);
+            Assert.Same(nested, f.Model.FindQualifiedType(nested.FullyQualifiedName));
+        }
     }
 
     [Fact]

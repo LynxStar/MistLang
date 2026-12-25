@@ -67,6 +67,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public IMistType? StoredType { get; init; }
 
+    public TypeParameter? ReadCondition { get; init; }
+
     public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
@@ -175,7 +177,12 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public bool IsOwnedValue(IMistType type)
     {
-        return OwnedTypes.IsOwnedValue(type, Clones);
+        return !ReadsCopy(type) && OwnedTypes.IsOwnedValue(type, Clones);
+    }
+
+    public bool ReadsCopy(IMistType type)
+    {
+        return ReadCondition is { } slot && ReferenceEquals(OptionalUnion.InnerType(type) ?? type, slot);
     }
 
     private static IEnumerable<object> Within(object root)

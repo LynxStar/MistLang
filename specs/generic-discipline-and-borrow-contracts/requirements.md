@@ -156,6 +156,20 @@ A return annotation such as `borrow(value)` declares a dependency on a named inp
    input and container support the capture. This form does not repeat qualifiers on the
    field or require a second ownership binding. The checker SHALL verify the declared
    capture in the body and apply its qualified transfer and dependencies at each call.
+9. For an unconstrained `@discipline` slot with an undisciplined argument, the bare
+   argument SHALL project ordinary storage for a Copyable_Value and owned storage
+   for an Owned_Value. Explicit `owned` on an Owned_Type SHALL select owned storage
+   even for a copyable value. `UserList<int>` is ordinary. `UserList<owned int>` and
+   `UserList<owned Engine>` are owned when `Engine` is an owned class. The two integer
+   list types are distinct. The existing field rules apply to each closed list type.
+   Storing a copyable value in an owned list leaves the value copyable.
+10. Ordinary storage includes ordinary function values and nested ordinary containers.
+    An optional, union or tuple projects ordinary storage only when every constituent
+    supports ordinary storage. A constituent carrying ownership, a retained lease or a
+    discipline SHALL NOT lose that obligation through the composite. In an ordinary
+    generic body, an unconstrained `T` selects the ordinary projection of `UserList<T>`.
+    Substitution SHALL preserve that contract. A closing that would require another
+    projection must fail the existing ownership or discipline checks.
 
 ## Requirement 4: Returned exclusive borrows
 
@@ -180,6 +194,14 @@ A return annotation such as `borrow(value)` declares a dependency on a named inp
    indexed value requires the ordinary copying permissions for its full qualification
    and dependencies. The compiler SHALL NOT substitute an element loan when copying is
    forbidden. Writing and exchanging storage remain subject to their independent checks.
+8. A container getter that reads an entry by value and leaves that entry in place
+   SHALL require proof that the caller can receive a copy or a permitted alias.
+   The container's ownership alone supplies no such proof. An explicitly owned
+   integer remains copyable. A plain relevant reference can be aliased, with each
+   alias retaining its own Drop obligation. An owned linear page requires a move
+   and a retained lease cannot be exported. For an optional, union or tuple the
+   read must be valid for every constituent. Enumeration that yields the stored
+   value must meet the same condition.
 
 ## Requirement 5: Retention suspends the lender and release restores it
 

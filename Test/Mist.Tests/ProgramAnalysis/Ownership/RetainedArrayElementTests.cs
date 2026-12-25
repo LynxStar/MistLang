@@ -136,6 +136,24 @@ public sealed class RetainedArrayElementTests
         Assert.Equal(guarded, result.Rows.Count == 0);
     }
 
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed)]
+    [InlineData(OwnershipKind.Frozen)]
+    [InlineData(OwnershipKind.ReadonlyRef)]
+    public void OnlyAnAbsentLiteralNeedsNoLocalToTrackItsLeases(OwnershipKind mode)
+    {
+        var u = body.U;
+        var optional = new UnionType([QualifiedType.Create(owner.Type, mode), u.F.Void]);
+        var storage = new ConstructedType(u.F.Model.Type("Array<,>"), [optional, new LiftedType(u.F.Int32, 2)]);
+        var vacant = new VoidLiteralExpression(Node(), VoidReading.Absence, optional);
+        var empty = new ArrayLiteralExpression(Node(), optional, [vacant, vacant], storage);
+        var present = new ArrayLiteralExpression(Node(), optional, [vacant, Ref(owner)], storage);
+        var result = body.Walk(Block(Declare(owner), Run(empty), Run(present)));
+
+        Assert.Same(present, Assert.Single(result.Rows).At);
+        Assert.Empty(result.Exit.Grants);
+    }
+
     [Fact]
     public void ALocalMoveCarriesTheLeaseToItsNewHolder()
     {

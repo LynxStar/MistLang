@@ -27,11 +27,12 @@ internal static class Defaultability
     /// <summary>
     /// Never true of a refinement, although storage of one starts from its base's zero: there
     /// DefaultabilityAnalyzer asks the predicate whether it admits that zero, and nothing asks it for a
-    /// <c>default</c> of the refinement or a <c>default</c> constraint closed over one.
+    /// <c>default</c> of the refinement or a <c>default</c> constraint closed over one. A tuple's storage
+    /// is assembled element by element, but the tuple itself is not a default-expression type.
     /// </summary>
     public static bool HasDefault(IMistType type)
     {
-        return type is not RefinedType && HasZero(type, assumed: false);
+        return type is not (RefinedType or ITupleType) && HasZero(type, assumed: false);
     }
 
     public static bool HasImplicitConstructor(IMistType type)

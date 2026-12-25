@@ -62,11 +62,6 @@ internal static class DefaultSynthesis
             return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
-        if(type is ITupleType)
-        {
-            return StorageZero(type);
-        }
-
         if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);

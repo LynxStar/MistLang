@@ -239,6 +239,17 @@ public sealed class ConstructedDefaultabilityTests
     }
 
     [Fact]
+    public void TupleStorageDoesNotGrantTheTupleAStandaloneDefault()
+    {
+        var tuple = new TupleType([shapes.Integer, shapes.String]);
+        var owner = shapes.Type("Owner", isStruct: true);
+        _ = Slot(owner, "Pair", tuple);
+
+        Assert.False(Defaultability.HasDefault(tuple));
+        Assert.True(Defaultability.HasDefault(owner));
+    }
+
+    [Fact]
     public void RecursionThroughTupleStorageHasNoDefault()
     {
         var owner = shapes.Type("Owner", isStruct: true);

@@ -56,6 +56,9 @@ internal static partial class BodyEmitter
         writer.Append(ExchangeLowering.Replace(slot, ReplacementValue(replace, diagnostics), slotType, storage));
     }
 
+    [ThreadStatic]
+    private static bool inReplacementValue;
+
     private static string ReplacementValue(ReplaceExpression replace, DiagnosticBag diagnostics)
     {
         var value = new CSharpWriter();
@@ -65,7 +68,16 @@ internal static partial class BodyEmitter
         }
         else
         {
-            EmitEntering(replace.Value, replace.Slot.Type, value, diagnostics);
+            var outer = inReplacementValue;
+            inReplacementValue = true;
+            try
+            {
+                EmitEntering(replace.Value, replace.Slot.Type, value, diagnostics);
+            }
+            finally
+            {
+                inReplacementValue = outer;
+            }
         }
 
         return value.ToString();

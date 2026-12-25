@@ -2,10 +2,12 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -123,18 +125,79 @@ public sealed class PackElementReferenceEmissionTests
     [InlineData(3, true)]
     public void AReplacementNeedsTheDeclaredElementAtTheProjectedPosition(int width, bool refused)
     {
+        var (packParameter, access) = TrailingProjection();
+        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        _ = BodyEmitter.Render(Exchange("replace", target, access), diagnostics);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
+    }
+
+    [Theory]
+    [InlineData("interpolation", 0, true)]
+    [InlineData("interpolation", 2, false)]
+    [InlineData("test", 3, false)]
+    [InlineData("tuple", 2, false)]
+    [InlineData("constructor", 2, false)]
+    [InlineData("call", 2, false)]
+    [InlineData("typed call", 2, true)]
+    [InlineData("typed call", 1, false)]
+    public void AProjectionInsideALambdaDependsOnItsImmediateUse(string form, int width, bool refused)
+    {
+        var (packParameter, access) = TrailingProjection();
+        var node = HandBuiltModel.Node();
+        var text = HandBuiltModel.Class("Text");
+        IMistType parameter = form == "typed call" ? number : UnknownType.Instance;
+        var callee = new LocalReferenceExpression(node, new LocalVariable("show", new FunctionType([parameter], text)));
+        Expression result = form switch
+        {
+            "interpolation" => new InterpolatedStringExpression(node, [new InterpolatedStringHole(access)], text),
+            "test" => new IsPatternExpression(node, access, new TypeTestPattern(node, number, null), HandBuiltModel.Struct("Boolean")),
+            "tuple" => new TupleLiteralExpression(node, [Local("a"), access], [null, null], new TupleType([bag, number]))
+            {
+                ContextualSlots = [bag, UnknownType.Instance],
+            },
+            "constructor" => new NewExpression(node, text, [access], null, [], [parameter]),
+            _ => new InvocationExpression(node, callee, [access], text, null, [parameter]),
+        };
+        var function = new FunctionType([], result.Type);
+        var lambda = new LambdaExpression(node, [], result, null, false, function);
+        var target = new LocalReferenceExpression(node, new LocalVariable("other", function));
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        MissingPackElements.Refuse(Exchange("replace", target, lambda), diagnostics);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
+    }
+
+    [Fact]
+    public void AReplacementTestsTheRuntimeTypeEvenWhenTheProjectionClosesToTheTestedType()
+    {
+        var (packParameter, access) = TrailingProjection();
+        var node = HandBuiltModel.Node();
+        var truth = HandBuiltModel.Struct("Boolean");
+        var test = new NegatedPattern(node, number, new TypeTestPattern(node, number, null));
+        var value = new IsPatternExpression(node, access, test, truth);
+        var target = new LocalReferenceExpression(node, new LocalVariable("other", truth));
+
+        using var closing = Monomorph.For([packParameter], [1])!.Enter();
+        var emitted = Emit(Exchange("replace", target, value));
+
+        Assert.Contains("((object)a.Item.Item2) is not", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("((object)", Emit(value), StringComparison.Ordinal);
+    }
+
+    private (TypeParameter Pack, MemberAccessExpression Access) TrailingProjection()
+    {
         var (open, element) = OpenPack();
         var packParameter = new TypeParameter("Us", 0, bag.Scope, bag) { PackKind = TypePackKind.Unbracketed };
         var arguments = new TypePackValue([new SpreadType(packParameter), number]);
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", new ConstructedType(open, [new LiftedType(number, arguments)])));
         var projected = new Field("Item2", number, default, default) { StorageSource = element.StorageSource, StorageElementIndex = 1 };
-        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
-        var diagnostics = new DiagnosticBag();
-
-        using var closing = Monomorph.For([packParameter], [width])!.Enter();
-        _ = BodyEmitter.Render(Exchange("replace", target, Access(receiver, projected)), diagnostics);
-
-        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
+        return (packParameter, Access(receiver, projected));
     }
 
     [Theory]

@@ -410,8 +410,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     An exchange has to name the location, so `:=:`, `=:` and `:=` refuse `Item1` and every element after the pack with
     `MIST0516`, as an operand and on the path to one. The value that `=:` stores can read `a.Item1`. A projection
     such as `a.Item2` always names the second slot. If the declared `bool` lands elsewhere, using that projection
-    as the `bool` in a replacement is `MIST0516` in that closing. An existing slot can still be read directly
-    into an `object`, which accepts any element.
+    as the `bool` in a replacement is `MIST0516` in that closing. An existing slot can still supply an `object`
+    anywhere in the stored value, including an argument, a tuple element or a lambda result. Interpolation and
+    type tests also accept any element. Each use counts separately, so `$"{a.Item2}"` works where
+    `$"{!a.Item2}"` needs the declared type. A missing slot is refused in either case.
     Through the tuple, `a.Item.Item2` names the declared `bool`. Its position follows the expanded pack, even
     when that pack is empty. Reads, writes and packed exchange slots all count the expanded prefix.
     Only a position naming the spread itself can be missing. `a.Item.Item1 :=: b.Item.Item1` swaps two references without writing their type and is

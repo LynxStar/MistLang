@@ -100,7 +100,10 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(scrutinee.Type is UnionType && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType)
+        // C# rejects a negated type test when the closing makes the projected slot statically that value type.
+        var projectedTest = inReplacementValue && tested?.FirstOrDefault() is TypeTestPattern or NegatedPattern { Operand: TypeTestPattern }
+            && scrutinee is MemberAccessExpression access && MissingPackElements.AfterOpenPack(access) is not null;
+        if(projectedTest || (scrutinee.Type is UnionType && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType))
         {
             writer.Append("((object)");
             EmitSubExpression(scrutinee, PrefixPrecedence, writer, diagnostics);

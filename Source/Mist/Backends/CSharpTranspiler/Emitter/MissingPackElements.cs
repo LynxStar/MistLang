@@ -4,8 +4,11 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -20,9 +23,9 @@ internal static class MissingPackElements
     {
         if(expression is ReplaceExpression { IsTake: false } replace)
         {
-            foreach(var access in BodyWalker.DescendantsAndSelf(replace.Value).OfType<MemberAccessExpression>())
+            foreach(var (node, use) in BodyWalker.DescendantsAndSelf(replace.Value, new Use(replace, null), Use.Enter))
             {
-                if(Displaced(access, replace))
+                if(node is MemberAccessExpression access && Displaced(access, use.Target))
                 {
                     using var location = EmissionDiagnostics.Enter(diagnostics, access.Node);
                     EmissionDiagnostics.RefuseOnce(ProgramAnalysisDiagnostics.ExchangeOperandNotALocation, new EnumValue("replace"),
@@ -49,7 +52,7 @@ internal static class MissingPackElements
         }
     }
 
-    private static bool Displaced(MemberAccessExpression access, ReplaceExpression replace)
+    internal static (TupleType Tuple, int Position)? AfterOpenPack(MemberAccessExpression access)
     {
         var (source, position) = access.Member switch
         {
@@ -61,16 +64,76 @@ internal static class MissingPackElements
         if(source is null || position <= 0 || access.Receiver.Type is not ConstructedType receiver
             || TypeSubstitution.ForReceiver(receiver).Apply(source, interner: null) is not TupleType tuple
             || position >= tuple.ElementTypes.Count || tuple.ElementTypes[position] is SpreadType
-            || !tuple.ElementTypes.Take(position).Any(type => type is SpreadType { Operand: TypeParameter { PackLength: null } })
-            || TupleMemberNames.ClosedIndex(tuple, position) is not { } closed || closed == position)
+            || !tuple.ElementTypes.Take(position).Any(type => type is SpreadType { Operand: TypeParameter { PackLength: null } }))
+        {
+            return null;
+        }
+
+        return (tuple, position);
+    }
+
+    private static bool Displaced(MemberAccessExpression access, IMistType? target)
+    {
+        if(AfterOpenPack(access) is not (var tuple, var position))
         {
             return false;
         }
 
-        var slot = TypeNameEmitter.Closed(replace.Slot.Type);
-        var boxesElement = EmittedType.IsRoot(OptionalUnion.InnerType(slot) ?? slot)
-            && ReferenceEquals(Operands.Unwrapped(replace.Value), access);
-        return !boxesElement || TypeNameEmitter.TupleSlots(tuple)?.Count <= position;
+        if(TupleMemberNames.ClosedIndex(tuple, position) is not { } closed || closed == position)
+        {
+            return false;
+        }
+
+        if(target is null || TypeNameEmitter.TupleSlots(tuple)?.Count <= position)
+        {
+            return true;
+        }
+
+        var slot = TypeNameEmitter.Closed(target);
+        return !EmittedType.IsRoot(OptionalUnion.InnerType(slot) ?? slot);
+    }
+
+    private readonly record struct Use(object Node, IMistType? Target)
+    {
+        public static Use Enter(object node, Use parent)
+        {
+            return new Use(node, node is MemberAccessExpression or TupleLiteralExpression ? parent.TargetFor((Expression)node) : null);
+        }
+
+        private IMistType? TargetFor(Expression value)
+        {
+            return Node switch
+            {
+                InterpolatedStringHole or IsPatternExpression { Pattern: TypeTestPattern or NegatedPattern { Operand: TypeTestPattern } } => UnknownType.Instance,
+                ReplaceExpression replace when replace.Value == value => replace.Slot.Type,
+                InvocationExpression call => Argument(call.Arguments, call.ParameterTypes, value),
+                NewExpression creation => Argument(creation.Arguments, creation.ParameterTypes, value),
+                TupleLiteralExpression tuple => Argument(tuple.Elements, tuple.ContextualSlots ?? TypeNameEmitter.TupleSlots(Target), value),
+                ImplicitConversionExpression conversion => conversion.ParameterType ?? conversion.TargetType,
+                CastExpression cast => cast.ParameterType ?? cast.TargetType,
+                AsExpression converted => converted.TargetType,
+                LambdaExpression { Type: IFunctionType function } => function.ReturnType,
+                ReturnStatement { IsRef: false } returned => returned.TargetType,
+                ArrayLiteralExpression array => array.ElementType,
+                LocalDeclarationStatement local => local.Local.Type,
+                AssignmentExpression assignment when assignment.Value == value => assignment.Target.Type,
+                ObjectInitializerAssignment initializer => initializer.TargetType,
+                _ => null,
+            };
+        }
+
+        private static IMistType? Argument(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types, Expression value)
+        {
+            for(var i = 0; types is not null && i < arguments.Count && i < types.Count; i++)
+            {
+                if(arguments[i] == value)
+                {
+                    return types[i];
+                }
+            }
+
+            return null;
+        }
     }
 
     private static IEnumerable<Expression> Named(Expression expression)

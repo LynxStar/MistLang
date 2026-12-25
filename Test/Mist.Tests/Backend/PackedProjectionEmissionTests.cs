@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -99,6 +101,29 @@ public sealed class PackedProjectionEmissionTests
 
         Assert.Contains(operation == "assign" ? PackedEmitter.PathName(["C", "Shape", "Item1"])
             : PackedEmitter.AccessSlotName(["C", "Shape", "Item1"]), emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("swap", 0)]
+    [InlineData("assign", 1)]
+    [InlineData("compound", 2)]
+    [InlineData("replace", 3)]
+    public void AFieldAfterASpreadUsesItsClosedPackedSlot(string operation, int width)
+    {
+        var (owner, region) = Packet();
+        var parameter = new TypeParameter("Ts", 0, owner.Scope, owner) { PackKind = TypePackKind.Unbracketed };
+        var tuple = new TupleType([new SpreadType(parameter), number]);
+        var field = Declare(owner, "Item", tuple);
+        region.Entries.Add(new PackedEntry(field, 0, HandBuiltModel.Node()));
+        var target = Access(Access(Value(owner), field), tuple.PositionalFields[1]);
+        var pack = new LiftedType(number, new TypePackValue([.. Enumerable.Repeat(number, width)]));
+
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [pack]));
+        var emitted = Emit(Operation(operation, target));
+
+        string[] path = ["Item", $"Item{width + 1}"];
+        Assert.Contains(operation is "swap" or "replace" ? PackedEmitter.AccessSlotName(path)
+            : PackedEmitter.PathName(path), emitted, StringComparison.Ordinal);
     }
 
     [Fact]

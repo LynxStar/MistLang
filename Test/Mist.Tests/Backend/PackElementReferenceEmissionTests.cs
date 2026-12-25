@@ -89,25 +89,52 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
-    [InlineData("swap", 0, true)]
-    [InlineData("assign", 0, true)]
-    [InlineData("swap", 1, false)]
-    public void APositionOfTheTupleIsRefusedInAClosingTooShortToHoldIt(string operation, int width, bool refused)
+    [InlineData("swap", false, 0, 0, true)]
+    [InlineData("assign", false, 0, 0, true)]
+    [InlineData("swap", true, 0, 0, false)]
+    [InlineData("assign", true, 1, 0, false)]
+    [InlineData("swap", true, 1, 0, false)]
+    [InlineData("swap", true, 1, 2, false)]
+    public void OnlyTheSpreadItselfCanBeMissing(string operation, bool trailing, int index, int width, bool refused)
     {
         var (open, _) = OpenPack();
-        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var spread = new SpreadType(open.TypeParametersList[0]);
+        var tuple = new TupleType(trailing ? [spread, number] : [spread]);
         var whole = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
         var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
         var diagnostics = new DiagnosticBag();
 
-        using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
-        {
-            var position = Access(whole, tuple.PositionalFields[1]);
-            _ = BodyEmitter.Render(
-                operation == "swap" ? Exchange("swap", position, other) : new AssignmentExpression(HandBuiltModel.Node(), position, other, number), diagnostics);
-        }
+        using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
+        var position = Access(whole, tuple.PositionalFields[index]);
+        var emitted = BodyEmitter.Render(
+            operation == "swap" ? Exchange("swap", position, other) : new AssignmentExpression(HandBuiltModel.Node(), position, other, number), diagnostics);
 
         Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));
+        if(index == 1)
+        {
+            Assert.Contains($"whole.Item{width + 1}", emitted, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void AReplacementNeedsTheDeclaredElementAtTheProjectedPosition(int width, bool refused)
+    {
+        var (open, element) = OpenPack();
+        var packParameter = new TypeParameter("Us", 0, bag.Scope, bag) { PackKind = TypePackKind.Unbracketed };
+        var arguments = new TypePackValue([new SpreadType(packParameter), number]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", new ConstructedType(open, [new LiftedType(number, arguments)])));
+        var projected = new Field("Item2", number, default, default) { StorageSource = element.StorageSource, StorageElementIndex = 1 };
+        var target = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", number));
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For([packParameter], [width])!.Enter();
+        _ = BodyEmitter.Render(Exchange("replace", target, Access(receiver, projected)), diagnostics);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramAnalysisDiagnostics.ExchangeOperandNotALocation.Number));
     }
 
     [Theory]

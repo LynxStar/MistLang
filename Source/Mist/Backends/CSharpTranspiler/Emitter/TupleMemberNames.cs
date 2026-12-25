@@ -33,9 +33,14 @@ internal static class TupleMemberNames
             return ValueTupleNesting.Path(index);
         }
 
+        return ClosedIndex(tuple, index) is { } position ? TupleType.PositionalName(position + 1) : access.MemberName;
+    }
+
+    public static int? ClosedIndex(TupleType tuple, int index)
+    {
         var prefix = new TupleType([.. tuple.ElementTypes.Take(index)]);
         var slots = TypeNameEmitter.TupleSlots(prefix)!;
-        return slots.Any(element => element is SpreadType) ? access.MemberName : TupleType.PositionalName(slots.Count + 1);
+        return slots.Any(element => element is SpreadType) ? null : slots.Count;
     }
 
     public static string? Shared(IMistType receiver, LookupResult? member)

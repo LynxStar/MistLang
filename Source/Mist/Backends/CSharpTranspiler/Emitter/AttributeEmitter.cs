@@ -15,13 +15,13 @@ internal static class AttributeEmitter
 {
     public static void EmitLines(
         IReadOnlyList<DeclaredAttribute> attributes, CSharpWriter writer, DiagnosticBag diagnostics, bool onEnum = false,
-        bool reachesStructs = false)
+        AttributeTargets targets = default)
     {
         foreach(var attribute in attributes)
         {
             RefuseFlags(attribute, onEnum, diagnostics);
             writer.Write("[");
-            Render(attribute, writer, diagnostics, reachesStructs);
+            Render(attribute, writer, diagnostics, targets);
             writer.Append("]");
             writer.AppendLine();
         }
@@ -72,7 +72,7 @@ internal static class AttributeEmitter
         }
     }
 
-    private static void Render(DeclaredAttribute attribute, CSharpWriter writer, DiagnosticBag diagnostics, bool reachesStructs = false)
+    private static void Render(DeclaredAttribute attribute, CSharpWriter writer, DiagnosticBag diagnostics, AttributeTargets targets = default)
     {
         using var reach = SlotReach.OfAttributeArgument();
         writer.Append(TypeNameEmitter.Emit(attribute.AttributeType));
@@ -85,9 +85,12 @@ internal static class AttributeEmitter
         writer.Append("(");
         var lead = "";
 
-        if(reachesStructs && attribute.AttributeType is ClassType { FullyQualifiedName: "System.AttributeUsageAttribute", Assembly.Kind: MistAssemblyKind.Ambient })
+        if(targets != default && attribute.AttributeType is ClassType { FullyQualifiedName: "System.AttributeUsageAttribute", Assembly.Kind: MistAssemblyKind.Ambient })
         {
-            writer.Append($"{TypeNames.Of("System.AttributeTargets")}.Struct | ");
+            foreach(var target in new[] { AttributeTargets.Struct, AttributeTargets.Enum }.Where(target => targets.HasFlag(target)))
+            {
+                writer.Append($"{TypeNames.Of("System.AttributeTargets")}.{target} | ");
+            }
         }
 
         foreach(var argument in attribute.PositionalArguments)

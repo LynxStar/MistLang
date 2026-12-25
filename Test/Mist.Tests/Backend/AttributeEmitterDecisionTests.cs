@@ -36,7 +36,7 @@ public sealed class AttributeEmitterDecisionTests
 
         AttributeEmitter.EmitLines(
             [new DeclaredAttribute(HandBuiltModel.Node(), usage, [HandBuiltModel.Literal(built.Type("Int32"), 4)], [])], writer, new DiagnosticBag(),
-            reachesStructs: EnumAttributes.Contains(mark));
+            targets: EnumAttributes.Targets(mark));
 
         Assert.Equal(expected, writer.ToString().Trim());
     }

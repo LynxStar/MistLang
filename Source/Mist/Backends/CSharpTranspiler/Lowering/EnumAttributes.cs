@@ -6,18 +6,25 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// The attributes declared in Mist that some Mist enum carries. Mist does not judge an attribute's targets and C# does,
-/// seeing a struct where the enum was written, so each of these is emitted as one a struct may carry too.
+/// so each attribute must allow the emitted type that carries it.
 /// </summary>
 internal sealed class EnumAttributes : IDisposable
 {
     [ThreadStatic]
     private static EnumAttributes? current;
 
-    private readonly HashSet<IMistType> carried;
+    private readonly Dictionary<IMistType, AttributeTargets> carried = new(ReferenceEqualityComparer.Instance);
 
-    private EnumAttributes(HashSet<IMistType> carried)
+    private EnumAttributes(IEnumerable<EnumType> enums)
     {
-        this.carried = carried;
+        foreach(var type in enums)
+        {
+            foreach(var attribute in type.DeclaredAttributesList)
+            {
+                carried[attribute.AttributeType] = carried.GetValueOrDefault(attribute.AttributeType)
+                    | (NativeEnum.Holds(type) ? AttributeTargets.Enum : AttributeTargets.Struct);
+            }
+        }
     }
 
     public static IDisposable Enter(ProgramModelClass model)
@@ -27,8 +34,7 @@ internal sealed class EnumAttributes : IDisposable
 
     public static IDisposable Enter(IEnumerable<EnumType> enums)
     {
-        current = new EnumAttributes(new HashSet<IMistType>(
-            enums.SelectMany(type => type.DeclaredAttributesList).Select(attribute => attribute.AttributeType), ReferenceEqualityComparer.Instance));
+        current = new EnumAttributes(enums);
         return current;
     }
 
@@ -37,8 +43,8 @@ internal sealed class EnumAttributes : IDisposable
         current = null;
     }
 
-    public static bool Contains(IMistType attribute)
+    public static AttributeTargets Targets(IMistType attribute)
     {
-        return current?.carried.Contains(attribute) == true;
+        return current?.carried.GetValueOrDefault(attribute) ?? default;
     }
 }

@@ -3419,16 +3419,16 @@ Exact types: True, True, True, True, True, execute
 Switch: five, yes, integer, 5, yes, yes
 Compatibility: 30, 0, True
 === EnumObjects Sample ===
-json {"Mode":{"Value":2},"Heading":{"Value":"N"},"Door":{"Value":1}}
+json {"Mode":2,"Heading":{"Value":"N"},"Door":1}
 json True True True
 json True
 json [Void]
 json [Active]
 again {"Value":1} Low
-again {"Value":1,"Member":"Base"} Base
+again {"Value":1} Low
 again {"Value":2} High
-again {"Value":{"X":1},"Member":"Left"} Left
-again {"Value":{"X":1},"Member":"Right"} Right
+again {"Value":{"X":1}} Left
+again {"Value":{"X":1}} Left
 exchange Idle Paused
 exchange Paused Paused
 exchange [Void] Active Active

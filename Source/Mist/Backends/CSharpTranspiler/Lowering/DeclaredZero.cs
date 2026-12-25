@@ -33,7 +33,8 @@ internal static class DeclaredZero
             Newtype { SourceType: { } source } => Holds(source, visiting),
             ConstructedType { Definition: Newtype { SourceType: { } source } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
-            _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Exists(member => member.IsDefault),
+            _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
+                && (!NativeEnum.Holds(declared) || NativeEnum.Number(declared, chosen) == 0),
             StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),

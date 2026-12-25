@@ -94,7 +94,7 @@ public class Program
             Console.WriteLine($"json {corner == Corner.Far}");
         }
 
-        if(JsonSerializer.Deserialize<List<Mode?>>("[null,{\"Value\":1}]") is List<Mode?> modes)
+        if(JsonSerializer.Deserialize<List<Mode?>>("[null,1]") is List<Mode?> modes)
         {
             foreach(var mode in modes)
             {

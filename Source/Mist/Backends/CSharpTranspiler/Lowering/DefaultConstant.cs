@@ -2,6 +2,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -29,20 +30,43 @@ internal static class DefaultConstant
 
     public static object? Evaluate(Expression expression)
     {
+        return Evaluate(expression, null);
+    }
+
+    public static object? Evaluate(Expression expression, Dictionary<EnumMember, Int128?>? members)
+    {
         return expression switch
         {
+            MemberAccessExpression { Member: EnumMemberResult { Member: var member } } when members is not null => Read(member, members),
             LiteralExpression literal => Normalize(literal.Value),
             DefaultExpression { Type: var type } => Zero(type),
-            UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary),
-            BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary),
+            UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary, members),
+            BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary, members),
             CastExpression { IsConditional: false, Type: StructType { IsIntrinsic: true } } cast when IsBuiltIn(cast.Operator)
-                => Evaluate(cast.Operand) is { } operand ? Convert(operand, cast.Type) : null,
+                => Evaluate(cast.Operand, members) is { } operand ? Convert(operand, cast.Type) : null,
             ImplicitConversionExpression conversion when IsBuiltIn(conversion.Operator)
-                => Evaluate(conversion.Operand) is { } operand ? Convert(operand, conversion.Type) : null,
-            CloneExpression clone => Evaluate(clone.Source),
-            ResultIdentityExpression identity => Evaluate(identity.Operand),
+                => Evaluate(conversion.Operand, members) is { } operand ? Convert(operand, conversion.Type) : null,
+            CloneExpression clone => Evaluate(clone.Source, members),
+            ResultIdentityExpression identity => Evaluate(identity.Operand, members),
             _ => ClrConstant.Of(expression) is { } stored ? Normalize(stored.Value) : null,
         };
+    }
+
+    private static object? Read(EnumMember member, Dictionary<EnumMember, Int128?> members)
+    {
+        if(members.TryGetValue(member, out var number))
+        {
+            return number;
+        }
+
+        members[member] = null;
+        if(member.Value is not { } value || Evaluate(value, members) is not Int128 held)
+        {
+            return null;
+        }
+
+        members[member] = held;
+        return held;
     }
 
     private static object? Normalize(object? value)
@@ -55,10 +79,11 @@ internal static class DefaultConstant
         return type is StructType { IsIntrinsic: true } ? Convert(Int128.Zero, type) ?? Convert(false, type) ?? Convert('\0', type) : null;
     }
 
-    private static object? Unary(UnaryExpression unary)
+    private static object? Unary(UnaryExpression unary, Dictionary<EnumMember, Int128?>? members)
     {
-        return (unary.OperatorKind, Evaluate(unary.Operand)) switch
+        return (unary.OperatorKind, Evaluate(unary.Operand, members)) switch
         {
+            (UnaryOperatorKind.BitwiseNot, Int128 number) when members is not null && BitwiseOperators.Width(unary.Type) > 0 => BitwiseOperators.Truncate(unary.Type, ~number),
             (UnaryOperatorKind.Negate, Int128 number) => Wrap(-number, unary.Type),
             (UnaryOperatorKind.Negate, double real) => -real,
             (UnaryOperatorKind.Negate, float real) => -real,
@@ -68,18 +93,19 @@ internal static class DefaultConstant
         };
     }
 
-    private static object? Binary(BinaryExpression binary)
+    private static object? Binary(BinaryExpression binary, Dictionary<EnumMember, Int128?>? members)
     {
         if(binary.OperatorKind is BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr)
         {
             var decides = binary.OperatorKind == BinaryOperatorKind.LogicalOr;
-            return Evaluate(binary.Left) is bool left
-                ? left == decides ? decides : Evaluate(binary.Right) as bool?
+            return Evaluate(binary.Left, members) is bool left
+                ? left == decides ? decides : Evaluate(binary.Right, members) as bool?
                 : null;
         }
 
-        return (Evaluate(binary.Left), Evaluate(binary.Right)) switch
+        return (Evaluate(binary.Left, members), Evaluate(binary.Right, members)) switch
         {
+            (Int128 left, Int128 right) when members is not null && BitwiseOperators.IsBinary(binary.OperatorKind) => BitwiseOperators.Fold(binary.Type, binary.OperatorKind, left, right),
             (Int128 left, Int128 right) => Compare(binary.OperatorKind, left.CompareTo(right)) ?? Integral(binary, left, right),
             (double left, double right) => Ordered(binary.OperatorKind, left, right) ?? Real(binary.OperatorKind, left, right),
             (float left, float right) => Ordered(binary.OperatorKind, left, right) ?? Real(binary.OperatorKind, left, right),

@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -9,7 +11,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// An enum as a struct that holds only WHICH variant it is, numbered so that storage of all zero bits is the
+/// A non-native enum as a struct that holds only WHICH variant it is, numbered so that storage of all zero bits is the
 /// default one. The variants' values are static, because an underlying type may be a string, a class or a union and
 /// a value may be computed when the program runs.
 /// <para>
@@ -31,9 +33,22 @@ internal static class EnumEmitter
         var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type), type.DeclaringType, type);
         var underlying = TypeNameEmitter.Emit(type.UnderlyingType!);
         var name = IdentifierSpelling.Of(type.Name);
-        var storage = EnumNumbers.Storage(type);
-
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, onEnum: true);
+        if(NativeEnum.Holds(type))
+        {
+            writer.WriteLine($"{accessibility}enum {name} : {underlying}");
+            using(writer.Block())
+            {
+                foreach(var member in type.MembersList)
+                {
+                    writer.WriteLine($"{IdentifierSpelling.Of(member.Name)} = {NativeEnum.Number(type, member).ToString(System.Globalization.CultureInfo.InvariantCulture)},");
+                }
+            }
+
+            return;
+        }
+
+        var storage = EnumNumbers.Storage(type);
         writer.WriteLine($"{accessibility}readonly struct {name} : {TypeNames.Of("System.IEquatable")}<{name}>{(EnumObjects.Used() ? $", {EnumObjects.Marker()}" : "")}");
         using(writer.Block())
         {
@@ -174,7 +189,36 @@ internal static class EnumEmitter
         var refused = $"throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\")";
         var constructor = $"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]";
         writer.WriteLine(constructor);
-        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {refused};");
+        if(!ReadsByText(type.UnderlyingType!))
+        {
+            writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {refused};");
+            return;
+        }
+
+        var serializer = $"{TypeNames.Of("System.Text.Json.JsonSerializer")}.Serialize<{underlying}>";
+        writer.WriteLine($"public {name}({underlying} value)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"if (({name}?)value is {{ }} equal) {{ this = equal; return; }}");
+            writer.WriteLine($"var text = {serializer}(value);");
+            foreach(var member in Declared(type))
+            {
+                writer.WriteLine($"if ({serializer}({Q(type, member)}.Value) == text) {{ this = {Q(type, member)}; return; }}");
+            }
+
+            writer.WriteLine($"{refused};");
+        }
+    }
+
+    internal static bool ReadsByText(IMistType underlying)
+    {
+        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(underlying));
+        return held switch
+        {
+            UnionType union => union.Constituents.Any(ReadsByText),
+            StructType { Assembly.HasMistSource: false } => false,
+            _ => !IntegralConstant.IsIntegral(held) && !OptionalUnion.IsVoid(held) && held.FullyQualifiedName is not ("System.String" or "Standard.String"),
+        };
     }
 
     private static bool HoldsConstants(EnumType type)

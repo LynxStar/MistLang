@@ -22,7 +22,7 @@ internal static class EnumMemberSpelling
 
     public static string Of(EnumType type, string member)
     {
-        return type.Assembly.HasMistSource && (Taken.Contains(member) || member == type.Name || member == Root(type))
+        return type.Assembly.HasMistSource && !NativeEnum.Holds(type) && (Taken.Contains(member) || member == type.Name || member == Root(type))
             ? IdentifierSpelling.Generated(member, "")
             : IdentifierSpelling.Of(member);
     }

@@ -36,12 +36,12 @@ public sealed class DefaultedStampabilityTests
     }
 
     [Theory]
-    [InlineData("marked enum", true)]
+    [InlineData("marked enum", false)]
     [InlineData("range with 0", true)]
     [InlineData("newtype of a number", true)]
     [InlineData("unmarked enum", false)]
     [InlineData(".NET enum", false)]
-    public void TheDefaultOfAStampableOneIsTheZeroCSharpWrites(string shape, bool holds)
+    public void TheDeclaredDefaultOnlySkipsInitializationWhenItsBitsAreZero(string shape, bool holds)
     {
         Assert.Equal(holds, DeclaredZero.Holds(Shaped(shape)));
     }

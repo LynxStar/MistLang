@@ -87,6 +87,8 @@ internal sealed class EnumObjects : IDisposable
         {
             writer.WriteLine("private static readonly object Gate = new object();");
             writer.WriteBlankLine();
+            writer.WriteLine("private static bool Native(System.Type type) => type.IsEnum && type.Assembly == typeof(MistEnums).Assembly;");
+            writer.WriteBlankLine();
             EmitSame(writer);
             writer.WriteBlankLine();
             EmitExchanges(writer);
@@ -100,6 +102,7 @@ internal sealed class EnumObjects : IDisposable
         writer.WriteLine("public static bool Same(object? left, object? right)");
         using(writer.Block())
         {
+            writer.WriteLine("if (left is System.Enum && Native(left.GetType())) return left.Equals(right);");
             writer.WriteLine($"return ReferenceEquals(left, right) || (left is {Marker()} one && right is {Marker()} other && one.Number == other.Number && left.GetType() == right.GetType());");
         }
     }
@@ -119,7 +122,7 @@ internal sealed class EnumObjects : IDisposable
         using(writer.Block())
         {
             writer.WriteLine("if (InPlace<T>.Holds) return Change(ref location, value, comparand, false);");
-            writer.WriteLine($"if (comparand is not {Marker()}) return {interlocked}.CompareExchange(ref location, value, comparand);");
+            writer.WriteLine($"if (comparand is not {Marker()} && !(comparand is System.Enum && Native(comparand.GetType()))) return {interlocked}.CompareExchange(ref location, value, comparand);");
             writer.WriteLine("while (true)");
             using(writer.Block())
             {
@@ -138,7 +141,7 @@ internal sealed class EnumObjects : IDisposable
         writer.WriteLine("private static T Change<T>(ref T location, T value, T comparand, bool always)");
         using(writer.Block())
         {
-            writer.WriteLine($"if ({unsafeType}.ByteOffset(ref {unsafeType}.NullRef<T>(), ref location) % {unsafeType}.SizeOf<T>() != 0)");
+            writer.WriteLine($"if ({unsafeType}.SizeOf<T>() > 8 || {unsafeType}.ByteOffset(ref {unsafeType}.NullRef<T>(), ref location) % {unsafeType}.SizeOf<T>() != 0)");
             using(writer.Block())
             {
                 writer.WriteLine("lock (Gate)");
@@ -180,7 +183,8 @@ internal sealed class EnumObjects : IDisposable
         writer.WriteLine("private static class InPlace<T>");
         using(writer.Block())
         {
-            writer.WriteLine($"public static readonly bool Holds = typeof(T).IsValueType && typeof({Marker()}).IsAssignableFrom({nullable}.GetUnderlyingType(typeof(T)) ?? typeof(T));");
+            writer.WriteLine($"private static readonly System.Type Held = {nullable}.GetUnderlyingType(typeof(T)) ?? typeof(T);");
+            writer.WriteLine($"public static readonly bool Holds = typeof(T).IsValueType && (Native(Held) || typeof({Marker()}).IsAssignableFrom(Held));");
         }
     }
 

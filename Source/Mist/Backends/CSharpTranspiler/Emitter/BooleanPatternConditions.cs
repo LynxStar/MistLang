@@ -116,7 +116,10 @@ internal static class BooleanPatternConditions
     {
         while(MistEnum(type) is { UnderlyingType: { } underlying })
         {
-            text += OptionalUnion.IsOptional(Unrefined(type)) ? "?.Value" : ".Value";
+            var optional = OptionalUnion.IsOptional(Unrefined(type));
+            text = NativeEnum.Holds(MistEnum(type)!)
+                ? $"(({TypeNameEmitter.Emit(underlying)}{(optional ? "?" : "")})({text}))"
+                : text + (optional ? "?.Value" : ".Value");
             type = Unrefined(underlying);
         }
 

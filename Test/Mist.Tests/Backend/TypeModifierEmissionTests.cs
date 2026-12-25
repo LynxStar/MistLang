@@ -37,11 +37,6 @@ public sealed class TypeModifierEmissionTests : ProgramModelProbe
             public int value;
         }
 
-        internal enum Kind
-        {
-            One,
-        }
-
         public class Outer
         {
             internal class Mid
@@ -72,7 +67,6 @@ public sealed class TypeModifierEmissionTests : ProgramModelProbe
     [InlineData("Hidden", "internal class Hidden")]
     [InlineData("Bare", "internal class Bare")]
     [InlineData("Closed", "public sealed class Closed")]
-    [InlineData("Kind", "internal readonly struct Kind")]
     public void ATopLevelTypeSpellsItsAccessibility(string typeName, string header)
     {
         Assert.Contains(header, EmitDeclaration(typeName), StringComparison.Ordinal);

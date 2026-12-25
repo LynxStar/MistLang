@@ -678,7 +678,7 @@ internal static partial class BodyEmitter
         var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
         var pinned = declared is { Modifiers.IsIntrinsic: false }
             ? RespelledOperands.Conversion(operands, position, declared, closed)
-            : null;
+            : EnumClosings.IsStoredInPlace(operand.Type) ? ClrEnumNumber.Cast(operand.Type, slot) : null;
 
         if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
         {
@@ -1521,7 +1521,8 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient, IsFlags: false } } lookup:
+            case CastExpression { LookupParameterType: not null } lookup
+                when ClrEnumNumber.Has(lookup.TargetType) && EnumClosings.Declared(lookup.TargetType) is { IsFlags: false }:
                 writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
                     () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));
                 break;

@@ -94,7 +94,7 @@ internal static partial class TypeEmitter
             writer.WriteLine(mark);
         }
 
-        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, reachesStructs: EnumAttributes.Contains(type));
+        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, targets: EnumAttributes.Targets(type));
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
 

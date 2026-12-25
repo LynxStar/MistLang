@@ -338,7 +338,7 @@ internal static partial class BodyEmitter
 
         if(ReplacementLifetimes.ReplacesInConstructors(property))
         {
-            EmitConstructorStore(assignment, target, property, writer, diagnostics);
+            EmitPropertyStorageStore(assignment, target, property, writer, diagnostics);
             return true;
         }
 
@@ -400,8 +400,8 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static void EmitConstructorStore(
-        AssignmentExpression assignment, Expression target, Property property, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitPropertyStorageStore(
+        AssignmentExpression assignment, Expression target, Property property, CSharpWriter writer, DiagnosticBag diagnostics, bool? replace = null, string? flag = null)
     {
         var runtime = ConstructionLowering.Runtime();
         var slot = ConstructorSlot(target, property, diagnostics);
@@ -411,19 +411,19 @@ internal static partial class BodyEmitter
             : structure ? null : slot[..^BackingStorage.Slot(property).Length] + ConstructionLowering.PropertyState(property);
 
         var value = RenderConstructionValue(assignment.Value, target.Type, diagnostics);
-        var replaces = LifetimeLowering.Active.Replaces(assignment, out _);
+        var replaces = replace ?? LifetimeLowering.Active.Replaces(assignment, out _);
         var carries = ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type));
         if(carries && state is not null)
         {
             var location = $"{runtime}.Locate(ref {slot}, ref {state})";
-            var end = replaces ? ConstructionRelease(target.Type) : "null";
+            var end = replaces ? ConstructionRelease(target.Type, flag) : "null";
             var suspends = !blockingAwaits && ContainsAwait(assignment.Value);
             writer.Append(suspends ? $"{runtime}.TakeInto({value}, {location}, {end})" : $"{runtime}.Assign({location}, {value}, {end})");
             return;
         }
 
         var installed = $"{runtime}.Store({value}, out {state ?? "_"})";
-        var store = replaces && !carries ? ReplacementStore(slot, installed, target.Type) : $"{slot} = {installed}";
+        var store = replaces && !carries ? ReplacementStore(slot, installed, target.Type, flag) : $"{slot} = {installed}";
         writer.Append($"{runtime}.Read({store}, {state ?? "true"})");
     }
 

@@ -475,6 +475,11 @@ internal static partial class BodyEmitter
 
     private static bool EmitConstructionAssignment(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(TryEmitDropPropertyStore(assignment, writer, diagnostics))
+        {
+            return true;
+        }
+
         if(assignment.IsCoalescing)
         {
             return TryEmitCoalescingSetter(assignment, writer, diagnostics);

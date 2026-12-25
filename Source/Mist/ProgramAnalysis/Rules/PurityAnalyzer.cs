@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -53,6 +54,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     JudgeRoot(root, kind);
                 }
             }
+
+            JudgeProjectedDeclarations();
 
             foreach(var closure in closures)
             {
@@ -161,18 +164,48 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeProjectedDeclarations()
+        {
+            foreach(var declaration in context.Bodies.Select(Written).OfType<WrittenPromise>()
+                .Where(written => written is { Owner: ClassType { DisciplineSlot: not null, CloneSource: null }, Syntax: not null })
+                .GroupBy(written => (written.Syntax, written.IsSetter)))
+            {
+                if(declaration.All(written => ProjectionLocality.IsProven(written.Owner)) && KindOf(declaration.First().Modifiers) is { } kind and not ScopeKind.Pure)
+                {
+                    JudgeProjectedDeclaration([.. declaration], kind);
+                }
+            }
+        }
+
+        // Element cleanup or element storage can break the promise on some projections. An operation refused on all of them breaks the declaration itself.
+        private void JudgeProjectedDeclaration(IReadOnlyList<WrittenPromise> projections, ScopeKind kind)
+        {
+            var refused = projections.Select(projection => PurityJudge.Judge(
+                projection.Root.Root, kind, ScopeDescription.Of(kind, projection.Root.Member), OriginsFor(projection.Root.Root, kind),
+                member => inference.AsWritten(member, projection.Owner!), inference.RefusingCloneImplementation).ToList()).ToList();
+
+            Report(refused[0].Where(finding => refused.TrueForAll(others => others.Exists(other => ReferenceEquals(other.At, finding.At)))));
+        }
+
         private static ScopeKind? KindOf(SourceRoot root)
+        {
+            return Written(root) is { } written ? KindOf(ProjectionLocality.Declared(written.Modifiers, written.Owner)) : null;
+        }
+
+        private static WrittenPromise? Written(SourceRoot root)
         {
             return root.Member switch
             {
-                Method method => KindOf(ProjectionLocality.Declared(method.Modifiers, method.DeclaringType)),
+                Method method => new WrittenPromise(root, method.Modifiers, method.DeclaringType, method.DeclarationNode, IsSetter: false),
                 Property property when PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) is { } accessor =>
-                    KindOf(ProjectionLocality.Declared(accessor.OwnModifiers ?? property.Modifiers, property.DeclaringType)),
+                    new WrittenPromise(root, accessor.OwnModifiers ?? property.Modifiers, property.DeclaringType, property.DeclarationNode, ReferenceEquals(accessor, property.Setter)),
                 Indexer indexer when PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) is { } accessor =>
-                    KindOf(ProjectionLocality.Declared(accessor.OwnModifiers ?? indexer.Modifiers, indexer.DeclaringType)),
+                    new WrittenPromise(root, accessor.OwnModifiers ?? indexer.Modifiers, indexer.DeclaringType, indexer.DeclarationNode, ReferenceEquals(accessor, indexer.Setter)),
                 _ => null,
             };
         }
+
+        private sealed record WrittenPromise(SourceRoot Root, MemberModifiers Modifiers, MemberType? Owner, SyntaxNode? Syntax, bool IsSetter);
 
         private static ScopeKind? KindOf(MemberModifiers modifiers)
         {

@@ -7,8 +7,13 @@ internal static class ProjectionLocality
 {
     public static MemberModifiers Declared(MemberModifiers modifiers, MemberType? owner)
     {
-        return owner is ClassType { DisciplineSlot: not null, IsOrdinaryProjection: false }
+        return IsProven(owner)
             ? modifiers with { IsLocal = false }
             : modifiers;
+    }
+
+    public static bool IsProven(MemberType? owner)
+    {
+        return owner is ClassType { DisciplineSlot: not null, IsOrdinaryProjection: false };
     }
 }

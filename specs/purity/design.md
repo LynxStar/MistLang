@@ -119,7 +119,7 @@ Everything else is external: `this` in a pure scope, an unrestricted or `readonl
 
 ### `PurityInference`
 
-`ProjectionLocality` selects where a `local` declaration applies directly. The ordinary projection keeps the declared promise and the other `@discipline` projections use the existing fixed point to establish it from their bodies. Cleanup and retained element operations affect the projection that performs them.
+`ProjectionLocality` selects where a `local` declaration applies directly. The ordinary projection keeps the declared promise and the other `@discipline` projections use the existing fixed point to establish it from their bodies. Cleanup and retained element operations affect the projection that performs them. A constrained slot, such as `where T : linear`, has no ordinary projection, and a member `where T : owned` is absent from it. `PurityAnalyzer` then judges the written `local` on every projection that declares the member and reports the operations refused on all of them. During that check a call to the same projection trusts the callee's written promise, since its own body is judged separately.
 
 Compute the possible implementations before the greatest fixpoint for promises. For an
 unmarked Clone slot, keep every explicit implementation. Add the automatically derived

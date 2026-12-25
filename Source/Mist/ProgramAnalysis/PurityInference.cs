@@ -106,6 +106,20 @@ internal sealed partial class PurityInference(
         return Settled(() => Answer(member));
     }
 
+    public Promise AsWritten(object member, MemberType projection)
+    {
+        var declaration = member is Method { SourceDeclaration: { } source } ? source : member;
+        var published = Of(declaration);
+
+        return declaration switch
+        {
+            Method method when ReferenceEquals(method.DeclaringType, projection) => published.Join(Promise.Declared(method.Modifiers)),
+            PropertyAccessor accessor when OwnerOf(accessor) is { } owner && ReferenceEquals(owner.DeclaringType, projection) =>
+                published.Join(Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers)),
+            _ => published,
+        };
+    }
+
     public bool KeepsAllocation(object member)
     {
         if(publishedConstructors.Of(member) is { } published)

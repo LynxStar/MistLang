@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,6 +58,11 @@ internal static class ExchangeDecision
                 && (ReferenceEquals(oneHolder, otherHolder) || (oneHolder is not null && otherHolder is not null && Assignability.Identical(oneHolder, otherHolder)));
         }
 
+        if(Element(first) is var (pack, position) && Element(second) is var (otherPack, otherPosition))
+        {
+            return position == otherPosition && SameLocation(pack, otherPack);
+        }
+
         return (first, second) switch
         {
             (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),
@@ -95,6 +101,20 @@ internal static class ExchangeDecision
         return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source) && Holds(source, receiver);
     }
 
+    private static (Expression Pack, int Position)? Element(Expression operand)
+    {
+        return operand switch
+        {
+            FieldReferenceExpression { Field: { StorageSource: { } pack, StorageElementIndex: { } position } } named
+                => (new FieldReferenceExpression(named.Node, pack) { ImplicitReceiver = named.ImplicitReceiver }, position),
+            MemberAccessExpression { Member: FieldResult { Field: { StorageSource: { } pack, StorageElementIndex: { } position } } found } access
+                => (new MemberAccessExpression(access.Node, access.Receiver, pack.Name, pack.Type, member: found with { Field = pack }), position),
+            MemberAccessExpression { Member: FieldResult found, Receiver: var tuple } when tuple.Type is ITupleType
+                && LocalStoragePath.Keys(tuple.Type, found.Field) is [int position] => (tuple, position),
+            _ => null,
+        };
+    }
+
     private static bool Conditional(Expression operand)
     {
         var current = Normalized(operand);
@@ -121,6 +141,7 @@ internal static class ExchangeDecision
     {
         return Normalized(operand) switch
         {
+            var element when Element(element) is var (pack, _) => pack,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
             IndexExpression element when IsElement(element) => element.Receiver,
             _ => null,

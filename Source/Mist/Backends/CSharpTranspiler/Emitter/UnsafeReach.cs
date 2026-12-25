@@ -97,9 +97,9 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Implicit(FieldReferenceExpression reference)
     {
-        var field = reference.Field;
+        var field = StoredField.Of(reference.Field);
         return current is { } reach && !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.receiver)
-            ? $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, reach.receiver, reach.result), BodyEmitter.NeedsWritableTemporary(reference))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, null)})"
+            ? $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, reach.receiver, reach.result), BodyEmitter.NeedsWritableTemporary(reference))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, null)}){StoredField.Element(reference.Field)}"
             : null;
     }
 
@@ -130,9 +130,9 @@ internal sealed partial class UnsafeReach : IDisposable
 
         var reached = access.Member switch
         {
-            FieldResult { Field: var field }
-                when !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.Held(access.Receiver))
-                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type), BodyEmitter.NeedsWritableTemporary(access))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)})",
+            FieldResult { Field: var named } when StoredField.Of(named) is var field
+                && !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.Held(access.Receiver))
+                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type), BodyEmitter.NeedsWritableTemporary(access))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)}){StoredField.Element(named)}",
             PropertyResult { Property: var property }
                 when !reach.Reaches(reach.Used(property, access), property.Modifiers.IsStatic, property.DeclaringType, reach.Held(access.Receiver))
                 => reach.Reached(access, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, access.Receiver.Type), Leading(property.DeclaringType, property.Modifiers.IsStatic, target)),

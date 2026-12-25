@@ -40,6 +40,19 @@ public sealed class ReadonlyInferenceReachTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMethodAssigningASpreadPackWritesTheStorageItSpreads(bool spread)
+    {
+        Expression target = new FieldReferenceExpression(HandBuiltModel.Node(), count);
+        var assigned = spread ? new SpreadExpression(HandBuiltModel.Node(), target, integer) : target;
+        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), assigned, One(), integer)));
+        var set = new Method("Set", integer, [], default) { Body = body, DeclaringType = box };
+
+        Assert.False(new ReadonlyInference().IsReadonly(set));
+    }
+
+    [Theory]
     [InlineData("auto", true)]
     [InlineData("body-writing-nothing", true)]
     [InlineData("body-writing-a-static", false)]

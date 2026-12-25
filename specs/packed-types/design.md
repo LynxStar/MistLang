@@ -315,6 +315,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     registration a body makes. A generic nested in a copied type is itself generic, so the plan does not list its
     closings. It is kept when some use in the program closes it together with that copy. Where a limit cuts the
     list of uses short, the list proves nothing and the closing is kept.
+36. **An exchange or a reference names a pack's element in the tuple that stores it.** `Item1` is a C# property
+    and has no reference, so `a.Item1 :=: b` refers to `a.Item.Item1`. `StoredField` answers for every place
+    that spells a field, so an element in a static holder, an inherited body or an accessor to private storage
+    is found by its pack. An element and the same position of the pack are one location: `a.Item1 := a.Item.Item1`
+    is `MIST0519`, as `a.X := a.X` is. An element of a pack declared as a property is a property, and an exchange
+    of it is `MIST0516`. A read-only method cannot spread values into a pack, so a method that does is not
+    inferred `readonly`.
 
 ## Packed Struct and Group Layout
 

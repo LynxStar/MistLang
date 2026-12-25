@@ -240,6 +240,11 @@ internal static class ConversionRelation
         left = Structural(left);
         right = Structural(right);
 
+        if(left is PackElementType element && right is PackElementType)
+        {
+            return element.IsSameParameter(right);
+        }
+
         if(TypeIdentity.HasQualification(left) || TypeIdentity.HasQualification(right))
         {
             return TypeIdentity.Same(left, right);

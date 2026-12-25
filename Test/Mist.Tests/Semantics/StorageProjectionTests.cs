@@ -112,7 +112,7 @@ public sealed class StorageProjectionTests
         var closing = TypeSubstitution.Empty.With(pack, new LiftedType(model.Type("Type"), new TypePackValue(empty ? [] : [first])));
 
         Assert.Same(field.Type, Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item1", context)).Field.Type);
-        Assert.False(TypeIdentity.Same(field.Type, pack.ElementAt(0)));
+        Assert.True(TypeIdentity.Same(field.Type, pack.ElementAt(0)));
         Assert.Same(empty ? next : first, closing.Apply(field.Type, interner: null));
     }
 

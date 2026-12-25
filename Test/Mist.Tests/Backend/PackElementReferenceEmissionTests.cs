@@ -105,6 +105,59 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void OnlyAnEmptyPackMakesDifferentFollowingTypesDisagree(int width, bool refused)
+    {
+        var (open, _) = OpenPack();
+        var parameter = open.TypeParametersList[0];
+        var left = ProjectedLocal("left", parameter, number);
+        var right = ProjectedLocal("right", parameter, bag);
+        var diagnostics = new DiagnosticBag();
+
+        using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
+        {
+            _ = BodyEmitter.Render(Exchange("swap", left, right), diagnostics);
+            _ = BodyEmitter.Render(new AssignmentExpression(HandBuiltModel.Node(), left, right, left.Type), diagnostics);
+        }
+
+        var reported = diagnostics.ToImmutableArray();
+        Assert.Equal(refused, reported.Any(item => item.Number == ProgramAnalysisDiagnostics.SwapTypesDiffer.Number));
+        Assert.Equal(refused, reported.Any(item => item.Number == ProgramAnalysisDiagnostics.NoImplicitConversion.Number));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void AFollowingTypeMustMeetTheConstraintUsedByACall(int width, bool refused)
+    {
+        var (open, _) = OpenPack();
+        var parameter = open.TypeParametersList[0];
+        var shape = new AbstractType("IShape", "g", null, null, null);
+        parameter.ConstraintsList.Add(new TypeConstraint(shape));
+        var value = ProjectedLocal("value", parameter, number);
+        var method = new Method("Area", number, [], default) { DeclaringType = shape };
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), value, method.Name, number);
+        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], number, method, []);
+        var diagnostics = new DiagnosticBag();
+
+        using(Monomorph.For(open.TypeParametersList, [width])!.Enter())
+        {
+            _ = BodyEmitter.Render(value, diagnostics);
+            Assert.Empty(diagnostics.ToImmutableArray());
+            _ = BodyEmitter.Render(call, diagnostics);
+        }
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(item => item.Number == ProgramAnalysisDiagnostics.ConstraintNotSatisfied.Number));
+    }
+
+    private static LocalReferenceExpression ProjectedLocal(string name, TypeParameter pack, StructType following)
+    {
+        var projection = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), following]) };
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, projection));
+    }
+
     private static (StructType Open, Field Element) OpenPack()
     {
         var open = HandBuiltModel.Struct("Open");

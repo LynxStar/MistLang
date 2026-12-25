@@ -2,6 +2,7 @@
 
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -11,6 +12,20 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "1")]
 public sealed class TypeParameterIdentityTests
 {
+    [Fact]
+    public void AnOpenElementIsIdentifiedByItsPackAndIndex()
+    {
+        var pack = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var other = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var first = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("A")]) };
+        var second = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("B")]) };
+
+        Assert.True(ConversionRelation.IsIdentity(first, second));
+        Assert.True(ConversionRelation.IsIdentity(first, pack.ElementAt(0)));
+        Assert.False(ConversionRelation.IsIdentity(first, pack.ElementAt(1)));
+        Assert.False(ConversionRelation.IsIdentity(first, other.ElementAt(0)));
+    }
+
     [Fact]
     public void ATypeParameterIsWithinItselfAndNothingElseIndeterminate()
     {

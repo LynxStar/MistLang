@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -536,7 +537,13 @@ internal static partial class TypeNameEmitter
         }
     }
 
-    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature);
+    internal static TypeInterner? EmptyPackTypes => substituting?.EmptyPackTypes ?? Monomorph.InScope()?.EmptyPackTypes;
+
+    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature)
+    {
+        public TypeInterner? EmptyPackTypes { get; } = Outer?.EmptyPackTypes
+            ?? (Substitution.Bindings.Values.Any(value => value is LiftedType { Value: TypePackValue { Elements.Length: 0 } }) ? new TypeInterner() : null);
+    }
 
     private sealed class SubstitutionScope(Frame? enclosing) : IDisposable
     {

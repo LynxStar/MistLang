@@ -329,7 +329,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     type parameter. A closing whose pack is too short to hold the element is refused with `MIST0409` when it is
     emitted, because the closings that do hold it are valid programs. A projection at the start of a spread
     retains the types that follow it. For `Bag<Ts..., bool>`, `Item1` is the first element of `Ts` when present
-    and `bool` when `Ts` is empty. The identity of this projection includes those following types.
+    and `bool` when `Ts` is empty. While the pack is open, its first element has the same
+    type in every such projection, whatever follows the spread. When the pack closes empty, each projection
+    takes its own following type. Check the conversions, exchanges, member uses and call constraints again
+    with those types. Independent reads need no agreement between the following types.
     An element after a pack of unknown length, such as `Item2` of that bag, has no known position. An exchange
     that names it directly or through a longer field or index path is refused with `MIST0516`.
     C# refuses a spread in a `readonly` struct member that stores into `this`, so a method or an accessor that does

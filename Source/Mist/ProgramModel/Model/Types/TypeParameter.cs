@@ -34,7 +34,9 @@ internal class TypeParameter : MistType, ITypeParameter
     /// </summary>
     public bool IsSameParameter(IMistType other)
     {
-        return other is TypeParameter parameter && ReferenceEquals(EnclosingParameter ?? this, parameter.EnclosingParameter ?? parameter);
+        return this is PackElementType first && other is PackElementType second
+            ? ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index
+            : other is TypeParameter parameter && ReferenceEquals(EnclosingParameter ?? this, parameter.EnclosingParameter ?? parameter);
     }
 
     public OwnershipKind? ProjectedOwnership { get; internal set; }

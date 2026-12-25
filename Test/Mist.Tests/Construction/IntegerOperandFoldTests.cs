@@ -17,7 +17,7 @@ public sealed class IntegerOperandFoldTests
     [InlineData("Int64", long.MaxValue, 1L, long.MinValue)]
     public void FoldingUsesTheSelectedOperationWidth(string name, long left, long right, long expected)
     {
-        Assert.Equal((Int128?)expected, IntegerOperandFold.Fold(new HandBuiltModel().Type(name), BinaryOperatorKind.Add, left, right));
+        Assert.Equal(expected, IntegerOperandFold.Fold(new HandBuiltModel().Type(name), BinaryOperatorKind.Add, left, right));
     }
     [Theory]
     [InlineData("SByte", -128L, -128L)]
@@ -26,7 +26,7 @@ public sealed class IntegerOperandFoldTests
     [InlineData("Int64", long.MinValue, long.MinValue)]
     public void NegatingTheMinimumKeepsItsWrappingValue(string name, long value, long expected)
     {
-        Assert.Equal((Int128?)expected, IntegerOperandFold.Fold(new HandBuiltModel().Type(name), BinaryOperatorKind.Subtract, 0, value));
+        Assert.Equal(expected, IntegerOperandFold.Fold(new HandBuiltModel().Type(name), BinaryOperatorKind.Subtract, 0, value));
     }
 
     [Theory]
@@ -46,6 +46,6 @@ public sealed class IntegerOperandFoldTests
     [Fact]
     public void UpperUnsignedAdditionStillWrapsToZero()
     {
-        Assert.Equal((Int128?)0, IntegerOperandFold.Fold(new HandBuiltModel().Type("UInt64"), BinaryOperatorKind.Add, ulong.MaxValue, 1));
+        Assert.Equal(0, IntegerOperandFold.Fold(new HandBuiltModel().Type("UInt64"), BinaryOperatorKind.Add, ulong.MaxValue, 1));
     }
 }

@@ -171,6 +171,12 @@ internal static partial class BodyEmitter
                 return null;
             }
 
+            if(member is ProgramModel.Model.Members.Field { StorageSource: { } aggregate, StorageElementIndex: { } element })
+            {
+                path.Insert(0, TupleType.PositionalName(element + 1));
+                member = aggregate;
+            }
+
             path.Insert(0, at is BackingFieldReferenceExpression backing ? BackingStorage.Slot(backing.Property) : member switch { ProgramModel.Model.Members.Field field => field.Name, ProgramModel.Model.Members.Property property => property.Name, _ => "" });
             if(ReferenceEquals(at, root))
             {
@@ -196,8 +202,7 @@ internal static partial class BodyEmitter
 
             if(shape.Parts?.FirstOrDefault(part => part.Name == path[index]) is not { } child)
             {
-                direct = false;
-                break;
+                throw new InvalidOperationException($"Packed storage path '{string.Join(".", path)}' has no part '{path[index]}' in '{shape.Type.FullyQualifiedName}'.");
             }
 
             shape = child.Shape;

@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -40,6 +42,36 @@ public sealed class LentTemporaryTests
         { DeclaringType = f.Sink };
 
         Assert.Equal(lent ? [array] : [], LentValues.Of(f.Call(callee, array)).Select(item => item.Value));
+    }
+
+    [Theory]
+    [InlineData("wrapped", OwnershipKind.Frozen, true)]
+    [InlineData("wrapped", OwnershipKind.Borrowed, true)]
+    [InlineData("wrapped", OwnershipKind.Owned, false)]
+    [InlineData("rewrapped", OwnershipKind.Frozen, true)]
+    [InlineData("wrapped selection", OwnershipKind.Frozen, true)]
+    [InlineData("selected wrapper", OwnershipKind.Frozen, true)]
+    [InlineData("selected wrapper", OwnershipKind.Owned, false)]
+    public void AFreshPayloadWrappedInAResultStaysTheCallersOnlyWhereTheResultIsLent(string made, OwnershipKind ownership, bool lent)
+    {
+        var shapes = new ResultModel();
+        var fresh = f.New(1);
+        var argument = Wrapping(made, fresh, shapes);
+
+        Assert.Equal(lent ? [fresh] : [], LentValues.Of(f.Call(Reading(argument.Type, ownership), argument)).Select(item => item.Value));
+    }
+
+    [Theory]
+    [InlineData("wrapped")]
+    [InlineData("rewrapped")]
+    [InlineData("wrapped selection")]
+    [InlineData("selected wrapper")]
+    public void ANamedPayloadWrappedInALentResultStaysWithItsLocal(string made)
+    {
+        var shapes = new ResultModel();
+        var argument = Wrapping(made, Ref(f.Local("named")), shapes);
+
+        Assert.Empty(LentValues.Of(f.Call(Reading(argument.Type, OwnershipKind.Frozen), argument)));
     }
 
     [Fact]
@@ -309,6 +341,33 @@ public sealed class LentTemporaryTests
         UnaryExpression not(Expression operand)
         {
             return new UnaryExpression(node, UnaryOperatorKind.LogicalNot, operand, f.Boolean);
+        }
+    }
+
+    private Method Reading(IMistType type, OwnershipKind ownership)
+    {
+        return new Method("Read", f.Void, [new Parameter("r", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+    }
+
+    private Expression Wrapping(string made, Expression payload, ResultModel shapes)
+    {
+        return made switch
+        {
+            "rewrapped" => new ResultIdentityExpression(HandBuiltModel.Node(), wrap(payload)),
+            "wrapped selection" => wrap(select(payload)),
+            "selected wrapper" => select(wrap(payload)),
+            _ => wrap(payload),
+        };
+
+        Expression select(Expression value)
+        {
+            return f.Selected("switch", value, Ref(f.Local("other", value.Type)));
+        }
+
+        Expression wrap(Expression value)
+        {
+            return new ResultConstructionExpression(HandBuiltModel.Node(), value, shapes.Result(value.Type, shapes.Text), ResultCase.Success);
         }
     }
 

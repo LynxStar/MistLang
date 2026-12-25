@@ -133,6 +133,27 @@ public sealed class HeldOperandLifetimeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFreshPayloadOfALentResultEndsOnceWithItsStatementWhetherOrNotALaterArgumentPropagates(bool propagates)
+    {
+        var shapes = new ResultModel();
+        var argument = Argument("wrapped", f.New(1), shapes);
+        var frozen = new Parameter("r", argument.Type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen));
+        var read = new Method("Read", f.Void, [frozen, new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var body = HandBuiltModel.Block(Run(f.Call(read, argument, Later(shapes, propagates))));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = Emitted(body);
+
+        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2)", StringComparison.Ordinal);
+        var ends = emitted.IndexOf("finally", StringComparison.Ordinal);
+        Assert.True(made >= 0 && made < ends && ends < emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal), emitted);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+        Assert.Equal(["lent r"], PurityJudge.ExitDrops(body, member: null).Select(exit => exit.Name));
+    }
+
+    [Theory]
     [InlineData("argument", true)]
     [InlineData("argument", false)]
     [InlineData("field", true)]

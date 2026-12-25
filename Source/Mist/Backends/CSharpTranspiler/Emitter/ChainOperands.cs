@@ -39,7 +39,7 @@ internal static class ChainOperands
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var operand = Operands.Unwrapped(call.Arguments[i]);
-            var leaves = Operands.Selected(operand).ToList();
+            var leaves = Operands.SelectedPayloads(operand).ToList();
             var lends = leaves.TrueForAll(lent.Contains);
             if((lends || taken.Contains(operand) || (held?.Forwarded(i) is null && HandsSelection(call, i))) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
                 && !ConstructionLowering.Carries(parameter.Type))

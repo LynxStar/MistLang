@@ -284,7 +284,7 @@ internal static class LentValues
 
     private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
-        return Operands.Selected(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
+        return Operands.SelectedPayloads(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
             : yieldedOwners ? PatternBindings.YieldedOwners(value, leaf) : []);
 
         bool fresh(Expression leaf)

@@ -79,6 +79,27 @@ public sealed class PackedEnumDeclarationTests
     }
 
     [Fact]
+    public void AFlagTheEnumDoesNotOwnContradictsItsOwnValue()
+    {
+        var type = Flags(2);
+        var member = Add(type, "Next", 2);
+        type.OwnedFlags = 1;
+
+        Assert.Contains("contradicts itself", PackedEnumAnalyzer.MemberError(type, member), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(100, null)]
+    [InlineData(101, "the target's reason")]
+    public void ALengthIsJudgedByTheLimitTheTargetSupplied(int bytes, string? reason)
+    {
+        var type = Flags(1, bytes);
+        type.FlagLimit = new FlagLimit(800, "the target's reason");
+
+        Assert.Equal(reason, PackedEnumAnalyzer.DeclarationError(type));
+    }
+
+    [Fact]
     public void APackedEnumIsStampableWithoutAMarkedMember()
     {
         var type = Flags(1);
@@ -111,6 +132,7 @@ public sealed class PackedEnumDeclarationTests
     {
         var member = new EnumMember(name, false, new LiteralExpression(HandBuiltModel.Node(), bits, type.UnderlyingType!), BindingFragments.At<EnumMemberNode>()) { FlagBits = bits };
         type.MembersList.Add(member);
+        type.OwnedFlags |= bits;
         return member;
     }
 }

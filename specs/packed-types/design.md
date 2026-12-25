@@ -311,7 +311,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 35. **Packed enum constants have an unbounded domain.** Their declaration evaluator uses `BigInteger`
     rather than the fixed-width arithmetic of an executable integer expression. References reach earlier
     members only. A complement is evaluated against the final owned mask, after later plain flags are
-    allocated, and does not advance the allocation cursor.
+    allocated, and does not advance the allocation cursor. A number does, also where a complement masks it:
+    in `A, B = 2 & ~A, C` the value of `B` is 2 and `C` is 4. The owned mask is the largest set of flags in
+    which each one is on in a member whose own numbers name it, so `~4` alone does not declare the flag 4.
 36. **Wide packed enum values contain bytes.** A packed enum that C# can represent uses a native `[Flags]`
     enum and its integral backing. Wider declarations use a value struct with contiguous byte storage;
     its bitwise operations and equality work on those bytes without allocating a backing object.
@@ -334,6 +336,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     permits arrays of explicit-size structs at 65,535 bytes and throws `TypeLoadException` at
     65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
     so this backend refuses larger declarations with `MIST0730` at the member, skip or length.
+    The ambient provider supplies the number and its reason with the enum, as it does for native enums.
     The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
     avoiding a full byte initializer for every single flag.
 40. **Representable enums expose the native enum base members.** Ambient lookup supplies `System.Enum`
@@ -365,6 +368,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     Native enum copies use C# enum casts; byte-valued copies use `Unsafe.BitCast` between equal
     layouts. Cloning occurs before signatures bind, just as class and struct newtypes do.
     A generic newtype retains its parameters and uses the byte struct: C# cannot declare a generic enum.
+46. **A member's value cannot decide what its own `~` means.** In `A, B = 2 ^ ~A`, the flag 2 is on in `B`
+    only while the enum does not have it. No value satisfies that, so `MIST0730` at the member says to write
+    the flag as a number. The same holds for `A, B = ~0 << 1`, whose value would add a flag no number names.
 
 ## Packed Struct and Group Layout
 

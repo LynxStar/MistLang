@@ -1,7 +1,6 @@
 using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -15,7 +14,7 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        foreach(var type in context.Types.OfType<EnumType>())
+        foreach(var type in context.Types.OfType<EnumType>().Where(type => type.PackedSource is null))
         {
             if(type.Packing is not { } packing)
             {
@@ -27,9 +26,9 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(type.FlagCapacityError is { } capacity)
+            if(type.FlagLimitError is { } beyond)
             {
-                report(capacity, PackedEnumCapacity.Reason);
+                report(beyond, type.FlagLimit.Reason);
                 continue;
             }
 
@@ -82,9 +81,9 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
             return "Write a backing type or a length, rather than both";
         }
 
-        if(packing.Length is { } reserved && reserved * 8 > PackedEnumCapacity.Bits)
+        if(packing.Length is { } reserved && reserved * 8 > type.FlagLimit.Bits)
         {
-            return PackedEnumCapacity.Reason;
+            return type.FlagLimit.Reason;
         }
 
         if(packing.Length is { } length)
@@ -93,11 +92,6 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
             if(backing is not null)
             {
                 return $"Use the backing type '{backing}' instead of packed({length})";
-            }
-
-            if(length > int.MaxValue)
-            {
-                return $"The C#/.NET backend cannot represent packed storage of {length} bytes; its contiguous value storage supports at most {int.MaxValue} bytes";
             }
         }
 
@@ -114,6 +108,11 @@ internal sealed class PackedEnumAnalyzer : IProgramAnalyzer
         if(member.FlagBits is not { } bits)
         {
             return "A packed enum member requires a constant built from nonnegative whole numbers, earlier members and bitwise operators";
+        }
+
+        if((bits & ~type.OwnedFlags) != 0)
+        {
+            return $"The value of '{member.Name}' contradicts itself: it turns on a flag that a '~' in it counts as absent. Write that flag as a number";
         }
 
         if(bits.GetBitLength() > type.FlagWidth)

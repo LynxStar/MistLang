@@ -5,30 +5,28 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal sealed record PackedFlagFormula(Func<BigInteger, BigInteger> At, BigInteger Used);
-
 internal static class PackedEnumConstants
 {
-    public static PackedFlagFormula? Read(SyntaxNode node, string owner, IReadOnlyDictionary<string, PackedFlagFormula> earlier)
+    public static PackedFlagFormula? Read(SyntaxNode node, string owner, IReadOnlyDictionary<string, PackedFlagFormula> earlier, int limit)
     {
         if(node is IntegerLiteralExpressionPrimaryNode or HexLiteralExpressionPrimaryNode or BinaryLiteralExpressionPrimaryNode
             && PackedRegionBuilder.Count(node) is { } literal)
         {
-            return new PackedFlagFormula(_ => literal, literal);
+            return PackedFlagFormula.Number(literal);
         }
 
         switch(node)
         {
             case IdentifierExpressionPrimaryNode name:
-                return earlier.TryGetValue(name.Name.Lexeme, out var found) ? found with { Used = 0 } : null;
+                return earlier.TryGetValue(name.Name.Lexeme, out var found) ? found.Referenced() : null;
             case PostfixNode { Target: IdentifierExpressionPrimaryNode name, Suffix: [MemberAccessSuffixPostfixSuffixNode member] }:
-                return name.Name.Lexeme == owner && earlier.TryGetValue(member.Name.Lexeme, out var qualified) ? qualified with { Used = 0 } : null;
+                return name.Name.Lexeme == owner && earlier.TryGetValue(member.Name.Lexeme, out var qualified) ? qualified.Referenced() : null;
             case PostfixNode { Suffix.IsDefaultOrEmpty: false }:
                 return null;
             case ParenthesizedExpressionPrimaryNode grouped:
-                return Read(grouped.Inner, owner, earlier);
+                return Read(grouped.Inner, owner, earlier, limit);
             case BitwiseNotUnaryNode complement:
-                return Read(complement.Operand, owner, earlier) is { } inner ? new PackedFlagFormula(mask => mask & ~inner.At(mask), 0) : null;
+                return Read(complement.Operand, owner, earlier, limit)?.Complemented();
             case BitwiseOrNode or:
                 return fold(or.Left, or.BitwiseXors, (a, b) => a | b);
             case BitwiseXorNode xor:
@@ -36,19 +34,15 @@ internal static class PackedEnumConstants
             case BitwiseAndNode and:
                 return fold(and.Left, and.Shifts, (a, b) => a & b);
             case ShiftNode shift:
-                var left = Read(shift.Left, owner, earlier);
+                var left = Read(shift.Left, owner, earlier, limit);
                 foreach(var group in shift.Group0)
                 {
-                    if(left is null || Read(group.Right, owner, earlier) is not { } right
-                        || right.At(0) < 0 || right.At(0) > int.MaxValue)
+                    if(left is null || Read(group.Right, owner, earlier, limit) is not { } right)
                     {
                         return null;
                     }
 
-                    var previous = left;
-                    var count = (int)right.At(0);
-                    var forward = group.Operator is LeftShiftShiftOperatorNode;
-                    left = new PackedFlagFormula(mask => shifted(previous.At(mask), count, forward), shifted(previous.Used, count, forward));
+                    left = left.Shifted(right, group.Operator is LeftShiftShiftOperatorNode, limit);
                 }
 
                 return left;
@@ -57,30 +51,19 @@ internal static class PackedEnumConstants
         return node is AssignmentFormExpressionNode or AssignmentNode or VoidCoalescingNode or LogicalOrNode or LogicalAndNode
             or EqualityNode or RelationalComparisonRelationalNode or AdditiveNode or MultiplicativeNode or NonRangeRangeNode
             or PostfixExpressionUnaryNode or PostfixNode
-            && node.Children().ToArray() is [var child] ? Read(child, owner, earlier) : null;
-
-        static BigInteger shifted(BigInteger value, int count, bool forward)
-        {
-            if(forward && !value.IsZero && count + value.GetBitLength() > PackedEnumCapacity.Bits)
-            {
-                throw new NotSupportedException(PackedEnumCapacity.Reason);
-            }
-
-            return forward ? value << count : value >> count;
-        }
+            && node.Children().ToArray() is [var child] ? Read(child, owner, earlier, limit) : null;
 
         PackedFlagFormula? fold(SyntaxNode first, IEnumerable<SyntaxNode> rest, Func<BigInteger, BigInteger, BigInteger> combine)
         {
-            var left = Read(first, owner, earlier);
+            var left = Read(first, owner, earlier, limit);
             foreach(var next in rest)
             {
-                if(left is null || Read(next, owner, earlier) is not { } right)
+                if(left is null || Read(next, owner, earlier, limit) is not { } right)
                 {
                     return null;
                 }
 
-                var previous = left;
-                left = new PackedFlagFormula(mask => combine(previous.At(mask), right.At(mask)), combine(previous.Used, right.Used));
+                left = left.With(right, combine);
             }
 
             return left;

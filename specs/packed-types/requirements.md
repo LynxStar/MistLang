@@ -446,7 +446,8 @@ a &= ~Access.Read;
    `A | B | C` is `AB, C`.
 7. The language SHALL set no limit on how many flags a Packed_Enum has, with a Length or without one. One with a
    Backing_Type has at most the bits of that type. The operators, `is`, `==`, `foreach` and named sets SHALL work
-   at every size.
+   at every size. The C# backend has one: .NET loads no array whose elements are larger than 65,535 bytes, so it
+   refuses an enum with more than 524,280 bits with a Mist diagnostic (`design.md`, choice 39).
 8. An enum without `packed` SHALL stay as it is: one of its members at a time.
 9. Every flag SHALL have a member that is that flag alone. IF a member's value turns on a flag that has none, as
    `Both = 3` does with nothing else declared, THEN THE Compiler SHALL report an error at the member.

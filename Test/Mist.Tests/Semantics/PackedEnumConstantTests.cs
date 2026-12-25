@@ -20,7 +20,7 @@ public sealed class PackedEnumConstantTests
                 ? new BinaryLiteralExpressionPrimaryNode { BinaryLiteral = BindingFragments.Token(written) }
                 : new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token(written) };
 
-        var result = PackedEnumConstants.Read(node, "Access", new Dictionary<string, PackedFlagFormula>());
+        var result = PackedEnumConstants.Read(node, "Access", new Dictionary<string, PackedFlagFormula>(), 4096);
 
         Assert.NotNull(result);
         Assert.Equal(written == "0" ? BigInteger.Zero : BigInteger.One << highest, result.At(0));
@@ -29,16 +29,16 @@ public sealed class PackedEnumConstantTests
     [Fact]
     public void ComplementUsesTheFinalOwnedMaskAndConsumesNoBits()
     {
-        var earlier = new Dictionary<string, PackedFlagFormula> { ["Read"] = new(_ => 1, 1) };
+        var earlier = new Dictionary<string, PackedFlagFormula> { ["Read"] = PackedFlagFormula.Number(1) };
         var read = new BitwiseNotUnaryNode
         {
             Operand = new PostfixExpressionUnaryNode { Primary = new PostfixNode { Target = BindingFragments.Identifier("Read") } },
         };
 
-        var result = PackedEnumConstants.Read(read, "Access", earlier);
+        var result = PackedEnumConstants.Read(read, "Access", earlier, 4096);
 
         Assert.NotNull(result);
-        Assert.Equal(BigInteger.Zero, result.Used);
+        Assert.Equal(BigInteger.Zero, result.Used(5));
         Assert.Equal(new BigInteger(4), result.At(5));
         Assert.Equal(BigInteger.One << 1050, result.At((BigInteger.One << 1050) | 1));
     }
@@ -46,14 +46,14 @@ public sealed class PackedEnumConstantTests
     [Fact]
     public void AReferenceDoesNotConsumeNewBits()
     {
-        var earlier = new Dictionary<string, PackedFlagFormula> { ["Read"] = new(_ => 256, 256) };
+        var earlier = new Dictionary<string, PackedFlagFormula> { ["Read"] = PackedFlagFormula.Number(256) };
 
-        var result = PackedEnumConstants.Read(BindingFragments.Identifier("Read"), "Access", earlier);
+        var result = PackedEnumConstants.Read(BindingFragments.Identifier("Read"), "Access", earlier, 4096);
 
         Assert.NotNull(result);
-        Assert.Equal(BigInteger.Zero, result.Used);
+        Assert.Equal(BigInteger.Zero, result.Used(0));
         Assert.Equal(new BigInteger(256), result.At(0));
-        Assert.Null(PackedEnumConstants.Read(BindingFragments.Identifier("Later"), "Access", earlier));
+        Assert.Null(PackedEnumConstants.Read(BindingFragments.Identifier("Later"), "Access", earlier, 4096));
     }
 
     [Theory]
@@ -64,6 +64,26 @@ public sealed class PackedEnumConstantTests
         var operand = new PostfixExpressionUnaryNode { Primary = new PostfixNode { Target = new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("1") } } };
         UnaryNode node = logical ? new LogicalNotUnaryNode { Operand = operand } : new NegateUnaryNode { Operand = operand };
 
-        Assert.Null(PackedEnumConstants.Read(node, "Access", new Dictionary<string, PackedFlagFormula>()));
+        Assert.Null(PackedEnumConstants.Read(node, "Access", new Dictionary<string, PackedFlagFormula>(), 4096));
+    }
+
+    [Theory]
+    [InlineData(1, 4095, true)]
+    [InlineData(1, 4096, false)]
+    [InlineData(2, 4095, false)]
+    [InlineData(0, 1_000_000, true)]
+    public void AShiftPastTheLimitHasNoValue(int bits, int count, bool isHeld)
+    {
+        var shifted = PackedFlagFormula.Number(bits).Shifted(PackedFlagFormula.Number(count), true, 4096);
+
+        Assert.Equal(isHeld, shifted.At(0) is not null);
+    }
+
+    [Fact]
+    public void AShiftDropsTheNumbersPastTheLimitAndKeepsTheRest()
+    {
+        var shifted = PackedFlagFormula.Number(0b110).Shifted(PackedFlagFormula.Number(6), true, 8);
+
+        Assert.Equal(new BigInteger(0b1000_0000), shifted.Numbers(0));
     }
 }

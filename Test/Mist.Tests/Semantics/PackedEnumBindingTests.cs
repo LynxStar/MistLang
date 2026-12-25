@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.BitwiseSyntax;
 
 namespace Mist.Tests.Semantics;
 
@@ -57,10 +58,11 @@ public sealed class PackedEnumBindingTests
     [Fact]
     public void AnUnrepresentableSkipIsRetainedForASourceDiagnostic()
     {
+        var limit = new FlagLimit(1000, "the target's reason");
         var skip = Member("_");
         skip.Count = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2000000000") });
-        var type = Bind(Member("A"), skip, Member("B"));
-        Assert.Same(skip, type.FlagCapacityError);
+        var type = Bind(limit, Member("A"), skip, Member("B"));
+        Assert.Same(skip, type.FlagLimitError);
     }
 
     [Fact]
@@ -88,13 +90,68 @@ public sealed class PackedEnumBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    public void AShiftPastTheTargetsLimitIsRetainedForASourceDiagnostic()
+    {
+        var beyond = Member("B", Shifted(Number(1), Number(1000)));
+        var type = Bind(new FlagLimit(1000, "the target's reason"), Member("A"), beyond);
+        Assert.Same(beyond, type.FlagLimitError);
+    }
+
+    public static TheoryData<string, EnumMemberNode[], int[]> MaskedNumbers()
+    {
+        return new TheoryData<string, EnumMemberNode[], int[]>
+        {
+            { "2 & ~A, 4", [Member("A"), Member("B", And(Number(2), Not(Name("A")))), Member("C", Number(4))], [1, 2, 4] },
+            { "2 & ~A, next", [Member("A"), Member("B", And(Number(2), Not(Name("A")))), Member("C")], [1, 2, 4] },
+            { "~A & 2, next", [Member("A"), Member("B", And(Not(Name("A")), Number(2))), Member("C")], [1, 2, 4] },
+            { "6 & ~4, next", [Member("A"), Member("B", And(Number(6), Not(Number(4)))), Member("C")], [1, 2, 4] },
+            { "~~2, next", [Member("A"), Member("B", Not(Not(Number(2)))), Member("C")], [1, 2, 4] },
+            { "(A << 1) & ~A", [Member("A"), Member("B", And(Shifted(Name("A"), Number(1)), Not(Name("A")))), Member("C", Number(4))], [1, 2, 4] },
+            { "(~0 << 1) & 2", [Member("A"), Member("B", And(Shifted(Not(Number(0)), Number(1)), Number(2))), Member("C")], [1, 2, 4] },
+            { "1 << (2 & ~A)", [Member("A"), Member("B"), Member("C", Shifted(Number(1), And(Number(2), Not(Name("A")))))], [1, 2, 4] },
+            { "a count naming a later flag", [Member("A"), Member("C", Shifted(Number(1), And(Number(2), Not(Name("A"))))), Member("B", Number(2))], [1, 4, 2] },
+            { "~A before its flags", [Member("A"), Member("NotA", Not(Name("A"))), Member("B"), Member("C", And(Number(4), Not(Name("A"))))], [1, 6, 2, 4] },
+            { "~4 owns nothing", [Member("A"), Member("Rest", Not(Number(4))), Member("B")], [1, 3, 2] },
+            { "complements do not own each other", [Member("A"), Member("X", Not(Number(1))), Member("Y", Not(Number(4)))], [1, 0, 1] },
+            { "2 & 0 owns nothing", [Member("A"), Member("None", And(Number(2), Number(0))), Member("All", Not(Number(0))), Member("B")], [1, 0, 3, 2] },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(MaskedNumbers))]
+    public void ANumberMaskedWithAComplementOwnsItsBits(string shape, EnumMemberNode[] members, int[] expected)
+    {
+        var type = Bind(members);
+
+        Assert.True(expected.Select(bits => (BigInteger?)bits).SequenceEqual(type.MembersList.Select(member => member.FlagBits)), shape);
+        Assert.Equal(expected.Aggregate(0, (all, bits) => all | bits), type.OwnedFlags);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AValueThatChangesItsOwnComplementTurnsOnAFlagTheEnumDoesNotOwn(bool shifts)
+    {
+        var type = Bind(Member("A"), Member("B", shifts ? Shifted(Not(Number(0)), Number(1)) : Xor(Number(2), Not(Name("A")))));
+
+        Assert.Equal(new BigInteger(2), type.MembersList[1].FlagBits);
+        Assert.Equal(BigInteger.One, type.OwnedFlags);
+    }
+
     private static EnumType Bind(params EnumMemberNode[] members)
+    {
+        return Bind(FlagLimit.Compiler, members);
+    }
+
+    private static EnumType Bind(FlagLimit limit, params EnumMemberNode[] members)
     {
         var declaration = BindingFragments.At<EnumDeclarationNode>();
         declaration.Members = new EnumMemberListNode { EnumMember = members[0], EnumMembers = [.. members.Skip(1)] };
         var type = new EnumType("Access", "Probe", null, null, declaration)
         {
             IsFlags = true,
+            FlagLimit = limit,
             Packing = new PackedRegion(BindingFragments.At<PackedSpecifierNode>(), true, null, null),
         };
         foreach(var member in members.Where(member => member.Name.Lexeme != "_"))
@@ -112,10 +169,11 @@ public sealed class PackedEnumBindingTests
         return type;
     }
 
-    private static EnumMemberNode Member(string name)
+    private static EnumMemberNode Member(string name, UnaryNode? value = null)
     {
         var member = BindingFragments.At<EnumMemberNode>();
         member.Name = BindingFragments.Token(name);
+        member.Value = value is null ? null : BindingFragments.Expression(value);
         return member;
     }
 }

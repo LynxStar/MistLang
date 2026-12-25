@@ -8,6 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class PackedEnumEmitter
 {
+    public static readonly FlagLimit Limit = new(65535 * 8, "The C#/.NET backend's packed enum tables require array elements of at most 65535 bytes");
+
     public static void Emit(EnumType type, CSharpWriter writer)
     {
         var name = IdentifierSpelling.Of(MistType.StripArity(type.Name))

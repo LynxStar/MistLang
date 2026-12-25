@@ -10,8 +10,10 @@ internal static class PackedEnumBinder
     public static void Bind(EnumType type, BuilderContext context)
     {
         var earlier = new Dictionary<string, PackedFlagFormula>(StringComparer.Ordinal);
+        var written = new List<PackedFlagFormula>();
+        var limit = type.FlagLimit.Bits;
         var next = 0;
-        var owned = BigInteger.Zero;
+        var reached = BigInteger.Zero;
         var skipped = BigInteger.Zero;
         var members = type.DeclarationNode?.Members;
         foreach(var node in members is null ? [] : members.EnumMembers.Prepend(members.EnumMember))
@@ -19,13 +21,13 @@ internal static class PackedEnumBinder
             if(node.Name.Lexeme == "_")
             {
                 var count = node.Count is null ? BigInteger.One : PackedRegionBuilder.Count(node.Count) ?? 0;
-                if(count + next > PackedEnumCapacity.Bits)
+                if(count + next > limit)
                 {
-                    type.FlagCapacityError = node;
+                    type.FlagLimitError = node;
                     break;
                 }
 
-                if(count > 0 && count <= int.MaxValue - next)
+                if(count > 0)
                 {
                     skipped |= ((BigInteger.One << (int)count) - 1) << next;
                     next += (int)count;
@@ -34,37 +36,28 @@ internal static class PackedEnumBinder
                 continue;
             }
 
-            PackedFlagFormula? formula;
-            try
+            if(node.Value is null && node.IsDefault is null && next >= limit)
             {
-                formula = node.Value is { } written ? PackedEnumConstants.Read(written, type.PackedSource?.DeclarationNode?.Name.Lexeme ?? type.Name, earlier) : null;
-            }
-            catch(NotSupportedException capacity) when(capacity.Message == PackedEnumCapacity.Reason)
-            {
-                type.FlagCapacityError = node;
+                type.FlagLimitError = node;
                 break;
             }
 
-            if(node.Value is null)
+            var formula = node.Value is { } value
+                ? PackedEnumConstants.Read(value, type.PackedSource?.DeclarationNode?.Name.Lexeme ?? type.Name, earlier, limit)
+                : PackedFlagFormula.Number(node.IsDefault is not null ? BigInteger.Zero : BigInteger.One << next);
+            if(formula is null)
             {
-                if(node.IsDefault is null && next >= PackedEnumCapacity.Bits)
-                {
-                    type.FlagCapacityError = node;
-                    break;
-                }
-
-                var value = node.IsDefault is not null ? BigInteger.Zero : BigInteger.One << next++;
-                formula = new PackedFlagFormula(_ => value, value);
+                continue;
             }
 
-            if(formula is not null)
-            {
-                earlier[node.Name.Lexeme] = formula;
-                owned |= formula.At(0);
-                next = Math.Max(next, (int)formula.Used.GetBitLength());
-            }
+            var used = formula.Used(reached);
+            next = Math.Max(next, (int)formula.Turned(reached | used, used).GetBitLength());
+            reached |= formula.Numbers(reached);
+            earlier[node.Name.Lexeme] = formula;
+            written.Add(formula);
         }
 
+        var owned = Owned(written, reached);
         type.OwnedFlags = owned;
         type.SkippedFlags = skipped;
         type.FlagWidth = type.HasFlagBacking ? BitwiseOperators.Width(type.UnderlyingType!) : type.Packing!.Length * 8 ?? Math.Max(1, next);
@@ -77,14 +70,9 @@ internal static class PackedEnumBinder
                 continue;
             }
 
-            BigInteger bits;
-            try
+            if(formula.At(owned) is not { } bits)
             {
-                bits = formula.At(owned);
-            }
-            catch(NotSupportedException capacity) when(capacity.Message == PackedEnumCapacity.Reason)
-            {
-                type.FlagCapacityError = member.DeclarationNode;
+                type.FlagLimitError ??= member.DeclarationNode;
                 break;
             }
 
@@ -99,6 +87,30 @@ internal static class PackedEnumBinder
 
             member.Value = new LiteralExpression(member.DeclarationNode!, value, type.UnderlyingType);
         }
+    }
+
+    /// <summary>
+    /// The largest set in which each flag is turned on by a member whose own numbers name it. Starting from no flags
+    /// instead would lose a number masked with a complement, which is on only once the enum owns its bits.
+    /// </summary>
+    private static BigInteger Owned(List<PackedFlagFormula> written, BigInteger reached)
+    {
+        var owned = reached;
+        do
+        {
+            reached = owned;
+            owned = written.Aggregate(reached, (all, formula) => all | formula.Numbers(reached));
+        }
+        while(owned != reached);
+
+        do
+        {
+            reached = owned;
+            owned = reached & written.Aggregate(BigInteger.Zero, (all, formula) => all | formula.Turned(reached, formula.Numbers(reached)));
+        }
+        while(owned != reached);
+
+        return owned;
     }
 
     private static WellKnownType Storage(BigInteger bits)

@@ -16,6 +16,60 @@ public sealed class PatternHandoffPathTests
 {
     private readonly LifetimeFragments f = new();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIfHandsItsTemporaryToTheVarBindingAlone(bool consume)
+    {
+        var node = HandBuiltModel.Node();
+        var made = f.New(1);
+        var binding = f.Local("t");
+        var test = new IsPatternExpression(node, made, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var argument = Ref(binding);
+        var branch = new IfStatement(test, HandBuiltModel.Block(Run(f.Call(consume ? f.Take : f.Peek, argument))), null);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(branch));
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
+        Assert.Same(made, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
+        Assert.Equal(consume ? [new LifetimeMark(binding, Owned: false)] : [], plan.MarksAfter(argument));
+        Assert.Empty(LentValues.Once(branch));
+        Assert.Empty(LentValues.HeldScrutinees([branch, test]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWhileHandsTheSelectionToTheBindingOnlyWhenEveryArmMakesATemporary(bool mixed)
+    {
+        var node = HandBuiltModel.Node();
+        var source = f.Local("source", f.Token, OwnershipKind.Owned);
+        var binding = f.Local("t");
+        var selection = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), f.New(1)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, mixed ? Ref(source) : f.New(2))], f.Token);
+        var test = new IsPatternExpression(node, selection, new CatchAllPattern(node, f.Token, binding), f.Boolean);
+        var condition = new BinaryExpression(node, test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var loop = new WhileStatement(condition, HandBuiltModel.Block(Run(f.Call(f.Peek, Ref(binding)))));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(3)), loop));
+
+        Assert.Empty(LentValues.Repeated(loop));
+        if(mixed)
+        {
+            Assert.Empty(plan.Bound(loop));
+            Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(source));
+            return;
+        }
+
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(loop)));
+        Assert.Same(selection, handoff.Holder);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
     [Fact]
     public void ALaterArmCanPassItsTemporaryBindingToAnOwningCall()
     {

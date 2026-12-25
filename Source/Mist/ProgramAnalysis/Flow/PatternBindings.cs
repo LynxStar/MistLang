@@ -331,6 +331,11 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type) || ownedWithin(leaf));
     }
 
+    internal static bool PatternTemporary(Expression scrutinee, Statement? scope)
+    {
+        return Temporary(scrutinee) || (scope is IfStatement or WhileStatement or ForStatement && HoldsOwnedSelection(scrutinee));
+    }
+
     internal static bool HasOwner(IsPatternExpression test, Statement? scope)
     {
         return Owning(test, scope)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
@@ -408,7 +413,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private static Pattern? Owning(IsPatternExpression test, Statement? scope)
     {
-        return Moving(test.Pattern) ?? (Temporary(test.Scrutinee) ? Binding(test.Pattern) ?? NamedInBody(test, scope) : null);
+        return Moving(test.Pattern) ?? (PatternTemporary(test.Scrutinee, scope)
+            ? Binding(test.Pattern, namesWhole: scope is IfStatement) ?? NamedInBody(test, scope) : null);
     }
 
     /// <summary>

@@ -140,7 +140,7 @@ internal static class LentValues
             return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
         }
 
-        return In(Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(node) : null);
+        return In(Roots(statement), HoldsReceivers(statement) ? node => HeldReceiver(node) : null, statement as IfStatement);
     }
 
     /// <summary>
@@ -376,21 +376,22 @@ internal static class LentValues
 
     public static IEnumerable<Expression> HeldScrutinees(IReadOnlyList<object> nodes)
     {
-        var loops = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
-        foreach(var loop in nodes.OfType<Statement>())
+        var scopes = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
+        foreach(var statement in nodes.OfType<Statement>())
         {
-            foreach(var test in Nodes(RepeatedRoots(loop)).OfType<IsPatternExpression>())
+            var roots = statement is IfStatement branch ? [branch.Condition] : RepeatedRoots(statement);
+            foreach(var test in Nodes(roots).OfType<IsPatternExpression>())
             {
-                loops[test] = loop;
+                scopes[test] = statement;
             }
         }
 
-        return nodes.Select(node => HeldScrutinee(node, loops.GetValueOrDefault(node))).OfType<Expression>();
+        return nodes.Select(node => HeldScrutinee(node, scopes.GetValueOrDefault(node))).OfType<Expression>();
     }
 
     private static Expression? HeldScrutinee(object node, Statement? scope)
     {
-        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
+        return node is IsPatternExpression test && PatternBindings.PatternTemporary(test.Scrutinee, scope)
             && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
             && !PatternBindings.HasOwner(test, scope) ? test.Scrutinee : null;
     }

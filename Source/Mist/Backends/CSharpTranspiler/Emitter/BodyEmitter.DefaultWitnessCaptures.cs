@@ -23,7 +23,7 @@ internal static partial class BodyEmitter
             .Concat(Defaults(NestedInputs(body)))
             .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(CallDefaultReads))
             .Concat(StampDefaultReads(body))
-            .Select(TypeParameterReach.Written)
+            .Select(DefaultWitnesses.Declared)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }
@@ -42,7 +42,7 @@ internal static partial class BodyEmitter
             NewExpression creation when Unaliased(TypeNameEmitter.Closed(creation.Type)) is var product
                 && Defaultability.DeclarationOf(product) is { } declaration
                 => DefaultWitnesses.InputParameters(product, DefaultWitnesses.ConstructionOf(declaration)),
-            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is TypeParameter parameter => [parameter],
+            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is TypeParameter parameter => DefaultWitnesses.Read(parameter),
             DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
                 && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
                 => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<TypeParameter> Defaults(IEnumerable<ConstructorInput> inputs)
     {
-        return inputs.Where(input => input.Factory is null).Select(input => TypeParameterReach.Written(input.Parameter));
+        return inputs.Where(input => input.Factory is null).Select(input => DefaultWitnesses.Declared(input.Parameter));
     }
 
     internal static bool ReadsStoredDefaults(object body, ConcreteType owner)
@@ -101,7 +101,7 @@ internal static partial class BodyEmitter
             return supplied;
         }
 
-        parameter = TypeParameterReach.Written(parameter);
+        parameter = DefaultWitnesses.Declared(parameter);
         var name = DefaultConstraintWitness.Name(parameter);
         if(capturedDefaults?.Contains(parameter) == true)
         {

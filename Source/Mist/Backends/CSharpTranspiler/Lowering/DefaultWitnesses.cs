@@ -47,14 +47,7 @@ internal static partial class DefaultWitnesses
     {
         var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
-            .SelectMany(parameter => ConstrainedElements(parameter, TypeSubstitution.Empty)));
-    }
-
-    private static IEnumerable<TypeParameter> ConstrainedElements(TypeParameter parameter, TypeSubstitution substitution)
-    {
-        var width = parameter.PackLength ?? MonomorphReference.Width(TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)));
-        return parameter.IsPack && width is { } count
-            ? Enumerable.Range(0, count).Select(parameter.ElementAt) : [parameter];
+            .SelectMany(ConstrainedElements));
     }
 
     private static bool Encloses(MistType? owner, MemberType declaration)
@@ -71,8 +64,7 @@ internal static partial class DefaultWitnesses
     public static IReadOnlyList<(IMistType Passed, string Source)> RestatedSources(ConcreteType declaring, ConstructedType closing)
     {
         var substitution = TypeSubstitution.ForReceiver(closing);
-        return [.. Stored(declaring)
-            .Select(parameter => (TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)), DefaultConstraintWitness.Name(parameter)))];
+        return [.. Filled(Stored(declaring), substitution).Select(pair => (pair.Product, DefaultConstraintWitness.Name(pair.Parameter)))];
     }
 
     public static string? RestatedSource(IMistType type)
@@ -89,16 +81,17 @@ internal static partial class DefaultWitnesses
             : [];
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
             .Where(pair => DefaultConstraintWitness.Constrains(pair.First))
-            .SelectMany(pair => TypeParameterReach.Collect(TypeNameEmitter.Closed(pair.Second))));
+            .SelectMany(pair => Read(pair.Second)));
     }
 
     internal static IEnumerable<ConstructorInput> CallInputs(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
     {
         var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
-            ? parameters.Select(parameter => TypeSubstitution.ForReceiver(closed as ConstructedType).Apply(parameter, interner: null))
+            ? Filled(parameters, TypeSubstitution.ForReceiver(closed as ConstructedType)).Select(pair => pair.Product)
             : [];
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
-            .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
+            .Where(pair => DefaultConstraintWitness.Constrains(pair.First))
+            .SelectMany(pair => MonomorphReference.Elements(TypeNameEmitter.Closed(pair.Second)) ?? [pair.Second]))
             .SelectMany(ConstructorWitnesses.WitnessInputs);
     }
 
@@ -221,7 +214,7 @@ internal static partial class DefaultWitnesses
 
     public static string? InStaticStorage(TypeParameter parameter)
     {
-        return ConstructorWitnesses.InNativeScope && parameter is { DeclaringMethod: null, DeclaringType: not null } && SlotReach.Default(parameter) is null
+        return ConstructorWitnesses.InNativeScope && TypeParameterReach.Declared(Declared(parameter)) is { DeclaringMethod: null, DeclaringType: not null } && SlotReach.Default(parameter) is null
             ? $"({ZeroedFactories.ReadStaticDefault(DefaultConstraintWitness.DelegateType(parameter))}({CompatibilityArgument(parameter)}))" : null;
     }
 
@@ -258,9 +251,9 @@ internal static partial class DefaultWitnesses
 
         var closing = TypeSubstitution.ForReceiver(holder as ConstructedType);
 
-        foreach(var parameter in Stored(declaration))
+        foreach(var (parameter, filling) in Filled(Stored(declaration), closing))
         {
-            var product = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closing.Apply(parameter, interner: null)));
+            var product = BodyEmitter.Unaliased(filling);
 
             if(DefaultSynthesis.Expression(product) is { } value)
             {
@@ -332,9 +325,8 @@ internal static partial class DefaultWitnesses
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
 
-        foreach(var parameter in parameters.SelectMany(parameter => ConstrainedElements(parameter, substitution)))
+        foreach(var (parameter, product) in Filled(parameters, substitution))
         {
-            var product = substitution.Apply(parameter, interner: null);
             var argument = Argument(product, witnessReceiver);
             if(argument is null)
             {
@@ -346,10 +338,10 @@ internal static partial class DefaultWitnesses
 
                 // Retaining a witness for a nested type does not require the enclosing instance to use it, and a slot
                 // without a default is owed by the constructor that chains to the base, so it starts as C# leaves it.
-                argument = zeroes ? $"() => default({TypeNameEmitter.Emit(TypeNameEmitter.Closed(product))})!" : CompatibilityArgument(TypeNameEmitter.Closed(product));
+                argument = zeroes ? $"() => default({TypeNameEmitter.Emit(product)})!" : CompatibilityArgument(product);
             }
 
-            arguments.Add(typed ? $"({DefaultConstraintWitness.DelegateType(TypeNameEmitter.Closed(product))})({argument})" : argument);
+            arguments.Add(typed ? $"({DefaultConstraintWitness.DelegateType(product)})({argument})" : argument);
         }
 
         return arguments;
@@ -382,7 +374,7 @@ internal static partial class DefaultWitnesses
     internal static IEnumerable<TypeParameter> InputParameters(IMistType product, IReadOnlyList<TypeParameter> parameters)
     {
         var substitution = TypeSubstitution.ForReceiver(product as ConstructedType);
-        return parameters.SelectMany(parameter => TypeParameterReach.Collect(TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null))));
+        return Filled(parameters, substitution).SelectMany(pair => Read(pair.Product));
     }
 
     public static void EmitInitializers(ConcreteType declaration, CSharpWriter writer, Common.Diagnostics.DiagnosticBag diagnostics)

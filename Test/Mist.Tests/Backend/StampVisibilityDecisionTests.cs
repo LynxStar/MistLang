@@ -214,6 +214,27 @@ public sealed class StampVisibilityDecisionTests
         Assert.DoesNotContain("Disc", runtime.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private)]
+    [InlineData(Accessibility.Protected)]
+    [Trait("Tier", "2")]
+    public void GetterRegistersTheOpenNestedTypeWithoutNamingAnotherOwnersHiddenArgument(Accessibility access)
+    {
+        var cell = Top("Cell");
+        _ = Parameter(cell);
+        var inner = Nested("Inner", cell, Accessibility.Private);
+        var leaf = Nested("Leaf", inner, Accessibility.Private);
+        var hidden = new EnumType("Mode", "Probe", new Scope(null), Top("Other"), null) { Modifiers = new MemberModifiers { Accessibility = access } };
+        var closed = new ConstructedType(leaf, [], new ConstructedType(inner, [], Construct(cell, hidden)));
+        var getter = new PropertyAccessor { Body = Body(Reference(Generic("Blank"), [leaf])) };
+
+        using var holding = FieldReceiver.Holding(inner, "Inner", []);
+        var mentioned = StampVisibility.Mentioned(getter.Body);
+
+        Assert.True(StampVisibility.Registers(getter.Body, mentioned, null, leaf));
+        Assert.False(StampVisibility.Registers(getter.Body, mentioned, null, closed));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void ABody_SpellsANestedTypeOnlyThroughTypeParametersItsOwnTypeDeclares()

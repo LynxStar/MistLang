@@ -15,8 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// name only types whose every declaring link is public or internal and whose enclosing generics are closed; a
 /// type behind a private or protected link, or nested in a generic still open, is registered instead by a body
 /// that both mentions it and lies inside the domain of every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
-/// it. A body whose enclosing type the emitter does not track, an accessor's, is trusted on its mention
-/// alone for the same reason. Such a body also has to spell the type (<see cref="Spells"/>): one that derives from a
+/// it. An accessor uses the type emitting its storage. Such a body also has to spell the type (<see cref="Spells"/>): one that derives from a
 /// generic declaring type, or an extension of one, names it through its own closing of that type, never by that type's parameters. A type emitted
 /// once per closing hides a nested type of one copy from every other, so each copy registers what it can name
 /// (<see cref="UnionSpecialization.CanName"/>).
@@ -87,7 +86,7 @@ internal static class StampVisibility
     public static bool Registers(object body, HashSet<DeclaredType> mentioned, IMistType? enclosing, IMistType type)
     {
         var place = enclosing ?? FieldReceiver.Emitting;
-        return Hidden(type, stamped: true) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part) && ReadsSlots(place, part)) && Spells(place, body, type)
+        return Hidden(type, stamped: true) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(place, part) && ReadsSlots(place, part)) && Spells(place, body, type)
             && (place is null || Owner(place) is not { } owner || UnionSpecialization.CanName(type, owner));
     }
 

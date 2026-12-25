@@ -491,6 +491,19 @@ internal static class LifetimeLowering
         }
     }
 
+    public static bool MarksStore(Expression store)
+    {
+        return MarksAfter(store).Count > 0;
+    }
+
+    public static void EmitStoredFlags(AssignmentExpression store, CSharpWriter writer)
+    {
+        foreach(var (flag, owned, _) in MarksAfter(store))
+        {
+            writer.WriteLine($"{flag} = {(owned ? "true" : "false")};");
+        }
+    }
+
     public static void EmitSwappedFlags(SwapExpression swap, CSharpWriter writer)
     {
         var stores = Active.SwappedAt(swap)

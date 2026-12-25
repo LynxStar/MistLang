@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -182,16 +183,47 @@ public sealed class DropStorageLifetimeTests
         Assert.Equal(guarded, plan.ReplacementFields.Contains(field));
     }
 
+    [Theory]
+    [InlineData(false, "handoff", "None")]
+    [InlineData(true, "handoff", "None")]
+    [InlineData(false, "branch", "Guarded")]
+    [InlineData(true, "branch", "Guarded")]
+    [InlineData(false, "replace", "Guarded")]
+    [InlineData(true, "replace", "Guarded")]
+    [InlineData(false, "untouched", "AtExit")]
+    [InlineData(true, "untouched", "AtExit")]
+    public void ATaskSlotIsCompletedOnThePathsThatLeaveItHeld(bool property, string path, string release)
+    {
+        var (slot, read) = Slot(property, f.Task);
+        var use = new Method("Use", f.Void, [new Parameter("task", f.Task)], new MemberModifiers { IsStatic = true });
+        var passed = Run(f.Call(use, read()));
+        var write = new AssignmentExpression(HandBuiltModel.Node(), read(), Fresh(f.Task), f.Task);
+        var body = path switch
+        {
+            "handoff" => HandBuiltModel.Block(passed),
+            "branch" => HandBuiltModel.Block(f.If(HandBuiltModel.Block(passed))),
+            "replace" => HandBuiltModel.Block(passed, Run(write)),
+            _ => HandBuiltModel.Block(),
+        };
+        var drop = f.HolderDrop(body);
+
+        var plan = LocalLifetimes.Plan(body, drop, f.Holder);
+
+        Assert.Equal(release, plan.ReleaseOf(slot).ToString());
+        Assert.Equal(path == "replace", plan.MarksAfter(write).Any(mark => ReferenceEquals(mark.Owner, slot) && mark.Owned));
+    }
+
     private Method TakeShared()
     {
         return new Method("Take", f.Void, [new Parameter("value", f.Shared)], new MemberModifiers { IsStatic = true });
     }
 
-    private (object Slot, Func<Expression> Read) Slot(bool property)
+    private (object Slot, Func<Expression> Read) Slot(bool property, IMistType? held = null)
     {
+        var type = held ?? f.Shared;
         if(property)
         {
-            var note = new Property("Kept", f.Shared, default)
+            var note = new Property("Kept", type, default)
             {
                 DeclaringType = f.Holder,
                 Getter = new PropertyAccessor { IsAuto = true },
@@ -201,7 +233,7 @@ public sealed class DropStorageLifetimeTests
             return (note, () => new PropertyReferenceExpression(HandBuiltModel.Node(), note));
         }
 
-        var field = new Field("Kept", f.Shared, default, default) { DeclaringType = f.Holder };
+        var field = new Field("Kept", type, default, default) { DeclaringType = f.Holder };
         f.Holder.FieldsList.Add(field);
         return (field, () => Ref(field));
     }

@@ -101,6 +101,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return IsRelevant(type, EndsRelevant);
     }
 
+    internal static bool IsRelevantSlot(IMistType type)
+    {
+        return !IsTracked(type) && (IsRelevant(type) || TaskResult.Awaits(type)
+            || (Members(type) is { Count: > 0 } payloads ? payloads.Any(IsRelevantSlot)
+                : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element && IsRelevantSlot(element)));
+    }
+
     internal static bool RunsKnownRelevantDrop(IMistType type)
     {
         return IsRelevant(type, RunsKnownDrop);

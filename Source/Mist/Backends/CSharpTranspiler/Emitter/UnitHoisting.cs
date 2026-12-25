@@ -195,7 +195,8 @@ internal static partial class UnitHoisting
 
     private static bool StoresPresentLate(Expression expression)
     {
-        return expression is AssignmentExpression { IsCoalescing: true } && BodyEmitter.ReplaysLentReceiver(expression);
+        return expression is AssignmentExpression { IsCoalescing: true }
+            && (BodyEmitter.ReplaysLentReceiver(expression) || LifetimeLowering.MarksStore(expression));
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.

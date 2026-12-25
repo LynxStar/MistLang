@@ -126,7 +126,7 @@ internal sealed class LifetimeOwners
                     {
                         owners.Enter(field, root);
                     }
-                    else if(LocalLifetimes.IsRelevant(slot.Type) && (slot.Field is not null
+                    else if(LocalLifetimes.IsRelevantSlot(slot.Type) && (slot.Field is not null
                         || slot.Property is { Getter.IsAuto: true, Setter: null or { IsAuto: true } }))
                     {
                         _ = owners.aliasable.Add(slot.Member);
@@ -340,8 +340,8 @@ internal sealed class LifetimeOwners
         {
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
-            Field field => LocalLifetimes.IsTracked(field.Type) || LocalLifetimes.IsRelevant(field.Type),
-            Property property => LocalLifetimes.IsRelevant(property.Type),
+            Field field => LocalLifetimes.IsTracked(field.Type) || LocalLifetimes.IsRelevantSlot(field.Type),
+            Property property => LocalLifetimes.IsRelevantSlot(property.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type) || LocalLifetimes.IsRelevant(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
@@ -352,8 +352,8 @@ internal sealed class LifetimeOwners
         return owner switch
         {
             LocalVariable local => LocalLifetimes.IsRelevant(local.Type),
-            Field field => LocalLifetimes.IsRelevant(field.Type),
-            Property property => LocalLifetimes.IsRelevant(property.Type),
+            Field field => LocalLifetimes.IsRelevantSlot(field.Type),
+            Property property => LocalLifetimes.IsRelevantSlot(property.Type),
             _ => false,
         };
     }

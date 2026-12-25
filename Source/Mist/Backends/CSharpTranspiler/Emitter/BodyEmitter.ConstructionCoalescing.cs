@@ -164,6 +164,7 @@ internal static partial class BodyEmitter
                     ConstructionLowering.TracksSetterReceiver(member), writer, diagnostics);
                 writer.Append(";");
                 writer.AppendLine();
+                LifetimeLowering.EmitStoredFlags(assignment, writer);
             }
 
             return true;
@@ -201,6 +202,7 @@ internal static partial class BodyEmitter
             EmitSequenced(assignment.Value, $"var {result} = ", writer, diagnostics, slot: target.Type, constructionValue: true);
             var end = ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type)) ? ConstructionRelease(target.Type) : "null";
             writer.WriteLine($"_ = {runtime}.TakeInto({result}, {location}, {end});");
+            LifetimeLowering.EmitStoredFlags(assignment, writer);
         }
 
         return true;

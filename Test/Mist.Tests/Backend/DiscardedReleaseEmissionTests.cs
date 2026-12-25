@@ -82,6 +82,50 @@ public sealed class DiscardedReleaseEmissionTests
     }
 
     [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("property", false)]
+    [InlineData("property", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    public void ACoalescingStoreRaisesTheSlotsFlagOnlyWhereItStores(string shape, bool conditional)
+    {
+        var present = shape == "struct" ? f.RelevantStruct("Packed") : (MemberType)f.Shared;
+        var type = f.Optional(present);
+        var kept = new Field("Kept", type, default, default) { DeclaringType = f.Holder };
+        var note = new Property("Kept", type, default)
+        {
+            DeclaringType = f.Holder,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        if(shape == "property")
+        {
+            f.Holder.PropertiesList.Add(note);
+        }
+        else
+        {
+            f.Holder.FieldsList.Add(kept);
+        }
+
+        var take = new Method("Take", f.Void, [new Parameter("value", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Statement handoff = Run(f.Call(take, read()));
+        Expression fresh = shape == "struct" ? Made(present) : f.New(7, f.Shared);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), read(), fresh, type, isCoalescing: true);
+        var drop = f.HolderDrop(HandBuiltModel.Block(conditional ? f.If(HandBuiltModel.Block(handoff)) : handoff, Run(store)));
+
+        var emitted = EmittedMethod(drop, f.Holder);
+
+        Assert.Matches(@"ref (?<flag>__e\d+)\)[^@]*if \([^\n]* is null\)\n\s*\{[^{}]*(\{[^{}]*\}[^{}]*)*\n\s*\k<flag> = true;\n\s*\}[^@]*finally\n\s*\{\n\s*if \(\k<flag>\)", emitted);
+        Assert.DoesNotContain("MistOwnership.Taken(", emitted, StringComparison.Ordinal);
+
+        Expression read()
+        {
+            return shape == "property" ? new PropertyReferenceExpression(HandBuiltModel.Node(), note) : Ref(kept);
+        }
+    }
+
+    [Theory]
     [InlineData(false, @"\((__e\d+), (__e\d+)\) = \(true, false\);")]
     [InlineData(true, @"\((__e\d+), (__e\d+)\) = \(true, \1\);")]
     public void ASwapWritesTheFlagsItsFieldsExchanged(bool conditional, string flags)

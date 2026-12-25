@@ -45,6 +45,7 @@ internal static class StampInstantiations
         var allocated = parameters.Concat(open).ToList();
 
         // A spelling that only keys an instance reaches no enumerator; a registration that writes one spells it again.
+        using var written = TypeNameEmitter.Unsubstituted();
         return ArrayEnumeration.Unreached<IReadOnlyList<IMistType>>(() =>
         [
             .. Instances(model, allocated, open: null),
@@ -70,7 +71,9 @@ internal static class StampInstantiations
             _ = instances.TryAdd(keepsLengths ? $"{name}|{instance.FullyQualifiedName}" : name, (name, instance));
         }
 
-        return [.. instances.Values.OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
+        var reach = new JointClosings(model);
+
+        return [.. instances.Values.Where(instance => reach.Has(instance.Type)).OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
     }
 
     private static string Owners(IMistType type, Dictionary<TypeParameter, int>? open)

@@ -222,6 +222,20 @@ internal sealed partial class UnionSpecialization
         return active?.types.GetValueOrDefault(definition) ?? [];
     }
 
+    public static bool IsPlanned(ConstructedType closing)
+    {
+        for(var link = closing; link is not null; link = link.Enclosing)
+        {
+            if(link.Definition is MemberType definition && Specializes(definition)
+                && !InstancesOf(definition).Any(instance => InstanceKey(instance) == InstanceKey(link)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static IEnumerable<ConstructedType> InstancesInScope(MemberType definition)
     {
         if(definition.DeclaringType is null)

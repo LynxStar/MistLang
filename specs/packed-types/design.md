@@ -308,6 +308,14 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     accessor or slot. A path absent from the measured shape is an internal compiler failure rather
     than a request for an undeclared slot.
 
+35. **A default is registered only for a closing the program has.** `DefaultClosings` pairs the closings of
+    separate declarations when a type names parameters of both, and C# can name every such pair of an ordinary
+    generic. A type emitted once per closing has only the copies `UnionSpecialization` planned, so
+    `JointClosings` drops a pair that has no copy, wherever it would be named: in the shared registry and in a
+    registration a body makes. A generic nested in a copied type is itself generic, so the plan does not list its
+    closings. It is kept when some use in the program closes it together with that copy. Where a limit cuts the
+    list of uses short, the list proves nothing and the closing is kept.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

@@ -42,6 +42,9 @@ internal static class StorageStamping
     [ThreadStatic]
     private static IReadOnlyList<IMistType>? hidden;
 
+    [ThreadStatic]
+    private static JointClosings? reach;
+
     public static IDisposable Enter(ProgramModelClass model)
     {
         program = model;
@@ -50,6 +53,7 @@ internal static class StorageStamping
         statics = null;
         used = false;
         hidden = null;
+        reach = null;
         return new Scope();
     }
 
@@ -168,7 +172,8 @@ internal static class StorageStamping
         }
 
         var mentioned = StampVisibility.Mentioned(body);
-        return hidden.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type));
+        reach ??= new JointClosings(program);
+        return hidden.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type) && reach.Has(type));
     }
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
@@ -355,6 +360,7 @@ internal static class StorageStamping
             witnessed = null;
             statics = null;
             hidden = null;
+            reach = null;
         }
     }
 }

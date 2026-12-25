@@ -58,6 +58,7 @@ internal sealed class DefaultClosings
     private int nested;
     private int spelled;
     private int queued;
+    private bool isCut;
 
     private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
     {
@@ -70,6 +71,7 @@ internal sealed class DefaultClosings
             var count = reached.GetValueOrDefault(closing.Owner);
             if(!closing.IsBounded && (bounded[(closing.Owner, closing.Name)] || count >= Limit))
             {
+                isCut |= !bounded[(closing.Owner, closing.Name)];
                 continue;
             }
 
@@ -86,6 +88,7 @@ internal sealed class DefaultClosings
                 {
                     if(declarations.Count > 1 && ++paired > Paired)
                     {
+                        isCut = true;
                         break;
                     }
 
@@ -129,6 +132,26 @@ internal sealed class DefaultClosings
                 .Where(closed => !derived.Contains(type) || closings.Depth(closed) <= closings.nesting))
             .Distinct()
             .Where(closings.IsAdmitted);
+    }
+
+    /// <returns>Null when a limit left some closing out, so that the list tells nothing about a type missing from it.</returns>
+    public static IReadOnlyList<IMistType>? Joined(ProgramModelClass model, MemberType definition)
+    {
+        var parameters = definition.TypeParametersList.Union(TypeParameterReach.Around(definition.DeclaringType)).ToList();
+        var fills = ClosingFills.Of(model).Where(fill => !fill.Arguments.Any(AnonymousTypeArguments.HasNoName))
+            .SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
+            .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        var closings = new DefaultClosings(parameters, fills, model.Clones);
+        var open = closings.interner.GetOrCreateConstructedType(definition, definition.TypeParametersList, Around(definition.DeclaringType, closings.interner));
+        var joined = closings.Substitutions(closings.Declarations([open]), fixedAt: null, ties: []).Select(substitution => substitution.Apply(open, closings.interner)).ToList();
+        return closings.isCut ? null : joined;
+    }
+
+    private static ConstructedType? Around(MistType? declaring, TypeInterner interner)
+    {
+        return declaring is not MemberType { } owner ? null
+            : TypeParameterReach.Around(owner).Count == 0 ? null
+            : interner.GetOrCreateConstructedType(owner, owner.TypeParametersList, Around(owner.DeclaringType, interner));
     }
 
     public static Func<IMistType, bool> Admission(ProgramModelClass model)
@@ -251,10 +274,11 @@ internal sealed class DefaultClosings
     private bool IsKept(TypeParameter owner, IReadOnlyList<IMistType> arguments, bool isBounded)
     {
         var depth = arguments.Max(Depth);
-
-        return depth > nesting
+        var isKept = depth > nesting
             ? isBounded && spelled + arguments.Sum(argument => (long)Size(argument)) <= Spelled
             : isBounded || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit;
+        isCut |= !isKept;
+        return isKept;
     }
 
     private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isBounded)

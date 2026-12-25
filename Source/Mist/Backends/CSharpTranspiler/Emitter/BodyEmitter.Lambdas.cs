@@ -166,11 +166,14 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes.
+    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes. A query there plans them for its
+    /// lambdas, which could not tell from themselves that C# makes trees of them.
     /// </summary>
-    private static IDisposable? EnterLifetimes(LambdaExpression lambda)
+    private static IDisposable? EnterLifetimes(Expression expression)
     {
-        return !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null : LifetimeLowering.Enter(lambda, lambda);
+        return ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty)
+            && (expression is LambdaExpression || (expression is InvocationExpression call && QueriedLambdas.Of(call).Any()))
+            ? LifetimeLowering.Enter(expression, expression) : null;
     }
 
     /// <summary>

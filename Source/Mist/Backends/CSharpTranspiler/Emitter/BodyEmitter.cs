@@ -1080,6 +1080,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var lifetimes = EnterLifetimes(expression);
+
         if(QueriedValues.Enter(expression) is { } query)
         {
             using(query)

@@ -151,6 +151,8 @@ internal sealed class LifetimeOwners
             }
         }
 
+        var queried = new HashSet<LambdaExpression>(QueriedLambdas.In(root), ReferenceEqualityComparer.Instance);
+
         if(root is Expression expressed)
         {
             foreach(var site in owners.Bindings.OfRoot(expressed))
@@ -221,7 +223,7 @@ internal sealed class LifetimeOwners
 
                     break;
 
-                case LambdaExpression lambda when(lambda.Body ?? (object?)lambda.Result) is { } body:
+                case LambdaExpression lambda when !queried.Contains(lambda) && (lambda.Body ?? (object?)lambda.Result) is { } body:
                     foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.IsRelevant(parameter.Type)
                         && parameter is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }))
                     {

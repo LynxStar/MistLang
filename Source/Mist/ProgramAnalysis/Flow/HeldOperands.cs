@@ -69,10 +69,17 @@ internal static class HeldOperands
             return [];
         }
 
-        var taken = CloneCalls.Taken(operands[index]);
-        return Operands.Unwrapped(taken) switch
+        return HeldValue(Operands.Unwrapped(CloneCalls.Taken(operands[index])));
+    }
+
+    private static IEnumerable<Expression> HeldValue(Expression value, Expression? selection = null)
+    {
+        return value switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany(leaf => HeldLeaf(taken, leaf)),
+            ResultConstructionExpression or ResultIdentityExpression when LocalLifetimes.IsRelevant(value.Type)
+                => HeldValue(LocalLifetimes.Peeled(value), selection),
+            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(leaf => HeldValue(leaf, value)),
+            _ when selection is not null => HeldLeaf(selection, value),
             var whole => (LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression or ArrayLiteralExpression
                 or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }) || IsFreshRelevant(whole) ? [whole] : [],
         };
@@ -80,7 +87,7 @@ internal static class HeldOperands
 
     private static bool IsFreshRelevant(Expression operand)
     {
-        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression);
+        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
     }
 
     private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)

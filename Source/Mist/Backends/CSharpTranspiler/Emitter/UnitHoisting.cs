@@ -780,7 +780,8 @@ internal static partial class UnitHoisting
                 ThisExpression => operand.Reading == Reading.Value && Receiver(expression).Reading == Reading.Receiver,
                 _ => false,
             };
-            var stable = expression is ResultPropagationExpression || (IsStable(expression) && !captureLocalRead);
+            var stable = expression is ResultPropagationExpression
+                || (IsStable(expression) && !captureLocalRead && !LifetimeLowering.Active.HoldsOperand(expression));
 
             if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression)
                 || (acrossAwait && (ReplaysPatternLocation(operand)

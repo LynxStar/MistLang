@@ -39,7 +39,7 @@ public sealed class LentTemporaryTests
         var callee = new Method("Glance", f.Void, [new Parameter("items", type, new ParameterModifier(false, false, ownership))], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
 
-        Assert.Equal(lent ? [array] : [], LentValues.Once(Run(f.Call(callee, array))));
+        Assert.Equal(lent ? [array] : [], LentValues.Of(f.Call(callee, array)).Select(item => item.Value));
     }
 
     [Fact]

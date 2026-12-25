@@ -322,6 +322,13 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     is `MIST0519`, as `a.X := a.X` is. An element of a pack declared as a property is a property, and an exchange
     of it is `MIST0516`. A read-only method cannot spread values into a pack, so a method that does is not
     inferred `readonly`.
+37. **A pack is stampable when it is constrained `stampable`.** Its constraint holds for every element, so the
+    tuple `(Ts...)` is as stampable as a stored `T` with the constraint. Until its length is known the tuple has
+    no size, and its shape is open like that of a type parameter: the size, the byte length and an overflow are
+    judged for each closing (Requirements 3.4 and 4.7). A packed pack is one component, the tuple, so its elements
+    lie next to each other with no unused bits, and an element is written by writing the tuple back.
+    An array of an ordinary struct that stores a pack is filled as one of a struct that stores a tuple is: a tuple
+    field has no default (`MIST0181`), so its elements start from zero.
 
 ## Packed Struct and Group Layout
 

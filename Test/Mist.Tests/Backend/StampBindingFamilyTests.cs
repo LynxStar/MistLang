@@ -61,6 +61,21 @@ public sealed class StampBindingFamilyTests
         Assert.Equal([shapes.Integer], Assert.IsType<ConstructedType>(closed.Enclosing).TypeArguments);
     }
 
+    [Fact]
+    public void ATupleOfAPack_IsClosedWithEveryPackItsDeclarationIsGiven()
+    {
+        var pack = Stampable(shapes.Type("Go"), "Ts");
+        pack.PackKind = TypePackKind.Unbracketed;
+        var domain = shapes.Type("Type");
+        Close((ConcreteType)pack.DeclaringType!, new LiftedType(domain, new TypePackValue([shapes.Integer, shapes.String])));
+        Close((ConcreteType)pack.DeclaringType!, new LiftedType(domain, new TypePackValue([shapes.String])));
+
+        var closings = StampInstantiations.Close(model, [new TupleType([new SpreadType(pack)])]);
+
+        Assert.Equal<IReadOnlyList<IMistType>>([[shapes.Integer, shapes.String], [shapes.String]],
+            closings.Select(closing => Assert.IsType<TupleType>(closing).ElementTypes).OrderByDescending(elements => elements.Count));
+    }
+
     private static TypeParameter Stampable(ConcreteType owner, string name)
     {
         var parameter = Parameter(owner, name);

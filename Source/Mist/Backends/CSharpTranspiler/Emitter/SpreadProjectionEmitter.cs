@@ -30,6 +30,7 @@ internal static class SpreadProjectionEmitter
         {
             Func<string, string>? write = FieldEmitter.IsReadonly(field, type.IsReadonly)
                 ? null
+                : PackedEmitter.Stores(field) ? item => WriteBack(field.Name, "set", item)
                 : item => $"set => {IdentifierSpelling.Of(field.Name)}.{item} = value;";
             EmitFamily(field.Name, field.Type, held, Placed(modifiers, inHolder), write, writer, ref anyEmitted);
         }
@@ -62,7 +63,12 @@ internal static class SpreadProjectionEmitter
         }
 
         var keyword = ReadonlySetters.EmitsInit(property, type) ? "init" : "set";
-        return item => $"{access}{keyword} {{ var aggregate = {IdentifierSpelling.Of(property.Name)}; aggregate.{item} = value; {IdentifierSpelling.Of(property.Name)} = aggregate; }}";
+        return item => WriteBack(property.Name, $"{access}{keyword}", item);
+    }
+
+    private static string WriteBack(string aggregate, string accessor, string item)
+    {
+        return $"{accessor} {{ var aggregate = {IdentifierSpelling.Of(aggregate)}; aggregate.{item} = value; {IdentifierSpelling.Of(aggregate)} = aggregate; }}";
     }
 
     private static void EmitFamily(

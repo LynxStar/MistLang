@@ -45,14 +45,19 @@ internal static class Stampability
             ConstructedType { Definition: StructType definition } constructed => StructWhyNot(definition, constructed, visiting),
             ConstructedType { Definition: TypeAlias alias } constructed => AliasWhyNot(alias, constructed, visiting),
             ConstructedType constructed => WhyNot(constructed.Definition, visiting),
-            TypeParameter parameter => !parameter.IsPack && !parameter.IsDependent
-                && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
+            TypeParameter parameter => !parameter.IsPack && !parameter.IsDependent && IsConstrained(parameter)
                 ? null
                 : "it is a type parameter without a stampable constraint",
+            SpreadType { Operand: TypeParameter { IsPack: true } pack } => IsConstrained(pack) ? null : "it is a type pack without a stampable constraint",
             StructType structType => StructWhyNot(structType, null, visiting),
             ClassType or IFunctionType => "it is a reference type",
             _ => "it is not a struct",
         };
+    }
+
+    private static bool IsConstrained(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
     }
 
     private static string? EnumWhyNot(EnumType type)

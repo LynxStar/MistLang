@@ -49,9 +49,17 @@ public sealed class SpreadProjectionEmissionTests : ProgramModelProbe
         {
             public int Extra;
         }
+
+        public packed struct Tight<Type[2]:Ts> where Ts : stampable
+        {
+            public bool Ready;
+            public Ts... Item;
+        }
+
+        public struct Tied : Tight<int, bool> { }
         """;
 
-    protected override string Preamble { get; } = "var row = new Row<int, string>(1, \"a\"); var flat = new Flat();";
+    protected override string Preamble { get; } = "var row = new Row<int, string>(1, \"a\"); var flat = new Flat(); var tied = new Tied();";
 
     [Theory]
     [InlineData("public T1 Item1 { get => Item.Item1; set => Item.Item1 = value; }")]
@@ -69,6 +77,13 @@ public sealed class SpreadProjectionEmissionTests : ProgramModelProbe
     public void AStructAbsorbingAVariadicBase_CarriesItsProjections(string expected)
     {
         Assert.Contains(expected, Lines(Emit("Flat", width: null)));
+    }
+
+    [Fact]
+    public void AnElementOfAPackedPackIsWrittenThroughItsWholePack()
+    {
+        Assert.Contains("public bool Item2 { get => Item.Item2; set { var aggregate = Item; aggregate.Item2 = value; Item = aggregate; } }",
+            Lines(Emit("Tied", width: null)));
     }
 
     [Fact]

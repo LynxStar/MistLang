@@ -127,7 +127,7 @@ internal static class StampInstantiations
                     }
 
                     grew |= bound.Count < Limit && bound.TryAdd(
-                        (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
+                        (parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
                 }
             }
 
@@ -213,7 +213,7 @@ internal static class StampInstantiations
 
     internal static bool IsStamped(TypeParameter parameter)
     {
-        return parameter is { IsPack: false, IsDependent: false }
+        return (parameter.IsPack || !parameter.IsDependent)
             && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
     }
 

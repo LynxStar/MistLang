@@ -31,12 +31,13 @@ internal static class PackedStorage
 {
     public static MemberType? Owner(object member)
     {
-        return member switch { Field held => held.DeclaringType, Property property => property.DeclaringType, _ => null };
+        return member switch { Field held => (held.StorageSource ?? held).DeclaringType, Property property => property.DeclaringType, _ => null };
     }
 
     public static PackedRegion? Region(object member, IMistType? receiver = null)
     {
         var owner = Owner(member);
+        member = member is Field { StorageSource: { } aggregate } ? aggregate : member;
         PackedRegion? whole = null;
         for(var at = receiver; at is not null;)
         {

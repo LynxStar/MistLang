@@ -299,7 +299,7 @@ internal static class StorageStamping
 
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
-        return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
+        return [.. instances.Where(type => !RefStructs.Is(type) && StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.Supplies(type)) || HoldsRouted(type))
             && Value(type) is not null)];
     }

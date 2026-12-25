@@ -364,6 +364,31 @@ public sealed class StampVisibilityDecisionTests
         Assert.DoesNotContain("Hidden", runtime.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RefStructDefaultsAreNeverRegisteredEvenInsideAnOpenGeneric(bool structOwner, bool isRef)
+    {
+        var model = new ProgramModelClass();
+        var owner = shapes.Type("Owner", isStruct: structOwner);
+        var parameter = Parameter(owner);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = Nested("Cell", owner, Accessibility.Private);
+        nested.Modifiers = nested.Modifiers with { IsRef = isRef };
+        _ = Slot(nested, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 9L));
+        var own = new ConstructedType(nested, [], Construct(owner, parameter));
+        var blank = Generic("Blank");
+        model.GenericCalls.Record(blank, [own]);
+
+        using var stamping = StorageStamping.Enter(model);
+        var registrations = StorageStamping.Registrations(Body(Reference(blank, [own])), owner).ToList();
+
+        Assert.Equal(isRef ? 0 : 1, registrations.Count);
+    }
+
     private static StructType Top(string name)
     {
         return Nested(name, null, Accessibility.Public);

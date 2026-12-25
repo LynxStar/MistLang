@@ -2,8 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -22,11 +20,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <para>
 /// The variants are written ahead of the values, so code a value runs can name any variant. A value that is not
 /// constant sits in a box, and one read before it is made fails there instead of passing for zero.
-/// </para>
-/// <para>
-/// MIST0167 keeps constants apart, so only computed values can be equal. Such an enum writes the variant's name to JSON
-/// where the value alone would read back as another variant or as none. A class is matched by its text, since one read
-/// from JSON is a new object, and the name is left out where the default options cannot read the class back.
 /// </para>
 /// </summary>
 internal static class EnumEmitter
@@ -180,66 +173,8 @@ internal static class EnumEmitter
         var name = IdentifierSpelling.Of(type.Name);
         var refused = $"throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\")";
         var constructor = $"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]";
-        if(HoldsConstants(type))
-        {
-            writer.WriteLine(constructor);
-            writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {refused};");
-            return;
-        }
-
-        var read = IdentifierSpelling.Generated("Read", "");
-        var written = IdentifierSpelling.Generated("Written", "");
-        var byText = ReadsByText(type.UnderlyingType!);
-
-        writer.WriteLine($"public {name}({underlying} value) : this(value, null) {{ }}");
-        writer.WriteBlankLine();
         writer.WriteLine(constructor);
-        writer.WriteLine($"private {name}({underlying} value, string? {written}) => this = {read}(value, {written}) ?? {refused};");
-        writer.WriteBlankLine();
-        EmitWritten(underlying, read, written, byText, writer);
-        writer.WriteBlankLine();
-
-        string text(string value)
-        {
-            return byText ? $"{TypeNames.Of("System.Text.Json.JsonSerializer")}.Serialize<{underlying}>({value})" : value;
-        }
-
-        writer.WriteLine($"private static {name}? {read}({underlying} value, string? member)");
-        using(writer.Block())
-        {
-            writer.WriteLine($"if(member is null && ({name}?)value is {{ }} equal) return equal;");
-            writer.WriteLine($"var read = {text("value")};");
-            writer.WriteLine($"{name}? found = null;");
-            foreach(var member in Declared(type))
-            {
-                writer.WriteLine($"if((member is null || member == \"{member.Name}\") && Equals({text($"{Q(type, member)}.Value")}, read)) {{ if(found is not null) return null; found = {Q(type, member)}; }}");
-            }
-
-            writer.WriteLine("return found;");
-        }
-    }
-
-    private static void EmitWritten(string underlying, string read, string written, bool byText, CSharpWriter writer)
-    {
-        var serializer = TypeNames.Of("System.Text.Json.JsonSerializer");
-        var value = byText ? $"{serializer}.Deserialize<{underlying}>({serializer}.Serialize<{underlying}>(Value))!" : "Value";
-        var name = $"{read}({value}, null)?.{Number} == {Number} ? null : ToString()";
-
-        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonInclude")}]");
-        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonPropertyName")}(\"Member\")]");
-        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonIgnore")}(Condition = {TypeNames.Of("System.Text.Json.Serialization.JsonIgnoreCondition")}.WhenWritingNull)]");
-        writer.WriteLine($"private string? {written} {(byText ? $"{{ get {{ try {{ return {name}; }} catch {{ return null; }} }} }}" : $"=> {name};")}");
-    }
-
-    public static bool ReadsByText(IMistType underlying)
-    {
-        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(underlying));
-        return held switch
-        {
-            UnionType union => union.Constituents.Any(ReadsByText),
-            StructType { Assembly.HasMistSource: false } => false,
-            _ => !IntegralConstant.IsIntegral(held) && !OptionalUnion.IsVoid(held) && held.FullyQualifiedName is not ("System.String" or "Standard.String"),
-        };
+        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? {refused};");
     }
 
     private static bool HoldsConstants(EnumType type)

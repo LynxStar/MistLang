@@ -125,12 +125,7 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     goes for an enum .NET makes with `Activator.CreateInstance`.
 12. **A value read that no member holds is a `JsonException`.** `{"Value":9}` used to make a `Mode` that was no member, and there
     is no number to store for one. The same goes for `{}` where no member holds the zero of the underlying type, and for
-    `null` where a `Mode` is asked for and not a `Mode?`. A class that is read is a new object, equal to no member's own
-    unless the class defines equality. So for an enum of a class, or of a union with one, the member is the one whose
-    value alone has the same JSON text. Where the program gives two members equal values, as in
-    `enum Dyn : int { default A = Program.N(1), B = Program.N(1) }`, the value does not say which was written. A member
-    whose value alone would not read back as itself is then written with its name, `{"Value":1,"Member":"B"}`. All other
-    JSON is unchanged.
+    `null` where a `Mode` is asked for and not a `Mode?`.
 13. **.NET treats an enum as it treats any struct.** What a .NET method does with one is .NET's affair, and no code is
     emitted to change it:
     - Each time an enum is held as an `Object` it is a new object, so `Object.ReferenceEquals(m, m)` is `False` and

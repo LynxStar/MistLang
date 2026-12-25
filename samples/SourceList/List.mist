@@ -199,40 +199,21 @@ public @discipline class List<@discipline T> : IEnumerable<T>
     public void Sort()
     {
         var version = this.version;
-        var i = 1;
-        while (i < this.count)
+        var sorted = this.ToArray();
+        System.MemoryExtensions.Sort<T>(new Span<T>(sorted));
+        if (this.version != version)
         {
-            var j = i;
-            while (j > 0)
-            {
-                var descends = this.Descends(j);
-                if (this.version != version)
-                {
-                    return;
-                }
+            return;
+        }
 
-                if (!descends)
-                {
-                    break;
-                }
-
-                if (j < this.backing.Length)
-                {
-                    this.backing[j - 1] :=: this.backing[j];
-                }
-
-                j -= 1;
-            }
-
+        var i = 0;
+        while (i >= 0 && i < sorted.Length && i < this.backing.Length)
+        {
+            this.backing[i] =: sorted[i];
             i += 1;
         }
 
         this.Changed();
-    }
-
-    private bool Descends(int at)
-    {
-        return System.Collections.Generic.Comparer<T>.Default.Compare(this.At(at - 1), this.At(at)) > 0;
     }
 
     public void ForEach(Action<T> action)

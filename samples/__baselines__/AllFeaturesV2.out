@@ -3503,6 +3503,7 @@ visiting 1
 visiting 2
 enumeration InvalidOperationException
 sort after clear 0
+failed comparison InvalidOperationException
 optional 2 True False 0 1
 enumerated optional void True
 enumerated optional void False

@@ -37,6 +37,11 @@ public class ClearingItem : System.IComparable<ClearingItem>
     }
 }
 
+public class UnreadableItem : System.IComparable<UnreadableItem>
+{
+    public int CompareTo(UnreadableItem other) { return System.Convert.ToInt32("x"); }
+}
+
 public class Program
 {
     private static int picks = 0;
@@ -168,6 +173,22 @@ public class Program
         items.Add(new ClearingItem(items));
         items.Sort();
         Console.WriteLine($"sort after clear {items.Count}");
+
+        var refusal = System.Exception.Catch(SortUnreadable) switch
+        {
+            int count => $"left={count}",
+            System.Exception error => error.GetType().Name
+        };
+        Console.WriteLine($"failed comparison {refusal}");
+    }
+
+    private static int SortUnreadable()
+    {
+        var items = new List<UnreadableItem>();
+        items.Add(new UnreadableItem());
+        items.Add(new UnreadableItem());
+        items.Sort();
+        return items.Count;
     }
 
     private static int RemoveDuringEnumeration()

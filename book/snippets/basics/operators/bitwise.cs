@@ -2,60 +2,9 @@ using Standard;
 
 namespace OperatorExample;
 
-public readonly struct Mode : System.IEquatable<Mode>
+public enum Mode : int
 {
-    private byte numberλ { get; init; }
-
-    public static readonly Mode Execute = new Mode { numberλ = 0 };
-
-    private static readonly int ExecuteλHeld = unchecked((int)(((int)(1)) << ((int)(3))));
-
-    public int Value => numberλ switch
-    {
-        _ => OperatorExample.Mode.ExecuteλHeld,
-    };
-
-    public static implicit operator int(Mode e) => e.Value;
-
-    public static explicit operator Mode?(int value)
-    {
-        if(Equals(value, OperatorExample.Mode.ExecuteλHeld)) return OperatorExample.Mode.Execute;
-        return null;
-    }
-
-    public Mode(int value) : this(value, null) { }
-
-    [System.Text.Json.Serialization.JsonConstructor]
-    private Mode(int value, string? Writtenλ) => this = Readλ(value, Writtenλ) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Mode'.");
-
-    [System.Text.Json.Serialization.JsonInclude]
-    [System.Text.Json.Serialization.JsonPropertyName("Member")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    private string? Writtenλ => Readλ(Value, null)?.numberλ == numberλ ? null : ToString();
-
-    private static Mode? Readλ(int value, string? member)
-    {
-        if(member is null && (Mode?)value is { } equal) return equal;
-        var read = value;
-        Mode? found = null;
-        if((member is null || member == "Execute") && Equals(OperatorExample.Mode.Execute.Value, read)) { if(found is not null) return null; found = OperatorExample.Mode.Execute; }
-        return found;
-    }
-
-    public bool Equals(Mode other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<int>.Default.Equals(Value, other.Value);
-
-    public override bool Equals(object? other) => other is Mode variant && Equals(variant);
-
-    public override int GetHashCode() => Value is { } value ? System.Collections.Generic.EqualityComparer<int>.Default.GetHashCode(value) : 0;
-
-    public static bool operator ==(Mode left, Mode right) => left.Equals(right);
-
-    public static bool operator !=(Mode left, Mode right) => !left.Equals(right);
-
-    public override string ToString() => numberλ switch
-    {
-        _ => "Execute",
-    };
+    Execute = 8,
 }
 
 public class Program
@@ -83,7 +32,7 @@ public class Program
         System.Console.WriteLine(System.FormattableString.Invariant($"mask={low}, changed={b}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"and={unchecked((int)(((int)(flags)) & ((int)(1))))}, or={unchecked((int)(((int)(flags)) | ((int)(2))))}, xor={unchecked((int)(((int)(flags)) ^ ((int)(3))))}, not={unchecked((int)(~(flags)))}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"shift={unchecked((int)(((int)(1)) << ((int)(3))))}, bounded={Low(flags)}, picked={Pick(128, 35)}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"comparison={(unchecked((int)(((int)(flags)) & ((int)(1))))) == 1}, enum={((int)(OperatorExample.Mode.Execute))}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"comparison={(unchecked((int)(((int)(flags)) & ((int)(1))))) == 1}, enum={((int)Mode.Execute)}"));
         System.Console.WriteLine(flags is 5 and not 6);
         System.Console.WriteLine(flags switch { 5 => "five", var _ => "other" });
         bool truth = true;

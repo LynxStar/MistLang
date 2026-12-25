@@ -4,11 +4,11 @@
 
 This design adds enum declarations to the Mist programming language. Unlike C# enums (restricted to integral primitives), Mist enums can wrap any valid type — primitives, classes, structs, or union types. An enum is a named, nominal collection of static values that wraps an underlying type.
 
-Enums are top-level constructs alongside classes, structs, interfaces, and traits. They are emitted as C# `readonly struct` types with value equality semantics, static member fields, and an implicit conversion operator to the underlying type.
+Enums are nominal types. Both C# representations store the value in place.
 
 ### Key Design Decisions
 
-1. **Struct emission** — An enum emits as a `readonly struct` that holds a small number, rather than as a C# `enum`, because Mist enums support arbitrary underlying types (not just integral primitives). It is not a class, because a stampable type is stored in place. [The packed-types design](../packed-types/design.md) gives the layout, the sizes and the reasons.
+1. **Representation** — Integral constants use a native C# enum when it preserves member names and numbers. [The packed-types design](../packed-types/design.md) gives the exceptions, layout and sizes.
 
 2. **Nominal typing** — Two enums with the same underlying type are distinct types. This prevents accidental mixing of semantically different enumerations.
 
@@ -30,7 +30,7 @@ graph LR
 1. **Grammar** — A new `EnumDeclaration` rule in `Mist.storm` and `enum` keyword in `keywords.storm`.
 2. **Semantic Model** — A new `EnumType` class implementing `IType`, plus enum member registration in `SemanticModelBuilder`.
 3. **Type Checker** — Validation of member value assignability, implicit conversion rules, and pattern matching support.
-4. **C# Emitter** — Emission of a `readonly struct` with static readonly fields and implicit conversion operator.
+4. **C# Emitter** — Select the representation from the bound member values and underlying type.
 
 ### Integration Points
 
@@ -94,7 +94,7 @@ public sealed class EnumMemberInfo
 }
 ```
 
-A new `TypeKind.Enum` value is added to the `TypeKind` enum. This gives the semantic model, type checker, and emitter a first-class way to identify enum types without downcasting. The C# emitter maps `TypeKind.Enum` to a `readonly struct` emission, but the semantic model correctly represents enums as their own kind.
+A new `TypeKind.Enum` value is added to the `TypeKind` enum. This gives the semantic model, type checker, and emitter a first-class way to identify enum types without downcasting.
 
 - `UnderlyingType` is set during Pass 2 type resolution (either from the explicit annotation or inferred from member values).
 - `MemberScope` contains symbols for each enum member, enabling dot-access resolution.
@@ -119,7 +119,7 @@ Resolve each member's value expression and verify assignability to the underlyin
 
 ### C# Emitter Changes
 
-For an enum declaration like:
+For a native enum the emitter writes each folded number and lowers a lookup to a cast checked by `Enum.IsDefined`. The following describes the struct form.
 ```mist
 public enum Direction : string {
     North: "N",
@@ -289,7 +289,7 @@ Three updates to the TextMate grammar:
 
 ### Property 11: C# emission structure
 
-*For any* valid enum declaration, the emitted C# SHALL contain a `readonly struct` with the correct access modifier, one number field, a `Value` property of the underlying type, a `public static readonly` field for each member, and an `implicit operator` converting to the underlying type.
+*For any* valid enum declaration the emitter preserves accessibility and selects the representation in Requirement 9. A native enum keeps its underlying type and numbers. A struct holds a member position and supplies the conversion to its underlying value.
 
 **Validates: Requirements 9.1, 9.2, 9.3, 9.4, 10.1, 10.2, 10.3**
 
@@ -344,7 +344,7 @@ The project uses **FsCheck 3.1.0** with xUnit for property-based testing. Each p
 | 8 (Implicit conversion) | Generate enums with assignments to underlying type, compile, verify no diagnostics |
 | 9 (Reverse conversion) | Generate enums with reverse assignments, compile, verify type error diagnostic |
 | 10 (Pattern matching) | Batched test: generate enum + is-expression programs, compile once, run once, verify output |
-| 11 (C# emission) | Generate enums, emit C#, verify output contains expected struct structure |
+| 11 (C# emission) | Build enum models directly and check the declaration and member values |
 | 12 (Nominal distinction) | Generate pairs of enums with same underlying type, compile cross-assignments, verify errors |
 
 ### Unit Tests (Example-Based)

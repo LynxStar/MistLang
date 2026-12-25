@@ -50,25 +50,15 @@ public readonly struct Severity : System.IEquatable<Severity>
         return null;
     }
 
-    public Severity(Label value) : this(value, null) { }
-
     [System.Text.Json.Serialization.JsonConstructor]
-    private Severity(Label value, string? Writtenλ) => this = Readλ(value, Writtenλ) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
-
-    [System.Text.Json.Serialization.JsonInclude]
-    [System.Text.Json.Serialization.JsonPropertyName("Member")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    private string? Writtenλ { get { try { return Readλ(System.Text.Json.JsonSerializer.Deserialize<Label>(System.Text.Json.JsonSerializer.Serialize<Label>(Value))!, null)?.numberλ == numberλ ? null : ToString(); } catch { return null; } } }
-
-    private static Severity? Readλ(Label value, string? member)
+    public Severity(Label value)
     {
-        if(member is null && (Severity?)value is { } equal) return equal;
-        var read = System.Text.Json.JsonSerializer.Serialize<Label>(value);
-        Severity? found = null;
-        if((member is null || member == "Critical") && Equals(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Critical.Value), read)) { if(found is not null) return null; found = Snippet.Severity.Critical; }
-        if((member is null || member == "Warning") && Equals(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Warning.Value), read)) { if(found is not null) return null; found = Snippet.Severity.Warning; }
-        if((member is null || member == "Info") && Equals(System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Info.Value), read)) { if(found is not null) return null; found = Snippet.Severity.Info; }
-        return found;
+        if ((Severity?)value is { } equal) { this = equal; return; }
+        var text = System.Text.Json.JsonSerializer.Serialize<Label>(value);
+        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Critical.Value) == text) { this = Snippet.Severity.Critical; return; }
+        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Warning.Value) == text) { this = Snippet.Severity.Warning; return; }
+        if (System.Text.Json.JsonSerializer.Serialize<Label>(Snippet.Severity.Info.Value) == text) { this = Snippet.Severity.Info; return; }
+        throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
     }
 
     public bool Equals(Severity other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Label>.Default.Equals(Value, other.Value);

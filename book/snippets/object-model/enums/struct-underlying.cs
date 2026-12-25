@@ -66,26 +66,16 @@ public readonly struct CardinalDir : System.IEquatable<CardinalDir>
         return null;
     }
 
-    public CardinalDir(Vec2 value) : this(value, null) { }
-
     [System.Text.Json.Serialization.JsonConstructor]
-    private CardinalDir(Vec2 value, string? Writtenλ) => this = Readλ(value, Writtenλ) ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
-
-    [System.Text.Json.Serialization.JsonInclude]
-    [System.Text.Json.Serialization.JsonPropertyName("Member")]
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    private string? Writtenλ { get { try { return Readλ(System.Text.Json.JsonSerializer.Deserialize<Vec2>(System.Text.Json.JsonSerializer.Serialize<Vec2>(Value))!, null)?.numberλ == numberλ ? null : ToString(); } catch { return null; } } }
-
-    private static CardinalDir? Readλ(Vec2 value, string? member)
+    public CardinalDir(Vec2 value)
     {
-        if(member is null && (CardinalDir?)value is { } equal) return equal;
-        var read = System.Text.Json.JsonSerializer.Serialize<Vec2>(value);
-        CardinalDir? found = null;
-        if((member is null || member == "Up") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Up.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Up; }
-        if((member is null || member == "Down") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Down.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Down; }
-        if((member is null || member == "Left") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Left.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Left; }
-        if((member is null || member == "Right") && Equals(System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Right.Value), read)) { if(found is not null) return null; found = Snippet.CardinalDir.Right; }
-        return found;
+        if ((CardinalDir?)value is { } equal) { this = equal; return; }
+        var text = System.Text.Json.JsonSerializer.Serialize<Vec2>(value);
+        if (System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Up.Value) == text) { this = Snippet.CardinalDir.Up; return; }
+        if (System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Down.Value) == text) { this = Snippet.CardinalDir.Down; return; }
+        if (System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Left.Value) == text) { this = Snippet.CardinalDir.Left; return; }
+        if (System.Text.Json.JsonSerializer.Serialize<Vec2>(Snippet.CardinalDir.Right.Value) == text) { this = Snippet.CardinalDir.Right; return; }
+        throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
     }
 
     public bool Equals(CardinalDir other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Vec2>.Default.Equals(Value, other.Value);

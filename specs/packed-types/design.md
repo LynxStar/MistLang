@@ -6,7 +6,37 @@ enums add their own sections here.
 
 ## How an Enum Is Stored
 
-A value of a Mist enum is one small number that says which member it is. In C# it is a `readonly struct` with one field.
+`NativeEnum` selects a C# enum when the backing type is integral and the members have distinct constant
+numbers. It folds the bound values, including arithmetic and references to other members. The declaration
+keeps the backing type, names and numbers. A name-only enum has a `byte` backing. A declared default
+can be any member, and omitting the default has no effect on representation.
+
+The following cases use a `readonly struct` with one field.
+
+| Declaration | Why the struct is needed |
+|---|---|
+| A string, character, Boolean, fraction, class, struct, union or other nonintegral backing | C# CS1008 allows only `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long` and `ulong`. |
+| A value computed at run time, such as `B = Program.Compute()` | C# CS0133 requires a constant. |
+| A member named `value__` | C# CS0076 reserves the name for the backing field. |
+| Equal numbers that pass Mist's duplicate check | A C# enum stores only the number, losing which name was used. |
+
+For the last case, this Mist program prints `A B True`. With the same declaration and body in C# it
+prints `A A True`. A lookup by number cannot recover both names.
+
+```mist
+using Standard;
+namespace Probe;
+public enum Same : int { A = 1, B = 1 + 0 }
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine($"{Same.A} {Same.B} {Same.A == Same.B}");
+    }
+}
+```
+
+Here is the struct layout for a string backing.
 
 ```mist
 public enum Direction : string { North = "N", default South = "S" }
@@ -56,8 +86,9 @@ one. `EnumObjects` keeps the ones Mist can see working as they did:
   address the processor cannot exchange at once; there the helper takes a lock.
 - `x is Mode.Paused`, where `x` is an `Object`, tests the type and then the member.
 
-The helper reads the number through an interface, `MistEnum`. It is written, and the enums implement it, only in a program
-that compares objects or calls one of the two methods.
+The helper recognizes native enums in the emitted assembly and compares boxed values by type and number.
+Structs supply their position through `MistEnum` when a program needs the helper. Locations larger than
+eight bytes, including a nullable 64-bit enum, use the same lock as unaligned locations.
 
 ### Measured sizes
 
@@ -68,11 +99,11 @@ value was a reference to an object.
 |---|---|---|
 | `enum Mode { Active, default Idle, Paused }` | 8 | 1 |
 | `enum Plain { One, Two }`, with no `default` member | 8 | 1 |
-| `enum Code { default Ok = 200, Missing = 404, Broken = 500 }` | 8 | 1 |
+| `enum Code { default Ok = 200, Missing = 404, Broken = 500 }` | 8 | 4 |
 | `enum Colour : string` | 8 | 1 |
 | `enum Mixed : int \| string` | 8 | 1 |
 | `enum Corner : Pt`, where `Pt` is a class | 8 | 1 |
-| `enum Large : int`, with 300 members | 8 | 2 |
+| `enum Large : int`, with 300 members | 8 | 4 |
 | `Mode?` | 8 | 2 |
 | `(Mode, Mode)` | 16 | 2 |
 | `struct Two { Mode A; Mode B; }` | 16 | 2 |
@@ -87,22 +118,23 @@ No Mist enum is stored as a reference. There is no exception.
 
 [The stampability design](../stampability/design.md) states the rule and how it is proven. `Stampability` answers for
 an enum, a refinement and a newtype as Requirement 2.4 says. `DeclaredZero` answers the emitter's question, whether C#'s
-zero is the default, the same way, so `new T[n]` needs no code for each element.
+zero is the default. For a native enum this means the declared default has number zero. In that case
+`new T[n]` needs no fill. Otherwise `DefaultSynthesis` names the default member and `StorageStamping`
+fills arrays and stack spans. This choice follows the type into generic slots, tuple elements and struct fields.
 
 ## Choices Made While Building
 
 None of these is a ruling. Each is what fitted the requirements best where they are silent.
 
-1. **All enums are stored one way**, those with no `default` member included. Their zero is the first member. That is not a
-   default: no Mist construct makes such a value, and they stay refused where a stampable type is needed.
-2. **The number is a position rather than the member's value.** The value would need 2 bytes for `Code`, and could not
-   store a `string` enum at all.
-3. **.NET code that answers `default(T)` now gives a member.** `new List<Mode>().FirstOrDefault()` gave a value of type
-   `Mode` that was no member, printed as nothing and equalled none. It now gives `Idle`. That follows from Requirement
-   3.5: all bits 0 read as the default. The same holds where the answer is put in a `Mode?`: `Mode? found =
-   modes.FirstOrDefault();` was absent for an empty list and is now `Idle`. Ask for `List<Mode?>` to tell "none" apart.
-4. **An `out` value of a .NET method keeps its absence.** `dictionary.TryGetValue(key, out found)` with a `Mode? found`
-   leaves `found` absent when the key is missing. .NET writes zero bits there, which now read as `Idle`. So where a call
+1. **A native enum follows C# at the .NET boundary.** Sorting, parsing, dictionary keys and JSON converters
+   use the declared numbers and names. An enum with no default remains ineligible for stampable storage.
+2. **Mist conversions follow the binding.** The emitter writes the numeric cast when the selected slot or
+   operator needs one. A cast in the other direction checks membership with `Enum.IsDefined`.
+3. **.NET supplies its own zero.** For `enum Late { First, default Second, Third }`, an empty list's
+   `FirstOrDefault()` gives `First`, while Mist fills an array with `Second`. For `Code` above .NET gives
+   the unnamed number 0. A present zero stays present in an optional.
+4. **An `out` value of a .NET method keeps its absence.** `dictionary.TryGetValue(key, ref found)` with a `Mode? found`
+   leaves `found` absent when the key is missing. .NET writes zero bits there. So where a call
    that answers `false` leaves zero bits, the emitted code makes the variable absent. The variable is written after
    the call returns.
 5. **An enum satisfies `where T : class` and `where T : struct`.** The first is so that programs written against it still
@@ -110,8 +142,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
 6. **A type parameter that .NET declares `class` refuses an enum**, as in `WeakReference<Mode>`, whether named directly or
    reached through a Mist type parameter. C# has no way to put a value stored in place there. The error is `MIST0178` and
    gives the reason.
-7. **A Mist attribute for classes may still be written on an enum.** Its emitted `AttributeUsage` gains `Struct` where some
-   Mist enum carries it. A .NET attribute that .NET allows on classes alone, such as `ClassInterface`, is refused, as it
+7. **A Mist attribute for classes may still be written on an enum.** Its emitted `AttributeUsage` gains `Enum`,
+   `Struct` or both according to the declarations that carry it. A .NET attribute that .NET allows on classes alone, such as `ClassInterface`, is refused, as it
    is on a struct.
 8. **A .NET `[Flags]` enum is not stampable yet.** It becomes so with packed enums (piece 4), when Mist treats one as a
    packed enum and its default is nothing on. Until then it has no default in Mist, and the message says so.
@@ -120,24 +152,18 @@ None of these is a ruling. Each is what fitted the requirements best where they 
    or a field whose declaration gives it a value.
 10. **An enum or a newtype is still not the domain of a dependent parameter.** A readonly struct that holds one is,
     because such a struct is stampable.
-11. **An enum read by a serializer is the member that holds the value read.** It used to be a separate object that held the
-    value, so `Deserialize<Mode>("{\"Value\":2}")` equalled `Mode.Paused` and printed `2`. It now prints `Paused`. The same
-    goes for an enum .NET makes with `Activator.CreateInstance`.
-12. **A value read that no member holds is a `JsonException`.** `{"Value":9}` used to make a `Mode` that was no member, and there
-    is no number to store for one. The same goes for `{}` where no member holds the zero of the underlying type, and for
-    `null` where a `Mode` is asked for and not a `Mode?`.
-13. **.NET treats an enum as it treats any struct.** What a .NET method does with one is .NET's affair, and no code is
-    emitted to change it:
+11. **JSON uses the .NET representation.** A native enum writes a number by default. The earlier object
+    form `{"Value":2}` no longer reads. An unnamed number such as 9 stays 9, as for a .NET enum.
+12. **A struct reads the first member equal to the supplied value.** A deserialized class can be a
+    new reference even when the data is the same. If equality fails for a composite value, the constructor
+    tries the first member with the same serialized value. If no member matches it throws `JsonException`.
+13. **Boxing creates a new object.**
     - Each time an enum is held as an `Object` it is a new object, so `Object.ReferenceEquals(m, m)` is `False` and
       `Monitor.Exit(m)` throws after `Monitor.Enter(m)`. Lock on an object made for the purpose. `==`, `is` and `switch` in
       Mist compare the member, through `MistEnums.Same` and the patterns above, and need no identity.
-    - `JsonIgnoreCondition.WhenWritingDefault` leaves out a property that holds the default member.
+    - `JsonIgnoreCondition.WhenWritingDefault` leaves out a property that holds the all-zero value.
     - `JsonIgnoreCondition.WhenWritingNull` written on a property of a `Mode` is refused when the program runs.
     - `ReferenceHandler.Preserve` writes no `$id` for an enum.
-14. **A call given a `Mode?` runs the overload Mist chose.** A `Mode?` does not convert to `int`, so of `Pick(int)` and
-    `Pick(Object)` only the second takes one (method-overloading 3.2). While an enum was a class, C# chose again and ran
-    `Pick(int)`: `Pick(m)` printed `int`, threw a `NullReferenceException` where `m` was absent, and did not compile where
-    the result was used as what `Pick(Object)` returns. An optional struct has no such conversion in C# either, so
-    `Pick(Object)` now runs in all three. In the same way `Console.WriteLine(m)` prints `Active` where it printed `1`, and
-    of `P(Mode)` and `P(Object)` the second runs. "Prints the same" and method-overloading 3.2 cannot both hold here, and
-    keeping the old result would mean writing a call that Mist did not choose.
+14. **Overloads follow the binder.** With `Pick(int)` and `Pick(Object)`, Mist binds the object overload
+    for both `Mode` and `Mode?`. Spelling the parameter type also keeps a struct's implicit conversion
+    from selecting a different method. A lone `Pick(int)` still takes a non-optional numeric enum.

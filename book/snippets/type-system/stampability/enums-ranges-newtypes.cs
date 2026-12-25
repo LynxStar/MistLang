@@ -2,56 +2,11 @@ using Standard;
 
 namespace StampableDefaults;
 
-public readonly struct Mode : System.IEquatable<Mode>
+public enum Mode : byte
 {
-    private byte numberλ { get; init; }
-
-    public static readonly Mode Active = new Mode { numberλ = 2 };
-    public static readonly Mode Idle = new Mode { numberλ = 0 };
-    public static readonly Mode Paused = new Mode { numberλ = 1 };
-
-    private static readonly byte ActiveλHeld = 0;
-    private static readonly byte IdleλHeld = 1;
-    private static readonly byte PausedλHeld = 2;
-
-    public byte Value => numberλ switch
-    {
-        2 => StampableDefaults.Mode.ActiveλHeld,
-        1 => StampableDefaults.Mode.PausedλHeld,
-        _ => StampableDefaults.Mode.IdleλHeld,
-    };
-
-    public static implicit operator byte(Mode e) => e.Value;
-
-    public static explicit operator Mode?(byte value)
-    {
-        if(Equals(value, StampableDefaults.Mode.ActiveλHeld)) return StampableDefaults.Mode.Active;
-        if(Equals(value, StampableDefaults.Mode.IdleλHeld)) return StampableDefaults.Mode.Idle;
-        if(Equals(value, StampableDefaults.Mode.PausedλHeld)) return StampableDefaults.Mode.Paused;
-        return null;
-    }
-
-    [System.Text.Json.Serialization.JsonConstructor]
-    public Mode(byte value) => this = (Mode?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Mode'.");
-
-    public bool Equals(Mode other) => numberλ == other.numberλ;
-
-    public override bool Equals(object? other) => other is Mode variant && Equals(variant);
-
-    public override int GetHashCode() => numberλ.GetHashCode();
-
-    public static bool operator ==(Mode left, Mode right) => left.Equals(right);
-
-    public static bool operator !=(Mode left, Mode right) => !left.Equals(right);
-
-    public override string ToString() => numberλ switch
-    {
-        2 => "Active",
-        1 => "Paused",
-        _ => "Idle",
-    };
-
-    public static Mode __CreateDefault() => StampableDefaults.Mode.Idle;
+    Active = 0,
+    Idle = 1,
+    Paused = 2,
 }
 
 #pragma warning disable CS0660, CS0661
@@ -167,11 +122,11 @@ public class Program
 
     public static void Main(string[] args)
     {
-        StampableDefaults.Mode[] modes = new StampableDefaults.Mode[2];
+        Mode[] modes = MistStamp.Array(new Mode[2], Mode.Idle);
         int[] levels = new int[2];
         Port[] ports = new Port[2];
         System.Console.WriteLine(System.FormattableString.Invariant($"{modes[1]}, {levels[1]}, {ports[1].Value}"));
-        System.Console.WriteLine(First<StampableDefaults.Mode>().ToString());
+        System.Console.WriteLine(First<Mode>().ToString());
     }
 
     public Program()

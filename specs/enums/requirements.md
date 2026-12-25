@@ -109,19 +109,19 @@ This document specifies the requirements for adding enum declarations to the Mis
 2. WHEN the value of `x` equals the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to true.
 3. WHEN the value of `x` does not equal the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to false.
 
-### Requirement 9: C# Emission as a Struct
+### Requirement 9: C# representation
 
-**User Story:** As a language developer, I want enums to emit as small C# structs, so that a value is stored in place, all bits 0 is a value of the enum, and the generated code keeps value equality and static member access.
+**User Story:** As a Mist developer, I want .NET to recognize an enum wherever C# can represent it while preserving Mist's member names, conversions and defaults.
 
 #### Acceptance Criteria
 
-1. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `readonly struct` that holds one whole number saying which member it is, and SHALL NOT generate a class for any enum, whatever its underlying type. The number SHALL be the smallest of `byte`, `ushort` and `uint` that numbers every member. All bits 0 SHALL be the `default` member, or the first member where none is marked. The struct SHALL have a `Value` property of the underlying type that returns the member's value.
-2. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `public static readonly` field for each enum member. A member's value SHALL be kept once, in static storage, and not in each value of the enum.
-3. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate an implicit conversion operator from the enum type to the underlying type that returns the `Value` property.
-4. WHEN the enum has access modifiers, THE CSharp_Emitter SHALL apply the corresponding C# access modifier to the generated struct.
+1. THE CSharp_Emitter SHALL emit a C# `enum` with the same member names, numbers and backing type whenever C# can represent them. This includes inferred and explicit integral types, constant expressions, and enums with any declared default or none. Where two members would lose their distinct names because their numbers coincide, or C# refuses the declaration, THE emitter SHALL use a `readonly struct`. Neither form SHALL use reference storage.
+2. THE struct SHALL hold a member position in the smallest of `byte`, `ushort` and `uint` that can count the members. Position zero SHALL select the declared default or otherwise the first member. Each member SHALL have a static readonly field. Its underlying value SHALL be kept once and exposed through `Value`.
+3. THE emitter SHALL write conversions to the underlying type where Mist selects them and preserve the bound overload. A struct SHALL supply an implicit conversion returning `Value`. A cast back SHALL follow Requirement 15 for both forms.
+4. THE emitter SHALL preserve visibility and initialize Mist storage to the declared default, including when that member has a nonzero number. .NET operations on a native enum SHALL follow the same C# enum, including unnamed values and serialization.
 5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the type of `Value`.
 6. TWO values of an enum SHALL be equal when they are the same member, or when their members' values are equal.
-7. THE CSharp_Emitter SHALL generate a public constructor that takes a value of the underlying type and gives the member that holds it, marked so that `System.Text.Json` uses it. IF no member holds the value, THEN the constructor SHALL throw a `JsonException`. Where several members hold equal values it SHALL return the first.
+7. For the struct form THE CSharp_Emitter SHALL generate a public constructor that takes a value of the underlying type and gives the member that holds it, marked so that `System.Text.Json` uses it. For composite values without an equal member, it SHALL try matching the serialized value. IF no member matches, THEN the constructor SHALL throw a `JsonException`. Where several members hold equal values it SHALL return the first.
 8. THE operators `==` and `!=` between two `Object` values, and the pattern `is EnumName.MemberName` on an `Object`, SHALL tell members apart as they do between values of the enum. `Interlocked.Exchange` and `Interlocked.CompareExchange` SHALL accept a location that holds an enum, an optional enum, or an `Object` with an enum in it, inside and outside generic code.
 
 ### Requirement 10: Enum Visibility
@@ -130,9 +130,9 @@ This document specifies the requirements for adding enum declarations to the Mis
 
 #### Acceptance Criteria
 
-1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the struct with `public` access.
-2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the struct with `private` access.
-3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the struct with `internal` access (matching the default for other Mist types).
+1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the type with `public` access.
+2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the type with `private` access.
+3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the type with `internal` access (matching the default for other Mist types).
 4. THE Semantic_Model SHALL treat all enum members as publicly accessible regardless of the enum's own visibility modifier.
 
 ### Requirement 11: Enum Keyword Registration

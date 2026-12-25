@@ -51,7 +51,7 @@ internal static partial class ConstructionLowering
                 .Select(answer => (Slot: answer.Slot.Member, Body: answer.Member.Member)))
             .Where(answer => CanReturnProjection(answer.Slot) && CanReturnProjection(answer.Body))
             .Distinct().ToList();
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in StaticDefaults.Bodies(model))
         {
             if(source.Member is { } member && Getter(member)?.ExpressionBody is { } expression
                 && ReferenceEquals(source.Root, expression) && CanReturnProjection(member))

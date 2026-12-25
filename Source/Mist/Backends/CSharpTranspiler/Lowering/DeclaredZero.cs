@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,6 +30,7 @@ internal static class DeclaredZero
             TypeAlias { AliasedType: { } aliased } => Holds(aliased, visiting),
             ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), visiting),
+            UnionType union => OptionalUnion.IsOptional(union),
             StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),

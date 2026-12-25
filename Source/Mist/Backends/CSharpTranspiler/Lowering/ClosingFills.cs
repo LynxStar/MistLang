@@ -38,7 +38,7 @@ internal static class ClosingFills
             .SelectMany(closing => Create(((MemberScope)closing.Target).TypeParameters, Around(closing.Target), closing.Substitution))
             .ToList();
         var called = calls.Select(fill => fill.Owner).ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = StaticDefaults.Bodies(model).Select(root => root.Root).ToList();
         var written = Written(model);
         var types = model.TypeInterner.ConstructedTypes.Where(constructed => constructed.Definition is IHasTypeParameters)
             .SelectMany(constructed => Create(((IHasTypeParameters)constructed.Definition).TypeParametersList,

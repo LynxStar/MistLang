@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class EmittedMentions(ProgramModelClass model, Func<object, int?> copies)
 {
-    private readonly Lazy<ILookup<MistType?, SourceRoot>> bodies = new(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
+    private readonly Lazy<ILookup<MistType?, SourceRoot>> bodies = new(() => StaticDefaults.Bodies(model).ToLookup(root => root.Owner));
 
     private readonly Dictionary<MemberType, List<(Method? Writer, HashSet<string> Names)>> written = [];
 

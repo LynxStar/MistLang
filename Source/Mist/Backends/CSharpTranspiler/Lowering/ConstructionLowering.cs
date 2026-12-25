@@ -99,7 +99,7 @@ internal static partial class ConstructionLowering
 
         var methodGroups = new HashSet<Method>(ReferenceEqualityComparer.Instance);
         localFunctionValues = new HashSet<Method>(ReferenceEqualityComparer.Instance);
-        foreach(var source in SourceBodies.Of(model))
+        foreach(var source in StaticDefaults.Bodies(model))
         {
             var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
             var direct = new HashSet<Expression>(ReferenceEqualityComparer.Instance);

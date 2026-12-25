@@ -29,7 +29,7 @@ internal sealed partial class SlotBases
         asked.UnionWith(carriers.InSignatures());
         asked.UnionWith(Erased(model));
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in StaticDefaults.Bodies(model))
         {
             foreach(var node in WithRefinements(root.Root))
             {
@@ -191,7 +191,7 @@ internal sealed partial class SlotBases
 
     public static IEnumerable<MemberType> Relayed(ProgramModelClass model)
     {
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in StaticDefaults.Bodies(model))
         {
             foreach(var node in WithRefinements(root.Root))
             {
@@ -241,7 +241,7 @@ internal sealed partial class SlotBases
             using(Withholding(closed))
             using(Enter(Erased(model), []))
             {
-                met = [.. SourceBodies.Of(model).SelectMany(root => WithRefinements(root.Root)).SelectMany(Bound).Where(view => !closed.Contains(view))];
+                met = [.. StaticDefaults.Bodies(model).SelectMany(root => WithRefinements(root.Root)).SelectMany(Bound).Where(view => !closed.Contains(view))];
             }
 
             if(met.Count == 0)

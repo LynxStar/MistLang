@@ -14,6 +14,61 @@ public sealed class ConstructedDefaultabilityTests
 {
     private readonly GenericDefaultShapes shapes = new();
 
+    [Fact]
+    public void ASpreadInsideATupleNewtypeRequiresTheDefaultsOfItsClosedElements()
+    {
+        var row = new TupleNewtype("Row", "Probe", new Scope(null), null);
+        var pack = Parameter(row, "Ts");
+        pack.PackKind = TypePackKind.Unbracketed;
+        row.Shape = new TupleType([new SpreadType(pack)]);
+        var wrapper = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        var element = Parameter(wrapper);
+        var arguments = new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([element]));
+        _ = Slot(wrapper, "Item1", Construct(row, arguments));
+
+        Assert.Equal([element], Defaultability.ZeroNeeded(wrapper));
+        Assert.True(Defaultability.HasDefault(Construct(wrapper, shapes.String)));
+        Assert.False(Defaultability.HasDefault(Construct(wrapper, shapes.Connection())));
+    }
+
+    [Fact]
+    public void TupleNewtype_ExpandsTuplesIntroducedBySubstitution()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        _ = Slot(clone, "Item1", Parameter(clone));
+
+        Assert.True(Defaultability.HasDefault(Construct(clone, new TupleType([shapes.String, shapes.Inner()]))));
+        Assert.False(Defaultability.HasDefault(Construct(clone, new TupleType([shapes.String, shapes.Connection()]))));
+    }
+
+    [Fact]
+    public void TupleNewtype_PropagatesWitnessesAndCyclesThroughTupleArguments()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        _ = Slot(clone, "Item1", Parameter(clone));
+        var owner = shapes.Type("Holder");
+        var parameter = Parameter(owner);
+        _ = Slot(owner, "Pair", Construct(clone, new TupleType([shapes.String, parameter])));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(owner));
+
+        var recursive = shapes.Type("Recursive");
+        _ = Slot(recursive, "Pair", Construct(clone, new TupleType([shapes.String, recursive])));
+        Assert.False(Defaultability.HasDefault(recursive));
+    }
+
+    [Fact]
+    public void TupleNewtype_NestedElementsRequireTheClosedArgumentsDefault()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        var parameter = Parameter(clone);
+        _ = Slot(clone, "Item1", new TupleType([shapes.Integer, new TupleType([parameter, shapes.String])]));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(clone));
+        Assert.True(Defaultability.HasDefault(Construct(clone, shapes.Inner())));
+        Assert.False(Defaultability.HasDefault(Construct(clone, shapes.Connection())));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -187,6 +242,7 @@ public sealed class ConstructedDefaultabilityTests
     [InlineData("through-a-construction", "T")]
     [InlineData("through-an-argument-never-zeroed", "")]
     [InlineData("through-a-base", "T")]
+    [InlineData("through-a-nested-declaration", "T")]
     public void ZeroNeeded_NamesTheParametersWhoseZeroTheDefaultReads(string shape, string expected)
     {
         var box = shapes.Box();
@@ -203,6 +259,11 @@ public sealed class ConstructedDefaultabilityTests
                 break;
             case "through-a-construction":
                 _ = Slot(holder, "Held", Construct(box, parameter));
+                break;
+            case "through-a-nested-declaration":
+                var nested = new StructType("Nested", "Probe", new Scope(null), holder, null);
+                _ = Slot(nested, "Held", parameter);
+                _ = Slot(holder, "Held", nested);
                 break;
             case "through-an-argument-never-zeroed":
                 _ = Slot(holder, "Held", Construct(Tag(), parameter));

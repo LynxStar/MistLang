@@ -69,7 +69,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
+        var roots = StaticDefaults.Bodies(model).Select(root => root.Root).ToList();
         var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
         fills.AddRange(ClosingWitnesses.Viewed.Select(each => (each.Taken, (IMistType)each.Stored)));
         var filled = Reached(fills, HoldsCarrier);

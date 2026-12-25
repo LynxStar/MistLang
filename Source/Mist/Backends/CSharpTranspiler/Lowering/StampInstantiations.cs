@@ -202,7 +202,7 @@ internal static class StampInstantiations
 
     private static IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)> Fills(ProgramModelClass model)
     {
-        return SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+        return SlotSensitivity.Closings(model, [.. StaticDefaults.Bodies(model).Select(root => root.Root)])
             .Select(closing => ((IReadOnlyList<TypeParameter>)closing.Definition.TypeParametersList, closing.Arguments))
             .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
                 .Select(answer => ((IReadOnlyList<TypeParameter>)answer.Answer.TypeParametersList, (IReadOnlyList<IMistType>)answer.Slot.TypeParametersList)));

@@ -384,7 +384,7 @@ internal sealed partial class SlotRoutes : IDisposable
         var reads = model.TypesByFQN.Values.OfType<AbstractType>().SelectMany(InheritedUnknown).Concat(unspelledInCopies ?? []).ToList();
         var inferred = new List<(IHasTypeParameters Definition, int Ordinal)>();
 
-        foreach(var root in SourceBodies.Of(model))
+        foreach(var root in StaticDefaults.Bodies(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {

@@ -21,7 +21,7 @@ internal static class FieldEmitter
     {
         using var inherited = TypeEmitter.Substituting(field.Path);
         var modifiers = field.Field.Modifiers with { Accessibility = MemberAccessibility.Of(field.Accessibility, self, field.Field) };
-        using var reached = UnsafeReach.Within(field.Field.DeclaringType, field.Field.Initializer);
+        using var reached = UnsafeReach.Within(field.Field.DeclaringType, StaticDefaults.Initializer(field.Field));
         Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics, deferInitializer);
     }
 
@@ -64,17 +64,18 @@ internal static class FieldEmitter
             access: MemberAccessibility.Spell(UnionSpecialization.StorageAccessibility(field, modifiers.Accessibility), field.DeclaringType, field));
         var typeName = TypeNameEmitter.Emit(type);
 
-        if(deferInitializer || field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))
+        var initializer = StaticDefaults.Initializer(field);
+        if(deferInitializer || initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(initializer, field.DeclaringType)))
         {
             // AllowNull admits CLR-zero storage without an initializer that can reset earlier static writes.
-            if(field.Initializer is null && field.DeclaringType is ClassType
+            if(initializer is null && field.DeclaringType is ClassType
                 && !TypeNameEmitter.IsValueKind(type)
                 && Defaultability.IsUndecided(TypeNameEmitter.Closed(type)))
             {
                 writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.AllowNull")}]");
             }
 
-            var stamp = !deferInitializer && modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;
+            var stamp = !deferInitializer && modifiers.IsStatic && initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;
             writer.WriteLine($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)}{(stamp is null ? "" : $" = {stamp}")};");
             if(tracksInstance)
             {
@@ -95,7 +96,7 @@ internal static class FieldEmitter
         }
 
         var construction = tracksConstruction ? ConstructionLowering.FieldName(field) : null;
-        var hosted = StatementHost.Emit(field.Initializer, $"__Initialize{field.Name}", type, [], writer, diagnostics,
+        var hosted = StatementHost.Emit(initializer, $"__Initialize{field.Name}", type, [], writer, diagnostics,
             construction, constructionValue: tracksInstance);
         if(runtime is not null)
         {

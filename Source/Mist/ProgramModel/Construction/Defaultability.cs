@@ -171,6 +171,11 @@ internal static class Defaultability
             : null;
     }
 
+    public static ITupleType? TupleStorage(IMistType type)
+    {
+        return NewtypeShape(type) ?? type as ITupleType;
+    }
+
     public static ITupleType? SpreadShape(IMistType type)
     {
         return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType) ? NewtypeShape(type) : null;

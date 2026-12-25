@@ -13,7 +13,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static FunctionReferenceExpression? emittingConstructionGroup;
 
-    private static bool TracksDelegate(IFunctionType function)
+    internal static bool TracksDelegate(IFunctionType function)
     {
         return CarriesConstruction(function) || function.ParameterTypes.Any(ConstructionLowering.CarriesArgument);
     }

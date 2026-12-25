@@ -97,20 +97,39 @@ public sealed class SequenceLendingEmissionTests
     }
 
     [Theory]
-    [InlineData(false, @"^source\.Any\(\(Probe\.Shared item\) => MistConstruction\.Within\((?<call>\w+) => \S*Sink\.Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.Read<Probe\.Shared>\(\S*Held, false\)\)\)\)\)$")]
-    [InlineData(true, @"^source\.Any\(\(Probe\.Shared item\) => MistConstruction\.Within\((?<call>\w+) => MistConstruction\.Invoke<.+>\(\k<call>, test, \k<call>\.Argument\(0, .*Read<Probe\.Shared>\(\S*Held, false\)\)+, static \(target, args\) => target\(args\)\)\)\)$")]
+    [InlineData(false, @"^source\.Any\(\(Plain item\) => MistConstruction\.Within\((?<call>\w+) => \S*Sink\.Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.Read<Probe\.Shared>\(\S*Held, false\)\)\)\)\)$")]
+    [InlineData(true, @"^source\.Any\(\(Plain item\) => MistConstruction\.Within\((?<call>\w+) => MistConstruction\.Invoke<.+>\(\k<call>, test, \k<call>\.Argument\(0, .*Read<Probe\.Shared>\(\S*Held, false\)\)+, static \(target, args\) => target\(args\)\)\)\)$")]
     public void AQueryStatesTheFieldItPassesAndStaysATree(bool isDelegate, string tree)
     {
-        Assert.Matches(tree, Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), Passing(isDelegate, Held())))));
+        Assert.Matches(tree, Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Plain), Passing(isDelegate, Held())))));
     }
 
     [Fact]
-    public void AQueryNoTreeCanHoldStatesTheFieldItPassesAsAnyOtherLambda()
+    public void AQueryTakingATypeTheProgramPassesAliasesOfStaysADelegate()
     {
-        var item = f.Local("item", f.Shared);
+        var emitted = Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), Passing(isDelegate: false, Held()))));
+
+        Assert.StartsWith("source.Any(MistConstruction.Remember<", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueryReleasingAFreshValueStaysADelegateWhereTheProgramPassesAliases()
+    {
+        var lambda = Lambda(f.Local("item", f.Shared), Passing(isDelegate: false, Made(f.Shared)));
+
+        Assert.StartsWith("source.Any(MistConstruction.Remember<", Emit(Call(Any(f.Shared), query, lambda), Passing(isDelegate: false, Held())), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueryPassingAChosenFieldStatesItAsAnyOtherLambda()
+    {
         var chosen = new CoalesceExpression(HandBuiltModel.Node(), Held(), Held(), f.Shared);
 
-        Assert.StartsWith("source.Any(MistConstruction.Remember<", Emit(Call(Any(f.Shared), query, Lambda(item, Passing(isDelegate: true, chosen)))), StringComparison.Ordinal);
+        var emitted = Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Plain), Passing(isDelegate: true, chosen))));
+
+        Assert.Contains("MistConstruction.Begin(out var ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
     }
 
     private FieldReferenceExpression Held()

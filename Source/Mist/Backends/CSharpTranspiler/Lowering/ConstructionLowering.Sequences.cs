@@ -1,13 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
-using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -15,8 +13,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// <c>Enumerable.Any</c> hands its predicate elements the source may still hold. Only the running program knows whether it
 /// does: a collection keeps what it yields, so its elements are lent, while a lazy sequence may make each element for the
-/// predicate, which then releases it. A lambda C# turns into an expression tree cannot receive that state, and states an alias
+/// predicate, which then releases it. A lambda C# turns into an expression tree cannot receive that state, and states a field
 /// it passes on through a nested lambda, since a tree admits no <c>out</c> variable.
+/// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
+/// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -126,30 +126,28 @@ internal static partial class ConstructionLowering
         return WithinQuery && aliasReads?.GetValueOrDefault(value) is { } source && FlagOf(source) is null;
     }
 
-    private static void DiscoverTrees(IReadOnlyList<object> nodes)
+    private static void DiscoverQueries(IReadOnlyList<object> nodes)
     {
         queriedLambdas = new HashSet<LambdaExpression>(nodes.OfType<InvocationExpression>().Where(call => QueriedLambdas.Of(call).Any())
-            .SelectMany(call => call.Arguments.OfType<LambdaExpression>()).Where(IsTree)
-            .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LambdaExpression>(), ReferenceEqualityComparer.Instance);
+            .Select(call => call.Arguments.OfType<LambdaExpression>().SelectMany(BodyWalker.DescendantsAndSelf).ToList())
+            .Where(query => query.TrueForAll(StaysInQuery)).SelectMany(query => query).OfType<LambdaExpression>(), ReferenceEqualityComparer.Instance);
     }
 
-    private static bool IsTree(LambdaExpression query)
+    private static bool StaysInQuery(object node)
     {
-        return BodyWalker.DescendantsAndSelf(query).All(node => node switch
+        return node switch
         {
-            LambdaExpression lambda => lambda is { Result: not null, IsAsync: false },
-            SwitchExpression or AssignmentExpression or ReplaceExpression or ArrayLiteralExpression or MemberAccessExpression { IsConditional: true } => false,
-            IsPatternExpression { Pattern: not TypeTestPattern { Binding: null } } => false,
-            InvocationExpression { Method.DeclarationNode: LocalFunctionDeclarationNode } or InvocationExpression { Method: null, Arguments.Count: > 8 } => false,
-            Expression value when aliasArguments!.Contains(value) => StatesAliasInTree(Operands.Unwrapped(value), query),
+            LambdaExpression lambda => !((lambda.UnionCarrierDelegateType ?? lambda.Type) is IFunctionType function && BodyEmitter.TracksDelegate(function)),
+            InvocationExpression call => !PassesAliases(call.Type) && call.Arguments.All(StatesFieldOnly),
+            NewExpression creation => !PassesAliases(creation.Type) && creation.Arguments.All(StatesFieldOnly),
+            ArrayLiteralExpression literal => !PassesAliases(literal.ElementType),
             _ => true,
-        });
+        };
     }
 
-    private static bool StatesAliasInTree(Expression value, LambdaExpression query)
+    private static bool StatesFieldOnly(Expression argument)
     {
-        return aliasReads!.TryGetValue(value, out var source)
-            ? source is null ? value is not (IndexExpression or LocalReferenceExpression { Local.IsIterationVariable: true }) && !HasValueArm(value.Type) : query.Parameters.Contains(source)
-            : value is LocalReferenceExpression { Local.Parameter: not null };
+        return !(PassesAliases(argument.Type) || aliasArguments!.Contains(argument))
+            || (ReadsSlot(Operands.Unwrapped(argument)) && !HasValueArm(argument.Type));
     }
 }

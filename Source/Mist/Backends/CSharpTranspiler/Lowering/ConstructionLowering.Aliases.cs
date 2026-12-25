@@ -103,7 +103,6 @@ internal static partial class ConstructionLowering
         aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         listCallbackValues = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var nodes = EmittedSources.Bodies(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)).ToList();
-        DiscoverLentElements(nodes);
         foreach(var node in nodes)
         {
             Viewed(node, views);
@@ -136,22 +135,28 @@ internal static partial class ConstructionLowering
         lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         aliasReads = new Dictionary<Expression, LocalVariable?>(ReferenceEqualityComparer.Instance);
         aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        RecordAliases(passed, views);
+        DiscoverQueries(nodes);
+        DiscoverLentElements(nodes);
+        RecordAliases(passed, views);
+        lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
+    }
+
+    private static void RecordAliases(List<(Expression Argument, IMistType Declared, IMistType Closed)> passed, Dictionary<LocalVariable, LocalVariable?> views)
+    {
         int previous;
         do
         {
-            previous = aliasArguments.Count;
+            previous = aliasArguments!.Count;
             foreach(var (argument, declared, closed) in passed)
             {
                 if(!StatesAlias(argument) && RecordAlias(argument, views))
                 {
-                    aliasedTypes.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
+                    aliasedTypes!.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
                 }
             }
         }
         while(aliasArguments.Count != previous);
-
-        DiscoverTrees(nodes);
-        lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 
     private static bool RecordAlias(Expression argument, Dictionary<LocalVariable, LocalVariable?> views)

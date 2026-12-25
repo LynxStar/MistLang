@@ -396,9 +396,23 @@ public relevant class SharedResource
     }
 }
 
-public relevant class ResourceHolder
+public relevant class Seal
 {
-    public SharedResource Held = new SharedResource("field");
+    public bool Broken;
+
+    public void Drop()
+    {
+        if(!Broken)
+        {
+            Broken = true;
+            Console.WriteLine("  Seal.Drop() called");
+        }
+    }
+}
+
+public relevant class SealHolder
+{
+    public Seal Held = new Seal();
 
     public void Drop()
     {
@@ -625,10 +639,17 @@ public class Program
         var query = Queryable.AsQueryable<SharedResource>(native).Where((r) => r.GetId() == "held-1");
         Console.WriteLine($"  query: {query.ToString().Contains("Where(r => (r.GetId() == ")} {query.Count()}");
 
-        var holder = new ResourceHolder();
-        var passing = Queryable.AsQueryable<SharedResource>(native).Where((r) => isSecond(holder.Held) || r.GetId() == "held-1");
-        Console.WriteLine($"  query passing a field: {passing.ToString().Contains("Where(r => ")} {passing.Count()}, released {holder.Held.IsReleased()}");
+        var holder = new SealHolder();
+        var holders = new System.Collections.Generic.List<SealHolder>();
+        holders.Add(holder);
+        var passing = Queryable.AsQueryable<SealHolder>(holders).Where((h) => IsIntact(h.Held));
+        Console.WriteLine($"  query passing a field: {passing.ToString().Contains("Where(h => ")} {passing.Count()}, broken {holder.Held.Broken}");
         Console.WriteLine("  leaving");
+    }
+
+    static bool IsIntact(Seal seal)
+    {
+        return !seal.Broken;
     }
 
     public static void LeaveEarly()
@@ -736,9 +757,9 @@ public class Program
   SharedResource(made-2).Drop() called
   made on demand: True
   query: True 1
-  query passing a field: True 1, released False
+  query passing a field: True 1, broken False
   leaving
-  SharedResource(field).Drop() called
+  Seal.Drop() called
   SharedResource(held-1).Drop() called
   SharedResource(held-2).Drop() called
   SharedResource(held-2).Drop() no-op

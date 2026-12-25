@@ -37,8 +37,9 @@ internal static class TaskReleases
         return blocking ? $"{DropInsertion.ScopeExitChain(name, type)};" : $"await {name}.{UnionDropEmitter.AwaitAtScopeExit}();";
     }
 
-    public static string Held(string name, IMistType type, HeldTask held, bool blocking, bool dropsResult = false, bool absentable = false)
+    public static string Held(string name, IMistType type, HeldTask held, bool blocking, bool dropsResult = false, bool absentable = false, bool mayHandOn = false)
     {
+        (name, absentable) = mayHandOn ? (Kept(name), true) : (name, absentable);
         type = TypeNameEmitter.Closed(type);
         if(held is HeldTask.Unread && (!absentable || !TaskResult.IsTask(type) || TaskResult.IsValueTask(type)))
         {
@@ -75,6 +76,11 @@ internal static class TaskReleases
 
         var task = BodyEmitter.TemporaryName();
         return $"{Pending(name, type)} is {{ }} {task} ? {Unfaulted(task)} : null";
+    }
+
+    public static string Kept(string name)
+    {
+        return $"{TaskCombinators.Member("Kept")}({name})";
     }
 
     private static string Unfaulted(string task)

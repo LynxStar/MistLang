@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
@@ -13,11 +14,15 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static FunctionReferenceExpression? emittingConstructionGroup;
 
-    private static bool TracksDelegate(IFunctionType function)
+    internal static bool TracksDelegate(IFunctionType function)
+    {
+        return CarriesConstruction(function) || function.ParameterTypes.Any(ConstructionLowering.CarriesArgument);
+    }
+
+    private static bool CarriesConstruction(IFunctionType function)
     {
         return ReturnsConstruction(TaskResult.Of(function.ReturnType) ?? function.ReturnType)
-            || function.ParameterTypes.Any(ConstructionLowering.TracksStackOwner)
-            || function.ParameterTypes.Any(ConstructionLowering.CarriesArgument);
+            || function.ParameterTypes.Any(type => ConstructionLowering.Carries(type) || ConstructionLowering.TracksStackOwner(type));
     }
 
     private static bool RememberConstructionGroup(FunctionReferenceExpression group, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -88,7 +93,8 @@ internal static partial class BodyEmitter
         if(invocation.Method is not null || invocation.Receiver.Type is not IFunctionType function
             || (!TracksDelegate(function) && !ConstructionLowering.TracksReceiverDelegateCalls)
             || invocation.Arguments.Count != function.ParameterTypes.Count
-            || invocation.Arguments.Any(argument => argument is SpreadExpression))
+            || invocation.Arguments.Any(argument => argument is SpreadExpression)
+            || (ConstructionLowering.WithinQuery && !CarriesConstruction(function) && !invocation.Arguments.Any(ConstructionLowering.StatesAlias)))
         {
             return false;
         }
@@ -101,12 +107,13 @@ internal static partial class BodyEmitter
         var runtime = ConstructionLowering.Runtime();
         var existing = OwnerCall(invocation);
         var call = existing ?? TemporaryName();
+        using var entered = existing is null ? EnterCall(call, writer) : null;
         var task = TaskResult.Of(function.ReturnType);
         var tracksTask = task is not null && ConstructionLowering.Carries(task);
         var finish = tracksTask ? "Track" : returnsConstruction ? "Result" : null;
         if(finish is not null)
         {
-            writer.Append($"{runtime}.{finish}({runtime}.Begin(out var {call}), ");
+            writer.Append($"{runtime}.{finish}({BeginCall(call)}, ");
         }
 
         var argumentTypes = function.ParameterTypes.Select(TypeNameEmitter.Emit).ToArray();
@@ -118,7 +125,7 @@ internal static partial class BodyEmitter
         };
         var result = OptionalUnion.IsVoid(function.ReturnType) ? "" : $", {TypeNameEmitter.Emit(function.ReturnType)}";
         writer.Append($"{runtime}.Invoke<{TypeNameEmitter.Emit(invocation.Receiver.Type)}, {argumentsType}{result}>(");
-        writer.Append(finish is null && existing is null ? $"{runtime}.Begin(out var {call}), " : $"{call}, ");
+        writer.Append(finish is null && existing is null ? $"{BeginCall(call)}, " : $"{call}, ");
         EmitExpression(invocation.Receiver, writer, diagnostics);
         writer.Append(", ");
 
@@ -130,7 +137,7 @@ internal static partial class BodyEmitter
         {
             if(argumentTypes.Length > 1)
             {
-                writer.Append("(");
+                writer.Append(ConstructionLowering.WithinQuery ? $"{TypeNames.Of("System.ValueTuple")}.Create<{string.Join(", ", argumentTypes)}>(" : "(");
             }
 
             for(var index = 0; index < argumentTypes.Length; index++)

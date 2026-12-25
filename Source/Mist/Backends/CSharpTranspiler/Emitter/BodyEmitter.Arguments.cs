@@ -118,6 +118,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
             else if(parameter is { Modifier.IsRef: false } && ConstructionLowering.PassesAliases(closedTarget ?? parameter.Type)
+                && (!ConstructionLowering.WithinQuery || ConstructionLowering.StatesAlias(argument))
                 && (ConstructionLowering.EntersClr(callee) || (construction is null && parameter.Type is TypeParameter)))
             {
                 EmitClrArgument(argument, closedTarget ?? parameter.Type, writer, diagnostics);

@@ -44,7 +44,7 @@ internal static class FreshReceivers
             _ => null,
         };
 
-        return (receiver is null ? [] : Fresh(receiver)).Concat(PassedTasks.StartedFor(node).Select(passed => passed.Started));
+        return (receiver is null ? [] : Fresh(receiver)).Concat(PassedTasks.StartedFor(node).Select(passed => passed.Argument));
     }
 
     private static void Collect(object node, List<Expression> found)

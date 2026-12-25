@@ -82,7 +82,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.Active.TaskOf(local) is { } held)
         {
-            return TaskReleases.Held(LocalSlot(local), local.Type, held, !AwaitsReleases, dropsResult, absentable);
+            return TaskReleases.Held(LocalSlot(local), local.Type, held, !AwaitsReleases, dropsResult, absentable, LifetimeLowering.Active.MayHandOn(local));
         }
 
         return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);

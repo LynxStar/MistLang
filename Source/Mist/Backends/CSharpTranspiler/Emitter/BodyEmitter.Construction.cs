@@ -92,6 +92,30 @@ internal static partial class BodyEmitter
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, method, construction);
     }
 
+    private static IDisposable? EnterCall(string? construction, CSharpWriter writer)
+    {
+        if(construction is null || !ConstructionLowering.WithinQuery)
+        {
+            return null;
+        }
+
+        writer.Append($"{ConstructionLowering.Runtime()}.Within({construction} => ");
+        return new QueryCallScope(writer);
+    }
+
+    private sealed class QueryCallScope(CSharpWriter writer) : IDisposable
+    {
+        public void Dispose()
+        {
+            writer.Append(")");
+        }
+    }
+
+    private static string BeginCall(string construction)
+    {
+        return ConstructionLowering.WithinQuery ? construction : $"{ConstructionLowering.Runtime()}.Begin(out var {construction})";
+    }
+
     private static string ConstructionCallArgument(string? construction, bool returnsConstruction)
     {
         if(construction is null)
@@ -99,7 +123,7 @@ internal static partial class BodyEmitter
             return $"default({ConstructionLowering.Runtime()}.Call)";
         }
 
-        return returnsConstruction ? construction : $"{ConstructionLowering.Runtime()}.Begin(out var {construction})";
+        return returnsConstruction ? construction : BeginCall(construction);
     }
 
     private static bool TracksStructField(Field field, IMistType type)
@@ -318,8 +342,8 @@ internal static partial class BodyEmitter
             && (TrackedConstructor(creation) || creation.Initializer.Any(ConstructorInitializers.UsesReceiverState)))
         {
             var constructorCall = TemporaryName();
-            var construction = ConstructionLowering.Runtime();
-            writer.Append($"{construction}.Result({construction}.Begin(out var {constructorCall}), ");
+            using var entered = EnterCall(constructorCall, writer);
+            writer.Append($"{ConstructionLowering.Runtime()}.Result({BeginCall(constructorCall)}, ");
             EmitNew(creation, writer, diagnostics, constructorCall);
             writer.Append(")");
             return;

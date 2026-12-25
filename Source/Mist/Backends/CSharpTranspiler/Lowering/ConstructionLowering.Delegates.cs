@@ -99,6 +99,7 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
+        EmitLendingAny(writer);
     }
 
     private static void EmitConstrainedReceiverCapture(CSharpWriter writer)

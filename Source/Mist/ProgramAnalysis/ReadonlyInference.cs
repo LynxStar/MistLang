@@ -253,8 +253,8 @@ internal sealed partial class ReadonlyInference(
     {
         return target switch
         {
-            _ when Target(target) is { } written => !Privileged(member, target, written.DeclaringType, written.Modifiers) && HolderOf(origins, target) is not Origin.Own,
-            SpreadExpression { Operand: var pack } => !BuildsPack(member, pack) && Writes(pack, origins, member),
+            _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,
+            SpreadExpression { Operand: var pack } => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own && StoresInThisStruct(pack),
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
             LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
@@ -401,19 +401,23 @@ internal sealed partial class ReadonlyInference(
         };
     }
 
-    private static bool BuildsPack(object member, Expression target)
+    /// <summary>
+    /// C# refuses a spread into a pack only where the member is marked <c>readonly</c> and the pack is stored in the struct
+    /// <c>this</c> itself. A spread anywhere else leaves the inferred promise alone, so the programs relying on it still compile.
+    /// </summary>
+    private static bool StoresInThisStruct(Expression pack)
     {
-        var property = target switch
+        return pack switch
         {
-            PropertyReferenceExpression reference => reference.Property,
-            MemberAccessExpression { Member: PropertyResult { Property: var accessed } } => accessed,
-            _ => null,
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: StructType } } => true,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false }, Receiver: var receiver } =>
+                OwnedTypes.IsValue(receiver.Type) && (receiver is ThisExpression || StoresInThisStruct(receiver)),
+            _ => false,
         };
-
-        return property is not null && Privileged(member, target, property.DeclaringType, property.Modifiers);
     }
 
-    private static bool Privileged(object member, Expression target, MistType? declaring, MemberModifiers modifiers)
+    private static bool Privileged(object member, Expression target, Field written)
     {
         var (built, statics) = member switch
         {
@@ -423,8 +427,8 @@ internal sealed partial class ReadonlyInference(
             _ => (null, false),
         };
 
-        return built is not null && ReferenceEquals(declaring, built) && modifiers.IsStatic == statics
-            && (statics || target is FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression });
+        return built is not null && ReferenceEquals(written.DeclaringType, built) && written.Modifiers.IsStatic == statics
+            && (statics || target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression });
     }
 
     private bool Unproven(Method? callee, List<object> callees)

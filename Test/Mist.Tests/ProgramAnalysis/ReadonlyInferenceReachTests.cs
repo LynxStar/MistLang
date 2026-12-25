@@ -40,42 +40,42 @@ public sealed class ReadonlyInferenceReachTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AMethodAssigningASpreadPackWritesTheStorageItSpreads(bool spread)
+    [InlineData(true, "method", "plain name", false)]
+    [InlineData(true, "method", "this", false)]
+    [InlineData(true, "method", "property", false)]
+    [InlineData(true, "method", "another box", true)]
+    [InlineData(true, "constructor", "plain name", true)]
+    [InlineData(true, "constructor", "property", true)]
+    [InlineData(false, "method", "plain name", true)]
+    [InlineData(false, "method", "property", true)]
+    [InlineData(false, "constructor", "this", true)]
+    public void ASpreadIsAWriteWhereCSharpRefusesItInAReadonlyMember(bool isStruct, string memberKind, string through, bool expected)
     {
-        Expression target = new FieldReferenceExpression(HandBuiltModel.Node(), count);
-        var assigned = spread ? new SpreadExpression(HandBuiltModel.Node(), target, integer) : target;
-        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), assigned, One(), integer)));
-        var set = new Method("Set", integer, [], default) { Body = body, DeclaringType = box };
-
-        Assert.False(new ReadonlyInference().IsReadonly(set));
-    }
-
-    [Theory]
-    [InlineData("plain name", true)]
-    [InlineData("this", true)]
-    [InlineData("another box", false)]
-    [InlineData("static", false)]
-    public void AConstructorSpreadsIntoAPackPropertyOfTheObjectItBuilds(string through, bool expected)
-    {
-        var pack = new Property("Pack", integer, new MemberModifiers { IsStatic = through == "static" })
+        MemberType holder = isStruct ? HandBuiltModel.Struct("Bag") : HandBuiltModel.Class("Bag");
+        var field = new Field("Pack", integer, default, default) { DeclaringType = holder };
+        var property = new Property("Slot", integer, default)
         {
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
-            DeclaringType = box,
+            DeclaringType = holder,
         };
-        var other = new Parameter("other", box);
-        var target = through switch
+        var other = new Parameter("other", holder);
+        Expression receiver = through == "another box"
+            ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", holder) { Parameter = other })
+            : new ThisExpression(HandBuiltModel.Node(), holder);
+        Expression target = through switch
         {
-            "this" => new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), box), "Pack", integer, member: new PropertyResult(pack, box, [])),
-            "another box" => new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", box) { Parameter = other }), "Pack", integer, member: new PropertyResult(pack, box, [])),
-            _ => (Expression)new PropertyReferenceExpression(HandBuiltModel.Node(), pack),
+            "plain name" => new FieldReferenceExpression(HandBuiltModel.Node(), field),
+            "property" => new PropertyReferenceExpression(HandBuiltModel.Node(), property),
+            _ => new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Pack", integer, member: new FieldResult(field, holder, [])),
         };
-        var assigned = new AssignmentExpression(HandBuiltModel.Node(), new SpreadExpression(HandBuiltModel.Node(), target, integer), One(), integer);
-        var constructor = new Constructor("Box", box, [other], default) { Body = HandBuiltModel.Block(new ExpressionStatement(assigned)), DeclaringType = box };
+        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(
+            HandBuiltModel.Node(), new SpreadExpression(HandBuiltModel.Node(), target, integer), One(), integer)));
+        var member = memberKind == "constructor"
+            ? new Constructor("Bag", holder, [other], default) { Body = body, DeclaringType = holder }
+            : new Method("Set", integer, [other], default) { Body = body, DeclaringType = holder };
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(constructor));
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(member));
     }
 
     [Theory]

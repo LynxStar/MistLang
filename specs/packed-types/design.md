@@ -7,7 +7,8 @@ enums add their own sections here.
 ## How an Enum Is Stored
 
 `NativeEnum` selects a C# enum when the backing type is integral and the members have distinct constant
-numbers. It folds the bound values, including arithmetic and references to other members. The declaration
+numbers. It folds the bound values: arithmetic, characters, references to other members, and `default` of
+an enum, which is the number of its declared default. The declaration
 keeps the backing type, names and numbers. A name-only enum has a `byte` backing. A declared default
 can be any member, and omitting the default has no effect on representation.
 
@@ -16,7 +17,8 @@ The following cases use a `readonly struct` with one field.
 | Declaration | Why the struct is needed |
 |---|---|
 | A string, character, Boolean, fraction, class, struct, union or other nonintegral backing | C# CS1008 allows only `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long` and `ulong`. |
-| A value computed at run time, such as `B = Program.Compute()` | C# CS0133 requires a constant. |
+| A value C# has no constant for: a call such as `B = Program.Compute()`, a `static readonly` field, `"abc".Length`, a `switch` expression, or a cast through a newtype | C# CS0133 requires a constant. |
+| Values defined through each other in a circle | C# CS0110 refuses a circular definition. |
 | A member named `value__` | C# CS0076 reserves the name for the backing field. |
 | Equal numbers that pass Mist's duplicate check | A C# enum stores only the number, losing which name was used. |
 

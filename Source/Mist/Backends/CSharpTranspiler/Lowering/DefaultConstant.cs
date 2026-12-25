@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,16 +34,18 @@ internal static class DefaultConstant
         return Evaluate(expression, null);
     }
 
-    public static object? Evaluate(Expression expression, Dictionary<EnumMember, Int128?>? members)
+    public static object? Evaluate(Expression expression, Dictionary<EnumMember, object?>? members)
     {
         return expression switch
         {
-            MemberAccessExpression { Member: EnumMemberResult { Member: var member } } when members is not null => Read(member, members),
+            MemberAccessExpression { Member: EnumMemberResult { Member: var member, DeclaringType: var owner } } when members is not null => Read(owner, member, members),
             LiteralExpression literal => Normalize(literal.Value),
+            DefaultExpression { Type: var type } when EnumClosings.Declared(OperatorAdmissibility.Underlying(type)) is { Assembly.HasMistSource: true } declared
+                => members is not null && declared.MembersList.Find(member => member.IsDefault) is { } chosen ? Read(declared, chosen, members) : null,
             DefaultExpression { Type: var type } => Zero(type),
             UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary, members),
             BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary, members),
-            CastExpression { IsConditional: false, Type: StructType { IsIntrinsic: true } } cast when IsBuiltIn(cast.Operator)
+            CastExpression { IsConditional: false } cast when IsBuiltIn(cast.Operator) && OperatorAdmissibility.Underlying(cast.Type) is StructType { IsIntrinsic: true }
                 => Evaluate(cast.Operand, members) is { } operand ? Convert(operand, cast.Type) : null,
             ImplicitConversionExpression conversion when IsBuiltIn(conversion.Operator)
                 => Evaluate(conversion.Operand, members) is { } operand ? Convert(operand, conversion.Type) : null,
@@ -52,21 +55,16 @@ internal static class DefaultConstant
         };
     }
 
-    private static object? Read(EnumMember member, Dictionary<EnumMember, Int128?> members)
+    public static object? Read(IMistType owner, EnumMember member, Dictionary<EnumMember, object?> members)
     {
-        if(members.TryGetValue(member, out var number))
+        if(members.TryGetValue(member, out var known))
         {
-            return number;
+            return known;
         }
 
         members[member] = null;
-        if(member.Value is not { } value || Evaluate(value, members) is not Int128 held)
-        {
-            return null;
-        }
-
-        members[member] = held;
-        return held;
+        return members[member] = member.Value is { } value && EnumClosings.Declared(owner)?.UnderlyingType is { } backing
+            && Evaluate(value, members) is { } held ? Convert(held, backing) : null;
     }
 
     private static object? Normalize(object? value)
@@ -76,12 +74,23 @@ internal static class DefaultConstant
 
     private static object? Zero(IMistType type)
     {
-        return type is StructType { IsIntrinsic: true } ? Convert(Int128.Zero, type) ?? Convert(false, type) ?? Convert('\0', type) : null;
+        return OperatorAdmissibility.Underlying(type) is StructType { IsIntrinsic: true } ? Convert(Int128.Zero, type) ?? Convert(false, type) ?? Convert('\0', type) : null;
     }
 
-    private static object? Unary(UnaryExpression unary, Dictionary<EnumMember, Int128?>? members)
+    private static Int128? Number(object? value)
     {
-        return (unary.OperatorKind, Evaluate(unary.Operand, members)) switch
+        return value switch
+        {
+            Int128 number => number,
+            char character => character,
+            _ => null,
+        };
+    }
+
+    private static object? Unary(UnaryExpression unary, Dictionary<EnumMember, object?>? members)
+    {
+        var operand = Evaluate(unary.Operand, members);
+        return (unary.OperatorKind, Number(operand) ?? operand) switch
         {
             (UnaryOperatorKind.BitwiseNot, Int128 number) when members is not null && BitwiseOperators.Width(unary.Type) > 0 => BitwiseOperators.Truncate(unary.Type, ~number),
             (UnaryOperatorKind.Negate, Int128 number) => Wrap(-number, unary.Type),
@@ -93,7 +102,7 @@ internal static class DefaultConstant
         };
     }
 
-    private static object? Binary(BinaryExpression binary, Dictionary<EnumMember, Int128?>? members)
+    private static object? Binary(BinaryExpression binary, Dictionary<EnumMember, object?>? members)
     {
         if(binary.OperatorKind is BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr)
         {
@@ -103,14 +112,19 @@ internal static class DefaultConstant
                 : null;
         }
 
-        return (Evaluate(binary.Left, members), Evaluate(binary.Right, members)) switch
+        var operands = (Evaluate(binary.Left, members), Evaluate(binary.Right, members));
+        if(Number(operands.Item1) is { } first && Number(operands.Item2) is { } second)
         {
-            (Int128 left, Int128 right) when members is not null && BitwiseOperators.IsBinary(binary.OperatorKind) => BitwiseOperators.Fold(binary.Type, binary.OperatorKind, left, right),
-            (Int128 left, Int128 right) => Compare(binary.OperatorKind, left.CompareTo(right)) ?? Integral(binary, left, right),
+            return members is not null && BitwiseOperators.IsBinary(binary.OperatorKind)
+                ? BitwiseOperators.Fold(binary.Type, binary.OperatorKind, first, second)
+                : Compare(binary.OperatorKind, first.CompareTo(second)) ?? Integral(binary, first, second);
+        }
+
+        return operands switch
+        {
             (double left, double right) => Ordered(binary.OperatorKind, left, right) ?? Real(binary.OperatorKind, left, right),
             (float left, float right) => Ordered(binary.OperatorKind, left, right) ?? Real(binary.OperatorKind, left, right),
             (decimal left, decimal right) => Compare(binary.OperatorKind, left.CompareTo(right)) ?? Decimal(binary.OperatorKind, left, right),
-            (char left, char right) => Compare(binary.OperatorKind, left.CompareTo(right)),
             (bool left, bool right) => binary.OperatorKind switch
             {
                 BinaryOperatorKind.Equal => left == right,
@@ -199,13 +213,9 @@ internal static class DefaultConstant
 
     private static object? Convert(object value, IMistType target)
     {
+        target = OperatorAdmissibility.Underlying(target);
         var name = target.FullyQualifiedName;
-        var integral = value switch
-        {
-            Int128 number => number,
-            char character => character,
-            _ => (Int128?)null,
-        };
+        var integral = Number(value);
 
         if(IntegralConstant.IsIntegral(target))
         {
@@ -240,7 +250,7 @@ internal static class DefaultConstant
 
     private static object? Wrap(Int128 value, IMistType type)
     {
-        return type.FullyQualifiedName switch
+        return OperatorAdmissibility.Underlying(type).FullyQualifiedName switch
         {
             var name when name == WellKnownTypes.SByte.FullyQualifiedName => (Int128)unchecked((sbyte)value),
             var name when name == WellKnownTypes.Byte.FullyQualifiedName => (Int128)unchecked((byte)value),

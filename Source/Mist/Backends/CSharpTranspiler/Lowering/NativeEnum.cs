@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed class NativeEnum
 {
     private static ConditionalWeakTable<EnumType, NativeEnum> Representations { get; } = new();
-    private readonly Dictionary<EnumMember, Int128?> numbers = [];
+    private readonly Dictionary<EnumMember, object?> numbers = [];
 
     private NativeEnum(EnumType type)
     {
@@ -21,13 +21,10 @@ internal sealed class NativeEnum
         var distinct = new HashSet<Int128>();
         foreach(var member in type.MembersList)
         {
-            if(member.Name == "value__" || member.Value is not { } value || DefaultConstant.Evaluate(value, numbers) is not Int128 number
-                || !IntegralConstant.Fits(number, backing) || !distinct.Add(number))
+            if(member.Name == "value__" || DefaultConstant.Read(type, member, numbers) is not Int128 number || !distinct.Add(number))
             {
                 return;
             }
-
-            numbers[member] = number;
         }
 
         Supported = true;
@@ -42,6 +39,6 @@ internal sealed class NativeEnum
 
     public static Int128 Number(EnumType type, EnumMember member)
     {
-        return Representations.GetValue(type, static key => new NativeEnum(key)).numbers[member]!.Value;
+        return (Int128)Representations.GetValue(type, static key => new NativeEnum(key)).numbers[member]!;
     }
 }

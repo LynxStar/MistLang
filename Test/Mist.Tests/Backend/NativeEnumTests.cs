@@ -65,9 +65,74 @@ public sealed class NativeEnumTests
         Assert.True(DeclaredZero.Holds(type));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    public void AnotherEnumsDeclaredDefaultIsAConstant(int number)
+    {
+        var other = Code("Int32", number);
+        other.MembersList.Insert(0, new EnumMember("First", false, HandBuiltModel.Literal(other.UnderlyingType!, 3)));
+        var type = Holding(new DefaultExpression(HandBuiltModel.Node(), other), "Int64");
+
+        Assert.True(NativeEnum.Holds(type));
+        Assert.Equal(number, NativeEnum.Number(type, type.MembersList[0]));
+    }
+
+    [Fact]
+    public void ADefaultCanCountFromItsOwnEnumsLaterDefault()
+    {
+        var type = Code("Int32", 4);
+        var number = type.UnderlyingType!;
+        var own = new CastExpression(HandBuiltModel.Node(), new DefaultExpression(HandBuiltModel.Node(), type), number, [], number);
+        var next = new EnumMember("Next", false, new BinaryExpression(HandBuiltModel.Node(), own, BinaryOperatorKind.Add, HandBuiltModel.Literal(number, 1), number));
+        type.MembersList.Insert(0, next);
+
+        Assert.True(NativeEnum.Holds(type));
+        Assert.Equal(5, NativeEnum.Number(type, next));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADefaultWithNoConstantUsesTheStruct(bool circular)
+    {
+        var other = Code("Int32", 0);
+        other.MembersList.Clear();
+        var type = Holding(new DefaultExpression(HandBuiltModel.Node(), other), "Int32");
+        Expression value = circular
+            ? new DefaultExpression(HandBuiltModel.Node(), type)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", other.UnderlyingType!));
+        other.MembersList.Add(new EnumMember("Value", true, value));
+
+        Assert.False(NativeEnum.Holds(type));
+    }
+
+    [Fact]
+    public void ACharacterBecomesItsNumberInTheBacking()
+    {
+        var character = new StructType("Char", "Standard", null, null, null);
+        var type = Code("Int32", 1);
+        var letter = new EnumMember("Letter", false, HandBuiltModel.Literal(character, 'a'));
+        var next = new EnumMember("Next", false, new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(character, 'a'), BinaryOperatorKind.Add, HandBuiltModel.Literal(type.UnderlyingType!, 1), type.UnderlyingType!));
+        type.MembersList.AddRange([letter, next]);
+
+        Assert.True(NativeEnum.Holds(type));
+        Assert.Equal('a', NativeEnum.Number(type, letter));
+        Assert.Equal('b', NativeEnum.Number(type, next));
+    }
+
+    private static EnumType Holding(Expression value, string backing)
+    {
+        var type = Code(backing, 0);
+        type.MembersList.Clear();
+        var number = type.UnderlyingType!;
+        type.MembersList.Add(new EnumMember("Held", true, new CastExpression(HandBuiltModel.Node(), value, number, [], number)));
+        return type;
+    }
+
     private static EnumType Code(string backing, int number)
     {
-        var underlying = new StructType(backing, "Standard", null, null, null);
+        var underlying = new StructType(backing, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
         var type = new EnumType("Code", "Probe", null, null, null)
         {
             Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),

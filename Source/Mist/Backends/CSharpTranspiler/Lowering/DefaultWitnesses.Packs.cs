@@ -7,9 +7,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static partial class DefaultWitnesses
 {
-    private static IEnumerable<TypeParameter> ConstrainedElements(TypeParameter parameter)
+    private static IEnumerable<TypeParameter> Elements(TypeParameter parameter, ConcreteType declaration)
     {
-        return Filled([parameter], TypeSubstitution.Empty).Select(pair => pair.Parameter);
+        return (parameter.IsPack || parameter is PackElementType) && UnionSpecialization.Specializes(declaration) ? []
+            : Filled([parameter], TypeSubstitution.Empty).Select(pair => pair.Parameter);
     }
 
     /// <summary>
@@ -18,7 +19,8 @@ internal static partial class DefaultWitnesses
     /// </summary>
     internal static IEnumerable<(TypeParameter Parameter, IMistType Product)> Filled(IReadOnlyList<TypeParameter> parameters, TypeSubstitution closing)
     {
-        foreach(var parameter in parameters.Select(Unexpanded).Distinct())
+        var seen = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        foreach(var parameter in parameters.Select(Unexpanded).Where(seen.Add))
         {
             var product = TypeNameEmitter.Closed(closing.Apply(parameter, interner: null));
             if(!parameter.IsPack || MonomorphReference.Elements(product) is not { } elements)
@@ -29,14 +31,17 @@ internal static partial class DefaultWitnesses
 
             for(var index = 0; index < elements.Count; index++)
             {
-                yield return (parameter.ElementAt(index), elements[index]);
+                if(seen.Add(parameter.ElementAt(index)))
+                {
+                    yield return (parameter.ElementAt(index), elements[index]);
+                }
             }
         }
     }
 
     private static TypeParameter Unexpanded(TypeParameter parameter)
     {
-        return parameter is PackElementType { Pack: { PackLength: null } pack } && DefaultConstraintWitness.Constrains(pack) ? pack : parameter;
+        return parameter is PackElementType { Pack: { PackLength: null } pack } ? pack : parameter;
     }
 
     internal static IEnumerable<TypeParameter> Read(IMistType product)

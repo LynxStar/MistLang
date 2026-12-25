@@ -28,7 +28,7 @@ internal static partial class DefaultWitnesses
 
     public static IReadOnlyList<TypeParameter> Of(ConcreteType declaration)
     {
-        return Defaultability.ZeroNeeded(declaration).Concat(Stored(declaration))
+        return Defaultability.ZeroNeeded(declaration).SelectMany(parameter => Elements(parameter, declaration)).Concat(Stored(declaration))
             .DistinctBy(DefaultConstraintWitness.Name).ToList();
     }
 
@@ -47,7 +47,7 @@ internal static partial class DefaultWitnesses
     {
         var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
-            .Where(parameter => !parameter.IsPack || !UnionSpecialization.Specializes(declaration)).SelectMany(ConstrainedElements));
+            .SelectMany(parameter => Elements(parameter, declaration)));
     }
 
     private static bool Encloses(MistType? owner, MemberType declaration)
@@ -297,7 +297,7 @@ internal static partial class DefaultWitnesses
 
     public static bool IsWitnessed(TypeParameter parameter)
     {
-        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
+        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(Declared(parameter)) == true;
     }
 
     public static IMistType Unfilled(IMistType closed)
@@ -330,7 +330,8 @@ internal static partial class DefaultWitnesses
             var argument = Argument(product, witnessReceiver);
             if(argument is null)
             {
-                var zeroes = requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter);
+                var zeroes = requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration)
+                    .Any(needed => ReferenceEquals(needed, parameter) || (parameter is PackElementType element && ReferenceEquals(needed, element.Pack)));
                 if(DefaultConstraintWitness.Constrains(parameter) || (zeroes && !forBase))
                 {
                     return null;

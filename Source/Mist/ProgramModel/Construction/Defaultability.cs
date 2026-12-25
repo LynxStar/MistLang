@@ -81,12 +81,12 @@ internal static class Defaultability
 
     /// <summary>
     /// What a declared parameter contributes to <see cref="ZeroNeeded"/>: itself, or for a pack each
-    /// element storage is typed by (<c>TArgs[0]</c>), in index order. A pack has no zero of its own;
-    /// its elements are closed separately, so each owes one separately.
+    /// element storage is typed by (<c>TArgs[0]</c>), in index order. A pack that storage spreads
+    /// (<c>TArgs...</c>) contributes itself and stands for all its elements, whose number each closing decides.
     /// </summary>
     private static IEnumerable<TypeParameter> ZeroesOf(TypeParameter parameter, HashSet<TypeParameter> needed)
     {
-        return needed.Contains(parameter) && !parameter.IsPack
+        return needed.Contains(parameter)
             ? [parameter]
             : needed.OfType<PackElementType>().Where(element => ReferenceEquals(element.Pack, parameter)).OrderBy(element => element.Index);
     }
@@ -189,7 +189,6 @@ internal static class Defaultability
         }
 
         return !type.IsIntrinsic
-            && !NeedsWholePack(type)
             && StatesAZero(type)
             && !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance))
             && BaseHasDefault(type, arguments, assumed)
@@ -260,14 +259,6 @@ internal static class Defaultability
         };
     }
 
-    // The default is written once for the declaration, where a pack has no elements to give a zero each. Packed storage
-    // is laid out once per closing instead, where they are known.
-    private static bool NeedsWholePack(ConcreteType declaration)
-    {
-        return declaration is not TupleNewtype
-            && Needed(declaration, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance), bareOnly: true).Any(parameter => parameter.IsPack);
-    }
-
     private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed)
     {
         return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed);
@@ -288,7 +279,7 @@ internal static class Defaultability
         };
     }
 
-    public static IEnumerable<IMistType> StorageZeroSources(ConcreteType type, bool bareOnly = false)
+    public static IEnumerable<IMistType> StorageZeroSources(ConcreteType type)
     {
         if(type is TupleNewtype { Shape: { } shape })
         {
@@ -296,7 +287,7 @@ internal static class Defaultability
             yield break;
         }
 
-        foreach(var slot in InstanceStorage.Of(type).Where(slot => !slot.TypeIsFailed && !(bareOnly && PackedStorage.Region(slot.Member) is not null)))
+        foreach(var slot in InstanceStorage.Of(type).Where(slot => !slot.TypeIsFailed))
         {
             if(ZeroSource(type, slot) is { } source)
             {
@@ -310,15 +301,15 @@ internal static class Defaultability
         }
     }
 
-    private static HashSet<TypeParameter> Needed(ConcreteType declaration, HashSet<ConcreteType> visiting, bool bareOnly = false)
+    private static HashSet<TypeParameter> Needed(ConcreteType declaration, HashSet<ConcreteType> visiting)
     {
         var needed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
 
         if(visiting.Add(declaration))
         {
-            foreach(var written in StorageZeroSources(declaration, bareOnly).Select(Unrefined))
+            foreach(var written in StorageZeroSources(declaration).Select(Unrefined))
             {
-                needed.UnionWith(NeededBy(written, visiting, bareOnly));
+                needed.UnionWith(NeededBy(written, visiting));
             }
 
             _ = visiting.Remove(declaration);
@@ -327,19 +318,20 @@ internal static class Defaultability
         return needed;
     }
 
-    private static IEnumerable<TypeParameter> NeededBy(IMistType type, HashSet<ConcreteType> visiting, bool bareOnly)
+    private static IEnumerable<TypeParameter> NeededBy(IMistType type, HashSet<ConcreteType> visiting)
     {
         return type switch
         {
             TypeParameter parameter => [parameter],
-            RefinedType refined => NeededBy(refined.BaseType, visiting, bareOnly),
-            SpreadType spread => NeededBy(spread.Operand, visiting, bareOnly),
-            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, visiting, bareOnly)).ToList(),
-            _ when NewtypeShape(type) is { } shape => NeededBy(shape, visiting, bareOnly),
-            ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting, bareOnly)
-                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting, bareOnly))
+            RefinedType refined => NeededBy(refined.BaseType, visiting),
+            SpreadType spread => NeededBy(spread.Operand, visiting),
+            LiftedType { Value: TypePackValue closed } => closed.Elements.SelectMany(element => NeededBy(element, visiting)).ToList(),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, visiting)).ToList(),
+            _ when NewtypeShape(type) is { } shape => NeededBy(shape, visiting),
+            ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
+                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
                 .ToList(),
-            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, visiting, bareOnly),
+            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, visiting),
             _ => [],
         };
     }
@@ -362,6 +354,11 @@ internal static class Defaultability
         if((type as ITupleType ?? NewtypeShape(type)) is { } tuple)
         {
             return tuple.ElementTypes.SelectMany(element => DeclarationsNeededBy(Unrefined(element)));
+        }
+
+        if(type is LiftedType { Value: TypePackValue closed })
+        {
+            return closed.Elements.SelectMany(element => DeclarationsNeededBy(Unrefined(element)));
         }
 
         if(DeclarationOf(type) is not { } declaration)

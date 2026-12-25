@@ -119,6 +119,10 @@ internal static partial class BodyEmitter
             {
                 ConstructionLowering.DeclareParameters(method, construction, writer);
             }
+            else if(ConstructionLowering.ReceivesFromClr(method))
+            {
+                ConstructionLowering.DeclareReceived(method, writer);
+            }
 
             using var defaults = capturesContext ? null : DefaultWitnesses.UsingStored(method, EnclosingType);
             using var borrowedCarriers = EnterBorrowedCarriers(method);
@@ -2059,7 +2063,7 @@ internal static partial class BodyEmitter
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
                 || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
                 || (ConstructionLowering.TracksParameters(called)
-                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
+                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type)) || ConstructionLowering.StatesAlias(argument) || ConstructionLowering.MayHoldAlias(Operands.Unwrapped(argument)))))
             ? TemporaryName() : null);
         var existingCall = capturesResult || referenceConstruction is not null;
         if(capturesResult)

@@ -159,6 +159,11 @@ internal static partial class ConstructionLowering
             && declaration.ParametersList.Any(parameter => PassesAliases(parameter.Type));
     }
 
+    public static bool HoldsPayload(IMistType type)
+    {
+        return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Count(member => !OptionalUnion.IsVoid(member)) > 1;
+    }
+
     public static bool HasValueArm(IMistType type)
     {
         return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Any(member => !OptionalUnion.IsVoid(member) && !TypeNameEmitter.IsReferenceKind(member)) == true;

@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
 
         var preceding = stated is not null || takesReceiver;
         string? construction = null;
-        if(ConstructionLowering.TracksExtension(call.Method) && call.Arguments.Any(ConstructionLowering.StatesAlias))
+        if(ConstructionLowering.TracksExtension(call.Method) && call.Arguments.Any(argument => ConstructionLowering.PassesAliases(TypeNameEmitter.Closed(argument.Type))))
         {
             construction = TemporaryName();
             writer.Append(preceding ? ", " : "");

@@ -66,7 +66,7 @@ public sealed class SlotHandoffEmissionTests
         var emitted = Emit(take, read(), out var callee);
 
         Assert.Matches(@"is var (?<pair>\S+) && \k<pair>\.Value.Payload is System.ValueType \? \k<pair> : MistConstruction.Read\(\k<pair>\.Value, false\)", emitted);
-        Assert.Contains("HasArgument(0)", callee, StringComparison.Ordinal);
+        Assert.Contains("HasArgument(0, value.Payload)", callee, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -87,8 +87,10 @@ public sealed class SlotHandoffEmissionTests
         Assert.Equal(reference, ConstructionLowering.IsAliasRead(passed));
     }
 
-    [Fact]
-    public void AnExtensionReceivesAliasStateAfterItsReceiver()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExtensionReceivesTheStateOfWhatItIsPassedAfterItsReceiver(bool handedOver)
     {
         var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
         {
@@ -104,46 +106,98 @@ public sealed class SlotHandoffEmissionTests
         };
         block.MethodsList.Add(method);
         var receiver = Ref(f.Local("sink", f.Sink));
-        var caller = Calling(receiver, method, type);
+        var read = Slot(false, type);
+        var caller = Hosted(Run(Invoke(receiver, method, handedOver ? Emptied(read()) : read(), type)), Run(Invoke(receiver, method, read(), type)));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
         using var construction = ConstructionLowering.Enter();
         ConstructionLowering.DiscoverCalls(f.Model.Model);
         var body = new CSharpWriter();
         var any = false;
         ExtensionBlockEmitter.Emit(block, body, new DiagnosticBag(), ref any);
 
-        Assert.Contains("Look(sink, MistConstruction.Begin(", EmittedMethod(caller), StringComparison.Ordinal);
+        Assert.Equal(3, EmittedMethod(caller).Split("Look(sink, MistConstruction.Begin(", StringSplitOptions.None).Length);
         Assert.Contains("Look(self, MistConstruction.Receive(), value)", body.ToString(), StringComparison.Ordinal);
-        Assert.Contains("ǀconstructionCall.HasArgument(0)", body.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ǀconstructionCall.HasArgument(0, value)", body.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AnAmbientInterfaceUsesTheClosedParameterAndDispatchesWithTheAlias()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AClrCallIsMadeOnItsReceiverAndStatesEachReferenceItPasses(bool isClass, bool conditional)
     {
-        var contract = new AbstractType("IConsumer", "Native", new Scope(null), null, null)
-        {
-            Assembly = new MistAssembly("Native", MistAssemblyKind.Ambient),
-        };
-        var method = new Method("Consume", f.Void, [new Parameter("value", f.Plain)], new MemberModifiers { IsClrProjected = true })
-        {
-            DeclaringType = contract,
-        };
-        var caller = Calling(Ref(f.Local("sink", contract)), method, f.Optional(f.Shared));
+        var caller = Calling(Native(isClass, out var method), method, f.Optional(f.Shared), conditional);
         using var construction = ConstructionLowering.Enter();
         ConstructionLowering.DiscoverCalls(f.Model.Model);
 
         var emitted = EmittedMethod(caller);
 
-        Assert.Contains("MistConstruction.Dispatch<", emitted, StringComparison.Ordinal);
+        Assert.Contains($"sink{(conditional ? "?" : "")}.Consume(MistConstruction.PassToClr(", emitted, StringComparison.Ordinal);
         Assert.Contains("box.Kept, false)", emitted, StringComparison.Ordinal);
-        Assert.Contains("static (target, args) => target.Consume(args)", emitted, StringComparison.Ordinal);
     }
 
-    private Method Calling(Expression receiver, Method method, IMistType closed)
+    [Theory]
+    [InlineData("read", 1, 0)]
+    [InlineData("replace", 0, 1)]
+    [InlineData("switch", 1, 1)]
+    [InlineData("coalesce", 1, 1)]
+    public void AClrCallStatesWhichSelectedReferenceIsHandedOver(string argument, int aliases, int replaced)
+    {
+        var sink = Native(isClass: true, out var method);
+        var type = f.Optional(f.Shared);
+        var read = Slot(false, type);
+        var passed = argument switch
+        {
+            "read" => read(),
+            "replace" => Emptied(read()),
+            _ => f.Selected(argument, read(), Emptied(read())),
+        };
+        var caller = Hosted(Run(Invoke(sink, method, passed, type)), Run(Invoke(sink, method, read(), type)));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var first = EmittedMethod(caller).Split("PassToClr(", StringSplitOptions.None)[1];
+
+        Assert.Equal(aliases, first.Split(", false)", StringSplitOptions.None).Length - 1);
+        Assert.Equal(replaced, first.Split("Replace", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void AMistParameterReachedFromClrCodeAsksByReference()
+    {
+        _ = Emit(Take(), Slot(property: false, f.Optional(f.Shared))(), out var callee);
+        var runtime = new CSharpWriter();
+        ConstructionLowering.Emit(runtime);
+
+        Assert.Contains("Take(MistConstruction.Receive(), value)", callee, StringComparison.Ordinal);
+        Assert.Contains("HasArgument(0, value)", callee, StringComparison.Ordinal);
+        Assert.Contains("caller is not Caller.Clr || TakesFromClr(value)", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    private LocalReferenceExpression Native(bool isClass, out Method method)
+    {
+        MemberType contract = isClass
+            ? new ClassType("Consumer", "Native", new Scope(null), null, null) { Assembly = new MistAssembly("Native", MistAssemblyKind.Ambient) }
+            : new AbstractType("IConsumer", "Native", new Scope(null), null, null) { Assembly = new MistAssembly("Native", MistAssemblyKind.Ambient) };
+        method = new Method("Consume", f.Void, [new Parameter("value", f.Plain)], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = contract,
+        };
+        return Ref(f.Local("sink", contract));
+    }
+
+    private static InvocationExpression Invoke(Expression receiver, Method method, Expression passed, IMistType closed, bool conditional = false)
     {
         var node = HandBuiltModel.Node();
-        var access = new MemberAccessExpression(node, receiver, method.Name, method.ReturnType);
-        var read = Slot(false, closed);
-        var caller = Hosted(Run(new InvocationExpression(node, access, [read()], method.ReturnType, method, [closed])));
+        var access = new MemberAccessExpression(node, receiver, method.Name, method.ReturnType, isConditional: conditional);
+        return new InvocationExpression(node, access, [passed], method.ReturnType, method, [closed]);
+    }
+
+    private Method Calling(Expression receiver, Method method, IMistType closed, bool conditional = false)
+    {
+        var caller = Hosted(Run(Invoke(receiver, method, Slot(false, closed)(), closed, conditional)));
         f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
         return caller;
     }
@@ -156,7 +210,7 @@ public sealed class SlotHandoffEmissionTests
 
         _ = Emit(take, read(), out var callee);
 
-        Assert.Matches(@"var (?<state>\S+) = ǀconstructionCall\.HasArgument\(0\);[\s\S]*if \(\k<state>\) \{ value\?\.Drop\(\); \}", callee);
+        Assert.Matches(@"var (?<state>\S+) = ǀconstructionCall\.HasArgument\(0, value\);[\s\S]*if \(\k<state>\) \{ value\?\.Drop\(\); \}", callee);
     }
 
     [Theory]

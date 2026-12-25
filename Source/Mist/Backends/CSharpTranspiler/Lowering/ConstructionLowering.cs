@@ -471,8 +471,8 @@ internal static partial class ConstructionLowering
             (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
             if(fromCaller is null)
             {
-                var state = projected ? "ProjectedArgument" : inCall ? "RefArgument" : "HasArgument";
-                writer.WriteLine($"var {flag} = {call}.{state}({index});");
+                var state = projected ? $"ProjectedArgument({index})" : inCall ? $"RefArgument({index})" : HeldArgument(parameter, index);
+                writer.WriteLine($"var {flag} = {call}.{state};");
             }
         }
     }
@@ -548,7 +548,10 @@ internal static partial class ConstructionLowering
             using(writer.Block())
             {
                 writer.WriteLine("private readonly CallState? state;");
-                writer.WriteLine("private Call(CallState state) => this.state = state;");
+                writer.WriteLine("private readonly Caller caller;");
+                writer.WriteLine("private Call(CallState? state, Caller caller = default) { this.state = state; this.caller = caller; }");
+                writer.WriteLine("public Call FromMist() => new(state, Caller.Mist);");
+                writer.WriteLine("public Call Entered() => state is null && caller is not Caller.Mist ? new(null, Caller.Clr) : this;");
                 writer.WriteLine("public static Call Create() => new(new CallState());");
                 writer.WriteLine("public State ReturnConstructed => state is null ? (State)true : state.ReturnConstructed;");
                 writer.WriteLine("public ref State ResultReference => ref state!.ReturnConstructed;");
@@ -583,6 +586,7 @@ internal static partial class ConstructionLowering
 
                 writer.WriteLine("public void Returned(State constructed) { if (state is not null) { state.ReturnConstructed = constructed; } }");
                 writer.WriteLine("public State HasArgument(int index) => state is null ? (State)true : state.ArgumentState(index);");
+                writer.WriteLine("public State HasArgument(int index, object? value) => state is null ? (State)(caller is not Caller.Clr || TakesFromClr(value)) : state.ArgumentState(index);");
                 writer.WriteLine("public State ProjectedArgument(int index) => state is null ? default : state.Fallback(index);");
                 writer.WriteLine("public State RefArgument(int index) => state is null ? (State)true : state.Fallback(index);");
                 writer.WriteLine("public T Argument<T>(int index, (T Value, State Constructed) value) => state!.Argument(index, value);");
@@ -643,6 +647,7 @@ internal static partial class ConstructionLowering
             EmitArrayState(writer);
             EmitTaskState(writer);
             EmitDelegateState(writer);
+            EmitClrPasses(writer);
             writer.WriteLine("public delegate void End<T>(T value, State constructed);");
             writer.WriteLine("public static (T Value, State Constructed) Assign<T>(Location<T> slot, (T Value, State Constructed) value, End<T>? end, bool knownConstructed = false)");
             using(writer.Block())

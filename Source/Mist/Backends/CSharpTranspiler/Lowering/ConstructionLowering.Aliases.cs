@@ -26,7 +26,7 @@ internal static partial class ConstructionLowering
     private static HashSet<object>? lentTypes;
 
     [ThreadStatic]
-    private static HashSet<Expression>? aliasReads;
+    private static Dictionary<Expression, LocalVariable?>? aliasReads;
 
     [ThreadStatic]
     private static HashSet<Expression>? aliasArguments;
@@ -66,7 +66,12 @@ internal static partial class ConstructionLowering
 
     public static bool IsAliasRead(Expression value)
     {
-        return aliasReads?.Contains(value) == true;
+        return aliasReads?.ContainsKey(value) == true;
+    }
+
+    public static string? AliasState(Expression value)
+    {
+        return aliasReads?.GetValueOrDefault(value) is { } parameter ? FlagOf(parameter) : null;
     }
 
     private static void ResetAliases()
@@ -79,7 +84,7 @@ internal static partial class ConstructionLowering
 
     private static void DiscoverAliases(ProgramModel.Model.ProgramModel model)
     {
-        var views = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var views = new Dictionary<LocalVariable, LocalVariable?>(ReferenceEqualityComparer.Instance);
         var passed = new List<(Expression Argument, IMistType Declared, IMistType Closed)>();
         var lent = new List<Parameter>();
         foreach(var node in SourceBodies.Of(model).SelectMany(source => BodyWalker.DescendantsAndSelf(source.Root)))
@@ -96,7 +101,7 @@ internal static partial class ConstructionLowering
 
         aliasedTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        aliasReads = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        aliasReads = new Dictionary<Expression, LocalVariable?>(ReferenceEqualityComparer.Instance);
         aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         int previous;
         do
@@ -115,17 +120,20 @@ internal static partial class ConstructionLowering
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 
-    private static bool RecordAlias(Expression argument, HashSet<LocalVariable> views)
+    private static bool RecordAlias(Expression argument, Dictionary<LocalVariable, LocalVariable?> views)
     {
         var bare = Operands.Unwrapped(argument);
         var found = bare switch
         {
             SwitchExpression choice => choice.Arms.Aggregate(false, (any, arm) => RecordAlias(arm.Result, views) || any),
             CoalesceExpression coalesce => RecordAlias(coalesce.Left, views) | RecordAlias(coalesce.Right, views),
+            IndexExpression { Indexer: null or { Modifiers.IsIntrinsic: true } } or LocalReferenceExpression { Local.IsIterationVariable: true }
+                => PassesAliases(bare.Type) && !HoldsPayload(bare.Type) && aliasReads!.TryAdd(bare, null),
             LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } => PassesAliases(parameter.Type),
             ReplaceExpression { Slot: LocalReferenceExpression { Local.Parameter: { Modifier.IsRef: false } parameter } } => PassesAliases(parameter.Type),
-            LocalReferenceExpression { Local: var local } => views.Contains(local) && aliasReads!.Add(bare),
-            _ => ReadsSlot(bare) && aliasReads!.Add(bare),
+            LocalReferenceExpression { Local: var local } when views.TryGetValue(local, out var source) =>
+                (source is null || PassesAliases(source.Type)) && aliasReads!.TryAdd(bare, source),
+            _ => ReadsSlot(bare) && aliasReads!.TryAdd(bare, null),
         };
         if(found)
         {
@@ -181,36 +189,58 @@ internal static partial class ConstructionLowering
             .Select(member => (object?)PurityJudge.DefinitionOf(member) ?? OwnedTypes.Unwrapped(member));
     }
 
-    private static void Viewed(object node, HashSet<LocalVariable> views)
+    private static void Viewed(object node, Dictionary<LocalVariable, LocalVariable?> views)
     {
         switch(node)
         {
-            case IsPatternExpression test when ReadsSlot(Operands.Unwrapped(test.Scrutinee)):
-                View(test.Pattern, views);
+            case LambdaExpression lambda:
+                foreach(var parameter in lambda.Parameters)
+                {
+                    views[parameter] = parameter;
+                }
+
                 break;
 
-            case SwitchExpression choice when ReadsSlot(Operands.Unwrapped(choice.Scrutinee)):
+            case IsPatternExpression test:
+                View(test.Pattern, Operands.Unwrapped(test.Scrutinee), views);
+                break;
+
+            case SwitchExpression choice:
                 foreach(var arm in choice.Arms)
                 {
-                    View(arm.Pattern, views);
+                    View(arm.Pattern, Operands.Unwrapped(choice.Scrutinee), views);
                 }
 
                 break;
         }
     }
 
-    private static void View(Pattern pattern, HashSet<LocalVariable> views)
+    private static void View(Pattern pattern, Expression subject, Dictionary<LocalVariable, LocalVariable?> views)
     {
         if(pattern.Binding is { } binding && HoldsReference(binding.Type))
         {
-            _ = views.Add(binding);
+            if(ReadsSlot(subject))
+            {
+                views[binding] = null;
+            }
+            else if(subject is LocalReferenceExpression { Local: var local })
+            {
+                if(local.Parameter is { Modifier.IsRef: false })
+                {
+                    views[binding] = local;
+                }
+                else if(views.TryGetValue(local, out var source))
+                {
+                    views[binding] = source;
+                }
+            }
         }
 
         if(pattern is ConjunctionPattern conjunction)
         {
             foreach(var operand in conjunction.Operands)
             {
-                View(operand, views);
+                View(operand, subject, views);
             }
         }
     }
@@ -225,6 +255,14 @@ internal static partial class ConstructionLowering
 
     private static IEnumerable<(Expression Argument, IMistType Declared, IMistType Closed)> PassedByValue(object node)
     {
+        if(node is ArrayLiteralExpression literal && HoldsReference(literal.ElementType))
+        {
+            foreach(var element in literal.Elements)
+            {
+                yield return (element, literal.ElementType, literal.ElementType);
+            }
+        }
+
         var (arguments, parameters, closed) = node switch
         {
             InvocationExpression { Method: { } method } call => (call.Arguments, AsyncPromotion.Declaration(method).ParametersList, call.ParameterTypes),

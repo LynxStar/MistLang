@@ -1753,7 +1753,7 @@ internal static partial class BodyEmitter
                     element, arrayLiteral.ElementType, "", () =>
                     {
                         using var spelled = inferred ? SpellingSlots(element) : null;
-                        EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics);
+                        EmitArrayElement(element, arrayLiteral.ElementType, writer, diagnostics);
                     }, writer));
 
                 if(arrayLiteral.Elements.Count > 0)

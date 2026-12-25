@@ -16,7 +16,8 @@ internal static partial class ConstructionLowering
 {
     public static bool EntersClr(Method? callee)
     {
-        return callee is { DeclaringType: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } } || (callee is not null && NativeSlotFills.Fills(callee));
+        return callee is { DeclaringType: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } } or { Modifiers.IsIntrinsic: true }
+            || (callee is not null && NativeSlotFills.Fills(callee));
     }
 
     public static bool ReceivesFromClr(Method method)
@@ -46,8 +47,13 @@ internal static partial class ConstructionLowering
 
     private static string HeldArgument(Parameter parameter, int index)
     {
-        return PassesAliases(parameter.Type)
-            ? $"HasArgument({index}, {IdentifierSpelling.Of(parameter.Name)}{(HoldsPayload(parameter.Type) ? ".Payload" : "")})"
+        return HeldArgument(parameter.Type, IdentifierSpelling.Of(parameter.Name), index);
+    }
+
+    private static string HeldArgument(IMistType type, string name, int index)
+    {
+        return PassesAliases(type)
+            ? $"HasArgument({index}, {name}{(HoldsPayload(type) ? ".Payload" : "")})"
             : $"HasArgument({index})";
     }
 
@@ -68,6 +74,7 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
+        writer.WriteLine("public static (T Value, State Constructed) ReadFromClr<T>(T value) => Read(value, TakesFromClr(value));");
         writer.WriteLine($"private static bool TakesFromClr(object? reference) => reference is null or {valueType} || lent.TryAdd(reference, reference);");
     }
 }

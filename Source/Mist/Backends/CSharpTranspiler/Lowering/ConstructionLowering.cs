@@ -479,11 +479,11 @@ internal static partial class ConstructionLowering
 
     public static void DeclareLambdaParameter(LocalVariable parameter, string call, int index, CSharpWriter writer)
     {
-        if(Carries(parameter.Type))
+        if(CarriesArgument(parameter.Type))
         {
-            var flag = "ǀconstructed_" + BodyEmitter.TemporaryName();
-            (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
-            writer.WriteLine($"var {flag} = {call}.HasArgument({index});");
+            var flag = BindLocalState(parameter);
+            var state = HeldArgument(parameter.Type, LocalNames.Identifier(parameter), index);
+            writer.WriteLine($"var {flag} = {call}.{state};");
         }
     }
 

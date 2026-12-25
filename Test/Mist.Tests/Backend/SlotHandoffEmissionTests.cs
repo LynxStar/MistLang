@@ -164,6 +164,92 @@ public sealed class SlotHandoffEmissionTests
         Assert.Equal(replaced, first.Split("Replace", StringSplitOptions.None).Length - 1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AForwardingLambdaPassesTheStateItReceived(bool pattern)
+    {
+        var type = f.Optional(f.Shared);
+        var parameter = f.Local("item", type);
+        var binding = f.Local("held", f.Shared);
+        var forward = Run(f.Call(Take(), Ref(pattern ? binding : parameter)));
+        Statement body = pattern ? new IfStatement(f.Is(Ref(parameter), binding), HandBuiltModel.Block(forward), null, conditionBinds: true) : forward;
+        var function = new FunctionType([type], f.Void);
+        var action = f.Local("action", function);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [parameter], null, HandBuiltModel.Block(body), false, function);
+        var invoke = new InvocationExpression(HandBuiltModel.Node(), Ref(action), [Slot(false, type)()], f.Void, null, [type]);
+        var caller = Hosted(Declare(action, lambda), Run(invoke));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Matches(@"var (?<state>\S+) = \S+\.HasArgument\(0, item\);[\s\S]*Take\(.*\.Argument\(0, .*Read<.*>\(.*?, \k<state>\)", emitted);
+    }
+
+    [Fact]
+    public void AnOpenParameterWithoutConstructionStateRecordsTheClosedReference()
+    {
+        var open = new TypeParameter("T", 0, new Scope(f.Sink.Scope), null);
+        var method = new Method("Forward", f.Void, [new Parameter("value", open)], default)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        method.TypeParametersList.Add(open);
+        f.Sink.MethodsList.Add(method);
+        var caller = Calling(Ref(f.Local("sink", f.Sink)), method, f.Optional(f.Shared));
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Matches(@"Forward.*PassToClr\(.*Read<.*>\(box\.Kept, false\)", emitted);
+    }
+
+    [Fact]
+    public void AnIntrinsicMemberRecordsTheAliasForLaterClrCallbacks()
+    {
+        var list = new ClassType("List", "Standard", new Scope(null), null, null)
+        {
+            Assembly = new MistAssembly("Standard", MistAssemblyKind.Standard),
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+        var add = new Method("Add", f.Void, [new Parameter("item", f.Plain)], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = list };
+        var caller = Calling(Ref(f.Local("items", list)), add, f.Optional(f.Shared));
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Matches(@"items\.Add\(MistConstruction\.PassToClr\(MistConstruction\.Read<.*>\(box\.Kept, false\)\)\.Value\)", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReferenceReadBackFromACollectionChecksTheRecordedLoan(bool iteration)
+    {
+        var type = f.Optional(f.Shared);
+        var array = new ConstructedType(f.Model.Type("Array<,>"), [type, new UnknownValueType(f.Int32)]);
+        var items = f.Local("items", array);
+        var literal = new ArrayLiteralExpression(HandBuiltModel.Node(), type, [Slot(false, type)()], array);
+        Expression element = iteration
+            ? Ref(new LocalVariable("item", type) { IsIterationVariable = true })
+            : new IndexExpression(HandBuiltModel.Node(), Ref(items), HandBuiltModel.Literal(f.Int32, 0), type);
+        var caller = Hosted(Declare(items, literal), Run(f.Call(Take(), element)));
+        f.AddSourceTypes(f.Holder, f.Shared, f.Sink);
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+
+        var emitted = EmittedMethod(caller);
+
+        Assert.Matches(@"PassToClr\(.*Read<.*>\(box\.Kept, false\)", emitted);
+        Assert.Matches(@"Take\(.*\.Argument\(0, MistConstruction.ReadFromClr<", emitted);
+    }
+
     [Fact]
     public void AMistParameterReachedFromClrCodeAsksByReference()
     {

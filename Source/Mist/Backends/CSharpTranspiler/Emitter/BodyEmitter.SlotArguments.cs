@@ -15,9 +15,32 @@ internal static partial class BodyEmitter
         writer.Append(ConstructionLowering.HoldsPayload(type) ? ", static union => union.Payload)" : ")");
     }
 
+    private static void EmitArrayElement(Expression element, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(ConstructionLowering.PassesAliases(type))
+        {
+            EmitClrArgument(element, type, writer, diagnostics);
+            writer.Append(".Value");
+        }
+        else
+        {
+            EmitEntering(element, type, writer, diagnostics);
+        }
+    }
+
     private static void EmitAliasRead(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(ConstructionLowering.HasValueArm(value.Type))
+        if(value is IndexExpression or LocalReferenceExpression { Local.IsIterationVariable: true })
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.ReadFromClr<{TypeNameEmitter.Emit(type)}>(");
+            EmitEntering(value, type, writer, diagnostics);
+            writer.Append(")");
+        }
+        else if(ConstructionLowering.AliasState(value) is { } state)
+        {
+            EmitConstructionRead(value, type, state, writer, diagnostics);
+        }
+        else if(ConstructionLowering.HasValueArm(value.Type))
         {
             var pair = TemporaryName();
             writer.Append("(");

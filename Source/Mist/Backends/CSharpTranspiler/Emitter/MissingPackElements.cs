@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -50,8 +51,9 @@ internal static class MissingPackElements
         return declared is PackElementType ? TypeNameEmitter.Closed(declared) as PackElementType : null;
     }
 
-    private static bool IsMissing(PackElementType element)
+    internal static bool IsMissing(IMistType type)
     {
-        return SpreadProjectionEmitter.Elements(element.Projection ?? new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
+        return type is PackElementType element
+            && SpreadProjectionEmitter.Elements(element.Projection ?? new TupleType([new SpreadType(element.Pack)])) is { } held && held.Count <= element.Index;
     }
 }

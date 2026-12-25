@@ -152,6 +152,22 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Equal(refused, diagnostics.ToImmutableArray().Any(item => item.Number == ProgramAnalysisDiagnostics.ConstraintNotSatisfied.Number));
     }
 
+    [Fact]
+    public void AShortPackHasNoElementToCompareWithTheFollowingType()
+    {
+        var (open, element) = OpenPack();
+        var target = ProjectedLocal("target", open.TypeParametersList[0], number);
+        var missing = Access(Local("a"), element);
+        var diagnostics = new DiagnosticBag();
+
+        using(Monomorph.For(open.TypeParametersList, [0])!.Enter())
+        {
+            _ = BodyEmitter.Render(new AssignmentExpression(HandBuiltModel.Node(), target, missing, target.Type), diagnostics);
+        }
+
+        Assert.Equal(ProgramModelDiagnostics.UnprovenPackIndex.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
     private static LocalReferenceExpression ProjectedLocal(string name, TypeParameter pack, StructType following)
     {
         var projection = new PackElementType(pack, 0) { Projection = new TupleType([new SpreadType(pack), following]) };

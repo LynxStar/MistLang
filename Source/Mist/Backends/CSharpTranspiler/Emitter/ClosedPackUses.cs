@@ -26,7 +26,7 @@ internal static class ClosedPackUses
         {
             var from = Actual(target.From);
             var to = Actual(target.To);
-            if(ReferenceEquals(from, target.From) && ReferenceEquals(to, target.To))
+            if(!NeedsCheck(target.From, target.To, from, to))
             {
                 continue;
             }
@@ -44,7 +44,7 @@ internal static class ClosedPackUses
             case SwapExpression swap:
                 var left = Actual(swap.Left.Type);
                 var right = Actual(swap.Right.Type);
-                if((!ReferenceEquals(left, swap.Left.Type) || !ReferenceEquals(right, swap.Right.Type)) && !Assignability.Identical(left, right))
+                if(NeedsCheck(swap.Left.Type, swap.Right.Type, left, right) && !Assignability.Identical(left, right))
                 {
                     EmissionDiagnostics.RefuseOnce(ProgramAnalysisDiagnostics.SwapTypesDiffer, DiagnosticSnapshot.Type(left), DiagnosticSnapshot.Type(right));
                 }
@@ -70,6 +70,12 @@ internal static class ClosedPackUses
         }
     }
 
+    private static bool NeedsCheck(IMistType first, IMistType second, IMistType left, IMistType right)
+    {
+        return (!ReferenceEquals(first, left) || !ReferenceEquals(second, right))
+            && !MissingPackElements.IsMissing(left) && !MissingPackElements.IsMissing(right);
+    }
+
     private static IMistType Actual(IMistType type)
     {
         if(type is not PackElementType { Projection: not null })
@@ -89,7 +95,7 @@ internal static class ClosedPackUses
         if(receiver is PackElementType element && Actual(receiver) is var actual && !ReferenceEquals(actual, receiver))
         {
             var constraint = element.ConstraintsList.OfType<TypeConstraint>().FirstOrDefault(required =>
-                ReferenceEquals(required.ConstraintType, owner) || required.ConstraintType is ConstructedType construction && ReferenceEquals(construction.Definition, owner));
+                ReferenceEquals(required.ConstraintType, owner) || (required.ConstraintType is ConstructedType construction && ReferenceEquals(construction.Definition, owner)));
             CheckConstraint(element.Pack, actual, constraint ?? new TypeConstraint(owner), TypeSubstitution.Empty.With(element.Pack, actual), types);
         }
     }

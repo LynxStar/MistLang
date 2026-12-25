@@ -10,7 +10,7 @@ public sealed class PackedReflectionTests
     {
         var bytes = Enumerable.Repeat((byte)0xA5, 8).ToArray();
         var number = new PackedReflection.Shape("integer", 32, true, "0", [], [], []);
-        var child = new PackedReflection.Shape("struct", 32, false, "0", [new("x", 0, number)], [], []);
+        var child = new PackedReflection.Shape("struct", 32, false, "0", [new("<X>k__BackingField", 0, number)], [], []);
         var shape = child with { Parts = [new("part", 0, child)] };
 
         PackedReflection.Write(ref bytes[0], bytes.Length, 1, shape, new Hidden(42));

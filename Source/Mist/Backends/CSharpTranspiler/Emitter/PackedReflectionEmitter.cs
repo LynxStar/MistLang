@@ -19,7 +19,7 @@ internal static class PackedReflectionEmitter
 
     private static string Runtime => TypeNames.Of("Mist.Backends.CSharpTranspiler.Runtime.PackedReflection");
 
-    public static string Emit(PackedShape shape, string prefix, CSharpWriter writer, bool customEquality)
+    public static string Emit(PackedShape shape, string prefix, CSharpWriter writer, string? customEquality)
     {
         Used = true;
         var type = TypeNameEmitter.Emit(shape.Type);
@@ -27,8 +27,8 @@ internal static class PackedReflectionEmitter
         writer.WriteLine($"private static readonly {Runtime}.Shape {descriptor} = {Shape(shape)};");
         writer.WriteLine($"private static {type} {prefix}Read(in byte first, long offset, bool natural = false) => natural ? {Runtime}.ReadNatural<{type}>(in first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor}) : {Runtime}.Read<{type}>(in first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor});");
         writer.WriteLine($"private static void {prefix}Write(ref byte first, long offset, {type} value) => {Runtime}.Write(ref first, checked((int)((offset + {shape.Bits} + 7) / 8)), offset, {descriptor}, value);");
-        var equal = customEquality ? "left == right" : $"{Runtime}.Equal(left, right, {descriptor})";
-        var hash = customEquality ? "0" : $"{Runtime}.Hash(value, {descriptor})";
+        var equal = customEquality ?? $"{Runtime}.Equal(left, right, {descriptor})";
+        var hash = customEquality is not null ? "0" : $"{Runtime}.Hash(value, {descriptor})";
         writer.WriteLine($"private static bool {prefix}Equal({type} left, {type} right) => {equal};");
         writer.WriteLine($"private static int {prefix}Hash({type} value) => {hash};");
         if(shape.Bits <= 64)

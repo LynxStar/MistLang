@@ -146,7 +146,7 @@ internal sealed record PackedShape(IMistType Type, BigInteger Bits, string Kind,
             return new PackedShape(type, 0, "error", Error: "reading a packed component copies an ownership-bearing struct");
         }
 
-        if(declaration is StructType { ImportedStorage: null, ClrMetadataName: null } structure && structure.Assembly.HasMistSource)
+        if(declaration is StructType { ImportedStorage: null, ClrMetadataName: null } structure && structure is not TupleNewtype && structure.Assembly.HasMistSource)
         {
             var packed = PackedLayout.Of(bare);
             return new PackedShape(type, packed.Bits, "struct", Parts: packed.Parts, Error: packed.Error);

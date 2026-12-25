@@ -8,6 +8,7 @@ using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -138,7 +139,8 @@ internal static class PackedEmitter
 
         if(!HasSameTypeOperator(self, OperatorKind.NotEqual))
         {
-            writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => !(left == right);");
+            var unequal = PackedEquality.Expression(wholeLayout.Type, OperatorKind.NotEqual) ?? "!(left == right)";
+            writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => {unequal};");
         }
 
         if(!HasObjectEquals(self, methods))
@@ -208,8 +210,13 @@ internal static class PackedEmitter
 
     internal static bool HasSameTypeOperator(StructType owner, OperatorKind kind)
     {
-        var closed = TypeNameEmitter.Closed(owner);
-        return owner.OperatorsList.Exists(op => op.Kind == kind && op.ParametersList.Count == 2
+        var closed = TypeNameEmitter.Closed(UnionSpecialization.Place(owner));
+        if(closed is not ConstructedType && owner.TypeParametersList.Count > 0)
+        {
+            closed = new ConstructedType(owner, owner.TypeParametersList.Select(TypeNameEmitter.Closed).ToArray());
+        }
+
+        return owner.OperatorsList.Exists(op => op.Kind == kind && !OperatorMethods.Applies(op) && op.ParametersList.Count == 2
             && op.ParametersList.All(parameter => TypeIdentity.Same(TypeNameEmitter.Closed(parameter.Type), closed)));
     }
 
@@ -270,6 +277,21 @@ internal static class PackedEmitter
         return Declarations.IsAtLeast(Declarations.Effective(type), Accessibility.Internal);
     }
 
+    internal static bool CanName(IMistType type, StructType owner)
+    {
+        type = PackedStorage.Unwrap(type);
+        if(type is DeclaredType declared)
+        {
+            return declared.DeclaringType is null
+                || ((UnionSpecialization.GrantsAssemblyAccess(declared)
+                    || MemberAccess.Admits(owner, owner.Assembly, Declarations.ModifiersOf(declared)?.Accessibility ?? Accessibility.Public, declared.DeclaringType))
+                    && CanName(declared.DeclaringType, owner));
+        }
+
+        return Declarations.Parts(type).All(part => CanName(part, owner))
+            && (type is not ConstructedType { Enclosing: { } enclosing } || CanName(enclosing, owner));
+    }
+
     private static void EmitFlattened(string owner, IReadOnlyList<string> path, BigInteger offset, PackedShape shape, string descriptor,
         int region, BigInteger bytes, PackedCodecEmitter values, CSharpWriter writer)
     {
@@ -279,7 +301,7 @@ internal static class PackedEmitter
             var names = path.Append(child.Name).ToArray();
             var start = offset + child.Offset;
             var childDescriptor = $"{descriptor}.Parts[{index}].Shape";
-            if(!Flattens(child.Shape.Type))
+            if(!CanName(child.Shape.Type, self!))
             {
                 if(child.Member is not Property)
                 {
@@ -292,7 +314,7 @@ internal static class PackedEmitter
             codecs![childDescriptor] = values.Emit(child.Shape);
             EmitSlot(owner, names, start, child.Shape, codecs[childDescriptor], region, writer);
             var typeName = TypeNameEmitter.Emit(child.Shape.Type);
-            writer.WriteLine($"internal {typeName} {PathName(names)}");
+            writer.WriteLine($"{(Flattens(child.Shape.Type) ? "internal" : "private")} {typeName} {PathName(names)}");
             using(writer.Block())
             {
                 EmitAccessors(child.Shape, start, region, childDescriptor, writer);

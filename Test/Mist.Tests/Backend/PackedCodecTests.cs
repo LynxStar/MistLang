@@ -33,6 +33,45 @@ public sealed class PackedCodecTests
     }
 
     [Fact]
+    public void OrdinaryGenericCodecsAreClosedMethodsInsideOneGenericDeclaration()
+    {
+        var built = new HandBuiltModel();
+        var assembly = built.Model.AddSelfAssembly("Probe");
+        var holder = HandBuiltModel.Struct("Holder<>");
+        holder.Assembly = assembly;
+        var parameter = DeclarationFragments.Parameter(holder, holder.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        holder.FieldsList.Add(new Field("Item", parameter, default, default) { DeclarationNode = HandBuiltModel.Node(), DeclaringType = holder });
+        var owner = HandBuiltModel.Struct("Packet<>");
+        owner.Assembly = assembly;
+        var argument = DeclarationFragments.Parameter(owner, owner.Scope, "B");
+        argument.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        owner.PackedRegions.Add(region);
+        region.Entries.Add(new PackedEntry(new Field("Held", new ConstructedType(holder, [argument]), default, default), 0, HandBuiltModel.Node()));
+        foreach(var name in new[] { "Byte", "Int32" })
+        {
+            var number = new StructType(name, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+            _ = built.Interner.GetOrCreateConstructedType(owner, [number]);
+        }
+
+        var unit = new CompilationUnit { SourcePath = "probe.mist" };
+        unit.Types.AddRange([holder, owner]);
+        assembly.CompilationUnits.Add(unit);
+        var writer = new CSharpWriter();
+
+        PackedCodecEmitter.Prepare(built.Model);
+        PackedCodecEmitter.EmitOwn(holder, writer);
+
+        var text = writer.ToString();
+        Assert.Contains("Holder<byte> \u01c0PackedCodec0Read", text, StringComparison.Ordinal);
+        Assert.Contains("Holder<int> \u01c0PackedCodec1Read", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Holder__", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("static T ", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Holder<B>", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SignedNarrowReadsExtendTheComponentsSignBit()
     {
         var shape = new PackedShape(new HandBuiltModel().Type("Int32"), 3, "integer", Signed: true);

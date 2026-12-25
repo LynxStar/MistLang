@@ -25,6 +25,7 @@ internal static class TupleNewtypeEmitter
 
         using(writer.Block())
         {
+            PackedCodecEmitter.EmitOwn(clone, writer);
             var elements = TupleNewtypes.Elements(shape, spread => TypeNameEmitter.Expand([spread]))
                 .Select((element, index) => (Type: TypeNameEmitter.Emit(element.Type), Name: TupleNewtypes.StorageName(element.Label, index)))
                 .ToList();

@@ -186,9 +186,14 @@ internal static partial class BodyEmitter
 
         var shape = PackedShape.Of(TypeNameEmitter.Closed(root.Type));
         var direct = true;
-        foreach(var name in path.Skip(1))
+        for(var index = 1; index < path.Count; index++)
         {
-            if(shape.Parts?.FirstOrDefault(part => part.Name == name) is not { } child)
+            if(PackedStorage.Unwrap(shape.Type) is NamedTupleType named && named.ElementNames.ToList().IndexOf(path[index]) is var position && position >= 0)
+            {
+                path[index] = TupleType.PositionalName(position + 1);
+            }
+
+            if(shape.Parts?.FirstOrDefault(part => part.Name == path[index]) is not { } child)
             {
                 direct = false;
                 break;

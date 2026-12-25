@@ -1,12 +1,10 @@
-using Mist.ProgramAnalysis.Packed;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
-    internal static IEnumerable<MemberType> PackedDeclarations(IEnumerable<MemberType> declarations, IEnumerable<ConstructedType>? closings = null)
+    internal static IEnumerable<MemberType> PackedDeclarations(IEnumerable<MemberType> declarations)
     {
         var declared = declarations.ToArray();
         var reached = new List<MemberType>();
@@ -16,36 +14,7 @@ internal sealed partial class UnionSpecialization
             visit(type);
         }
 
-        foreach(var type in declared.Cast<IMistType>().Concat(closings ?? []))
-        {
-            if(Declaration(type) is not StructType { PackedRegions.Count: > 0 } owner)
-            {
-                continue;
-            }
-
-            foreach(var region in owner.PackedRegions)
-            {
-                foreach(var part in PackedLayout.Region(type, region).Parts)
-                {
-                    walk(part.Shape);
-                }
-            }
-        }
-
         return reached;
-
-        void walk(PackedShape shape)
-        {
-            if(Declaration(shape.Type) is StructType { Assembly.HasMistSource: true } structure)
-            {
-                visit(structure);
-            }
-
-            foreach(var part in shape.Parts ?? [])
-            {
-                walk(part.Shape);
-            }
-        }
 
         void visit(MemberType type)
         {
@@ -69,9 +38,4 @@ internal sealed partial class UnionSpecialization
         }
     }
 
-    private static IMistType Declaration(IMistType type)
-    {
-        var bare = PackedStorage.Unwrap(type);
-        return (bare as ConstructedType)?.Definition ?? bare;
-    }
 }

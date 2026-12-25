@@ -44,6 +44,25 @@ public sealed class PackedLayoutTests
     }
 
     [Fact]
+    public void ATupleNewtypeCountsItsSynthesizedFieldsWithoutSyntaxNodes()
+    {
+        var number = Primitive("Int32");
+        var clone = new TupleNewtype("Pair", "Probe", null, null)
+        {
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+            Shape = new TupleType([number, number]),
+        };
+        clone.FieldsList.Add(new Field("tuple\u03bbItem1", number, default, default) { DeclaringType = clone });
+        clone.FieldsList.Add(new Field("tuple\u03bbItem2", number, default, default) { DeclaringType = clone });
+
+        var shape = PackedShape.Of(clone);
+
+        Assert.Null(shape.Error);
+        Assert.Equal(64, shape.Bits);
+        Assert.Equal(new BigInteger[] { 0, 32 }, shape.Parts!.Select(part => part.Offset));
+    }
+
+    [Fact]
     public void EntriesKeepTheirOrderAndSkipsAcrossBytes()
     {
         var (type, region) = Packed(2);

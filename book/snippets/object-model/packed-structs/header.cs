@@ -30,7 +30,7 @@ public struct Header : System.IEquatable<Header>
     private static bool ǀPackedCodec0Equal(int left, int right) => left == right;
     private static int ǀPackedCodec0Hash(int value)
     {
-        return 0;
+        return value.GetHashCode();
     }
     private static ulong ǀPackedCodec0Number(int value) => (unchecked((ulong)value) & 0x0FUL);
     private static bool ǀPackedCodec0Valid(ulong number, int offset)
@@ -79,7 +79,7 @@ public struct Header : System.IEquatable<Header>
     private static bool ǀPackedCodec2Equal(byte left, byte right) => left == right;
     private static int ǀPackedCodec2Hash(byte value)
     {
-        return 0;
+        return value.GetHashCode();
     }
     private static ulong ǀPackedCodec2Number(byte value) => (unchecked((ulong)value) & 0x0FFUL);
     private static bool ǀPackedCodec2Valid(ulong number, int offset)

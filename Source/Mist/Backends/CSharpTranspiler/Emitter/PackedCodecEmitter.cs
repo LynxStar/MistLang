@@ -1,80 +1,25 @@
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
-using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀPackedCodec")
+internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀPackedCodec")
 {
-    [ThreadStatic]
-    private static HashSet<StructType>? required;
     private int sequence;
     private readonly Dictionary<IMistType, string> emitted = new(ReferenceEqualityComparer.Instance);
 
-    public static void Prepare(ProgramModelClass model)
-    {
-        required = [];
-        PackedReflectionEmitter.Reset();
-        var types = SourceTypes.Of(model).OfType<StructType>().Cast<IMistType>()
-            .Concat(model.TypeInterner.ConstructedTypes.ToArray());
-        foreach(var type in types)
-        {
-            var declared = Declaration(type);
-            if(declared is not StructType { PackedRegions.Count: > 0 } structure)
-            {
-                continue;
-            }
-
-            foreach(var region in structure.PackedRegions)
-            {
-                foreach(var part in PackedLayout.Region(type, region).Parts)
-                {
-                    Visit(part.Shape);
-                }
-            }
-        }
-    }
-
-    private static void Visit(PackedShape shape)
-    {
-        if(Declaration(shape.Type) is StructType structure && IsSource(structure))
-        {
-            _ = required!.Add(structure);
-        }
-
-        foreach(var part in shape.Parts ?? [])
-        {
-            Visit(part.Shape);
-        }
-    }
-
-    public static void EmitOwn(IMistType type, CSharpWriter writer)
-    {
-        if(Declaration(type) is not StructType structure || required?.Contains(structure) != true)
-        {
-            return;
-        }
-
-        var shape = PackedShape.Of(type);
-        if(shape.Error is null)
-        {
-            _ = new PackedCodecEmitter(writer, "ǀPackedMemberCodec").Emit(shape, own: true);
-        }
-    }
-
-    public string Emit(PackedShape shape, bool own = false)
+    public string Emit(PackedShape shape, bool own = false, string? ownPrefix = null)
     {
         var type = TypeNameEmitter.Emit(shape.Type);
-        if(!own && Declaration(shape.Type) is StructType structure && IsSource(structure) && required?.Contains(structure) == true)
+        if(!own && Declaration(shape.Type) is StructType structure && IsSource(structure) && required?.ContainsKey(structure) == true)
         {
-            var bridge = $"{type}.ǀPackedCodec";
+            var bridge = $"{type}.{OwnPrefix(structure, shape.Type)}";
             if(shape.Bits <= 64 && BodyEmitter.PackedPredicate(shape.Type, "value") is { } predicate)
             {
                 return RefinedBridge(shape, bridge, predicate);
@@ -88,13 +33,13 @@ internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀP
             return existing;
         }
 
-        var prefix = own ? "ǀPackedCodec" : $"{stem}{sequence++}";
+        var prefix = own ? ownPrefix ?? "ǀPackedCodec" : $"{stem}{sequence++}";
         emitted[shape.Type] = prefix;
         var access = own ? "internal" : "private";
         if(NeedsReflection(shape))
         {
             using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(PackedStorage.Unwrap(shape.Type) as ConstructedType));
-            var customEquality = Declaration(shape.Type) is StructType declared && PackedEmitter.HasSameTypeOperator(declared, ProgramModel.Model.Enums.OperatorKind.EqualEqual);
+            var customEquality = PackedEquality.Expression(shape.Type);
             return PackedReflectionEmitter.Emit(shape, prefix, writer, customEquality);
         }
 
@@ -153,13 +98,13 @@ internal sealed class PackedCodecEmitter(CSharpWriter writer, string stem = "ǀP
         }
 
         using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(PackedStorage.Unwrap(shape.Type) as ConstructedType));
-        var custom = Declaration(shape.Type) is StructType owner && PackedEmitter.HasSameTypeOperator(owner, ProgramModel.Model.Enums.OperatorKind.EqualEqual);
-        var equal = shape.Kind != "struct" || custom ? "left == right" : string.Join(" && ", children.Select((child, index) => $"{child.Codec}Equal({fields[index]("left")}, {fields[index]("right")})").DefaultIfEmpty("true"));
+        var custom = PackedEquality.Expression(shape.Type);
+        var equal = custom ?? (shape.Kind != "struct" ? "left == right" : string.Join(" && ", children.Select((child, index) => $"{child.Codec}Equal({fields[index]("left")}, {fields[index]("right")})").DefaultIfEmpty("true")));
         writer.WriteLine($"{access} static bool {prefix}Equal({type} left, {type} right) => {equal};");
         writer.WriteLine($"{access} static int {prefix}Hash({type} value)");
         using(writer.Block())
         {
-            if(custom)
+            if(custom is not null)
             {
                 writer.WriteLine("return 0;");
             }

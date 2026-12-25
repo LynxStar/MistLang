@@ -25,7 +25,7 @@ public sealed class PackedRepresentationTests
     }
 
     [Fact]
-    public void AnOrdinaryGenericComponentRequiresClosedCodecs()
+    public void AnOrdinaryGenericComponentKeepsItsGenericDeclaration()
     {
         var holder = HandBuiltModel.Struct("Holder<>");
         holder.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
@@ -38,7 +38,49 @@ public sealed class PackedRepresentationTests
         region.Entries.Add(new PackedEntry(new Field("Held", new ConstructedType(holder, [number]), default, default), 0, HandBuiltModel.Node()));
         owner.PackedRegions.Add(region);
 
-        Assert.Contains(holder, UnionSpecialization.PackedDeclarations([owner, holder]));
+        Assert.DoesNotContain(holder, UnionSpecialization.PackedDeclarations([owner, holder]));
+    }
+
+    [Fact]
+    public void SpecializedEqualityMethodsAlsoSupplyNativeOperatorWrappers()
+    {
+        var built = new HandBuiltModel();
+        var assembly = built.Model.AddSelfAssembly("Probe");
+        var owner = HandBuiltModel.Struct("Packet<>");
+        owner.Assembly = assembly;
+        var parameter = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var open = new ConstructedType(owner, [parameter]);
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        region.Entries.Add(new PackedEntry(new Field("Value", parameter, default, default), 0, HandBuiltModel.Node()));
+        owner.PackedRegions.Add(region);
+        foreach(var kind in new[] { OperatorKind.EqualEqual, OperatorKind.NotEqual })
+        {
+            owner.OperatorsList.Add(new Operator(kind, built.Type("Boolean"),
+                [new Parameter("left", open), new Parameter("right", open)], default)
+            { DeclaringType = owner });
+        }
+
+        var unit = new CompilationUnit { SourcePath = "probe.mist" };
+        unit.Types.Add(owner);
+        assembly.CompilationUnits.Add(unit);
+        var number = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var closing = built.Interner.GetOrCreateConstructedType(owner, [number]);
+        _ = built.Model.RegisterType(owner);
+        var diagnostics = new DiagnosticBag();
+        using var lowering = UnionSpecialization.Enter(built.Model, diagnostics);
+        Assert.True(UnionSpecialization.Specializes(owner));
+        using var specializing = TypeEmitter.Specializing(closing);
+        using var packing = PackedEmitter.Enter(owner, null);
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet__Standard_Int32", writer);
+
+        var text = writer.ToString();
+        Assert.Contains("operator ==(", text, StringComparison.Ordinal);
+        Assert.Contains("operator !=(", text, StringComparison.Ordinal);
+        Assert.Contains(".__op_Equality(", text, StringComparison.Ordinal);
+        Assert.Contains(".__op_Inequality(", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -67,6 +109,31 @@ public sealed class PackedRepresentationTests
         Assert.DoesNotContain("Hidden \u01c0Packed_", text, StringComparison.Ordinal);
         Assert.DoesNotContain("InlineArray", text, StringComparison.Ordinal);
         Assert.Contains("Pack = 1", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryNameablePrivateComponentGetsASlotAtEveryDepth()
+    {
+        var owner = HandBuiltModel.Struct("Packet");
+        var hidden = new StructType("Hidden", "Probe", owner.Scope, owner, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        var deeper = new StructType("Deeper", "Probe", owner.Scope, owner, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        hidden.FieldsList.Add(new Field("Part", deeper, default, default) { DeclarationNode = HandBuiltModel.Node() });
+        var region = new PackedRegion(HandBuiltModel.Node(), true, null, null);
+        region.Entries.Add(new PackedEntry(new Field("Held", hidden, default, default), 0, HandBuiltModel.Node()));
+        owner.PackedRegions.Add(region);
+        using var packing = PackedEmitter.Enter(owner, null);
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet", writer);
+
+        Assert.Contains(PackedEmitter.AccessSlotName(["Held", "Part"]), writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("private static readonly", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

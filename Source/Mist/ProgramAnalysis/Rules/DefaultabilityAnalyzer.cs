@@ -74,7 +74,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             {
                 context.Report(ProgramAnalysisDiagnostics.NotDefaultable, defaulted.Node, [defaulted], DiagnosticSnapshot.Type(defaulted.Type));
             }
-            else if(node is NewExpression { Constructor: null, Type: ConstructedType or TupleNewtype } allocation
+            else if(node is NewExpression { Constructor: null, Arguments.Count: 0, Type: ConstructedType or TupleNewtype } allocation
                 && allocation.Type is var constructed
                 && Defaultability.DeclarationOf(constructed) is { } declaration
                 && !Defaultability.NeedsSentinel(declaration)

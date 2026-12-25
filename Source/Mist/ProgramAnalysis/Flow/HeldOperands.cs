@@ -85,14 +85,21 @@ internal static class HeldOperands
         };
     }
 
+    internal static bool IsFresh(Expression value)
+    {
+        return IsFreshRelevant(value) || PatternBindings.Temporary(value)
+            || (Operands.Unwrapped(value) is ArrayLiteralExpression && LocalLifetimes.IsTracked(value.Type));
+    }
+
     private static bool IsFreshRelevant(Expression operand)
     {
-        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
+        var made = Operands.Unwrapped(operand);
+        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(made) || made is ArrayLiteralExpression or DefaultExpression);
     }
 
     private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)
     {
-        if(PatternBindings.Temporary(leaf) || (leaf is ArrayLiteralExpression && LocalLifetimes.IsTracked(leaf.Type)) || IsFreshRelevant(leaf))
+        if(IsFresh(leaf))
         {
             return [leaf];
         }

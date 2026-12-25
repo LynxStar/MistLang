@@ -79,10 +79,12 @@ internal static class LentValues
             _ => (null, null),
         };
 
-        if(receiver is null || (method is not null && TakesThis(method, signatures)))
+        if(receiver is null || (method is not null && TakesThis(method, signatures)) || (node is Expression use && YieldedReceivers.Yields(use, receiver)))
         {
             return [];
         }
+
+        receiver = YieldedReceivers.Origin(receiver);
 
         return Operands.Unwrapped(receiver) switch
         {
@@ -95,8 +97,8 @@ internal static class LentValues
 
     private static bool IsHeldTemporary(Expression value)
     {
-        return PatternBindings.Temporary(value)
-            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null);
+        return HeldOperands.IsFresh(value)
+            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || LocalLifetimes.IsRelevant(value.Type) || ResultCarrierOf(propagated) is not null);
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)

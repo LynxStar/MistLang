@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -226,7 +227,7 @@ internal static partial class BodyEmitter
             {
                 var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
                 hoisting.Bind(step.Expression, payload, isLocation);
-                if(LifetimeLowering.Active.HoldsOperand(propagation) && LifetimeLowering.LentAt(propagation) is not null)
+                if((LifetimeLowering.Active.HoldsOperand(propagation) || LocalLifetimes.IsRelevant(propagation.Type)) && LifetimeLowering.LentAt(propagation) is not null)
                 {
                     writer.WriteLine($"_ = {Render(propagation, diagnostics)};");
                 }

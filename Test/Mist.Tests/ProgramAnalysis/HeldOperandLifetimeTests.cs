@@ -154,6 +154,26 @@ public sealed class HeldOperandLifetimeTests
         Assert.True(held >= 0 && held < emitted.LastIndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
     }
 
+    [Theory]
+    [InlineData("made")]
+    [InlineData("propagated")]
+    public void AFreshRelevantReceiverIsReleasedByItsStatementOnceEvenWhenAnArgumentPropagates(string made)
+    {
+        var shapes = new ResultModel();
+        var fresh = FreshRelevant(made, shapes);
+        var count = new Method("Count", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = f.Shared };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), fresh, count.Name, f.Int32);
+        var body = HandBuiltModel.Block(Run(new InvocationExpression(HandBuiltModel.Node(), callee, [Later(shapes, propagates: true)], f.Int32, count, [f.Int32])));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = Emitted(body);
+
+        var held = emitted.IndexOf("MistOwnership.Taken(", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < emitted.LastIndexOf(".IsSuccess", StringComparison.Ordinal), emitted);
+        Assert.True(emitted.IndexOf("finally", StringComparison.Ordinal) < emitted.IndexOf(".Drop();", StringComparison.Ordinal), emitted);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
     [Fact]
     public void AFreshOperandLentToAFrozenParameterIsNotHeldAsAHandedOne()
     {

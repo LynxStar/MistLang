@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -310,6 +311,96 @@ public sealed class LentTemporaryTests
         {
             return new UnaryExpression(node, UnaryOperatorKind.LogicalNot, operand, f.Boolean);
         }
+    }
+
+    [Theory]
+    [InlineData("made")]
+    [InlineData("returned")]
+    [InlineData("array")]
+    [InlineData("propagated")]
+    public void AFreshRelevantReceiverIsHeldUntilTheStatementEnds(string made)
+    {
+        var shapes = new ResultModel();
+        var array = new ConstructedType(f.Model.Type("Array<,>"), [f.Shared]);
+        Expression fresh = made switch
+        {
+            "returned" => f.Call(new Method("Share", f.Shared, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }),
+            "array" => new ArrayLiteralExpression(HandBuiltModel.Node(), f.Shared, [f.New(1, f.Shared)], array),
+            "propagated" => shapes.Propagate(Ref(f.Local("made", shapes.Result(f.Shared, shapes.Text))), shapes.Result(shapes.Integer, shapes.Text)),
+            _ => f.New(1, f.Shared),
+        };
+        var call = CallOn(fresh, new Method("Count", f.Int32, [], default) { DeclaringType = f.Shared });
+
+        Assert.Equal([fresh], LentValues.Once(Run(call)));
+        Assert.Equal([fresh], LentValues.Initializing(call));
+    }
+
+    [Theory]
+    [InlineData("named", null)]
+    [InlineData("fresh", ThisTier.Owned)]
+    public void ANamedRelevantReceiverOrAConsumedOneIsNotHeld(string made, ThisTier? tier)
+    {
+        var receiver = made == "named" ? Ref(f.Local("shared", f.Shared)) : (Expression)f.New(1, f.Shared);
+        var call = CallOn(receiver, new Method("Close", f.Void, [], default) { DeclaringType = f.Shared, DeclaredThisTier = tier });
+
+        Assert.Empty(LentValues.HeldReceiver(call));
+        Assert.Empty(LentValues.HeldReceiver(DropOf(receiver)));
+    }
+
+    [Theory]
+    [InlineData("this", false)]
+    [InlineData("wrapped this", false)]
+    [InlineData("part", false)]
+    [InlineData("own call", false)]
+    [InlineData("no body", false)]
+    [InlineData("another", true)]
+    public void ARelevantReceiverIsHeldOnlyWhereTheCallDoesNotHandItBack(string returned, bool held)
+    {
+        var self = new ThisExpression(HandBuiltModel.Node(), f.Shared);
+        var part = new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared };
+        Expression value = returned switch
+        {
+            "wrapped this" => new ResultConstructionExpression(HandBuiltModel.Node(), self, new ResultModel().Result(f.Shared, f.Int32), ResultCase.Success),
+            "part" => Ref(part),
+            "own call" => CallOn(self, Answering("Inner", self)),
+            "another" => f.New(2, f.Shared),
+            _ => self,
+        };
+        var made = f.New(1, f.Shared);
+        var method = returned == "no body" ? new Method("Next", f.Shared, [], default) { DeclaringType = f.Shared } : Answering("Next", value);
+
+        Assert.Equal(held ? [made] : [], LentValues.HeldReceiver(CallOn(made, method)));
+    }
+
+    [Fact]
+    public void AReadThroughARelevantPartHoldsTheFreshWholeOnlyAtTheUseThatEndsIt()
+    {
+        var made = f.New(1, f.Shared);
+        var field = new Field("Part", f.Shared, default, default) { DeclaringType = f.Shared };
+        var part = new MemberAccessExpression(HandBuiltModel.Node(), made, field.Name, f.Shared, member: new FieldResult(field, f.Shared, []));
+        var call = CallOn(part, new Method("Count", f.Int32, [], default) { DeclaringType = f.Shared });
+
+        Assert.Empty(LentValues.HeldReceiver(part));
+        Assert.Equal([made], LentValues.HeldReceiver(call));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnArrayOfLinearElementsReadAsAReceiverIsHeldOnlyWhereItIsFresh(bool fresh)
+    {
+        var type = new ConstructedType(f.Model.Type("Array<,>"), [f.Token]);
+        Expression array = fresh ? new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [f.New(1), f.New(2)], type) : Ref(f.Local("tokens", type));
+        var length = new Property("Length", f.Int32, default) { Getter = new PropertyAccessor() };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), array, length.Name, f.Int32, member: new PropertyResult(length, type, []));
+
+        Assert.Equal(fresh ? [array] : [], LentValues.HeldReceiver(read));
+        Assert.Equal(fresh ? [array] : [], LentValues.Initializing(read));
+    }
+
+    private Method Answering(string name, Expression value)
+    {
+        return new Method(name, f.Shared, [], default) { DeclaringType = f.Shared, Body = HandBuiltModel.Block(Return(value)) };
     }
 
     private static InvocationExpression CallOn(Expression receiver, Method method)

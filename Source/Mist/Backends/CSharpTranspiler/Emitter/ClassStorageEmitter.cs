@@ -28,7 +28,7 @@ internal static class ClassStorageEmitter
     {
         if(!type.PropertiesList.Exists(HasStaticInitializer))
         {
-            return type.FieldsList;
+            return StaticDefaultOrder.Of(type.FieldsList);
         }
 
         var fields = type.FieldsList.Select(field =>
@@ -36,7 +36,7 @@ internal static class ClassStorageEmitter
         var properties = type.PropertiesList.Where(HasStaticInitializer).Select(property =>
             (Offset: property.DeclarationNode?.Span.Start ?? int.MaxValue, Member: (object)property));
 
-        return fields.Concat(properties).OrderBy(entry => entry.Offset).Select(entry => entry.Member);
+        return StaticDefaultOrder.Of(fields.Concat(properties).OrderBy(entry => entry.Offset).Select(entry => entry.Member));
     }
 
     public static bool HasStaticInitializer(Property property)

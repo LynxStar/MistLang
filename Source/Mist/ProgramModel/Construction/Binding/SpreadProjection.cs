@@ -71,6 +71,8 @@ internal static class SpreadProjection
                     new Property(memberName, element.Type, property.Modifiers)
                     {
                         DeclaringType = property.DeclaringType,
+                        StorageSource = property,
+                        StorageElementIndex = element.Index,
                         Getter = property.Getter,
                         Setter = property.Setter,
                     },

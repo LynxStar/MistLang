@@ -1,10 +1,38 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static partial class ConstructionLowering
 {
+    public static bool TracksStructFields(IMistType type)
+    {
+        if(!TracksOwner(type))
+        {
+            return false;
+        }
+
+        for(var current = type; current is not null;)
+        {
+            if(((current as ConstructedType)?.Definition ?? current) is not StructType structure)
+            {
+                break;
+            }
+
+            if(structure.FieldsList.Any(field => !field.Modifiers.IsStatic && (Carries(field.Type) || TracksStackOwner(field.Type)))
+                || structure.PropertiesList.Any(TracksStructProperty))
+            {
+                return true;
+            }
+
+            current = structure.BaseType;
+        }
+
+        return false;
+    }
+
     private static void EmitStorageState(CSharpWriter writer)
     {
         var fields = TypeNames.Of("System.Collections.Generic.Dictionary") + "<string, Flag>";
@@ -138,28 +166,28 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine("public static ref T ReturnReference<T>(Call call, ref T value, scoped ref State slot)");
+        writer.WriteLine("public static ref T ReturnReference<T>(Call call, ref T value, scoped ref State slot) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("call.ReturnedReference(ref slot);");
             writer.WriteLine("return ref value;");
         }
 
-        writer.WriteLine("public static ref readonly T ReturnReadonlyReference<T>(Call call, in T value, scoped ref State slot)");
+        writer.WriteLine("public static ref readonly T ReturnReadonlyReference<T>(Call call, in T value, scoped ref State slot) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("call.ReturnedReference(ref slot);");
             writer.WriteLine("return ref value;");
         }
 
-        writer.WriteLine("public static ref T ForwardReference<T>(Call destination, Call source, ref T value)");
+        writer.WriteLine("public static ref T ForwardReference<T>(Call destination, Call source, ref T value) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("destination.Returned(source.ReturnConstructed);");
             writer.WriteLine("return ref value;");
         }
 
-        writer.WriteLine("public static ref readonly T ForwardReadonlyReference<T>(Call destination, Call source, in T value)");
+        writer.WriteLine("public static ref readonly T ForwardReadonlyReference<T>(Call destination, Call source, in T value) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("destination.Returned(source.ReturnConstructed);");
@@ -198,7 +226,7 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine("public static ref T ReferenceArgument<T>(ref T value, scoped ref State constructed, Call call, int index)");
+        writer.WriteLine("public static ref T ReferenceArgument<T>(ref T value, scoped ref State constructed, Call call, int index) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("call.Fallback(index) = State.Share(ref constructed);");
@@ -206,17 +234,17 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteLine("public static ref readonly T ReadonlyReferenceArgument<T>(ReadonlyLocation<T> slot, Call call, int index) => ref ReadonlyReferenceArgument(in slot.Value, ref slot.Constructed, call, index);");
-        writer.WriteLine("public static ref readonly T ReadonlyReferenceArgument<T>(in T value, scoped ref State constructed, Call call, int index)");
+        writer.WriteLine("public static ref readonly T ReadonlyReferenceArgument<T>(in T value, scoped ref State constructed, Call call, int index) where T : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("call.Fallback(index) = State.Share(ref constructed);");
             writer.WriteLine("return ref value;");
         }
 
-        writer.WriteLine("public static ref readonly T ReadonlyReferenceArgument<T>(Call source, in T value, Call call, int index) => ref ReadonlyReferenceArgument(in value, ref source.ResultReference, call, index);");
+        writer.WriteLine("public static ref readonly T ReadonlyReferenceArgument<T>(Call source, in T value, Call call, int index) where T : allows ref struct => ref ReadonlyReferenceArgument(in value, ref source.ResultReference, call, index);");
 
         writer.WriteBlankLine();
-        writer.WriteLine("public delegate ref TField FieldRef<T, TField>(ref T value);");
+        writer.WriteLine("public delegate ref TField FieldRef<T, TField>(ref T value) where T : allows ref struct;");
         writer.WriteLine("public static Location<TField> Project<T, TField>(Location<T> owner, string field, FieldRef<T, TField> get)");
         using(writer.Block())
         {

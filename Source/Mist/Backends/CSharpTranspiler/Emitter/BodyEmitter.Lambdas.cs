@@ -86,8 +86,9 @@ internal static partial class BodyEmitter
         }
 
         var function = (IFunctionType)callee.Local.Type;
-        var tracked = TracksDelegate(function) ? TemporaryName() : null;
-        using var entered = EnterCall(tracked, writer);
+        var existing = OwnerCall(invocation);
+        var tracked = TracksDelegate(function) ? existing ?? TemporaryName() : null;
+        using var entered = existing is null ? EnterCall(tracked, writer) : null;
         if(returnsConstruction)
         {
             writer.Append($"{ConstructionLowering.Runtime()}.Result({BeginCall(tracked!)}, ");
@@ -97,7 +98,7 @@ internal static partial class BodyEmitter
         var parameters = invocation.Parameters;
         if(tracked is not null)
         {
-            writer.Append($", {ConstructionCallArgument(tracked, returnsConstruction)}");
+            writer.Append($", {ConstructionCallArgument(tracked, returnsConstruction || existing is not null)}");
             parameters ??= [.. function.ParameterTypes.Select(type => new Parameter("", type, default))];
         }
 
@@ -252,7 +253,7 @@ internal static partial class BodyEmitter
                         }
 
                         EmitWithPatternOwners(owners, () => EmitApart(result, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
-                            constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), owing, diagnostics), owing);
+                            constructionReturn: !discarded && slot is not null && ReturnsConstruction(slot) ? call : null), owing, diagnostics), owing);
                     }, owing);
                 });
                 if(discarded && unit)

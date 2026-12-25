@@ -45,13 +45,13 @@ internal static partial class BodyEmitter
             writer.WriteLine("return;");
         }
         else if(returnStmt.Value is { } returned && constructionCall is { } call && !returnStmt.IsRef
-            && ConstructionLowering.Carries(TypeNameEmitter.Closed(returnStmt.TargetType ?? returned.Type)))
+            && ReturnsConstruction(returnStmt.TargetType ?? returned.Type))
         {
             using var evaluating = AtStatement(returned, writer, diagnostics);
             using var hoisted = EmitHoisted(returned, writer, diagnostics);
-            writer.Write($"return {ConstructionLowering.Runtime()}.Return({call}, ");
-            EmitConstructionValue(returned, returnStmt.TargetType ?? returned.Type, writer, diagnostics);
-            writer.Append(");");
+            writer.Write("return ");
+            EmitReturnedConstruction(call, returned, returnStmt.TargetType ?? returned.Type, writer, diagnostics);
+            writer.Append(";");
             writer.AppendLine();
         }
         else if(returnStmt is { IsRef: true, Value: { } source, TargetType: { } target } && carrierScope?.ReturnsLoan == true)
@@ -116,9 +116,7 @@ internal static partial class BodyEmitter
             }
             else if(constructionReturn is not null)
             {
-                writer.Append($"{ConstructionLowering.Runtime()}.Return({constructionReturn}, ");
-                EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
-                writer.Append(")");
+                EmitReturnedConstruction(constructionReturn, value, slot ?? value.Type, writer, diagnostics);
             }
             else if(lead is null && (value is LambdaExpression || ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {

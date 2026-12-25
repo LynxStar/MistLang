@@ -27,6 +27,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(TryEmitOwnerSwap(swap, writer, diagnostics))
+        {
+            return;
+        }
+
         var left = RenderLocation(swap.Left, diagnostics);
         var right = RenderLocation(swap.Right, diagnostics);
         var leftState = ConstructedLocation(swap.Left, left, diagnostics);
@@ -48,6 +53,11 @@ internal static partial class BodyEmitter
         if(PackedReplacement(replace, diagnostics) is { } packed)
         {
             writer.Append(packed);
+            return;
+        }
+
+        if(TryEmitOwnerReplacement(replace, writer, diagnostics))
+        {
             return;
         }
 

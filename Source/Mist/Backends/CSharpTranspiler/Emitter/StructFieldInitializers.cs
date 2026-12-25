@@ -55,7 +55,7 @@ internal static class StructFieldInitializers
     {
         return slot switch
         {
-            { Field: { } field } when ConstructionLowering.Carries(TypeNameEmitter.Closed(slot.Type)) => ConstructionLowering.FieldKey(field),
+            { Field: { } field } when BodyEmitter.ReturnsConstruction(slot.Type) => ConstructionLowering.FieldKey(field),
             { Property: { } property } when ConstructionLowering.TracksStructProperty(property) => ConstructionLowering.PropertyKey(property),
             _ => null,
         };

@@ -36,7 +36,7 @@ internal static partial class ConstructionLowering
 
     public static bool CarriesArgument(IMistType type)
     {
-        return Carries(type) || PassesAliases(type) || CarriesListCallbackValue(type);
+        return Carries(type) || PassesAliases(type) || CarriesListCallbackValue(type) || TracksStackOwner(type);
     }
 
     private static bool TracksParameter(Parameter parameter)

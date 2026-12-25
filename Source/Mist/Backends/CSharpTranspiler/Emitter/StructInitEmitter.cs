@@ -104,12 +104,26 @@ internal static class StructInitEmitter
 
             using(writer.Block())
             {
-                var receivers = ChainOperands.DeclareReceivers(constructor, writer);
-                ChainOperands.EmitScoped(receivers, writer, () =>
+                if(construction is not null && ConstructionLowering.TracksStructFields(ancestor.Definition))
                 {
-                    EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction, receivers);
-                    BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: owner, construction: construction);
-                });
+                    BodyEmitter.EmitConstructionReceiver(ancestor.Definition, construction, $"{construction}.Receiver",
+                        initializeFields: constructor.ChainKind != ConstructorChainKind.This && !StructFieldInitializers.Deferred(owner ?? ancestor.Definition),
+                        writer, _ => emitBody());
+                }
+                else
+                {
+                    emitBody();
+                }
+
+                void emitBody()
+                {
+                    var receivers = ChainOperands.DeclareReceivers(constructor, writer);
+                    ChainOperands.EmitScoped(receivers, writer, () =>
+                    {
+                        EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction, receivers);
+                        BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: owner, construction: construction);
+                    });
+                }
             }
         }
     }
@@ -158,6 +172,11 @@ internal static class StructInitEmitter
         var tracked = selected is not null && ConstructionLowering.TracksConstructor(selected);
         var call = tracked ? BodyEmitter.TemporaryName() : null;
         var leading = tracked ? $"{ConstructionLowering.Runtime()}.Begin(out var {call})" : "";
+        if(tracked && BodyEmitter.ShareConstructionReceiver() is { } receiver)
+        {
+            leading += $".WithReceiver({receiver})";
+        }
+
         if(implicitConstructor?.ParametersList is [{ IsFlattened: true } parameter])
         {
             var substitution = TypeSubstitution.ForReceiver(declaringStruct.BaseType as ConstructedType);

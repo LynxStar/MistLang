@@ -129,8 +129,9 @@ internal static partial class BodyEmitter
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []), method);
             using var capturedReceivers = CapturedReceivers.Enter(body);
-            var holder = owner is ConcreteType concrete && (concrete.MethodsList.Contains(method)
-                || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
+            var holder = owner is not ConcreteType concrete ? null
+                : method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember) ? concrete
+                : DropInsertion.StorageOwner(method, concrete);
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             var absorbed = method is Constructor { DeclaringType: StructType ancestor } && EnclosingType is StructType absorber

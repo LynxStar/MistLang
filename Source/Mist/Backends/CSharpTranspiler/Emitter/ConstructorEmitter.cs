@@ -302,7 +302,7 @@ internal static class ConstructorEmitter
             if(trackedReceiver)
             {
                 var initial = chainConstruction is not null ? $"{chainConstruction}.ReturnConstructed"
-                    : concrete!.BaseType is not null || constructor.ChainKind == ConstructorChainKind.This ? "true"
+                    : (!loweredToCall && concrete!.BaseType is not null) || constructor.ChainKind == ConstructorChainKind.This ? "true"
                     : $"{ConstructionLowering.Runtime()}.State.NewValue()";
                 BodyEmitter.EmitConstructionReceiver(concrete!, construction!, initial,
                     initializeFields: constructor.ChainKind != ConstructorChainKind.This && !deferInstanceInitializers,

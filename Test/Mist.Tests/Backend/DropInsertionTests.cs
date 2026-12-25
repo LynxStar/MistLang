@@ -245,6 +245,25 @@ public sealed class DropInsertionTests
         Assert.Equal(owed ? ["Note"] : [], DropInsertion.PropertiesOwedBy(drop, keeper).Select(slot => slot.Name));
     }
 
+    [Fact]
+    public void AStructCopyingAnInheritedDropReleasesTheDeclaringStructsStorage()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = middle;
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        var other = new Method("Close", f.Void, [], default) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        root.MethodsList.AddRange([drop, other]);
+
+        Assert.Same(root, DropInsertion.StorageOwner(drop, root));
+        Assert.Same(root, DropInsertion.StorageOwner(drop, middle));
+        Assert.Same(root, DropInsertion.StorageOwner(drop, leaf));
+        Assert.Null(DropInsertion.StorageOwner(other, leaf));
+        Assert.Null(DropInsertion.StorageOwner(drop, HandBuiltModel.Struct("Unrelated")));
+    }
+
     [Theory]
     [InlineData("relevant", "automatic", false)]
     [InlineData("relevant", "field", false)]

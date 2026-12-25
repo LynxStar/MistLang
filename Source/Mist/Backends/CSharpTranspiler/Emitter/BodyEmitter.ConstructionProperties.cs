@@ -342,6 +342,12 @@ internal static partial class BodyEmitter
             return true;
         }
 
+        if(AbsorbedStorage.Written(target) is not null)
+        {
+            EmitPropertyStorageStore(assignment, target, property, writer, diagnostics, replace: TrackedPropertyEmitter.Replaces(property));
+            return true;
+        }
+
         var structure = ConstructionLowering.TracksStructProperty(property);
         var access = RenderLocation(target, diagnostics);
         var name = IdentifierSpelling.Of(property.Name);
@@ -398,6 +404,14 @@ internal static partial class BodyEmitter
 
         writer.Append(")");
         return true;
+    }
+
+    private static string? AbsorbedPropertyLocation(Expression place, DiagnosticBag diagnostics)
+    {
+        return AbsorbedStorage.Written(place) is { } storage && AsyncAccessors.Member(place) is Property property
+            && ConstructionLowering.TracksStructProperty(property) && AccessorReceiverState(place, diagnostics) is { } receiver
+            ? $"{ConstructionLowering.Runtime()}.Locate(ref {storage}, ref {ConstructionLowering.Runtime()}.State.Field(ref {receiver}, {ConstructionLowering.PropertyKey(property)}))"
+            : null;
     }
 
     private static void EmitPropertyStorageStore(

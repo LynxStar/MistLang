@@ -14,8 +14,7 @@ namespace Mist.ProgramModel.Construction;
 /// where only a subclass releases something has an empty one (<see cref="ConcreteType.DropsInSubclass"/>), so a slot
 /// typed as the base still releases what it holds. No member is bound for it: ownership-v3 design point 23 has the
 /// ownership check answer a synthesized <c>Drop</c> field by field. A struct is emitted flattened and inherits only a
-/// declared <c>Drop</c>, which is copied into it, so it releases itself the slots of its base structs, up to the
-/// nearest one that declares one.
+/// declared <c>Drop</c>, which is copied into it. That copy releases the entire flattened layout.
 /// </summary>
 internal static class DropSynthesis
 {
@@ -29,7 +28,7 @@ internal static class DropSynthesis
 
     public static bool Synthesizes(ConcreteType type)
     {
-        if(Declares(type))
+        if(Declares(type) || (type is StructType && Inherits(type)))
         {
             return false;
         }
@@ -134,18 +133,7 @@ internal static class DropSynthesis
 
     private static bool ReleasesFields(ConcreteType type)
     {
-        return !Declares(type) && HoldsDrops(type) && Storage(type).Any(slot => Droppable(slot.Type));
-    }
-
-    private static IEnumerable<InstanceStorage> Storage(ConcreteType type)
-    {
-        var chain = new List<ConcreteType> { type };
-        for(var current = type as StructType; Definition(current?.BaseType) is StructType baseStruct && !Declares(baseStruct) && !chain.Contains(baseStruct); current = baseStruct)
-        {
-            chain.Add(baseStruct);
-        }
-
-        return chain.SelectMany(InstanceStorage.Of);
+        return !Declares(type) && HoldsDrops(type) && InstanceStorage.Layout(type).SelectMany(InstanceStorage.Of).Any(slot => Droppable(slot.Type));
     }
 
     private static int Depth(ConcreteType type)

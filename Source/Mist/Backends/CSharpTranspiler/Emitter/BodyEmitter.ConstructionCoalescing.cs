@@ -104,6 +104,7 @@ internal static partial class BodyEmitter
     {
         return (CoalescingSetter(target) is { } member && ConstructionLowering.TracksSetterReceiver(member))
             || MayWriteConstructedContents(target)
+            || AbsorbedStorage.Written(target) is not null
             || (ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type))
                 && target is LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
                     or IndexExpression { Indexer: null, Slice: null });
@@ -112,7 +113,7 @@ internal static partial class BodyEmitter
     internal static object? CoalescingSetter(Expression target)
     {
         return AsyncAccessors.Member(target) is { } member && ConstructionLowering.AcceptsSetterState(member)
-            && !AsyncAccessors.UsesStorage(target) ? member : null;
+            && !AsyncAccessors.UsesStorage(target) && AbsorbedStorage.Written(target) is null ? member : null;
     }
 
     private static bool TryEmitCoalescingSetter(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

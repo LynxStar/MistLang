@@ -439,8 +439,11 @@ a &= ~Access.Read;
 5. `foreach` SHALL visit each flag that is on, from the lowest, as a value of the enum. Named sets SHALL NOT be
    visited. It SHALL visit the flags that were on when the loop started. The enum is not thereby a sequence, and is
    not accepted where an `IEnumerable` is expected.
-6. THE text of a value SHALL be the name of the member with exactly its flags; otherwise the names of its
-   flags, lowest first, joined by a comma and a space; otherwise `0`.
+6. THE text of a value SHALL be the text .NET gives a `[Flags]` enum with the same members, at every size and
+   however the value is printed. That is the name of the member with exactly its flags. Otherwise it is the names
+   found by taking, from the member with the highest value down, each one whose flags are all still left; they are
+   listed lowest first and joined by a comma and a space. Otherwise it is `0`. With `AB = A | B`, the value
+   `A | B | C` is `AB, C`.
 7. The language SHALL set no limit on how many flags a Packed_Enum has, with a Length or without one. One with a
    Backing_Type has at most the bits of that type. The operators, `is`, `==`, `foreach` and named sets SHALL work
    at every size.

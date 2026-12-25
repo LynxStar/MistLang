@@ -2,11 +2,13 @@
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -111,6 +113,41 @@ public sealed class ResourceTransferEmissionTests
             }
             """.ReplaceLineEndings("\n"),
             EmittedMethod(drop, f.Holder));
+    }
+
+    [Fact]
+    public void ADeclaredDropReleasesFieldsAndAutomaticPropertiesTogetherInDeclarationOrder()
+    {
+        var keeper = Keeper();
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = keeper, Body = HandBuiltModel.Block(Run(f.Call(f.Risky))) };
+        keeper.MethodsList.Add(drop);
+
+        Assert.Equal(
+            """
+            try
+            {
+                try
+                {
+                    try
+                    {
+                        Sink.Risky();
+                    }
+                    finally
+                    {
+                        this.First?.Drop();
+                    }
+                }
+                finally
+                {
+                    this.Second.Drop();
+                }
+            }
+            finally
+            {
+                this.__Third_field.Drop();
+            }
+            """.ReplaceLineEndings("\n"),
+            EmittedMethod(drop, keeper));
     }
 
     [Fact]
@@ -485,5 +522,30 @@ public sealed class ResourceTransferEmissionTests
     {
         var looks = new Method("Looks", f.Boolean, [Owned("t", f.Token, OwnershipKind.Frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         return f.Call(looks, lent);
+    }
+
+    private ClassType Keeper()
+    {
+        var keeper = HandBuiltModel.Class("Keeper");
+        keeper.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        keeper.FieldsList.Add(new Field("Second", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = keeper, DeclarationNode = HandBuiltModel.Node(2) });
+        keeper.PropertiesList.AddRange(
+        [
+            property("First", f.Optional(f.Shared), 1, isAuto: true),
+            property("Third", f.Shared, 3, isAuto: false),
+            property("Count", f.Int32, 4, isAuto: true),
+        ]);
+        return keeper;
+
+        Property property(string name, IMistType type, int offset, bool isAuto)
+        {
+            return new Property(name, type, default)
+            {
+                DeclaringType = keeper,
+                DeclarationNode = HandBuiltModel.Node(offset),
+                Getter = new PropertyAccessor { IsAuto = isAuto, Body = isAuto ? null : HandBuiltModel.Block() },
+                Setter = new PropertyAccessor { IsAuto = true },
+            };
+        }
     }
 }

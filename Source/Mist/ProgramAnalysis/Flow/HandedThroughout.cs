@@ -1,4 +1,8 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -27,6 +31,29 @@ internal static class HandedThroughout
         }
 
         return false;
+    }
+
+    public static bool HandsOn(Block body, Property property)
+    {
+        return LocalLifetimes.IsTracked(property.Type) || TaskResult.Awaits(property.Type)
+            || OwnedTypes.DisciplineOf(property.Type) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant
+                ? Holds(body, moves)
+                : body.Statements.Any(moves);
+
+        bool moves(Statement statement)
+        {
+            return Unnested(statement).Any(node => PurityJudge.Moves(node, named));
+        }
+
+        bool named(Expression candidate)
+        {
+            return candidate switch
+            {
+                PropertyReferenceExpression reference => ReferenceEquals(reference.Property, property),
+                MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => ReferenceEquals(found.Property, property),
+                _ => false,
+            };
+        }
     }
 
     private static bool Chooses(object node)

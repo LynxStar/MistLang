@@ -2,6 +2,7 @@ using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -262,12 +263,19 @@ internal sealed partial class PackedCodecEmitter(CSharpWriter writer, string ste
     private static string Signature(StructType definition, PackedPart part, ConstructedType target, IReadOnlyList<(MemberType Type, IReadOnlyList<int> Widths)> widths)
     {
         var open = AccessorTarget.Itself(definition);
-        var storage = definition.ImportedStorage is { } imported ? imported.Fields.First(field => field.Name == part.Name).Type
-            : PackedShape.Of(open).Parts!.First(candidate => candidate.Name == part.Name && ReferenceEquals(candidate.Member, part.Member)).Shape.Type;
         using var unsubstituted = TypeNameEmitter.Unsubstituted();
         using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(target));
         using var specialized = AccessorTarget.Enter(widths);
-        return $"internal static extern ref {TypeNameEmitter.Emit(storage)} Get(ref {TypeNameEmitter.Emit(open)} value);";
+        return $"internal static extern ref {TypeNameEmitter.Emit(StorageType(open, part))} Get(ref {TypeNameEmitter.Emit(open)} value);";
+    }
+
+    private static IMistType StorageType(IMistType owner, PackedPart part)
+    {
+        var storage = ValueStorage.Describe(owner);
+        var field = storage.Fields.FirstOrDefault(field => field.Name == part.Name
+            && (part.Member is not Field || ReferenceEquals(field.Field, part.Member)));
+        return field?.Type ?? (storage.BaseType is { } ancestor ? StorageType(ancestor, part)
+            : throw new InvalidOperationException($"ICE: packed field {part.Name} has no storage in {owner.FullyQualifiedName}."));
     }
 
     private static string Bound(BigInteger value, bool signed)

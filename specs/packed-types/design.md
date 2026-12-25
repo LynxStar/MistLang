@@ -279,6 +279,9 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     Types that own packed storage still specialize, together with their generic enclosing declarations.
     A nested codec measures the type after substituting its enclosing closing. An open or invalid shape is
     never emitted as a zero-width codec; the backend refuses that internal state.
+    Accessor signatures use declared storage types, including inherited substitutions, rather than measuring
+    an open packed layout. Their C# spelling enters the reached declaration's pack widths and parameter context,
+    independently of the caller's widths. Tuple and spread storage retain the same parameter positions as their fields.
 32. **Imported generic field accessors use generic holders.** `UnsafeAccessor` matches the declaring type's
     generic parameter positions. A generic accessor method uses method parameters instead and throws
     `MissingFieldException`, as a direct C# probe does on .NET 10 and 11. A generic holder preserves the field signature.

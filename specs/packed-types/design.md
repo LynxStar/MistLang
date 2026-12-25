@@ -341,10 +341,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     65,536 bytes ("base value type is too large"). Wide enum text tables hold values in arrays,
     so the emitter refuses larger declarations with `MIST0733` at the member or length. `StorageLimits` holds
     every such number, and no earlier stage knows one: Stage 5 refuses only a skip or a shift past
-    134,217,728 flags, the most the compiler itself counts, since each member's value is a number that long. The same check refuses the other places .NET 10 stops with
-    `TypeLoadException`: an array of a value above 65,535 bytes, a `new` of a .NET collection that keeps its
-    values in an array (`List`, `Queue`, `Stack`, `HashSet`, `Dictionary`, `SortedList`), and a class whose
-    fields pass 134,217,720 bytes. It follows type parameters to what the program closes them with. A size is a
+    134,217,728 flags, the most the compiler itself counts, since each member's value is a number that long.
+    The same check refuses the other places .NET 10 stops with `TypeLoadException`: an array of a value above
+    65,535 bytes, a `new` of a .NET collection that keeps its values in an array (`List`, `Queue`, `Stack`,
+    `HashSet`, `Dictionary`, `SortedList`), and a class whose fields pass 134,217,720 bytes. It follows type parameters to what the program closes them with. A size is a
     lower bound without C#'s padding, so a value within a few bytes of a limit can still fail when the program
     runs. The language's size arithmetic stays unbounded. Constants list the positions of their on bits,
     avoiding a full byte initializer for every single flag.
@@ -442,6 +442,10 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     element of an array. All other bits start at 0, which every enum and range reads as its default
     (Requirement 3.5). `DeclaredStart` looks for such a value in everything the field holds. Without one the field
     needs no default of its own, so a packed struct over an enum with no `default` member can be made with `new()`.
+    An ordinary struct that declares a constructor has no default either. In `new S[2]`, in a `stackalloc` and in a
+    static that nothing assigns, each of its fields starts at the default the field's type declares, so an enum field
+    never starts at a member the program did not choose. An initializer such as `int N = 3` belongs to the
+    constructor, so it does not apply there.
 
 ## Packed Struct and Group Layout
 

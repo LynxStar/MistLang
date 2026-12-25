@@ -79,7 +79,7 @@ internal static class StorageStamping
             return (helper, null);
         }
 
-        if(Declared(closed) is not { } value)
+        if((Declared(closed) ?? StructStamp.OfFields(closed)) is not { } value)
         {
             return null;
         }
@@ -317,7 +317,7 @@ internal static class StorageStamping
     private static string? Value(IMistType type)
     {
         return StampRepresentation.Supplies(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
-            : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+            : Declared(type) ?? StructStamp.OfFields(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
     }
 
     public static bool ReadsCapture(IMistType type)

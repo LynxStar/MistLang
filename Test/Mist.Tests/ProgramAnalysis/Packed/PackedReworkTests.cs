@@ -1,4 +1,3 @@
-using System.Numerics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Rules;

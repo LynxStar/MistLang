@@ -11,7 +11,6 @@ using static Mist.Tests.Helpers.GenericDefaultShapes;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
 public sealed class StaticDefaultTests
 {
     private static readonly MemberModifiers Static = new() { IsStatic = true };
@@ -40,13 +39,15 @@ public sealed class StaticDefaultTests
     [InlineData("function", false)]
     [InlineData("free-parameter", false)]
     [InlineData("struct-over-a-free-parameter", false)]
+    [Trait("Tier", "1")]
     public void Needs_IsTrueOnlyWhereTheTypeHasADefaultTheZeroIsNot(string shape, bool needed)
     {
         Assert.Equal(needed, StaticDefaults.Needs(Shaped(shape)));
     }
 
     [Fact]
-    public void Enter_LendsADefaultToTheUnwrittenStaticsAndTakesItBack()
+    [Trait("Tier", "2")]
+    public void PlanningAndEmission_LeaveSourceInitializersUntouched()
     {
         var owner = HandBuiltModel.Class("Owner");
         var field = Declared(owner, "Field", shapes.Inner(), 10);
@@ -56,34 +57,36 @@ public sealed class StaticDefaultTests
         var computed = new Property("Computed", shapes.String, Static) { DeclarationNode = HandBuiltModel.Node(40), Getter = new PropertyAccessor() };
         owner.PropertiesList.AddRange([auto, computed]);
 
-        using(StaticDefaults.Enter([owner]))
-        {
-            Assert.Same(field.Type, Assert.IsType<DefaultExpression>(field.Initializer).Type);
-            _ = Assert.IsType<DefaultExpression>(auto.Initializer);
-            _ = Assert.IsType<LiteralExpression>(written.Initializer);
-            Assert.Null(instance.Initializer);
-            Assert.Null(computed.Initializer);
-        }
-
+        using var entered = StaticDefaults.Enter([owner]);
+        var planned = StaticDefaults.Bodies(new ProgramModel.Model.ProgramModel()).ToList();
+        Assert.Same(field.Type, Assert.IsType<DefaultExpression>(StaticDefaults.Initializer(field)).Type);
+        Assert.Same(StaticDefaults.Initializer(field), planned.Single(body => body.Member == field).Root);
+        Assert.Same(StaticDefaults.Initializer(auto), planned.Single(body => body.Member == auto).Root);
+        Assert.Same(written.Initializer, StaticDefaults.Initializer(written));
+        Assert.Null(StaticDefaults.Initializer(instance));
+        Assert.Null(StaticDefaults.Initializer(computed));
+        Assert.Equal([field, auto, written, instance], ClassStorageEmitter.InEmissionOrder(owner));
         Assert.Null(field.Initializer);
         Assert.Null(auto.Initializer);
         Assert.NotNull(written.Initializer);
     }
 
     [Fact]
-    public void ATupleIsLentTheDefaultOfEachElement()
+    [Trait("Tier", "2")]
+    public void ATupleStartsWithTheDefaultOfEachElement()
     {
         var owner = HandBuiltModel.Class("Owner");
         var field = Declared(owner, "Pair", new TupleType([shapes.Inner(), new TupleType([shapes.String, shapes.Integer])]), 10);
 
         using var entered = StaticDefaults.Enter([owner]);
 
-        var pair = Assert.IsType<TupleLiteralExpression>(field.Initializer);
+        var pair = Assert.IsType<TupleLiteralExpression>(StaticDefaults.Initializer(field));
         _ = Assert.IsType<DefaultExpression>(pair.Elements[0]);
         Assert.All(Assert.IsType<TupleLiteralExpression>(pair.Elements[1]).Elements, element => Assert.IsType<DefaultExpression>(element));
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AnImpliedDefault_StandsAheadOfEveryWrittenInitializer()
     {
         var owner = HandBuiltModel.Class("Owner");
@@ -99,6 +102,7 @@ public sealed class StaticDefaultTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    [Trait("Tier", "2")]
     public void AnImpliedDefaultThatReadsAStaticOfItsOwner_FollowsIt(bool throughAConstructedField)
     {
         var owner = HandBuiltModel.Class("Owner");
@@ -123,6 +127,7 @@ public sealed class StaticDefaultTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void ANewtypeOverATuple_DeclaresTheFactoryItsDefaultCalls()
     {
         var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null) { Shape = new TupleType([shapes.Inner(), shapes.String]) };
@@ -131,6 +136,26 @@ public sealed class StaticDefaultTests
 
         Assert.Contains("public static Pair __CreateDefault() => new Pair(Inner.__CreateDefault(), \"\");", Emitted(pair), StringComparison.Ordinal);
         Assert.DoesNotContain("__CreateDefault", Emitted(refused), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void NestedTupleNewtype_InitializesBothKindsOfStaticStorageThroughItsFactory()
+    {
+        var nested = new TupleType([shapes.String, shapes.Inner()]);
+        var pair = new TupleNewtype("Pair", "Probe", new Scope(null), null) { Shape = new TupleType([shapes.String, nested]) };
+        _ = Slot(pair, "Item1", shapes.String);
+        _ = Slot(pair, "Item2", nested);
+        var owner = HandBuiltModel.Class("Owner");
+        var field = Declared(owner, "Field", pair, 10);
+        var property = new Property("Auto", pair, Static) { DeclarationNode = HandBuiltModel.Node(20), Getter = new PropertyAccessor { IsAuto = true } };
+        owner.PropertiesList.Add(property);
+
+        using var entered = StaticDefaults.Enter([owner]);
+
+        Assert.Same(pair, Assert.IsType<DefaultExpression>(StaticDefaults.Initializer(field)).Type);
+        Assert.Same(pair, Assert.IsType<DefaultExpression>(StaticDefaults.Initializer(property)).Type);
+        Assert.Contains("new Pair(\"\", (\"\", Inner.__CreateDefault()))", Emitted(pair), StringComparison.Ordinal);
     }
 
     private static string Emitted(TupleNewtype clone)

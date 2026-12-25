@@ -236,7 +236,7 @@ internal static partial class TypeEmitter
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
-                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(StaticDefaults.Initializer(property)));
                 SeparateMember(writer, ref anyEmitted);
                 if(ClosingProperties.IsKeyed(property))
                 {

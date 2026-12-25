@@ -13,6 +13,18 @@ public sealed class ConstructedDefaultabilityTests
 {
     private readonly GenericDefaultShapes shapes = new();
 
+    [Fact]
+    public void TupleNewtype_NestedElementsRequireTheClosedArgumentsDefault()
+    {
+        var clone = new TupleNewtype("Wrap", "Probe", new Scope(null), null);
+        var parameter = Parameter(clone);
+        _ = Slot(clone, "Item1", new TupleType([shapes.Integer, new TupleType([parameter, shapes.String])]));
+
+        Assert.Equal([parameter], Defaultability.ZeroNeeded(clone));
+        Assert.True(Defaultability.HasDefault(Construct(clone, shapes.Inner())));
+        Assert.False(Defaultability.HasDefault(Construct(clone, shapes.Connection())));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

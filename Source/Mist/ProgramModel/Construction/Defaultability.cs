@@ -188,7 +188,15 @@ internal static class Defaultability
             return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed);
         }
 
-        return entry is not null || slot.Initializer is not null || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
+        return entry is not null || slot.Initializer is not null
+            || StorageParts(type, slot.Type).All(part => HasZero(arguments.Apply(part, interner: null), assumed));
+    }
+
+    private static IEnumerable<IMistType> StorageParts(ConcreteType owner, IMistType type)
+    {
+        return owner is TupleNewtype && type is ITupleType tuple
+            ? tuple.ElementTypes.SelectMany(element => StorageParts(owner, element))
+            : [type];
     }
 
     private static bool HasZero(IMistType type, bool assumed)
@@ -239,7 +247,10 @@ internal static class Defaultability
             }
             else if(entry is null && slot.Initializer is null)
             {
-                yield return Unrefined(slot.Type);
+                foreach(var part in StorageParts(type, slot.Type))
+                {
+                    yield return Unrefined(part);
+                }
             }
         }
 

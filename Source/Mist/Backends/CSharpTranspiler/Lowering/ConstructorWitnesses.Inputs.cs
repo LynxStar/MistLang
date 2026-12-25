@@ -80,10 +80,10 @@ internal static partial class ConstructorWitnesses
 
     internal static IEnumerable<object> StaticStorage(ConcreteType declaration)
     {
-        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => field.Initializer)
+        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => StaticDefaults.Initializer(field))
             .Concat(declaration.PropertiesList.Where(property => property.Modifiers.IsStatic).SelectMany(property => new object?[]
             {
-                property.Initializer, property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
+                StaticDefaults.Initializer(property), property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
             }))
             .Concat(declaration.ConstructorsList.Where(constructor => constructor.Modifiers.IsStatic).Select(constructor => constructor.Body))
             .OfType<object>();

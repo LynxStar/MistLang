@@ -52,7 +52,7 @@ internal static class StaticDefaultOrder
         var reads = new Reads();
         reads.Build((member as Field)?.Type ?? ((Property)member).Type);
         return [.. members.Where(other => !ReferenceEquals(other, member) && reads.Statics.Contains(other)
-            && other is Field { Initializer: not null } or Property { Initializer: not null })];
+            && (StaticDefaults.IsImplied(other) || other is Field { Initializer: not null } or Property { Initializer: not null }))];
     }
 
     private sealed class Reads

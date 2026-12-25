@@ -12,17 +12,16 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The default a static without an initializer starts with, lent to the model as its initializer while the program is
-/// emitted, so every pass that plans witnesses, copies or registrations sees it as it sees a written one. It is emitted
-/// ahead of the written initializers, which may read or assign the static. Storage C# already zeroes to the default
-/// gets none, and neither does a type without a default.
+/// Keep one expression per implied initializer so planning and emission agree on node identity
+/// without changing the source model.
 /// </summary>
 internal sealed class StaticDefaults : IDisposable
 {
     [ThreadStatic]
     private static StaticDefaults? current;
 
-    private readonly HashSet<object> implied = new(ReferenceEqualityComparer.Instance);
+    private readonly StaticDefaults? previous = current;
+    private readonly Dictionary<object, SourceRoot> implied = new(ReferenceEqualityComparer.Instance);
 
     public static StaticDefaults Enter(ProgramModelClass model)
     {
@@ -34,7 +33,7 @@ internal sealed class StaticDefaults : IDisposable
         var entered = new StaticDefaults();
         foreach(var type in types)
         {
-            entered.Lend(type);
+            entered.Plan(type);
         }
 
         current = entered;
@@ -43,7 +42,7 @@ internal sealed class StaticDefaults : IDisposable
 
     public static bool IsImplied(object member)
     {
-        return current?.implied.Contains(member) == true;
+        return current?.implied.ContainsKey(member) == true;
     }
 
     public static bool Needs(IMistType type)
@@ -58,31 +57,34 @@ internal sealed class StaticDefaults : IDisposable
             : !RefinementClosings.StorageNeedsValue(type) && StorageDefaults.Fills(type);
     }
 
-    public void Dispose()
+    public static Expression? Initializer(Field field)
     {
-        foreach(var member in implied)
-        {
-            if(member is Field field)
-            {
-                field.Initializer = null;
-            }
-            else if(member is Property property)
-            {
-                property.Initializer = null;
-            }
-        }
-
-        current = null;
+        return field.Initializer ?? current?.implied.GetValueOrDefault(field)?.Root as Expression;
     }
 
-    private void Lend(ConcreteType type)
+    public static Expression? Initializer(Property property)
+    {
+        return property.Initializer ?? current?.implied.GetValueOrDefault(property)?.Root as Expression;
+    }
+
+    public static IEnumerable<SourceRoot> Bodies(ProgramModelClass model)
+    {
+        var written = SourceBodies.Of(model);
+        return current is null ? written : written.Concat(current.implied.Values);
+    }
+
+    public void Dispose()
+    {
+        current = previous;
+    }
+
+    private void Plan(ConcreteType type)
     {
         foreach(var field in type.FieldsList)
         {
             if(field is { Modifiers: { IsStatic: true, IsIntrinsic: false }, Initializer: null } && Of(field.Type, field.DeclarationNode ?? type.DeclarationNode) is { } value)
             {
-                field.Initializer = value;
-                _ = implied.Add(field);
+                implied.Add(field, new SourceRoot(value, type, type.Assembly, field));
             }
         }
 
@@ -91,8 +93,7 @@ internal sealed class StaticDefaults : IDisposable
             if(property is { Modifiers: { IsStatic: true, IsIntrinsic: false }, HasBackingStorage: true, Initializer: null }
                 && Of(property.Type, property.DeclarationNode ?? type.DeclarationNode) is { } value)
             {
-                property.Initializer = value;
-                _ = implied.Add(property);
+                implied.Add(property, new SourceRoot(value, type, type.Assembly, property));
             }
         }
     }
@@ -114,6 +115,7 @@ internal sealed class StaticDefaults : IDisposable
             ? new TupleLiteralExpression(node, [.. elements.Select(element => Value(element, node))], new string?[elements.Count], stored)
             : new DefaultExpression(node, stored);
     }
+
     private static (CastOperator Conversion, ITupleType Shape)? Spread(IMistType type)
     {
         return Requirement.Unrefined(type) is ConstructedType { Definition: TupleNewtype { Shape: { } shape } newtype } closing && shape.ElementTypes.Any(element => element is SpreadType)

@@ -89,6 +89,18 @@ internal static class DefaultSynthesis
 
     public static string? StorageZero(IMistType type)
     {
+        if(type is ITupleType tuple)
+        {
+            var values = TypeNameEmitter.Expand(tuple.ElementTypes).Select(StorageZero).ToList();
+            if(values.Contains(null))
+            {
+                return null;
+            }
+
+            var arguments = string.Join(", ", values);
+            return values.Count > 1 ? $"({arguments})" : $"new {TypeNameEmitter.Emit(type)}({arguments})";
+        }
+
         return type is RefinedType refined ? StorageZero(refined.BaseType) : Expression(type);
     }
 

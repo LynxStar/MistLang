@@ -111,7 +111,8 @@ internal static partial class BodyEmitter
 
     private static string PackedOwner(PackedTarget packed)
     {
-        return TypeNameEmitter.Emit(packed.Root is MemberAccessExpression access ? access.Receiver.Type : PackedStorage.Owner(PackedComponents.Member(packed.Root)!)!);
+        return TypeNameEmitter.Emit(packed.Root is MemberAccessExpression access && access.Receiver is not ThisExpression ? access.Receiver.Type
+            : EnclosingType ?? PackedStorage.Owner(PackedComponents.Member(packed.Root)!)!);
     }
 
     private static string PackedNames(PackedTarget packed)
@@ -121,7 +122,7 @@ internal static partial class BodyEmitter
 
     private static PackedTarget? PackedPath(Expression target)
     {
-        if(PackedComponents.Root(target) is not { } root)
+        if(PackedComponents.Root(target, EnclosingType) is not { } root)
         {
             return null;
         }

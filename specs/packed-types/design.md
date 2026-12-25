@@ -220,6 +220,16 @@ None of these is a ruling. Each is what fitted the requirements best where they 
     type is too large"). The same type can be held by reference in a byte buffer and its fields read
     and written. Mist retains that target limitation rather than substituting a different array layout.
 
+23. **Inherited storage follows its effective receiver.** An inherited field or stored property becomes a component
+    when any struct between its declaration and the receiver packs it. Validation uses the substituted type
+    at the original entry, including inherited open parameters. An ordinary base keeps its own storage and
+    behavior. Bodies inherited into a packed struct use the same component writeback and reference/mutation
+    rules as directly declared bodies; a replaced body that is not emitted is not judged there.
+24. **Automatic object equality reserves its emitted signature.** A static `Equals(object)` remains callable
+    under a generated C# name beside the instance override. The existing overload naming table carries that
+    name to calls, method groups, inherited declarations and specialized copies. A by-value `readonly`
+    parameter has the same emitted signature.
+
 ## Packed Struct and Group Layout
 
 The frontend records each `PackedRegion` and its ordered entries. Lengths and skips are `BigInteger`

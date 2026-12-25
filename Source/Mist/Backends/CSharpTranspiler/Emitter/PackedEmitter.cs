@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
@@ -128,10 +129,32 @@ internal static class PackedEmitter
 
     internal static bool HasObjectEquals(StructType owner, IEnumerable<Method>? emitted = null)
     {
-        return (emitted ?? owner.MethodsList).Any(method => method.Name == "Equals" && !method.Modifiers.IsStatic
-            && method.TypeParametersList.Count == 0 && PackedStorage.Unwrap(method.ReturnType).FullyQualifiedName is "Standard.Boolean" or "System.Boolean"
-            && method.ParametersList is [var parameter] && parameter.Modifier == default
-            && IsObjectParameter(parameter.Type));
+        return (emitted ?? owner.MethodsList).Any(method => ObjectEqualsSignature(method) && !method.Modifiers.IsStatic
+            && PackedStorage.Unwrap(method.ReturnType).FullyQualifiedName is "Standard.Boolean" or "System.Boolean");
+    }
+
+    internal static IEnumerable<Method> EqualityCollisions(StructType owner)
+    {
+        if(!PackedStorage.IsPacked(owner))
+        {
+            yield break;
+        }
+
+        var flattened = new StructFlattener(new DiagnosticBag()).Flatten(owner);
+        foreach(var method in flattened.Methods)
+        {
+            using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForPath(null, flattened.MethodPaths.GetValueOrDefault(method), null));
+            if(ObjectEqualsSignature(method) && !HasObjectEquals(owner, [method]))
+            {
+                yield return method;
+            }
+        }
+    }
+
+    private static bool ObjectEqualsSignature(Method method)
+    {
+        return method.Name == "Equals" && method.TypeParametersList.Count == 0
+            && method.ParametersList is [var parameter] && !parameter.Modifier.IsRef && IsObjectParameter(parameter.Type);
     }
 
     private static bool IsObjectParameter(IMistType type)

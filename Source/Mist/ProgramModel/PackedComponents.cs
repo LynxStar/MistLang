@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -22,24 +23,28 @@ internal static class PackedComponents
 
     private static bool IsStored(Expression expression)
     {
-        return Member(expression) is Field or Property { HasBackingStorage: true, Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } };
+        return expression is BackingFieldReferenceExpression { Property.Modifiers.IsStatic: false } || Member(expression) is Field { Modifiers.IsStatic: false }
+            or Property { Modifiers.IsStatic: false, HasBackingStorage: true, Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } };
     }
 
-    public static Expression? Root(Expression expression)
+    public static Expression? Root(Expression expression, IMistType? self = null)
     {
-        if(expression is MemberAccessExpression access && Root(access.Receiver) is { } parent)
+        if(expression is MemberAccessExpression access && Root(access.Receiver, self) is { } parent)
         {
             return IsStored(expression) ? parent : null;
         }
 
-        if(Member(expression) is { } member && PackedStorage.Region(member) is not null)
+        var receiver = expression is MemberAccessExpression reached
+            ? reached.Receiver is ThisExpression ? self ?? reached.Receiver.Type : reached.Receiver.Type
+            : self;
+        if(Member(expression) is { } member && IsStored(expression) && PackedStorage.Region(member, receiver) is not null)
         {
             return expression;
         }
 
         return expression switch
         {
-            ImplicitConversionExpression { Operator: null } conversion => Root(conversion.Operand),
+            ImplicitConversionExpression { Operator: null } conversion => Root(conversion.Operand, self),
             _ => null,
         };
     }

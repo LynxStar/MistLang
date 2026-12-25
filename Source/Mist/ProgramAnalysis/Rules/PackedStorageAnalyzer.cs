@@ -14,8 +14,14 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        var entriesReported = new HashSet<(SyntaxNode Node, string Reason)>();
         foreach(var owner in context.Types.OfType<MemberType>())
         {
+            if(owner is StructType { BaseType: not null } packed && packed.PackedRegions.Exists(region => region.WholeType))
+            {
+                PackedInheritedBodies.Analyze(context, packed);
+            }
+
             foreach(var region in owner.PackedRegions)
             {
                 if(DeclarationError(owner, region) is { } error)
@@ -27,13 +33,7 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
                     }
                 }
 
-                foreach(var entry in region.Entries)
-                {
-                    if(EntryError(entry) is { } reason)
-                    {
-                        Report(context, entry.Width ?? entry.Node, reason);
-                    }
-                }
+                checkEntries(owner, region);
 
                 if(owner.TypeParametersList.Count == 0)
                 {
@@ -78,7 +78,19 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
             {
                 foreach(var region in owner.PackedRegions)
                 {
+                    checkEntries(closing, region);
                     CheckLength(context, closing, region, naming.Node);
+                }
+            }
+        }
+
+        void checkEntries(IMistType type, PackedRegion region)
+        {
+            foreach(var (entry, effectiveType, _) in PackedLayout.Entries(type, region))
+            {
+                if(EntryError(entry, effectiveType) is { } reason && entriesReported.Add((entry.Width ?? entry.Node, reason)))
+                {
+                    Report(context, entry.Width ?? entry.Node, reason);
                 }
             }
         }
@@ -89,7 +101,7 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
         return owner is not StructType ? "Only a struct or an enum can be packed" : region.Error;
     }
 
-    public static string? EntryError(PackedEntry entry)
+    public static string? EntryError(PackedEntry entry, IMistType? effectiveType = null)
     {
         if(entry.Width is not null)
         {
@@ -101,7 +113,7 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
             return entry.Skip < 1 ? "A skip must be a whole number literal of at least 1 bits" : null;
         }
 
-        if(entry.Type is not { } type || type is ErrorType)
+        if((effectiveType ?? entry.Type) is not { } type || type is ErrorType)
         {
             return null;
         }

@@ -84,6 +84,14 @@ internal sealed record PackedLayout(IMistType Type, BigInteger Bits, BigInteger 
             parts.Select(part => part.Shape.Error).FirstOrDefault(error => error is not null));
     }
 
+    public static IEnumerable<(PackedEntry Entry, IMistType? Type, PackedRegion? Region)> Entries(IMistType type, PackedRegion region)
+    {
+        var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+        var declaration = (type as ConstructedType)?.Definition ?? type;
+        return region.WholeType && declaration is StructType owner ? Entries(owner, substitution)
+            : region.Entries.Select(entry => (entry, entry.Type is { } fieldType ? substitution.Apply(fieldType, interner: null) : null, (PackedRegion?)region));
+    }
+
     public static PackedEntry? FirstOverflow(IMistType type, PackedRegion region)
     {
         if(region.Length is not { } bytes)
@@ -91,12 +99,8 @@ internal sealed record PackedLayout(IMistType Type, BigInteger Bits, BigInteger 
             return null;
         }
 
-        var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
-        var declaration = (type as ConstructedType)?.Definition ?? type;
-        var entries = region.WholeType && declaration is StructType owner ? Entries(owner, substitution)
-            : region.Entries.Select(entry => (entry, entry.Type is { } fieldType ? substitution.Apply(fieldType, interner: null) : null, (PackedRegion?)region));
         var cursor = BigInteger.Zero;
-        foreach(var (entry, fieldType, _) in entries)
+        foreach(var (entry, fieldType, _) in Entries(type, region))
         {
             cursor += fieldType is null ? BigInteger.Max(0, entry.Skip) : PackedShape.Of(fieldType).Bits;
             if(cursor > bytes * 8)

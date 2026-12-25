@@ -85,4 +85,40 @@ public sealed class PackedRepresentationTests
         Assert.DoesNotContain("Equals(object?", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("GetHashCode()", writer.ToString(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void StaticObjectEqualityKeepsItsCallableBesideTheGeneratedOverride(bool inherited, bool readonlyParameter)
+    {
+        var built = new HandBuiltModel();
+        var owner = HandBuiltModel.Struct("Packet");
+        var declaring = inherited ? HandBuiltModel.Struct("Ancestor") : owner;
+        if(inherited)
+        {
+            owner.BaseType = declaring;
+        }
+
+        owner.PackedRegions.Add(new PackedRegion(HandBuiltModel.Node(), true, null, null));
+        var method = new Method("Equals", built.Type("Boolean"),
+            [new Parameter("other", new ClassType("Object", "System", null, null, null), new ParameterModifier(readonlyParameter, false, default, default))], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = declaring,
+        };
+        declaring.MethodsList.Add(method);
+        using var names = OverloadNames.Enter(OverloadNames.Families([declaring, owner], []), [declaring, owner]);
+        using var packing = PackedEmitter.Enter(owner, new StructFlattener(new DiagnosticBag()).Flatten(owner));
+        var writer = new CSharpWriter();
+
+        PackedEmitter.EmitStorage("Packet", writer);
+        var signature = MethodEmitter.EmitSignature(method, new DiagnosticBag(), out var callName);
+
+        Assert.Contains("Equals(object?", writer.ToString(), StringComparison.Ordinal);
+        Assert.NotEqual("Equals", callName);
+        Assert.Equal(OverloadNames.Spelled(method), callName);
+        Assert.Contains(callName + "(", signature, StringComparison.Ordinal);
+        Assert.Equal(callName, OverloadNames.Copied(method));
+    }
 }

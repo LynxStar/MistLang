@@ -32,6 +32,7 @@ public sealed class PackedOperatorTests
     [InlineData("alias", true)]
     [InlineData("unknown", true)]
     [InlineData("optional", true)]
+    [InlineData("readonly", true)]
     public void OnlyAnObjectEqualsSignatureReplacesTheGeneratedOverride(string parameter, bool expected)
     {
         var built = new HandBuiltModel();
@@ -42,11 +43,12 @@ public sealed class PackedOperatorTests
             "optional" => built.Interner.GetOrCreateUnionType([objectType, built.Type("Void")]),
             "Packed" => owner,
             "Object" => objectType,
+            "readonly" => objectType,
             "unknown" => UnknownType.Instance,
             "alias" => new TypeAlias("Alias", "Probe", owner.Scope, null, new TypeAliasDeclarationNode()) { AliasedType = objectType },
             _ => built.Type(parameter),
         };
-        owner.MethodsList.Add(new Method("Equals", built.Type("Boolean"), [new Parameter("other", type)], default));
+        owner.MethodsList.Add(new Method("Equals", built.Type("Boolean"), [new Parameter("other", type, new ParameterModifier(parameter == "readonly", false, default, default))], default));
 
         Assert.Equal(expected, PackedEmitter.HasObjectEquals(owner));
     }

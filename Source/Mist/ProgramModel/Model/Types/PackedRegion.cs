@@ -34,9 +34,28 @@ internal static class PackedStorage
         return member switch { Field held => held.DeclaringType, Property property => property.DeclaringType, _ => null };
     }
 
-    public static PackedRegion? Region(object member)
+    public static PackedRegion? Region(object member, IMistType? receiver = null)
     {
-        return Owner(member)?.PackedRegions.Find(region => region.Entries.Exists(entry => ReferenceEquals(entry.Member, member)));
+        var owner = Owner(member);
+        PackedRegion? whole = null;
+        for(var at = receiver; at is not null;)
+        {
+            var bare = Unwrap(at);
+            if(((bare as ConstructedType)?.Definition ?? bare) is not ConcreteType current)
+            {
+                break;
+            }
+
+            whole ??= current.PackedRegions.Find(region => region.WholeType);
+            if(ReferenceEquals(current, owner))
+            {
+                return whole ?? owner.PackedRegions.Find(region => region.Entries.Exists(entry => ReferenceEquals(entry.Member, member)));
+            }
+
+            at = current.BaseType;
+        }
+
+        return owner?.PackedRegions.Find(region => region.Entries.Exists(entry => ReferenceEquals(entry.Member, member)));
     }
 
     public static bool IsPacked(IMistType type)

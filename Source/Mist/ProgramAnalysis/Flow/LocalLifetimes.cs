@@ -440,7 +440,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             foreach(var (owner, holding) in after)
             {
-                if(holding.HasFlag(Holding.Owned) && !owners.IsAliasable(owner))
+                if(holding.HasFlag(Holding.Owned) && (!owners.IsAliasable(owner) || owner is Field or Property))
                 {
                     plan.Owe(owner, leaves);
                 }
@@ -829,6 +829,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return step.Kind == FlowStepKind.Evaluate && !callees.Contains(step.Node) && step.Node switch
         {
             AssignmentExpression { Target: LocalReferenceExpression } => false,
+            Expression expression when owners.AliasableAt(expression) is Property => false,
             Expression expression => MayThrow(expression),
             ReturnStatement or BreakStatement or LocalFunctionStatement or ObjectInitializerAssignment => false,
             _ => true,

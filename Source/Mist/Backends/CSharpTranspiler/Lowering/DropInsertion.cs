@@ -242,7 +242,7 @@ internal static partial class DropInsertion
     /// The fields a DECLARED drop still owes, which is every droppable one its body does not hand on.
     /// A container's obligation does not end because the author wrote a Drop of their own -- what they
     /// wrote is what happens IN ADDITION to releasing what it holds. A field returned out is moved, so
-    /// `Drop()` returning its own value releases nothing. A linear field is released on exactly the paths
+    /// `Drop()` returning its own value releases nothing. A tracked field is released on exactly the paths
     /// that leave it held, as the plan says; any other droppable one keeps the whole-body approximation.
     /// </summary>
     public static List<(Field Field, LifetimeRelease Release)> ReleasedFields(Method drop, ConcreteType type, LifetimePlan lifetimes)
@@ -256,7 +256,7 @@ internal static partial class DropInsertion
 
         foreach(var field in DroppableFields(type))
         {
-            var release = LocalLifetimes.IsTracked(field.Type)
+            var release = lifetimes.Covers(field) || LocalLifetimes.IsTracked(field.Type)
                 ? lifetimes.ReleaseOf(field)
                 : body.Statements.Any(statement => Moves(statement, Field(field))) ? LifetimeRelease.None : LifetimeRelease.AtExit;
 
@@ -273,9 +273,9 @@ internal static partial class DropInsertion
     {
         var fields = ReleasedFields(drop, type, lifetimes);
         var released = InstanceStorage.Of(type).Where(slot => slot.Field is not null)
-            .SelectMany(slot => fields.Where(owed => ReferenceEquals(owed.Field, slot.Field)).Select(owed => (slot, owed.Release)))
-            .Concat(PropertiesOwedBy(drop, type).Select(slot => (slot, LifetimeRelease.AtExit)));
-        return [.. InDeclarationOrder(released, owed => owed.slot)];
+            .SelectMany(slot => fields.Where(owed => ReferenceEquals(owed.Field, slot.Field)).Select(owed => (Slot: slot, owed.Release)))
+            .Concat(ReleasedProperties(drop, type, lifetimes));
+        return [.. InDeclarationOrder(released, owed => owed.Slot)];
     }
 
     public static List<Field> FieldsOwedBy(Method drop, ConcreteType type)
@@ -285,18 +285,29 @@ internal static partial class DropInsertion
             : [];
     }
 
-    /// <summary>
-    /// The automatic properties a DECLARED drop still owes, read as <see cref="ReleasedFields"/> reads a field except that a
-    /// lifetime plan follows no property: a linear, awaited or relevant one is owed unless every path hands it on.
-    /// </summary>
     public static List<InstanceStorage> PropertiesOwedBy(Method drop, ConcreteType type)
+    {
+        return drop.Body is { } body
+            ? [.. ReleasedProperties(drop, type, LocalLifetimes.Plan(body, drop, type)).Select(released => released.Slot)]
+            : [];
+    }
+
+    private static IEnumerable<(InstanceStorage Slot, LifetimeRelease Release)> ReleasedProperties(Method drop, ConcreteType type, LifetimePlan lifetimes)
     {
         if(drop is not { Name: "Drop", ParametersList.Count: 0 } || drop.Body is not { } body)
         {
-            return [];
+            yield break;
         }
 
-        return [.. DroppableStorage(type).Where(slot => slot.Property is { } property && !HandedThroughout.HandsOn(body, property))];
+        foreach(var slot in DroppableStorage(type).Where(slot => slot.Property is not null))
+        {
+            var release = lifetimes.Covers(slot.Member) ? lifetimes.ReleaseOf(slot.Member)
+                : HandedThroughout.HandsOn(body, slot.Property!) ? LifetimeRelease.None : LifetimeRelease.AtExit;
+            if(release is not LifetimeRelease.None)
+            {
+                yield return (slot, release);
+            }
+        }
     }
 
     /// <summary>

@@ -278,7 +278,8 @@ internal static partial class PurityJudge
         {
             foreach(var slot in InstanceStorage.Of(owner))
             {
-                if(slot.Property is { } property ? HandedThroughout.HandsOn(dropping.Body!, property)
+                if(planned().Covers(slot.Member) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
+                    : slot.Property is { } property ? HandedThroughout.HandsOn(dropping.Body!, property)
                     : LocalLifetimes.IsTracked(slot.Type) ? planned().ReleaseOf(slot.Member) == LifetimeRelease.None
                     : Moved(nodes, moved => moved switch
                     {

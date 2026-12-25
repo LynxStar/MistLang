@@ -73,7 +73,7 @@ internal static class LentValues
         var (receiver, method) = node switch
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
-            MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            MemberAccessExpression { MovesReceiver: false, Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
             IndexExpression element => (element.Receiver, null),
             CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
             _ => (null, null),

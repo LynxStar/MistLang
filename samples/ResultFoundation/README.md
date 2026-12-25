@@ -8,7 +8,8 @@ Counters expose evaluation count and skipped continuation work. Context output
 exposes restoration across propagation. Resource IDs expose ownership transfers
 and exactly one drop per acquired token, including fresh and nested carriers
 and owned error returns. Fresh and named tokens reach an `owned Result<Token>`
-through `AsSuccess()`. The `Payloads` section binds an optional or union
+through `AsSuccess()`. A stored projection is converted and its token moved out,
+converted and left in its Result, and left unconverted. The `Payloads` section binds an optional or union
 payload whole, tests a pattern naming the Result's own type, mixes a payload arm
 with a whole-Result arm over one evaluation, and moves an `owned Result<Token>`
 through the default-error shorthand. It also moves and lends a token out of a

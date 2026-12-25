@@ -14,6 +14,9 @@ without a destination, use the closed type's `Success(value)` or `Failure(error)
 factory. These operations construct a case; applying them to an existing Result
 creates a deliberate outer layer. Ordinary Result assignment preserves its case
 and layers. A plain `var` binding does not turn a payload into a Result.
+`var p = token.AsSuccess()` stores the selected case until `p` reaches a Result
+destination. When the payload is owned, `p` owns it: converting `p` moves it into
+the Result, and an unconverted `p` cleans it up at the end of its scope.
 
 A type pattern on a Result tests its active payload: `result is int value`
 matches an `int` payload, and a `switch` can name each alternative. A `var`

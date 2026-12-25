@@ -42,12 +42,19 @@ internal sealed class ResultModel
         return Built.Interner.GetOrCreateConstructedType(Definition, [success, error]);
     }
 
-    public ConstructedType Projection(IMistType payload, bool success)
+    public ConstructedType Projection(IMistType payload, bool success, SubstructuralDiscipline discipline = SubstructuralDiscipline.None)
     {
-        var definition = new ClassType(success ? "ResultSuccess<>" : "ResultFailure<>", "Standard", null, null, null);
-        var parameter = new TypeParameter("T", 0, definition.Scope, definition);
+        var definition = new ClassType(success ? "ResultSuccess<>" : "ResultFailure<>", "Standard", null, null, null) { Modifiers = new MemberModifiers { Discipline = discipline } };
+        var parameter = new TypeParameter("T", 0, definition.Scope, definition)
+        { ProjectedOwnership = discipline == SubstructuralDiscipline.None ? null : OwnershipKind.Owned };
+        if(discipline != SubstructuralDiscipline.None)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        }
+
         definition.TypeParametersList.Add(parameter);
-        definition.FieldsList.Add(new Field("Payload", parameter, default, default));
+        definition.FieldsList.Add(new Field("Payload", parameter, default, default) { DeclaringType = definition });
+        definition.ConstructorsList.Add(new Constructor(definition.Name, definition, [new Parameter("payload", parameter, new ParameterModifier(false, false, discipline == SubstructuralDiscipline.None ? OwnershipKind.Unrestricted : OwnershipKind.Owned))], default));
         return Built.Interner.GetOrCreateConstructedType(definition, [payload]);
     }
 

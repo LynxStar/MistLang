@@ -119,7 +119,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         void offer(EnumType declared)
         {
             declared.OfferAmbient = offer;
-            declared.FlagLimit = PackedEnumEmitter.Limit;
             declared.WhyNotAmbient = () => NativeEnum.WhyNot(declared);
             declared.AmbientBase = () => NativeEnum.WhyNot(declared) is null ? programModel.FindType("System", "Enum") : null;
         }

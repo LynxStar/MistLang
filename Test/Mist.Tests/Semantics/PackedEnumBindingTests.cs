@@ -56,12 +56,11 @@ public sealed class PackedEnumBindingTests
     }
 
     [Fact]
-    public void AnUnrepresentableSkipIsRetainedForASourceDiagnostic()
+    public void ASkipPastWhatTheCompilerCountsIsRetainedForASourceDiagnostic()
     {
-        var limit = new FlagLimit(1000, "the target's reason");
         var skip = Member("_");
-        skip.Count = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("2000000000") });
-        var type = Bind(limit, Member("A"), skip, Member("B"));
+        skip.Count = BindingFragments.Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = BindingFragments.Token("200000000") });
+        var type = Bind(Member("A"), skip, Member("B"));
         Assert.Same(skip, type.FlagLimitError);
     }
 
@@ -91,10 +90,10 @@ public sealed class PackedEnumBindingTests
     }
 
     [Fact]
-    public void AShiftPastTheTargetsLimitIsRetainedForASourceDiagnostic()
+    public void AShiftPastWhatTheCompilerCountsIsRetainedForASourceDiagnostic()
     {
-        var beyond = Member("B", Shifted(Number(1), Number(1000)));
-        var type = Bind(new FlagLimit(1000, "the target's reason"), Member("A"), beyond);
+        var beyond = Member("B", Shifted(Number(1), Number(200000000)));
+        var type = Bind(Member("A"), beyond);
         Assert.Same(beyond, type.FlagLimitError);
     }
 
@@ -196,17 +195,11 @@ public sealed class PackedEnumBindingTests
 
     private static EnumType Bind(params EnumMemberNode[] members)
     {
-        return Bind(FlagLimit.Compiler, members);
-    }
-
-    private static EnumType Bind(FlagLimit limit, params EnumMemberNode[] members)
-    {
         var declaration = BindingFragments.At<EnumDeclarationNode>();
         declaration.Members = new EnumMemberListNode { EnumMember = members[0], EnumMembers = [.. members.Skip(1)] };
         var type = new EnumType("Access", "Probe", null, null, declaration)
         {
             IsFlags = true,
-            FlagLimit = limit,
             Packing = new PackedRegion(BindingFragments.At<PackedSpecifierNode>(), true, null, null),
         };
         foreach(var member in members.Where(member => member.Name.Lexeme != "_"))

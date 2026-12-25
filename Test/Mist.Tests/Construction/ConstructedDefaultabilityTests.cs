@@ -345,7 +345,7 @@ public sealed class ConstructedDefaultabilityTests
     [InlineData("newtype")]
     [InlineData("box")]
     [InlineData("optional")]
-    public void StorageThatSpreadsAPackHasADefaultOnlyWhereItNeedsNoElement(string storage)
+    public void StorageThatSpreadsAPackHasADefaultWhereEveryElementItNeedsHas(string storage)
     {
         var owner = shapes.Type("Owner", isStruct: true);
         var pack = Pack(owner);
@@ -358,9 +358,10 @@ public sealed class ConstructedDefaultabilityTests
             _ => tuple,
         });
 
-        Assert.Equal(storage == "optional", Defaultability.HasDefault(Construct(owner, Closing(shapes.Integer, shapes.String))));
-        Assert.Empty(Defaultability.ZeroNeeded(owner));
-        Assert.Equal(storage == "optional", Defaultability.IsDefaultable(owner));
+        Assert.True(Defaultability.IsDefaultable(owner));
+        Assert.Equal(storage == "optional" ? [] : [pack], Defaultability.ZeroNeeded(owner));
+        Assert.True(Defaultability.HasDefault(Construct(owner, Closing(shapes.Integer, shapes.String))));
+        Assert.Equal(storage == "optional", Defaultability.HasDefault(Construct(owner, Closing(shapes.Integer, shapes.Connection()))));
     }
 
     [Theory]

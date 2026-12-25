@@ -72,6 +72,7 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.UnboundedSpecialization"] = "The use 'arg1' reaches an endlessly growing family of instantiations of 'arg0'. The C# backend emits a union once per instantiation and this family has no end.",
         ["BackendDiagnostics.DelegateCeilingExceeded"] = "arg0 takes arg1 inputs, and System.Func and System.Action hold at most arg2. The limit is the C# backend's, which has no delegate to emit this function as, and not the language's.",
         ["BackendDiagnostics.UnboundedPackSpecialization"] = "The use 'arg1' reaches an endlessly growing width for the pack 'arg2' of 'arg0'. The C# backend needs a separate declaration for each width.",
+        ["BackendDiagnostics.StorageTooLarge"] = "'arg0' takes arg1 bytes, and .NET allows at most arg2 for arg3. The limit is the C# backend's, not the language's.",
         ["BackendDiagnostics.UnsharedDrop"] = "'arg0' has a Drop of its own while it derives from 'arg1', which drops too, and one of the two returns a value. A value held as 'arg1' must run the Drop of its runtime type, and the C# backend dispatches a Drop on the receiver only when every Drop of a class hierarchy has one shape.",
         ["BackendDiagnostics.LentLocationInAsync"] = "Cannot lend 'arg0' by location here: arg1. The C# backend cannot hold a storage location across an await.",
         ["BackendDiagnostics.AsyncLenderUnavailable"] = "The C# backend cannot lend this location to 'arg0' because arg1.",

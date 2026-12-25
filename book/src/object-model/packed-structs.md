@@ -96,8 +96,9 @@ whole numbers. Without either a backing or a length, or with a longer length, nu
 conversion is refused. Arithmetic does not implicitly turn a packed enum into its number.
 
 There is no language limit on the number of flags. The C# backend emits native flags enums
-where C# can hold them and byte-valued structs for wider sets. Its value tables require an
-enum of at most 65,535 bytes, a CLR array element restriction reported at the declaration.
+where C# can hold them and byte-valued structs for wider sets. .NET loads
+no array whose elements take more than 65,535 bytes, so that backend refuses a packed enum
+above that size, and an array or a `List` of a larger packed struct, with `MIST0733`.
 .NET flags use the same constructs, but preserve all backing bits, even unnamed ones, and
 always accept numeric casts. See [.NET interop](../advanced/dotnet-interop.md#flags-enums).
 A newtype of a packed enum has its own nominal flag members and the same bit layout. It copies to

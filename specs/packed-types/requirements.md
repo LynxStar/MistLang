@@ -45,7 +45,7 @@ if(mine is Permission.Read and not Permission.Delete)
 .NET's `[Flags]` enums are used as packed enums. That replaces the bracket form of
 [flags-enums](../flags-enums/requirements.md).
 
-> **Status: being built on `capacity/packed-types`, at the owner's word of 2026-12-24. Not on `main`.** An earlier
+> **Status: built at the owner's word of 2026-12-24, and on `main` since 2026-12-25.** An earlier
 > version of a different design is on `capacity/packed-structs` and does not match this document.
 
 ### What the owner has ruled (2026-12-24)
@@ -446,8 +446,9 @@ a &= ~Access.Read;
    `A | B | C` is `AB, C`.
 7. The language SHALL set no limit on how many flags a Packed_Enum has, with a Length or without one. One with a
    Backing_Type has at most the bits of that type. The operators, `is`, `==`, `foreach` and named sets SHALL work
-   at every size. The C# backend has one: .NET loads no array whose elements are larger than 65,535 bytes, so it
-   refuses an enum with more than 524,280 bits with a Mist diagnostic (`design.md`, choice 39).
+   at every size. The C# backend has one: .NET loads no array whose elements are larger than 65,535 bytes, so its
+   emitter refuses an enum with more than 524,280 bits with `MIST0733` (`design.md`, choice 39). No earlier stage
+   judges a size against .NET.
 8. An enum without `packed` SHALL stay as it is: one of its members at a time.
 9. Every flag SHALL have a member that is that flag alone. IF a member's value turns on a flag that has none, as
    `Both = 3` does with nothing else declared, THEN THE Compiler SHALL report an error at the member.

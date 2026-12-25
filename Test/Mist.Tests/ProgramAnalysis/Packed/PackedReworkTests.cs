@@ -155,19 +155,6 @@ public sealed class PackedReworkTests
         Assert.Null(OperatorAdmissibility.Binary(BinaryOperatorKind.Equal, child, parent, _ => boolean).Type);
     }
 
-    [Theory]
-    [InlineData(300000000, false)]
-    [InlineData(int.MaxValue, false)]
-    [InlineData(5000000000L, true)]
-    [Trait("Tier", "1")]
-    public void BackendRefusalsDistinguishRepresentableByteCounts(long bytes, bool refused)
-    {
-        var type = HandBuiltModel.Struct("Large");
-        var layout = new PackedLayout(type, new BigInteger(bytes) * 8, 0, []);
-
-        Assert.Equal(refused, PackedStorageAnalyzer.RepresentationError(layout) is not null);
-    }
-
     [Fact]
     [Trait("Tier", "2")]
     public void CallableClosingsCarrySubstitutionsThroughAWrapper()

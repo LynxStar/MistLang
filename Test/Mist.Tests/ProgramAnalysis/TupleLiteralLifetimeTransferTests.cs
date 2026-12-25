@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -57,6 +59,61 @@ public sealed class TupleLiteralLifetimeTransferTests
         Assert.False(plan.HoldsOperand(read));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(target));
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(declaration));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PropagatedElementFollowsTheResultSource(bool named)
+    {
+        var f = new LifetimeFragments();
+        var shapes = new ResultModel();
+        var result = shapes.Result(f.Shared, shapes.Text);
+        var original = f.Local("original", result);
+        var created = f.Call(new Method("Try", result, [], default));
+        var element = shapes.Propagate(named ? Ref(original) : created, result);
+        var target = f.Local("a", f.Shared);
+        var later = Propagation(f);
+        var statement = new TupleDeconstructionStatement([target, f.Local("b", later.Type)], f.Tuple(element, later));
+        var body = named ? HandBuiltModel.Block(Declare(original, created), statement) : HandBuiltModel.Block(statement);
+
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(!named, plan.HoldsOperand(element));
+        Assert.Equal(named ? LifetimeRelease.None : LifetimeRelease.AtExit, plan.ReleaseOf(target));
+        Assert.Equal(named ? LifetimeRelease.AtExit : LifetimeRelease.None, plan.ReleaseOf(original));
+    }
+
+    [Theory]
+    [InlineData("switch", true)]
+    [InlineData("switch", false)]
+    [InlineData("coalesce", true)]
+    [InlineData("coalesce", false)]
+    public void SelectedRelevantElementsHoldOnlyFreshLeavesUntilBinding(string kind, bool mixed)
+    {
+        var f = new LifetimeFragments();
+        var original = f.Local("original", kind == "switch" ? f.Shared : new UnionType([f.Shared, f.Void]));
+        var declaration = Declare(original, f.Call(new Method("Original", original.Type, [], default)));
+        Expression first = mixed ? Ref(original) : f.Call(new Method("Make", original.Type, [], default));
+        var second = f.New(2, f.Shared);
+        var selection = kind == "switch" ? f.Selected(kind, first, second)
+            : new CoalesceExpression(HandBuiltModel.Node(), first, second, f.Shared);
+        var target = f.Local("a", f.Shared);
+        var later = Propagation(f);
+        var statement = new TupleDeconstructionStatement([target, f.Local("b", later.Type)], f.Tuple(selection, later));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, HandBuiltModel.Block(statement)));
+
+        Assert.Equal(!mixed, plan.HoldsOperand(first));
+        Assert.True(plan.HoldsOperand(second));
+        Assert.Contains(new LifetimeMark(second, Owned: false, AtArgument: true), plan.MarksAfter(later, atArgument: true));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(original));
+        Assert.Equal(mixed ? LifetimeRelease.Guarded : LifetimeRelease.AtExit, plan.ReleaseOf(target));
+        if(mixed)
+        {
+            Assert.Contains(new LifetimeMark(target, Owned: false), plan.MarksAfter(first));
+            Assert.Contains(new LifetimeMark(target, Owned: true), plan.MarksAfter(second));
+        }
     }
 
     private static ResultPropagationExpression Propagation(LifetimeFragments f)

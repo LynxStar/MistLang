@@ -292,6 +292,19 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
     }
 
+    internal void MarkTupleSelection(LocalVariable target, Expression element)
+    {
+        // A mixed selection leaves named owners untouched, even when the new local outlives the selection.
+        var leaves = HeldOperands.ElementLeaves(element).ToList();
+        if(leaves.Exists(leaf => !HeldOperands.IsFreshElement(leaf)))
+        {
+            foreach(var leaf in leaves)
+            {
+                Mark(leaf, target, HeldOperands.IsFreshElement(leaf));
+            }
+        }
+    }
+
     internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,
         ArgumentChoice? choice = null)
     {

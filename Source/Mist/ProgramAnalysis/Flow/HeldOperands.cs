@@ -15,7 +15,7 @@ internal static class HeldOperands
 {
     public static IEnumerable<Expression> Of(object node)
     {
-        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows));
+        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows, tuple: node is TupleDeconstructionStatement));
     }
 
     /// <summary>
@@ -64,14 +64,16 @@ internal static class HeldOperands
             .Select(entry => ((IReadOnlyList<Expression>)[entry.Value], 0, InitializerExits.Follow(creation, entry)));
     }
 
-    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false)
+    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false, bool tuple = false)
     {
         if(!exitFollows && LocalLifetimes.Settled(operands, index) == index)
         {
             return [];
         }
 
-        return HeldValue(Operands.Unwrapped(CloneCalls.Taken(operands[index])));
+        return tuple && LocalLifetimes.IsRelevant(operands[index].Type)
+            ? ElementLeaves(operands[index]).Where(IsFreshElement)
+            : HeldValue(Operands.Unwrapped(CloneCalls.Taken(operands[index])));
     }
 
     private static IEnumerable<Expression> HeldValue(Expression value, Expression? selection = null)
@@ -91,7 +93,26 @@ internal static class HeldOperands
     {
         return LifetimeOwners.Owns(target.Type, target.IsRef, target.Ownership)
             || (!target.IsRef && target.Ownership is not (OwnershipKind.Frozen or OwnershipKind.Borrowed)
-                && LocalLifetimes.IsRelevant(target.Type) && IsFreshRelevant(LocalLifetimes.Peeled(element)));
+                && LocalLifetimes.IsRelevant(target.Type) && ElementLeaves(element).Any(IsFreshElement));
+    }
+
+    internal static IEnumerable<Expression> ElementLeaves(Expression element)
+    {
+        var value = LocalLifetimes.Peeled(element);
+        return value switch
+        {
+            SwitchExpression or CoalesceExpression => Operands.Selected(value).SelectMany(ElementLeaves),
+            ResultPropagationExpression propagation when LocalLifetimes.Peeled(propagation.Operand) is SwitchExpression or CoalesceExpression
+                => ElementLeaves(propagation.Operand),
+            var leaf => [leaf],
+        };
+    }
+
+    internal static bool IsFreshElement(Expression leaf)
+    {
+        return leaf is ResultPropagationExpression propagation
+            ? IsFreshElement(LocalLifetimes.Peeled(propagation.Operand))
+            : IsFreshRelevant(leaf);
     }
 
     private static bool IsFreshRelevant(Expression operand)

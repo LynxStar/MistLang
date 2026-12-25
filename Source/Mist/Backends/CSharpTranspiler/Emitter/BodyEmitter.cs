@@ -394,17 +394,17 @@ internal static partial class BodyEmitter
             if(statements[i] is TupleDeconstructionStatement deconstruction)
             {
                 var held = atExit(() => DeclareReplacedTargets(deconstruction, Remainder(statements, i + 1), writer));
+                foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                {
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
+                }
+
                 EmitStatement(deconstruction, writer, diagnostics);
-                if(held.Count == 0 && !deconstruction.Targets.Any(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                if(held.Count == 0)
                 {
                     EndReadonlyArguments(deconstruction.Initializer, writer);
                     EmitSettled(writer);
                     continue;
-                }
-
-                foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
-                {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
                 }
 
                 hoistFunctions(i);

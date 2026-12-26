@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -59,7 +60,7 @@ internal sealed class HeldUnions : IDisposable
     [field: ThreadStatic]
     public static bool IsViewed { get; private set; }
 
-    public static bool Used => opened is { Count: > 0 } || Enters || IsViewed;
+    public static bool Used => opened is { Count: > 0 } || Enters || IsViewed || filled?.Any(LocalLifetimes.EntersOpen) == true;
 
     public static bool Reenters => bound is { Count: > 0 };
 

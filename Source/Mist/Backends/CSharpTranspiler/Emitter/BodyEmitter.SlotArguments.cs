@@ -8,11 +8,22 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static void EmitClrArgument(Expression argument, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitClrArgument(Expression argument, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics, bool lends = false)
     {
         writer.Append($"{ConstructionLowering.Runtime()}.PassToClr(");
-        EmitConstructionValue(argument, type, writer, diagnostics);
-        writer.Append(ConstructionLowering.HoldsPayload(type) ? ", static union => union.Payload)" : ")");
+        if(lends)
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.Read<{TypeNameEmitter.Emit(type)}>(");
+            EmitEntering(argument, type, writer, diagnostics);
+            writer.Append(", false)");
+        }
+        else
+        {
+            EmitConstructionValue(argument, type, writer, diagnostics);
+        }
+
+        var payload = ConstructionLowering.PayloadOf(type, "passed");
+        writer.Append(payload == "passed" ? ")" : $", static passed => {payload})");
     }
 
     private static void EmitArrayElement(Expression element, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)

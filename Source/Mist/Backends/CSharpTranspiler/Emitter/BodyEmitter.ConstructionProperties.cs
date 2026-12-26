@@ -286,7 +286,8 @@ internal static partial class BodyEmitter
     {
         var argument = new CSharpWriter();
         var distance = CountedIndexDistance(index);
-        EmitEntering(distance ?? index.Index, index.FromEnd is null ? parameter : null, argument, diagnostics);
+        EmitIndexArgument(index, argument, diagnostics,
+            () => EmitEntering(distance ?? index.Index, index.FromEnd is null ? parameter : null, argument, diagnostics));
         return argument.ToString();
     }
 

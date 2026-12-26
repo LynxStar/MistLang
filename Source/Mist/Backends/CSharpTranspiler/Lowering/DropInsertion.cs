@@ -527,15 +527,22 @@ internal static partial class DropInsertion
     /// </summary>
     public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(Method method, Block? body, LifetimePlan lifetimes)
     {
+        return ReleasedParameters(method.ParametersList, body, lifetimes);
+    }
+
+    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(
+        IEnumerable<Parameter> parameters, object? body, LifetimePlan lifetimes)
+    {
         var released = new List<(Parameter, LifetimeRelease)>();
 
-        foreach(var parameter in method.ParametersList)
+        foreach(var parameter in parameters)
         {
             var release = LocalLifetimes.IsTracked(parameter.Type) || lifetimes.TaskOf(parameter) is not null
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-                    && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && (lifetimes.Follows(parameter) || body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true)
+                    && (LocalLifetimes.EntersOpen(parameter.Type) ? ReleasesInstalled(parameter.Type)
+                        : DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null)
+                    && (lifetimes.Follows(parameter) || body is null || !((body is Expression result && Passing(parameter)(result)) || Moves(body, Passing(parameter))))
                     ? lifetimes.Narrowed(parameter, LifetimeRelease.AtExit)
                     : LifetimeRelease.None;
 

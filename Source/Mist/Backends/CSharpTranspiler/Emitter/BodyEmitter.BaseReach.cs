@@ -170,7 +170,7 @@ internal static partial class BodyEmitter
         }
 
         var position = new CSharpWriter();
-        EmitEntering(index.Index, index.ParameterType, position, diagnostics);
+        EmitIndexEntry(index, index.ParameterType, position, diagnostics);
         return new UnsafeReach.Replay(writer.ToString(), again(), position.ToString());
 
         string again()

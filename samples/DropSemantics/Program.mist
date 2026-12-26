@@ -101,6 +101,43 @@ public relevant class Seal
     }
 }
 
+public relevant class Permit
+{
+    string Id;
+
+    public Permit(string id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Permit({Id}).Drop() called");
+    }
+}
+
+public relevant class PermitSlot
+{
+    public Permit? Kept;
+    public Permit? Spare { get; set; }
+}
+
+public class Rack
+{
+    public int this[Permit? key]
+    {
+        get
+        {
+            Console.WriteLine("  Rack read");
+            return 1;
+        }
+        set
+        {
+            Console.WriteLine($"  Rack written with {value}");
+        }
+    }
+}
+
 public relevant class SealHolder
 {
     public Seal Held = new Seal();
@@ -300,6 +337,10 @@ public class Program
         Console.WriteLine("--- 13. Relevant: Any reads what a list still holds ---");
         AnyOverHeldResources();
 
+        // ─── 14. Relevant: what a generic parameter or an indexer receives ─
+        Console.WriteLine("--- 14. Relevant: what a generic parameter or an indexer receives ---");
+        HandToGenericAndIndexer();
+
         Console.WriteLine("=== Drop Semantics Done ===");
     }
 
@@ -344,6 +385,44 @@ public class Program
     static bool IsIntact(Seal seal)
     {
         return !seal.Broken;
+    }
+
+    public static void HandToGenericAndIndexer()
+    {
+        var slot = new PermitSlot() { Kept = new Permit("kept") };
+        var rack = new Rack();
+        slot.Spare = new Permit("spare");
+
+        Inspect(new Permit("made"));
+        Inspect(slot.Kept);
+        Inspect(slot.Spare);
+        Console.WriteLine("  both slots still hold theirs");
+        Inspect(slot.Spare =: void);
+
+        var read = rack[slot.Kept];
+        Console.WriteLine($"  read {read}, the slot still holds its own");
+        read = rack[slot.Kept =: void];
+        rack[new Permit("counted")] += read;
+
+        var failed = StoreRefused(rack);
+        Console.WriteLine($"  the setter was never entered: {!failed.IsSuccess}");
+    }
+
+    static void Inspect<T>(T value) where T : relevant
+    {
+        Console.WriteLine("  Inspect entered");
+    }
+
+    static Result<int, Error> StoreRefused(Rack rack)
+    {
+        var slot = new PermitSlot() { Kept = new Permit("displaced") };
+        rack[slot.Kept =: void] = Refuse()!;
+        return 1;
+    }
+
+    static Result<int, Error> Refuse()
+    {
+        return new Error("refused");
     }
 
     public static void LeaveEarly()

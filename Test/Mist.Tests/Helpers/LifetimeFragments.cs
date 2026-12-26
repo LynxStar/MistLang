@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -101,6 +102,21 @@ internal sealed partial class LifetimeFragments
             type.Assembly = assembly;
             unit.Types.Add(type);
         }
+    }
+
+    public StructType Coin()
+    {
+        var coin = HandBuiltModel.Struct("Coin");
+        coin.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        coin.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = coin });
+        return coin;
+    }
+
+    public TypeParameter Open()
+    {
+        var open = new TypeParameter("T", 0, new Scope(Sink.Scope), null);
+        open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        return open;
     }
 
     public LocalVariable Local(string name, IMistType? type = null, OwnershipKind ownership = OwnershipKind.Unrestricted)

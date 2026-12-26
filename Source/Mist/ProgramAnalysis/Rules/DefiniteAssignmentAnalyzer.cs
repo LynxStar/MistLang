@@ -302,7 +302,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private IEnumerable<object> Named(Expression target)
         {
-            return target is TupleLiteralExpression tuple ? tuple.Elements.SelectMany(Named) : Written(target);
+            return target is TupleLiteralExpression tuple ? tuple.Elements.SelectMany(Named)
+                : StorageLocations.NotAssignable(Operands.Unwrapped(target)) is null ? Written(target) : [];
         }
 
         private object? StoragePart(Expression target)

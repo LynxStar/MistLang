@@ -56,6 +56,21 @@ public sealed class ConstructorStorageAssignmentTests
         Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, body));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedTupleTargetNamingAClassReceiverCreditsOnlyTheNamedField(bool nested)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var named = new Field("A", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        var owed = new Field("B", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.AddRange([named, owed]);
+        Expression receiver = new ThisExpression(HandBuiltModel.Node(), owner);
+        var target = Tuple(nested ? Tuple(receiver, receiver) : receiver, new FieldReferenceExpression(HandBuiltModel.Node(), named));
+
+        Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, HandBuiltModel.Block(Write(target))));
+    }
+
     [Fact]
     public void RefusedTupleTargetLeavesOnlyAnUnrelatedLocalUnassigned()
     {

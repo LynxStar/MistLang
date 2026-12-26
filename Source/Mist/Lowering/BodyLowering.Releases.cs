@@ -1,12 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Lowering;
 
@@ -16,81 +10,43 @@ internal sealed partial class BodyLowering
 
     private readonly Dictionary<InvocationExpression, List<Store>> gated = new(ReferenceEqualityComparer.Instance);
 
-    private bool NeedsPlan(IMistType written, IMistType closed)
-    {
-        return Owned(closed) || TypeClasses.Awaited(closed) is not null || (TypeParameterOccurrences.In(written).Count > 0 && ClassOf(closed) != TypeClass.Unsupported);
-    }
-
-    private LifetimeRelease ClosedRelease(IMistType type, LifetimeRelease release, IMistType written)
-    {
-        if(release == LifetimeRelease.None || TypeParameterOccurrences.In(written).Count == 0)
-        {
-            return release;
-        }
-
-        var owed = TypeClasses.OwesRelease(type) && facts.Droppable?.Invoke(type) != false;
-        return owed ? release : LifetimeRelease.None;
-    }
-
     private void HoldMember()
     {
         if(facts.OwnedReceiver is { } owner && self is not null)
         {
-            HoldUntilExit(owner, owner, new LocalPlace(owner, self), plan.ReleaseOf(owner), true);
+            HoldUntilExit(owner, owner, new LocalPlace(owner, self), duties.OfReceiver(), true);
         }
 
         foreach(var parameter in method.ParametersList)
         {
             var place = new LocalPlace(parameter, locals[parameter]);
-            if(!NeedsPlan(parameter.Type, place.Type) || parameter.Modifier is { IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed })
+            if(!duties.Holds(parameter, place.Type))
             {
                 continue;
             }
 
-            var release = plan.ReleaseOf(parameter);
-            if(TypeClasses.IsRelevant(place.Type) && (!plan.Covers(parameter) || plan.Follows(parameter))
-                && facts.Droppable?.Invoke(place.Type) != false)
-            {
-                release = plan.Narrowed(parameter, LifetimeRelease.AtExit);
-            }
-
-            var entry = plan.EntryOf(parameter);
+            var entry = duties.EntryOf(parameter);
             if(entry == (Holding.Owned | Holding.Unowned))
             {
                 throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
-            HoldUntilExit(parameter, parameter, place, ClosedRelease(place.Type, release, parameter.Type), entry == Holding.Owned);
+            HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == Holding.Owned);
         }
 
-        if(method is Constructor constructor)
+        foreach(var field in duties.ReplacedFields)
         {
-            foreach(var field in plan.ReplacementFields)
-            {
-                _ = Flag(field, field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This);
-            }
+            _ = Flag(field, duties.FieldHeldOnEntry(field) == true);
         }
 
-        if(method is not { Name: "Drop", ParametersList.Count: 0, DeclaringType: ConcreteType type } || self is null)
+        if(self is null)
         {
             return;
         }
 
-        var slots = InstanceStorage.Of(type).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue);
-        foreach(var slot in slots.Reverse())
+        foreach(var (slot, _, release) in duties.OfStorage().Reverse())
         {
             var closed = Close(slot.Type);
-            var release = plan.ReleaseOf(slot.Member);
-            if(!plan.Covers(slot.Member) && facts.Droppable?.Invoke(closed) == true)
-            {
-                release = LifetimeRelease.AtExit;
-            }
-
-            if(release == LifetimeRelease.None)
-            {
-                continue;
-            }
-
             if(TaskResult.Awaits(closed))
             {
                 throw new UnsupportedConstructException("release: requires awaiting");
@@ -152,8 +108,9 @@ internal sealed partial class BodyLowering
             operation = new Copy(expression, new LocalValue(expression, loan));
         }
 
-        var holds = !loans.ContainsKey(expression) && plan.HoldsOperand(expression) && TypeClasses.OwesRelease(operation.Type);
-        var marks = plan.MarksAfter(expression);
+        var held = loans.ContainsKey(expression) ? LifetimeRelease.None : duties.OfHeld(expression, operation.Type);
+        var holds = held != LifetimeRelease.None;
+        var marks = duties.MarksAfter(expression);
         if(!holds && marks.Count == 0)
         {
             return operation;
@@ -164,7 +121,7 @@ internal sealed partial class BodyLowering
             var value = Capture(operation);
             if(holds)
             {
-                HoldUntilExit(expression, expression, new LocalPlace(expression, value.Local), plan.ReleaseOf(expression), true);
+                HoldUntilExit(expression, expression, new LocalPlace(expression, value.Local), held, true);
             }
 
             operation = new Copy(expression, value);
@@ -176,7 +133,7 @@ internal sealed partial class BodyLowering
 
     private void MarkOwnership(Expression expression, bool atArgument = false)
     {
-        ApplyMarks(expression, plan.MarksAfter(expression, atArgument));
+        ApplyMarks(expression, duties.MarksAfter(expression, atArgument));
     }
 
     private void ApplyMarks(Expression expression, IReadOnlyList<LifetimeMark> marks)
@@ -211,7 +168,7 @@ internal sealed partial class BodyLowering
 
     private void Assign(AssignmentExpression assignment, Place target, Operand value)
     {
-        if(!plan.Replaces(assignment, out var owner) || !TypeClasses.OwesRelease(target.Type))
+        if(!duties.Replaces(assignment, target.Type, out var owner))
         {
             Emit(new Store(assignment, target, value));
             Wrote(target);

@@ -56,7 +56,7 @@ internal sealed class CloseDeclarations(
             throw new UnsupportedConstructException("extension blocks");
         }
 
-        var closure = new CloseDeclarations(signature => BodyLowering.Lower(bodyRequest(signature)), census,
+        var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
             (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)));
         return closure.From(entry, units.SelectMany(unit => unit.Types));
 

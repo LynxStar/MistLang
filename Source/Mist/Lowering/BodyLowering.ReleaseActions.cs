@@ -66,17 +66,12 @@ internal sealed partial class BodyLowering
 
     private LifetimeRelease Planned(LocalDeclarationStatement declaration, IMistType type)
     {
-        if(TypeClasses.Awaited(type) is null)
-        {
-            return plan.ReleaseOf(declaration);
-        }
-
-        if(plan.TaskOf(declaration.Local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn)
+        if(TypeClasses.Awaited(type) is not null && duties.TaskOf(declaration) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn)
         {
             throw new UnsupportedConstructException("release: a task that was read, watched or handed on");
         }
 
-        return plan.Narrowed(declaration.Local, LifetimeRelease.AtExit);
+        return duties.Of(declaration, type);
     }
 
     private void EndValue(object origin, Operation value)

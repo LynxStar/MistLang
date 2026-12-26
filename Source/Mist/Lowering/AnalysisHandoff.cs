@@ -41,7 +41,10 @@ internal sealed record BodyRequest(
     Func<IMistType, bool>? Droppable = null,
     IMistType? Unit = null,
     IMistType? Receiver = null,
-    MemberTable? Writer = null);
+    MemberTable? Writer = null)
+{
+    public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable);
+}
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
 {

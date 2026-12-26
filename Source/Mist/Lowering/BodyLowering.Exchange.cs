@@ -49,7 +49,7 @@ internal sealed partial class BodyLowering
         Wrote(second);
 
         var changes = new List<Store>();
-        foreach(var side in plan.SwappedAt(swap))
+        foreach(var side in duties.SwappedAt(swap))
         {
             if(!flags.TryGetValue(side.Owner, out var target))
             {

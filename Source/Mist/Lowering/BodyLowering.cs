@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -20,7 +19,7 @@ internal sealed partial class BodyLowering
 
     private readonly Dictionary<LoweredLocal, int> lastWrite = [];
 
-    private readonly LifetimePlan plan;
+    private readonly ReleaseDuties duties;
 
     private readonly LoweredLocal? self;
 
@@ -33,7 +32,7 @@ internal sealed partial class BodyLowering
     private BodyLowering(BodyRequest facts, BodyRefusals? refusals)
     {
         method = facts.Method;
-        plan = facts.Plan;
+        duties = facts.Duties;
         this.facts = facts;
         this.refusals = refusals;
         visited = refusals is null ? null : new(ReferenceEqualityComparer.Instance);

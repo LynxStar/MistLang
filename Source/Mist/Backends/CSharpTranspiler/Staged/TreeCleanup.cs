@@ -18,7 +18,8 @@ internal static class TreeCleanup
     internal static CsMethod Clean(CsMethod method)
     {
         var uses = TreeWalk.Expressions(method.Body).OfType<CsVariable>().CountBy(variable => variable.Local).ToDictionary();
-        var body = Fold(method.Body, uses);
+        var lambdas = TreeWalk.Expressions(method.Body).OfType<CsLambda>().Select(lambda => lambda.Body);
+        var body = Fold(Started(method.Body, [.. lambdas.Prepend(method.Body).SelectMany(ReadInCleanup)]), uses);
         if(body.Statements is [CsDelegation initializer, .. var rest])
         {
             return method with { Initializer = initializer, Body = new CsBlock(rest) };
@@ -30,6 +31,54 @@ internal static class TreeCleanup
         }
 
         return method with { Body = body };
+    }
+
+    private static IEnumerable<CsLocal> ReadInCleanup(CsStatement? statement)
+    {
+        return statement switch
+        {
+            CsTry guarded => TreeWalk.Expressions(guarded.Finally).OfType<CsVariable>().Select(variable => variable.Local).Concat(ReadInCleanup(guarded.Body)),
+            CsBlock block => block.Statements.SelectMany(ReadInCleanup),
+            CsIf branch => ReadInCleanup(branch.Then).Concat(ReadInCleanup(branch.Else)),
+            CsWhile loop => ReadInCleanup(loop.Body),
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// C# does not follow an ownership flag, so a local given its value inside a guarded region and read in that region's
+    /// cleanup counts as unassigned there. Such a local starts from the default of its storage.
+    /// </summary>
+    private static CsBlock Started(CsBlock block, HashSet<CsLocal> late)
+    {
+        if(late.Count == 0)
+        {
+            return block;
+        }
+
+        CsExpression? within(CsExpression? expression)
+        {
+            return expression switch
+            {
+                CsLambda lambda => lambda with { Body = Started(lambda.Body, late) },
+                CsCall call => call with { Arguments = [.. call.Arguments.Select(argument => within(argument)!)] },
+                _ => expression,
+            };
+        }
+
+        return new CsBlock([.. block.Statements.Select(step => step switch
+        {
+            CsDeclarationStatement { Initial: null } declaration when late.Contains(declaration.Local) =>
+                declaration with { Initial = new CsDefault(declaration.Local.Type) },
+            CsDeclarationStatement declaration => declaration with { Initial = within(declaration.Initial) },
+            CsAssign assign => assign with { Value = within(assign.Value)! },
+            CsEvaluate evaluation => evaluation with { Value = within(evaluation.Value)! },
+            CsTry guarded => new CsTry(Started(guarded.Body, late), Started(guarded.Finally, late)),
+            CsBlock nested => Started(nested, late),
+            CsIf branch => branch with { Then = Started(branch.Then, late), Else = branch.Else is null ? null : Started(branch.Else, late) },
+            CsWhile loop => loop with { Body = Started(loop.Body, late) },
+            _ => step,
+        })]);
     }
 
     private static CsBlock Fold(CsBlock block, Dictionary<CsLocal, int> uses)

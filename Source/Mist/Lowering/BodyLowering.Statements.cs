@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -9,13 +10,16 @@ internal sealed partial class BodyLowering
     {
         foreach(var statement in statements)
         {
-            if(refusals is null)
-            {
-                LowerStatement(statement);
-            }
-            else
+            if(refusals is not null)
             {
                 InspectStatement(statement);
+                continue;
+            }
+
+            LowerStatement(statement);
+            if(current.Count > 0 && current[^1] is Return or Break or Continue or Unreachable)
+            {
+                break;
             }
         }
     }
@@ -97,12 +101,22 @@ internal sealed partial class BodyLowering
         }
 
         var local = LocalOf(declaration.Local);
-        Initialize(declaration, local);
-        if(NeedsPlan(declaration.Local.Type, local.Type))
+        var place = new LocalPlace(declaration, local);
+        if(declaration.Initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not LifetimeRelease.None)
         {
-            var release = ClosedRelease(local.Type, Planned(declaration, local.Type), declaration.Local.Type);
-            HoldUntilExit(declaration, declaration.Local, new LocalPlace(declaration, local), release, declaration.Initializer is not null);
+            var lent = PrepareLoans(initial, initializer: true);
+            Emit(new Declare(declaration, local, null));
+            HoldUntilExit(declaration, declaration.Local, place, late, false);
+            WithLoans(initial, lent, () =>
+            {
+                Emit(new Store(declaration, place, Hold(Entering(initial, local.Type))));
+                Emit(new Store(declaration, new LocalPlace(declaration, flags[declaration.Local]), Answer(declaration, true)));
+            });
+            return;
         }
+
+        Initialize(declaration, local);
+        HoldUntilExit(declaration, declaration.Local, place, Planned(declaration, local.Type), declaration.Initializer is not null);
     }
 
     private void Discard(Expression expression)
@@ -122,7 +136,7 @@ internal sealed partial class BodyLowering
         }
 
         var operation = Lower(expression);
-        if(plan.EndsAtStatement(expression) && TypeClasses.OwesRelease(operation.Type))
+        if(duties.EndsAtStatement(expression, operation.Type))
         {
             var value = Capture(operation);
             Emit(Ending(expression, new LocalPlace(expression, value.Local)));

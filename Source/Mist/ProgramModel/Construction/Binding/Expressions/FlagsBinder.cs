@@ -302,7 +302,7 @@ internal static class FlagsBinder
     {
         return choice.Selected is not null && ctx.Flags.Withhold(() => arguments.Where((argument, i) => argument is UnboundLambdaExpression lambda
             && HoldsForeignElement(
-                Trial(() => LambdaTrials.BindAgainst(lambda, Slot(choice, i, arguments.Count, context), ctx, context), ctx, context).Bound,
+                LambdaTrials.TryAgainst(lambda, Slot(choice, i, arguments.Count, context), ctx, context).Bound,
                 inSecondChoice: true, context.ProgramModel.TypeInterner)).Any()).Result;
     }
 

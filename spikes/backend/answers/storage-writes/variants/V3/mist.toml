@@ -1,0 +1,4 @@
+name = "V3"
+
+[global_usings]
+namespaces = ["Standard"]

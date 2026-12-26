@@ -1,0 +1,108 @@
+public struct Counter
+{
+    public int N;
+
+    public void Grow<T>()
+    {
+        N = N + 1;
+    }
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+}
+
+public struct Pair
+{
+    public Counter Inner;
+}
+
+public class Buffer<Size:int>
+{
+}
+
+public class Holder
+{
+    Counter counter;
+    Pair pair;
+    readonly int size;
+
+    public Holder(int size)
+    {
+        this.size = size;
+    }
+
+    public ref Counter Slot
+    {
+        get
+        {
+            return ref this.counter;
+        }
+    }
+
+    public ref Pair Both
+    {
+        get
+        {
+            return ref this.pair;
+        }
+    }
+
+    public ref Counter this[int at]
+    {
+        get
+        {
+            return ref this.counter;
+        }
+    }
+
+    public int Size
+    {
+        get
+        {
+            Console.WriteLine("  size read");
+            return size + 1;
+        }
+    }
+
+    public int Count()
+    {
+        return counter.N;
+    }
+
+    public int PairCount()
+    {
+        return pair.Inner.N;
+    }
+
+}
+
+public class Program
+{
+    static int At()
+    {
+        Console.WriteLine("  index read");
+        return 0;
+    }
+
+    public static void Main(string[] args)
+    {
+        var byIndexer = new Holder(3);
+        byIndexer[At()].Grow<Buffer<byIndexer.Size>>();
+        Console.WriteLine($"ref indexer:  {byIndexer.Count()}");
+
+        var nested = new Holder(3);
+        nested.Both.Inner.Grow<Buffer<nested.Size>>();
+        Console.WriteLine($"nested field: {nested.PairCount()}");
+
+        var plain = new Holder(3);
+        plain.Slot.Grow<int>();
+        var read = plain.Slot.Next;
+        Console.WriteLine($"no capture:   {plain.Count()} {read}");
+    }
+}

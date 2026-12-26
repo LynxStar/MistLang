@@ -1,0 +1,89 @@
+public struct Counter
+{
+    public int N;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+
+    public int Peek
+    {
+        get
+        {
+            return N;
+        }
+    }
+
+    public int this[int at]
+    {
+        get
+        {
+            N = N + 1;
+            return N + at;
+        }
+    }
+}
+
+public class Base
+{
+    public string Seen;
+
+    public Base(int first, int second)
+    {
+        this.Seen = $"{first} then {second}";
+    }
+
+    protected static void Note()
+    {
+    }
+
+    protected static int After(void noted, int value)
+    {
+        return value;
+    }
+
+    protected static int Flag(void noted, bool value)
+    {
+        if (value)
+        {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+public class ByIndexer : Base
+{
+    public ByIndexer(Counter c) : base(After(Note(), c[0]), c.N)
+    {
+    }
+}
+
+public class ByPattern : Base
+{
+    public ByPattern(Counter c) : base(Flag(Note(), c is { Next: 1 }), c.N)
+    {
+    }
+}
+
+public class ByReader : Base
+{
+    public ByReader(Counter c) : base(After(Note(), c.Peek), c.N)
+    {
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"indexer: {new ByIndexer(new Counter()).Seen}");
+        Console.WriteLine($"pattern: {new ByPattern(new Counter()).Seen}");
+        Console.WriteLine($"reader:  {new ByReader(new Counter()).Seen}");
+    }
+}

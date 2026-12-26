@@ -214,7 +214,7 @@ internal static partial class BodyEmitter
                 sequence.Steps.Add(new Ahead(operand, null, ReadsValue: true));
                 break;
 
-            case InvocationExpression { Signature.Modifiers: { IsRef: true } returned }:
+            case var _ when StorageLocations.Returned(operand) is { } returned:
                 Lead(operand, sequence);
 
                 if(!returned.ReturnsReadonlyRef)
@@ -272,7 +272,7 @@ internal static partial class BodyEmitter
     {
         return Held(receiver) is Reading.Receiver && receiver switch
         {
-            InvocationExpression { Signature.Modifiers.IsRef: true } => true,
+            _ when StorageLocations.Returned(receiver) is not null => true,
             MemberAccessExpression { Member: FieldResult } access => RunsInPlace(access.Receiver),
             IndexExpression index => RunsInPlace(index.Receiver),
             _ => false,

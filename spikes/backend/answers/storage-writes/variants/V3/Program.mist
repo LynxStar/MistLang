@@ -1,0 +1,134 @@
+public struct Counter
+{
+    public int N;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+
+    public int Peek
+    {
+        get
+        {
+            return N;
+        }
+    }
+}
+
+public struct Wrap
+{
+    public Counter? Slot;
+}
+
+public class Inner
+{
+    public Counter? Slot;
+
+    public Inner()
+    {
+        this.Slot = new Counter();
+    }
+}
+
+public class Holder
+{
+    public Counter? Slot;
+    public Counter? Empty;
+    public Inner? Deep;
+
+    public Holder()
+    {
+        this.Slot = new Counter();
+        this.Deep = new Inner();
+    }
+
+    static void Note()
+    {
+    }
+
+    static int After(void noted, int value)
+    {
+        return value;
+    }
+
+    static int Both(int? first, int second)
+    {
+        return (first ?? -1) * 10 + second;
+    }
+
+    public int Argument()
+    {
+        return Both(this.Slot?.Next, After(Note(), 2));
+    }
+
+    public int Coalesced()
+    {
+        return this.Slot?.Next ?? -1;
+    }
+
+    public int Absent()
+    {
+        return this.Empty?.Next ?? -1;
+    }
+
+    public int Reader()
+    {
+        return this.Slot?.Peek ?? -1;
+    }
+
+    public int Chained()
+    {
+        return this.Deep?.Slot?.Next ?? -1;
+    }
+
+    public int Stored()
+    {
+        if (this.Slot is Counter c)
+        {
+            return c.N;
+        }
+        return -1;
+    }
+
+    public int DeepStored()
+    {
+        if (this.Deep?.Slot is Counter c)
+        {
+            return c.N;
+        }
+        return -1;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = new Holder();
+        Console.WriteLine($"argument:  {a.Argument()} stored {a.Stored()}");
+        var b = new Holder();
+        Console.WriteLine($"coalesced: {b.Coalesced()} stored {b.Stored()}");
+        var c = new Holder();
+        Console.WriteLine($"absent:    {c.Absent()} stored {c.Stored()}");
+        var d = new Holder();
+        Console.WriteLine($"reader:    {d.Reader()} stored {d.Stored()}");
+        var e = new Holder();
+        Console.WriteLine($"chained:   {e.Chained()} stored {e.DeepStored()}");
+
+        Counter? held = new Counter();
+        var first = held?.Next;
+        var second = held?.Next;
+        Console.WriteLine($"local:     {first ?? -1} {second ?? -1}");
+
+        var wrap = new Wrap();
+        wrap.Slot = new Counter();
+        var once = wrap.Slot?.Next;
+        var twice = wrap.Slot?.Next;
+        Console.WriteLine($"struct field: {once ?? -1} {twice ?? -1}");
+    }
+}

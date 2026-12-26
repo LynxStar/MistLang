@@ -72,8 +72,7 @@ internal static class ReadonlyReceiverPath
 
     public static bool IsReference(Expression expression)
     {
-        return expression is InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
-            or PropertyReferenceExpression { Property.Modifiers.IsRef: true } or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } };
+        return StorageLocations.Returned(expression) is not null;
     }
 
     public static string Describe(Expression receiver, LocalReferenceExpression root, string kind)

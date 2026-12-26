@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -77,7 +76,7 @@ internal static partial class UnitHoisting
         }
 
         var later = following.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
-        return later.Exists(node => Writes(node, local)) || StructWrites.To(local, following)
+        return later.Exists(node => Writes(node, local)) || ReceiverWrites.To(local, following)
             || (later.Exists(node => Evaluations.RunsCode(node) || UnseenWrites.Stores(node).Any())
                 && (local.IsRef || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter)) || MayBeWrittenElsewhere(local)));
     }
@@ -88,7 +87,7 @@ internal static partial class UnitHoisting
         {
             LocalDeclarationStatement { Local.IsRef: true } alias => Mentions(alias, local),
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
-                => BodyWalker.DescendantsAndSelf(node).Any(inner => Writes(inner, local)) || StructWrites.To(local, [node]),
+                => BodyWalker.DescendantsAndSelf(node).Any(inner => Writes(inner, local)) || ReceiverWrites.To(local, [node]),
             _ => false,
         });
     }

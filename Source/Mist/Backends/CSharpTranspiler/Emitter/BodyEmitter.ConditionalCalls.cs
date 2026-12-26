@@ -31,25 +31,31 @@ internal static partial class BodyEmitter
                 || HiddenSlot.Closing(call) is not null);
     }
 
-    internal static bool LendsConditionalReceiver(InvocationExpression call)
+    internal static bool LendsConditionalReceiver(Expression use)
     {
-        return call is { Receiver: MemberAccessExpression { IsConditional: true, Receiver: var receiver }, Method: { Modifiers.IsStatic: false } method }
+        return ConditionalAccess(use) is { Receiver: var receiver }
+            && ReceiverWrites.Uses(use).Select(run => run.Member).FirstOrDefault() is { } member
+            && StructReceivers.Held(member) is var (declaring, level)
             && ConditionalPayload(receiver) is { } payload
             && OwnedTypes.IsValue(Requirement.Unrefined(Unaliased(payload)))
-            && (ExtensionCalls.Carrier(method) is not null
-                ? StructReceivers.ByLocation(method)
-                : (((method.SourceDeclaration ?? method).DeclaringType is StructType && StructReceivers.Level(method) == ThisTier.Borrowed)
-                        || WritesStoredPayload(call, method, receiver, payload))
-                    && (!AwaitsConditionalArguments(call) || ResumesConditionalReceiver(receiver)));
+            && (member is Method extension && ExtensionCalls.Carrier(extension) is not null
+                ? StructReceivers.ByLocation(extension)
+                : ((declaring is StructType && level == ThisTier.Borrowed) || WritesStoredPayload(use, member, declaring, level, receiver, payload))
+                    && (!AwaitsConditionalArguments(use) || ResumesConditionalReceiver(receiver)));
     }
 
-    private static bool WritesStoredPayload(InvocationExpression call, Method method, Expression receiver, IMistType payload)
+    private static MemberAccessExpression? ConditionalAccess(Expression use)
     {
-        return (method.SourceDeclaration ?? method).DeclaringType is StructType or AbstractType
+        return (use is InvocationExpression call ? call.Receiver : use) is MemberAccessExpression { IsConditional: true } access ? access : null;
+    }
+
+    private static bool WritesStoredPayload(Expression use, object member, MemberType? declaring, ThisTier level, Expression receiver, IMistType payload)
+    {
+        return declaring is StructType or AbstractType
             && PurityJudge.DefinitionOf(payload) is not MemberType { IsReadonly: true }
-            && StructReceivers.Level(method) is ThisTier.None or ThisTier.Borrowed && !StructReceivers.KeepsReceiver(method)
+            && level is ThisTier.None or ThisTier.Borrowed && !StructReceivers.KeepsReceiver(member)
             && !NeedsWritableTemporary(Operands.Unwrapped(receiver))
-            && (PlanLocation(receiver).MayHoldSource || ChainedOptionalField(receiver, AwaitsConditionalArguments(call)) is not null);
+            && (PlanLocation(receiver).MayHoldSource || ChainedOptionalField(receiver, AwaitsConditionalArguments(use)) is not null);
     }
 
     private static IMistType? ConditionalPayload(Expression receiver)
@@ -57,9 +63,9 @@ internal static partial class BodyEmitter
         return OptionalUnion.InnerType(Unaliased(Requirement.Unrefined(TypeNameEmitter.Closed(receiver.Type))));
     }
 
-    private static bool AwaitsConditionalArguments(InvocationExpression call)
+    private static bool AwaitsConditionalArguments(Expression use)
     {
-        return !blockingAwaits && EmptySpread.InOrder(call.Arguments, call.EmptySpreads).Any(ContainsAwait);
+        return use is InvocationExpression call && !blockingAwaits && EmptySpread.InOrder(call.Arguments, call.EmptySpreads).Any(ContainsAwait);
     }
 
     private static bool ResumesConditionalReceiver(Expression receiver)
@@ -185,30 +191,44 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitConditionalValue(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitConditionalValue(Expression use, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)) || AsyncStructReceiver.LosesWrites(call))
+        if(use is InvocationExpression call && (AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)) || AsyncStructReceiver.LosesWrites(call)))
         {
             AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
             return;
         }
 
-        if(SequencesConditionalArguments(call))
+        if(use is InvocationExpression sequenced && SequencesConditionalArguments(sequenced))
         {
-            RefuseConditionalReceiverAwait(call, diagnostics);
+            RefuseConditionalReceiverAwait(sequenced, diagnostics);
             writer.Append("default!");
             return;
         }
 
-        using var location = BindPresentCall(call, LendsConditionalReceiver(call), diagnostics, out var present, out var test, resume: null, out _);
+        using var location = BindPresentUse(use, LendsConditionalReceiver(use), diagnostics, out var present, out var test);
         writer.Append($"({test} ? ");
         EmitExpression(present, writer, diagnostics);
         writer.Append(" : ");
-        EmitAbsentCall(call, writer, diagnostics);
+        EmitAbsentCall(use, writer, diagnostics);
         writer.Append(")");
     }
 
-    private static void EmitAbsentCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static BoundCallScope? BindPresentUse(Expression use, bool lends, DiagnosticBag diagnostics, out Expression present, out string test)
+    {
+        if(use is InvocationExpression call)
+        {
+            var bound = BindPresentCall(call, lends, diagnostics, out var invocation, out test, resume: null, out _);
+            present = invocation;
+            return bound;
+        }
+
+        var scope = BindPresent((MemberAccessExpression)use, OptionalUnion.InnerType(use.Type) ?? use.Type, lends, diagnostics, out var read, out test, resume: null, out _);
+        present = read;
+        return scope;
+    }
+
+    private static void EmitAbsentCall(Expression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
         {
@@ -240,18 +260,7 @@ internal static partial class BodyEmitter
         CSharpWriter? resume, out (string Test, string? Preparation)? resumed)
     {
         var access = (MemberAccessExpression)call.Receiver;
-        var name = TemporaryName();
-        var tag = TaggedOptional.VoidArm(access.Receiver.Type);
-        var payload = lends ? OptionalUnion.InnerType(Unaliased(Requirement.Unrefined(access.Receiver.Type))) as TypeParameter ?? ConditionalPayload(access.Receiver)
-            : tag is not null ? access.BoundReceiverType : OptionalUnion.InnerType(access.Receiver.Type);
-        var local = new LocalVariable(name, payload ?? access.Receiver.Type);
-        var receiver = new LocalReferenceExpression(access.Receiver.Node, local);
-        var target = new MemberAccessExpression(access.Node, receiver, access.MemberName, access.Type,
-            access.TypeArguments, member: access.Member)
-        {
-            BoundReceiverType = access.BoundReceiverType,
-            Captures = access.Captures,
-        };
+        var bound = BindPresent(access, access.Type, lends, diagnostics, out var target, out test, resume, out resumed);
         invocation = new InvocationExpression(call.Node, target, call.Arguments,
             OptionalUnion.InnerType(call.Type) ?? call.Type, call.Method, call.ParameterTypes)
         {
@@ -265,6 +274,25 @@ internal static partial class BodyEmitter
             IsImplicit = call.IsImplicit,
             WrittenRef = call.WrittenRef,
             EmptySpreads = call.EmptySpreads,
+        };
+        return bound;
+    }
+
+    private static BoundCallScope? BindPresent(
+        MemberAccessExpression access, IMistType type, bool lends, DiagnosticBag diagnostics, out MemberAccessExpression target, out string test,
+        CSharpWriter? resume, out (string Test, string? Preparation)? resumed)
+    {
+        var name = TemporaryName();
+        var tag = TaggedOptional.VoidArm(access.Receiver.Type);
+        var payload = lends ? OptionalUnion.InnerType(Unaliased(Requirement.Unrefined(access.Receiver.Type))) as TypeParameter ?? ConditionalPayload(access.Receiver)
+            : tag is not null ? access.BoundReceiverType : OptionalUnion.InnerType(access.Receiver.Type);
+        var local = new LocalVariable(name, payload ?? access.Receiver.Type);
+        var receiver = new LocalReferenceExpression(access.Receiver.Node, local);
+        target = new MemberAccessExpression(access.Node, receiver, access.MemberName, type,
+            access.TypeArguments, member: access.Member)
+        {
+            BoundReceiverType = access.BoundReceiverType,
+            Captures = access.Captures,
         };
         resumed = null;
         if(!lends)

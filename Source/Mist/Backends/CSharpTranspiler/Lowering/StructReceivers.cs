@@ -30,27 +30,30 @@ internal static class StructReceivers
         return Signature(method).Level;
     }
 
-    public static bool KeepsReceiver(Method method)
+    public static bool KeepsReceiver(object member)
     {
-        var declared = method.SourceDeclaration ?? method;
-        return KeepsReceiver(Signature(method), declared.Modifiers, declared.DeclaringType);
+        return ReceiverWrites.Keeps(member is ExtensionGetter getter ? getter.Property : member, Known ?? Signatures.Empty);
     }
 
-    public static bool KeepsReceiver(Indexer indexer)
+    public static (MemberType? Declaring, ThisTier Level)? Held(object member)
     {
-        var signature = (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
-        return KeepsReceiver(signature, indexer.Modifiers, indexer.DeclaringType);
-    }
-
-    private static bool KeepsReceiver(MemberSignature signature, MemberModifiers modifiers, MemberType? declaring)
-    {
-        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
-            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
+        return member switch
+        {
+            Method { Modifiers.IsStatic: false } method => ((method.SourceDeclaration ?? method).DeclaringType, Level(method)),
+            Property { Modifiers.IsStatic: false } property => (property.DeclaringType, GetterLevel(property)),
+            Indexer indexer => (indexer.DeclaringType, GetterLevel(indexer)),
+            _ => null,
+        };
     }
 
     public static ThisTier GetterLevel(object member)
     {
-        return Known?.OfGetter(member).Level ?? ThisTier.None;
+        return OfGetter(member).Level;
+    }
+
+    private static MemberSignature OfGetter(object member)
+    {
+        return Known?.OfGetter(member) ?? MemberSignature.Nothing;
     }
 
     private static Signatures? Known => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;

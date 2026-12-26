@@ -1,8 +1,9 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -10,21 +11,44 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.Backends.CSharpTranspiler.Lowering;
+namespace Mist.ProgramAnalysis;
+
+internal readonly record struct MemberUse(Expression? Receiver, object Member);
 
 /// <summary>
-/// Whether code changes one struct value: the one a getter runs on, or the one a local holds.
-/// <see cref="ReadonlyInference"/> answers a wider question, because it also refuses a write to storage the struct only
-/// refers to. A member whose body is not known counts as writing, and so does a use no rule here follows.
+/// Which members a node runs and on what value, and whether running a member can change the struct it runs on: the one a
+/// getter runs on, or the one a local holds. The member answers, whichever syntax reaches it: a call, a property or element
+/// read, a clone or a pattern. <see cref="ReadonlyInference"/> answers a wider question, because it also refuses a write to
+/// storage the struct only refers to. A member whose body is not known counts as writing, and so does a use no rule here
+/// follows. <see cref="Keeps"/> is the second judgement of a member, from what the flow pass proved of it: there a member
+/// that proved nothing counts as writing, and one whose proof says it leaves <c>this</c> alone does not, body or no body.
 /// </summary>
-internal static class StructWrites
+internal static class ReceiverWrites
 {
-    public static bool ByGetter(Property property)
+    public static IEnumerable<MemberUse> Uses(object node)
     {
-        return Reached(new Stack<object>([property]));
+        return node switch
+        {
+            InvocationExpression { Method: { } method } call when Runs(Operands.ReceiverOf(call), IsInstance(method)) => [new(Operands.ReceiverOf(call), method)],
+            FunctionReferenceExpression { Method: var method } function when Runs(function.Receiver, IsInstance(method)) => [new(function.Receiver, method)],
+            PropertyReferenceExpression { Property: var property } when !property.Modifiers.IsStatic => [new(null, property)],
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } access => [new(access.Receiver, property)],
+            ExtensionPropertyAccessExpression access => [new(access.Receiver, access.Property)],
+            IndexExpression index => Members(index).Select(member => new MemberUse(index.Receiver, member)),
+            CloneExpression clone when PurityJudge.CloneOf(clone.Type) is { } method => [new(clone.Source, method)],
+            IsPatternExpression test => Tested([test.Pattern]).Select(member => new MemberUse(test.Scrutinee, member)),
+            SwitchExpression choice => Tested(choice.Arms.Select(arm => arm.Pattern)).Select(member => new MemberUse(choice.Scrutinee, member)),
+            _ => [],
+        };
     }
 
-    public static bool ByMember(object member)
+    public static IEnumerable<Expression> Of(object node)
+    {
+        return Uses(node).Where(use => use.Receiver is not (null or TypeReferenceExpression) && IsChangeable(use.Receiver.Type) && By(use.Member))
+            .Select(use => use.Receiver!);
+    }
+
+    public static bool By(object member)
     {
         var filled = member switch
         {
@@ -35,15 +59,28 @@ internal static class StructWrites
         return filled is { IsReadonly: false, IsPure: false } || Reached(new Stack<object>([member]));
     }
 
-    public static IEnumerable<object> Members(IndexExpression index)
+    public static bool Keeps(object member, Signatures known)
     {
-        return new object?[] { index.Indexer, index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }.OfType<object>();
+        var (signature, modifiers, declaring) = (member is Method { SourceDeclaration: { } source } ? source : member) switch
+        {
+            Method method => (known.Of(method), method.Modifiers, method.DeclaringType),
+            Property property => (known.OfGetter(property), property.Modifiers, property.DeclaringType),
+            Indexer indexer => (known.OfGetter(indexer), indexer.Modifiers, indexer.DeclaringType),
+            _ => (MemberSignature.Nothing, default, null),
+        };
+        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
+            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
     }
 
     public static bool To(LocalVariable local, IEnumerable<object> code)
     {
         var members = new Stack<object>();
         return code.Any(root => Changes(root, local, members)) || Reached(members);
+    }
+
+    private static IEnumerable<object> Members(IndexExpression index)
+    {
+        return new object?[] { index.Indexer, index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }.OfType<object>();
     }
 
     private static bool Reached(Stack<object> members)
@@ -90,9 +127,12 @@ internal static class StructWrites
                 return true;
             }
 
-            foreach(var member in Run(node, local))
+            foreach(var use in Uses(node))
             {
-                members.Push(member);
+                if(use.Receiver is null ? local is null : Holds(use.Receiver, local))
+                {
+                    members.Push(use.Member);
+                }
             }
         }
 
@@ -108,23 +148,6 @@ internal static class StructWrites
             IndexExpression index => index.Receiver,
             InvocationExpression call => Operands.ReceiverOf(call),
             _ => null,
-        };
-    }
-
-    private static IEnumerable<object> Run(object node, LocalVariable? local)
-    {
-        return node switch
-        {
-            InvocationExpression { Method: { } method } call when RunsOn(Operands.ReceiverOf(call), IsInstance(method), local) => [method],
-            FunctionReferenceExpression { Method: var method } function when RunsOn(function.Receiver, IsInstance(method), local) => [method],
-            PropertyReferenceExpression { Property: var property } when RunsOn(null, !property.Modifiers.IsStatic, local) => [property],
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } access when Holds(access.Receiver, local) => [property],
-            ExtensionPropertyAccessExpression access when Holds(access.Receiver, local) => [access.Property],
-            IndexExpression index when Holds(index.Receiver, local) => Members(index),
-            CloneExpression clone when Holds(clone.Source, local) && PurityJudge.CloneOf(clone.Type) is { } method => [method],
-            IsPatternExpression test when Holds(test.Scrutinee, local) => Tested([test.Pattern]),
-            SwitchExpression choice when Holds(choice.Scrutinee, local) => Tested(choice.Arms.Select(arm => arm.Pattern)),
-            _ => [],
         };
     }
 
@@ -179,15 +202,33 @@ internal static class StructWrites
         return !method.Modifiers.IsStatic && (method.DeclaringType is not null || method.DeclaringBlock is not null);
     }
 
-    private static bool RunsOn(Expression? receiver, bool instance, LocalVariable? local)
+    private static bool Runs(Expression? receiver, bool instance)
     {
-        return receiver is null ? local is null && instance : Holds(receiver, local);
+        return receiver is not null || instance;
     }
 
     private static bool Holds(Expression? receiver, LocalVariable? local)
     {
-        return receiver is not null && !TypeNameEmitter.IsReferenceKind(receiver.Type)
-            && PurityJudge.DefinitionOf(receiver.Type) is not StructType { IsReadonly: true } && Owns(receiver, local);
+        return receiver is not null && IsChangeable(receiver.Type) && Owns(receiver, local);
+    }
+
+    private static bool IsChangeable(IMistType type)
+    {
+        return !IsShared(type) && PurityJudge.DefinitionOf(type) is not StructType { IsReadonly: true };
+    }
+
+    private static bool IsShared(IMistType type)
+    {
+        return type switch
+        {
+            IQualifiedType qualified => IsShared(qualified.ReferentType),
+            ClassType or AbstractType or FunctionType or UnknownType => true,
+            RefinedType refined => IsShared(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => IsShared(aliased),
+            ConstructedType constructed => IsShared(constructed.Definition),
+            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Class),
+            _ => false,
+        };
     }
 
     private static bool Owns(Expression location, LocalVariable? local)

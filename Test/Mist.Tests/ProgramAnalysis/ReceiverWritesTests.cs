@@ -1,5 +1,6 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -9,10 +10,10 @@ using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
-namespace Mist.Tests.Backend;
+namespace Mist.Tests.ProgramAnalysis;
 
 [Trait("Tier", "2")]
-public sealed class StructWritesTests
+public sealed class ReceiverWritesTests
 {
     private readonly IMistType integer = new HandBuiltModel().Type("Int32");
     private readonly StructType structure = Struct("Q");
@@ -75,7 +76,7 @@ public sealed class StructWritesTests
             _ => Access(c, Getter(shared, Store(Read(v)))),
         };
 
-        Assert.Equal(writes, StructWrites.ByGetter(Getter(structure, value)));
+        Assert.Equal(writes, ReceiverWrites.By(Getter(structure, value)));
     }
 
     [Theory]
@@ -88,8 +89,44 @@ public sealed class StructWritesTests
         var property = new Property("Tick", integer, modifiers) { DeclaringType = counter, Getter = new PropertyAccessor() };
         var indexer = new Indexer(integer, [new Parameter("at", integer)], modifiers) { DeclaringType = counter, Getter = new PropertyAccessor() };
 
-        Assert.Equal(!promises, StructWrites.ByMember(property));
-        Assert.Equal(!promises, StructWrites.ByMember(indexer));
+        Assert.Equal(!promises, ReceiverWrites.By(property));
+        Assert.Equal(!promises, ReceiverWrites.By(indexer));
+    }
+
+    [Theory]
+    [InlineData("getter that writes", "struct", true)]
+    [InlineData("call that writes", "struct", true)]
+    [InlineData("element read that writes", "struct", true)]
+    [InlineData("getter that reads", "struct", false)]
+    [InlineData("call that reads", "struct", false)]
+    [InlineData("getter that writes", "readonly struct", false)]
+    [InlineData("getter that writes", "class", false)]
+    [InlineData("getter that writes", "type", false)]
+    public void AUseWritesItsReceiverWhereTheMemberCanAndTheReceiverIsAStructValue(string use, string held, bool writes)
+    {
+        var n = Field(structure, "n", integer);
+        var writing = use.EndsWith("writes", StringComparison.Ordinal);
+        Expression body = writing ? Store(Read(n)) : Read(n);
+        IMistType type = held switch
+        {
+            "readonly struct" => new StructType("R", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = true } },
+            "class" => shared,
+            _ => structure,
+        };
+        Expression receiver = held == "type"
+            ? new TypeReferenceExpression(Node(), structure)
+            : new LocalReferenceExpression(Node(), new LocalVariable("held", type));
+        Expression node = use.Split(' ')[0] switch
+        {
+            "getter" => Access(receiver, Getter(structure, body)),
+            "call" => Call(Method(structure, "Run", body), receiver),
+            _ => new IndexExpression(Node(), receiver, Literal(integer, 0), integer)
+            {
+                Indexer = new Indexer(integer, [new Parameter("at", integer)], default) { DeclaringType = structure, Getter = Getter(structure, body).Getter },
+            },
+        };
+
+        Assert.Equal(writes ? [receiver] : [], ReceiverWrites.Of(node));
     }
 
     private static Field Field(MemberType owner, string name, IMistType type)

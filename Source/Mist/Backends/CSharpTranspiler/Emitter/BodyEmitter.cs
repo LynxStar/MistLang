@@ -1162,6 +1162,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(expression is MemberAccessExpression { IsConditional: true } && LendsConditionalReceiver(expression))
+        {
+            EmitConditionalValue(expression, writer, diagnostics);
+            return;
+        }
+
         if(!EmitRestoredAssociatedResult(expression, writer, diagnostics))
         {
             EmitUnmarkedValue(expression, writer, diagnostics);

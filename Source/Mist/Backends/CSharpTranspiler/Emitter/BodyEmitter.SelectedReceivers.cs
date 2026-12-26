@@ -14,18 +14,18 @@ internal static partial class BodyEmitter
     /// A selection between structs is a C# value unless it is written as a location. Only a member that may write its receiver
     /// needs the location, so any other read keeps the value, which C# can hold in more places.
     /// </summary>
-    internal static bool LendsSelectedReceiver(Expression receiver, IEnumerable<object> members)
+    internal static bool LendsSelectedReceiver(Expression receiver, Expression use)
     {
         var type = TypeNameEmitter.Closed(receiver.Type);
         var source = LocationOperand(receiver);
         return TypeNameEmitter.IsValueKind(type) && LendingConvention.LocatedStruct(type) && SelectsLocation(source) && PlanLocation(source).MayHoldSource
-            && (!RefStructs.Is(type) || !PrivateLocations(source, acrossAwait: false).Any()) && members.Any(StructWrites.ByMember);
+            && (!RefStructs.Is(type) || !PrivateLocations(source, acrossAwait: false).Any()) && ReceiverWrites.Uses(use).Any(run => ReceiverWrites.By(run.Member));
     }
 
     internal static bool LendsCalledReceiver(InvocationExpression call)
     {
-        return call is { Method: { DeclaringBlock: null } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
-            && LendsInPlace(call) && !call.Arguments.Any(ContainsAwait) && LendsSelectedReceiver(receiver, [method]);
+        return call is { Method.DeclaringBlock: null, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
+            && LendsInPlace(call) && !call.Arguments.Any(ContainsAwait) && LendsSelectedReceiver(receiver, call);
     }
 
     internal static bool ResumesCalledSelection(InvocationExpression call)
@@ -77,8 +77,8 @@ internal static partial class BodyEmitter
 
     internal static bool LendsPropertyReceiver(MemberAccessExpression access)
     {
-        return access is { IsConditional: false, Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } }
-            && LendsSelectedReceiver(access.Receiver, [property]);
+        return access is { IsConditional: false, Member: PropertyResult { Property.Modifiers.IsStatic: false } }
+            && LendsSelectedReceiver(access.Receiver, access);
     }
 
     internal static bool ResumesElementSelection(IndexExpression index)
@@ -86,7 +86,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(index.Receiver);
         return !blockingAwaits && ContainsAwait(index.Index) && source is SwitchExpression or CoalesceExpression
             && LendingConvention.AllowsPrivateCopy(source.Type) && (!SelectionOwnsScrutinee(source) || YieldsHeldBinding(source))
-            && !ReplaysElementReceiver(source, index) && LendsSelectedReceiver(source, StructWrites.Members(index));
+            && !ReplaysElementReceiver(source, index) && LendsSelectedReceiver(source, index);
     }
 
     private static bool ReplaysElementReceiver(Expression source, IndexExpression index)
@@ -105,7 +105,7 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(index.Receiver);
         return !blockingAwaits && ContainsAwait(index.Index) && source is MemberAccessExpression { Receiver: var owner } && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(owner.Type))
-            && !ContainsAwait(source) && !OwnsPatterns(source) && IsSuspendingPlainSelection(source) && LendsSelectedReceiver(source, StructWrites.Members(index));
+            && !ContainsAwait(source) && !OwnsPatterns(source) && IsSuspendingPlainSelection(source) && LendsSelectedReceiver(source, index);
     }
 
     private static string RenderSelectedField(Expression field, Expression selected, string location, DiagnosticBag diagnostics)

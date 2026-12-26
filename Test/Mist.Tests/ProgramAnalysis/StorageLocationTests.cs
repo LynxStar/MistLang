@@ -121,6 +121,32 @@ public sealed class StorageLocationTests
     }
 
     [Theory]
+    [InlineData("ref-call", true)]
+    [InlineData("ref-property", true)]
+    [InlineData("ref-member-property", true)]
+    [InlineData("ref-indexer", true)]
+    [InlineData("value-call", false)]
+    [InlineData("property", false)]
+    [InlineData("indexer", false)]
+    [InlineData("struct-local-field", false)]
+    [InlineData("array-element", false)]
+    [InlineData("local", false)]
+    public void StorageAMemberReturnsIsNamedAlikeByACallAPropertyAndAnIndexer(string shape, bool returned)
+    {
+        Assert.Equal(returned, StorageLocations.Returned(Shaped(shape)) is not null);
+    }
+
+    [Fact]
+    public void ReturnedStorageKeepsWhetherItMayBeWrittenThrough()
+    {
+        var modifiers = new MemberModifiers { IsRef = true, ReturnsReadonlyRef = true };
+
+        Assert.Equal(modifiers, StorageLocations.Returned(PropertyOf(Local(HandBuiltModel.Class("Holder")), new Property("Slot", Integer, modifiers))));
+        Assert.Equal(modifiers, StorageLocations.Returned(IndexedBy(modifiers)));
+        Assert.Equal(modifiers, StorageLocations.Returned(Call(new Method("Pick", Integer, [], modifiers))));
+    }
+
+    [Theory]
     [InlineData(ByRefDirection.Ref, "passed as a ref argument")]
     [InlineData(ByRefDirection.Out, "passed as an out argument")]
     [InlineData(ByRefDirection.In, "passed by reference to an in parameter")]
@@ -155,6 +181,7 @@ public sealed class StorageLocationTests
             "readonly-span-element" => Element(Constructed(WellKnownTypes.ReadOnlySpan.Name), HandBuiltModel.Literal(integer, 1L)),
             "ref-call" => Call(new Method("Pick", integer, [], new MemberModifiers { IsRef = true })),
             "ref-property" => new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Slot", integer, new MemberModifiers { IsRef = true })),
+            "ref-member-property" => PropertyOf(Local(holder), new Property("Slot", integer, new MemberModifiers { IsRef = true })),
             "ref-indexer" => IndexedBy(new MemberModifiers { IsRef = true }),
             "converted-local" => new ImplicitConversionExpression(HandBuiltModel.Node(), Local(integer), integer, []),
             "this" => new ThisExpression(HandBuiltModel.Node(), holder),

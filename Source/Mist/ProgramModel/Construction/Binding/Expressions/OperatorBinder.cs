@@ -22,7 +22,8 @@ internal static partial class OperatorBinder
             scrutinee = BindBitwiseOr(node.Left, ctx, context);
         }
 
-        scrutinee = ResultPatterns.Scrutinee(scrutinee, [node.Pattern], ctx, context);
+        PatternNode[] patterns = [node.Pattern];
+        scrutinee = ResultPatterns.Scrutinee(TupleReadBinding.PatternInput(scrutinee, patterns), patterns, ctx, context);
         var pattern = PatternBinder.Bind(node.Pattern, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultPatterns.Matched(scrutinee));
 
         if(pattern is null)

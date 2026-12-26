@@ -515,18 +515,89 @@ public sealed class StorageProjectionTests
     }
 
     [Fact]
-    public void OnlyTheNumberedReadCountsThroughAnOpenPack()
+    public void APatternTestsTheOpenValueEvenWhenTheReadChoseAConcreteType()
+    {
+        var (bundle, pack, _) = Bundle();
+        var tuple = new TupleType([new SpreadType(pack), bundle]);
+        var member = TypeMemberLookup.Find(tuple, LookupRequest.Member("Item1", MemberVisibility.InstanceOnly, null));
+        var node = BindingFragments.At<BlockNode>();
+        var read = new MemberAccessExpression(node, new DefaultExpression(node, tuple), "Item1", bundle, member: member);
+
+        var pattern = new PatternNode
+        {
+            OrPattern = new OrPatternNode
+            {
+                Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new TypePatternPrimaryPatternNode() } },
+            },
+        };
+
+        var tested = TupleReadBinding.PatternInput(read, [pattern]);
+
+        Assert.Same(UnknownType.Instance, tested.Type);
+        Assert.Same(read, Assert.IsType<CastExpression>(tested).Operand);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private)]
+    [InlineData(Accessibility.Protected)]
+    public void AHiddenElementStaysOpenOutsideItsOwner(Accessibility visibility)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var hidden = new ClassType("Hidden", "", null, HandBuiltModel.Class("Other"), null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = visibility },
+        };
+        Close(f, bundle, [hidden]);
+
+        var reading = Settled(f, bundle, pack, static _ => { });
+
+        _ = Assert.IsType<TuplePositionType>(reading.ExpressionBody!.Type);
+    }
+
+    [Fact]
+    public void MethodPackArgumentsStayWithTheirReceiver()
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var method = new Method("Go", f.Built.Type("Void"), [], default) { DeclaringType = bundle };
+        var other = new TypeParameter("Us", 0, bundle.Scope, null) { DeclaringMethod = method, PackKind = TypePackKind.Unbracketed };
+        method.TypeParametersList.Add(other);
+        foreach(var type in new[] { "Int32", "String" })
+        {
+            var held = new LiftedType(f.Built.Type("Type"), new TypePackValue([f.Built.Type(type)]));
+            var receiver = f.Built.Interner.GetOrCreateConstructedType(bundle, [held]);
+            f.Built.Model.GenericCalls.Record(method, [held], receiver);
+        }
+
+        var closings = new PackClosings(f.Built.Model, [method.TypeParametersList, bundle.TypeParametersList], answersSlots: false);
+        var pairs = closings.Of([method.TypeParametersList, bundle.TypeParametersList]).ToList();
+
+        Assert.Equal(2, pairs.Count);
+        Assert.All(pairs, pair => Assert.Same(pair.Bindings[pack], pair.Bindings[other]));
+    }
+
+    [Fact]
+    public void EveryAccessToANumberedItemCountsThroughAnOpenPack()
     {
         var (_, pack, _) = Bundle();
         var tuple = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("Suffix")]);
         var named = new NamedTupleType(tuple, [null, "tail"]);
 
         var second = TypeMemberLookup.Find(named, LookupRequest.Member("Item2", MemberVisibility.InstanceOnly, null));
-        var written = TypeMemberLookup.Find(named, LookupRequest.Member("Item2", MemberVisibility.InstanceOnly, null), StorageAccess.Write);
         var tail = TypeMemberLookup.Find(named, LookupRequest.Member("tail", MemberVisibility.InstanceOnly, null));
 
         Assert.Equal((tuple, 1), Assert.IsType<FieldResult>(second).TuplePosition);
         Assert.Null(Assert.IsType<FieldResult>(tail).TuplePosition);
-        Assert.Null(Assert.IsType<FieldResult>(written).TuplePosition);
+
+        var f = new BindingFragments();
+        _ = f.Local("a", named);
+        var suffix = new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item2") };
+        foreach(var access in new[] { StorageAccess.Write, StorageAccess.ReadWrite })
+        {
+            using var target = f.Binding.PushWriteTarget(suffix, access);
+            var bound = Assert.IsType<MemberAccessExpression>(f.Bind(BindingFragments.Identifier("a"), suffix));
+            Assert.Equal((tuple, 1), Assert.IsType<FieldResult>(bound.Member).TuplePosition);
+        }
     }
 }

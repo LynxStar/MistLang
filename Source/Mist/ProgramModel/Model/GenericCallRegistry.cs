@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model;
 
@@ -12,13 +13,13 @@ namespace Mist.ProgramModel.Model;
 /// </summary>
 internal sealed class GenericCallRegistry
 {
-    private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> calls = [];
+    private readonly Dictionary<Method, List<(ConstructedType? Receiver, IReadOnlyList<IMistType> Arguments)>> calls = [];
 
     private readonly List<Method> blockCalls = [];
 
     private readonly List<ExtensionPropertyAccessExpression> blockReads = [];
 
-    public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
+    public void Record(Method method, IReadOnlyList<IMistType> typeArguments, ConstructedType? receiver = null)
     {
         if(method.TypeParametersList.Count == 0)
         {
@@ -36,14 +37,22 @@ internal sealed class GenericCallRegistry
             calls[method] = recorded;
         }
 
-        recorded.Add(typeArguments);
+        recorded.Add((receiver, typeArguments));
+    }
+
+    public IReadOnlyList<(ConstructedType? Receiver, IReadOnlyList<IMistType> Arguments)> OnReceivers(Method method)
+    {
+        return calls.TryGetValue(method, out var recorded) ? recorded : [];
     }
 
     public void Absorb(GenericCallRegistry attempted)
     {
-        foreach(var (method, typeArguments) in attempted.All())
+        foreach(var (method, recorded) in attempted.calls)
         {
-            Record(method, typeArguments);
+            foreach(var (receiver, arguments) in recorded)
+            {
+                Record(method, arguments, receiver);
+            }
         }
 
         blockCalls.AddRange(attempted.blockCalls);
@@ -76,7 +85,7 @@ internal sealed class GenericCallRegistry
     {
         foreach(var (method, recorded) in calls)
         {
-            foreach(var typeArguments in recorded)
+            foreach(var (_, typeArguments) in recorded)
             {
                 yield return (method, typeArguments);
             }

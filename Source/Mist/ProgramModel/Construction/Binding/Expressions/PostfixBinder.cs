@@ -306,7 +306,7 @@ internal static partial class PostfixBinder
 
         context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, catchAdapter?.AdaptedStorage, sourceReceiver);
         context.ProgramModel.VariadicUses.Record(selected, methodTypeArguments);
-        context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments);
+        context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments, group.ReceiverConstructed);
 
         if(TaskResult.IsDrop(selected))
         {
@@ -663,7 +663,7 @@ internal static partial class PostfixBinder
             ;
 
         return MemberResolution.Resolve(
-            receiverType, memberName, visibility, node, context, ctx.Scope, allowExtensionProperties: true, access: ctx.AccessAt(node));
+            receiverType, memberName, visibility, node, context, ctx.Scope, allowExtensionProperties: true);
     }
 
     private static IMistType? SlotValueDomain(Expression receiver)

@@ -1,7 +1,9 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -11,7 +13,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// The types one binding of a body gives its numbered reads past an open pack. Several closings answer together
 /// only where they agree, which is what a tree that cannot branch needs. A position named untyped has no type in any.
 /// </summary>
-internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings, IReadOnlyList<TuplePositionType>? untyped = null)
+internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings, IReadOnlyList<TuplePositionType>? untyped = null, MemberType? owner = null)
 {
     private readonly List<(TuplePositionType Position, IMistType Type)> reads = [];
 
@@ -48,6 +50,26 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
         return type;
     }
 
+    public static Expression PatternInput(Expression value, IReadOnlyList<PatternNode> patterns)
+    {
+        var source = value;
+        while(source is LocalReferenceExpression { Local: { DeclarationNode: InferredVariableDeclarationVariableDeclarationStatementNode, FailureSource: { } initializer } })
+        {
+            source = initializer;
+        }
+
+        return source is MemberAccessExpression { Member: FieldResult { Field.Type: TuplePositionType } }
+            && patterns.Any(TestsType)
+            ? new CastExpression(value.Node, value, UnknownType.Instance, [], UnknownType.Instance)
+            : value;
+    }
+
+    private static bool TestsType(SyntaxNode pattern)
+    {
+        return pattern is TypePatternPrimaryPatternNode or BareTypePatternPrimaryPatternNode
+            || (pattern is not PrimaryPatternNode or ParenthesizedPatternPrimaryPatternNode && pattern.Children().Any(TestsType));
+    }
+
     public bool Covers(TupleReadBinding other)
     {
         return reads.TrueForAll(read => TypeIdentity.Same(other.Answer(read.Position), read.Type)
@@ -73,6 +95,11 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
         }
 
         var answers = closings.Select(closing => Element(closing, position)).OfType<IMistType>().ToList();
+        if(answers.Any(answer => Hidden(answer, owner)))
+        {
+            return position;
+        }
+
         return answers.Count == 0 ? Written(position)
             : answers.TrueForAll(answer => TypeIdentity.Same(answer, answers[0])) ? answers[0]
             : position;
@@ -115,6 +142,11 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
         }
 
         return null;
+    }
+
+    public static bool Hidden(IMistType answer, MemberType? owner)
+    {
+        return answer is not TuplePositionType && AccessDomains.Unreached(owner, owner?.Assembly, answer) is not null;
     }
 
     private static bool IsPacked(TuplePositionType position, IMistType type)

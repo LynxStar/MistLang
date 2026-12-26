@@ -40,8 +40,7 @@ internal static class MemberResolution
         BuilderContext context,
         Scope? callSite = null,
         bool allowExtensionProperties = false,
-        bool reportMissing = true,
-        StorageAccess access = StorageAccess.Read)
+        bool reportMissing = true)
     {
         var receiver = Answering(type);
         var constructed = receiver as ConstructedType;
@@ -51,7 +50,7 @@ internal static class MemberResolution
             return new MemberLookup(new NotFoundResult(), null, Reported: false);
         }
 
-        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node), access);
+        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node));
         HiddenMember? hidden = null;
         var closedWithUnknown = constructed is not null && UnknownViews.IsClosedWithUnknown(constructed);
 

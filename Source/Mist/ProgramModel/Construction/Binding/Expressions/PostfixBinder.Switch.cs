@@ -23,6 +23,7 @@ internal static partial class PostfixBinder
         armNodes.AddRange(node.Arms.SwitchArms);
 
         var patterns = armNodes.ConvertAll(arm => arm.Pattern);
+        scrutinee = TupleReadBinding.PatternInput(scrutinee, patterns);
         var mixed = ResultPatterns.MixedPayloadArms(scrutinee, patterns, ctx, context);
         var whole = mixed is null ? null : ResultTypes.Of(scrutinee.Type);
         scrutinee = mixed is null ? ResultPatterns.Scrutinee(scrutinee, patterns, ctx, context) : scrutinee;

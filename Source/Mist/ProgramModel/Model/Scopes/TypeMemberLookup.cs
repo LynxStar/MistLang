@@ -19,7 +19,7 @@ internal static class TypeMemberLookup
     private readonly record struct Reach(
         MistType Type, int Depth, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> AbstractAncestors, bool FirstVisit);
 
-    public static LookupResult Find(IMistType receiver, LookupRequest request, StorageAccess access = StorageAccess.Read)
+    public static LookupResult Find(IMistType receiver, LookupRequest request)
     {
         if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
         {
@@ -32,7 +32,7 @@ internal static class TypeMemberLookup
             return new FieldResult(field, type, []);
         }
 
-        if(type is ITupleType shape && access == StorageAccess.Read && request.Permits(isStatic: false)
+        if(type is ITupleType shape && request.Permits(isStatic: false)
             && SpreadProjectionName.TryGetIndex("Item", request.Name, out var position)
             && (shape.ElementTypes.Take(position - 1).Any(element => element is SpreadType)
                 || (position < shape.ElementTypes.Count && shape.ElementTypes[position - 1] is SpreadType)

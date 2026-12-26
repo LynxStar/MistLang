@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -20,6 +21,8 @@ internal sealed class PackClosings
     public static readonly TypeParameter Unknown = new("unknown", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
 
     private readonly Dictionary<TypeParameter, IReadOnlyList<TypeParameter>> blocks = [];
+
+    private readonly Dictionary<TypeParameter, List<TypeSubstitution>> paired = [];
 
     private readonly Dictionary<TypeParameter, Rows> known = [];
 
@@ -104,10 +107,58 @@ internal sealed class PackClosings
             }
         }
         while(grew);
+
+        foreach(var head in known.Keys)
+        {
+            if(head.DeclaringMethod is { } method && method.TypeParametersList.Exists(TupleReadBinding.Open)
+                && method.DeclaringType is IHasTypeParameters owner && owner.TypeParametersList.Exists(TupleReadBinding.Open))
+            {
+                Pair(model.GenericCalls, method, owner, written[head].Count());
+            }
+        }
     }
 
-    public IEnumerable<TypeSubstitution> Of(IEnumerable<IReadOnlyList<TypeParameter>> declarations)
+    private void Pair(GenericCallRegistry calls, Method method, IHasTypeParameters owner, int uses)
     {
+        var recorded = calls.OnReceivers(method);
+        if(recorded.Count == 0 || recorded.Count != uses)
+        {
+            return;
+        }
+
+        List<TypeParameter> parameters = [.. method.TypeParametersList, .. owner.TypeParametersList];
+        var pairs = new Rows();
+        foreach(var (receiver, arguments) in recorded)
+        {
+            if(receiver is null || !ReferenceEquals(receiver.Definition, owner)
+                || Sourced(parameters, [.. arguments, .. receiver.TypeArguments]) is not { } use
+                || use.Sources.Exists(source => !known.TryGetValue(source.Declaration[0], out var rows) || rows.All.Count == 0))
+            {
+                return;
+            }
+
+            foreach(var closing in Closings(use.Sources))
+            {
+                if(Close(use, closing) is not { } row || row.Any(type => TypeParameterOccurrences.Mentions(type, Unknown)))
+                {
+                    return;
+                }
+
+                _ = pairs.Add(row);
+            }
+        }
+
+        paired[method.TypeParametersList[0]] = pairs.All.ConvertAll(row => TypeSubstitution.ForParameters(parameters, row));
+    }
+
+    public IEnumerable<TypeSubstitution> Of(IReadOnlyList<IReadOnlyList<TypeParameter>> declarations)
+    {
+        if(declarations is [var method, var owner] && paired.TryGetValue(method[0], out var pairs)
+            && ReferenceEquals(method[0].DeclaringMethod?.DeclaringType, owner[0].DeclaringType))
+        {
+            return pairs;
+        }
+
         return Closings(declarations.Where(declaration => known[declaration[0]].All.Count > 0)
             .Select(declaration => (declaration, declaration.Where(TupleReadBinding.Open).ToList())));
     }

@@ -166,10 +166,16 @@ internal sealed class DeferredTupleReads
         }
 
         Report(context);
-        foreach(var tree in sites.SelectMany(site => site.Variants).Where(variant => variant.Reads.IsPartial).Select(variant => variant.Tree).OfType<object>())
+        foreach(var site in sites)
         {
-            foreach(var (node, position) in UntypedChoices(tree, projected: false))
+            foreach(var (node, position, method) in site.Variants.Where(variant => variant.Reads.IsPartial)
+                .SelectMany(variant => UntypedChoices(variant.Tree, projected: false)))
             {
+                if(method is not null && SameChoice(site, closings, position, method, node, context))
+                {
+                    continue;
+                }
+
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PackElementOfUnknownType, node, null, new NameValue(position.Name),
                     new NameValue(position.Shape.ElementTypes.OfType<SpreadType>().First().Operand.Name));
             }
@@ -179,6 +185,39 @@ internal sealed class DeferredTupleReads
         {
             context.StorageWrites.MarkComplete(site.Member);
         }
+    }
+
+    private static bool SameChoice(Site site, PackClosings closings, TuplePositionType position, Method method, SyntaxNode node, BuilderContext context)
+    {
+        if(method.DeclaringType is not { TypeParametersList.Count: 0 } owner || method is Constructor
+            || site.Untyped.Exists(other => TupleReadBinding.SamePosition(other, position)))
+        {
+            return false;
+        }
+
+        var candidates = owner.MethodsList.FindAll(other => other.Name == method.Name);
+        var hidden = false;
+        foreach(var closing in closings.Of(site.Declarations))
+        {
+            var element = TupleReadBinding.Element(closing, position);
+            if(element is null or TuplePositionType)
+            {
+                return false;
+            }
+
+            var inaccessible = TupleReadBinding.Hidden(element, site.Owner);
+            if(inaccessible || site.Place is null)
+            {
+                hidden |= inaccessible;
+                var choice = OverloadResolution.Select(candidates, [new DefaultExpression(node, element)], null, null, context.ProgramModel.TypeInterner);
+                if(!ReferenceEquals(method, choice.Selected))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return hidden;
     }
 
     private bool Pass(bool branching, PackClosings closings, BuilderContext context)
@@ -198,7 +237,7 @@ internal sealed class DeferredTupleReads
         var grew = false;
         foreach(var closing in closings.Of(site.Declarations))
         {
-            var reads = new TupleReadBinding([closing], site.Untyped);
+            var reads = new TupleReadBinding([closing], site.Untyped, site.Owner);
             if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
             {
                 continue;
@@ -257,7 +296,7 @@ internal sealed class DeferredTupleReads
 
     private bool Agree(Site site, PackClosings closings, BuilderContext context)
     {
-        var reads = new TupleReadBinding([.. closings.Of(site.Declarations)]);
+        var reads = new TupleReadBinding([.. closings.Of(site.Declarations)], owner: site.Owner);
         if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
         {
             return false;
@@ -350,7 +389,7 @@ internal sealed class DeferredTupleReads
         CloneDiagnostics.Run(sites.Select(CloneOf).OfType<ConcreteType>().Distinct(), clone => replay(sites.Where(site => ReferenceEquals(CloneOf(site), clone))), bag);
     }
 
-    private static IEnumerable<(SyntaxNode Node, TuplePositionType Position)> UntypedChoices(object? tree, bool projected)
+    private static IEnumerable<(SyntaxNode Node, TuplePositionType Position, Method? Method)> UntypedChoices(object? tree, bool projected)
     {
         var trees = tree as IEnumerable<object> ?? (tree is null ? [] : [tree]);
         foreach(var node in trees.SelectMany(BodyWalker.DescendantsAndSelf))
@@ -373,7 +412,7 @@ internal sealed class DeferredTupleReads
             {
                 if(TypeParameterOccurrences.In(argument.Type).OfType<TuplePositionType>().FirstOrDefault() is { } position)
                 {
-                    yield return (argument.Node, position);
+                    yield return (argument.Node, position, arguments.Count == 1 && argument.Type is TuplePositionType ? chosen : null);
                 }
             }
         }
@@ -399,7 +438,7 @@ internal sealed class DeferredTupleReads
             }
         }
 
-        Bind(site, new TupleReadBinding([closing], positions), context);
+        Bind(site, new TupleReadBinding([closing], positions, site.Owner), context);
         var shared = site.Variants[^1];
         if(shared.Diagnostics.Occurrences.Any() || UntypedChoices(shared.Tree, projected: true).Any())
         {

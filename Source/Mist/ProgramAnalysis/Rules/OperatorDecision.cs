@@ -15,9 +15,10 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class OperatorDecision
 {
     public static MistDiagnostic? Binary(
-        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
+        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null,
+        IReadOnlyList<Int128?>? constants = null)
     {
-        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown, interner) is not null)
+        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown, interner, constants) is not null)
         {
             return null;
         }
@@ -47,7 +48,7 @@ internal static class OperatorDecision
     {
         if(CompoundAssignmentBinder.Increments(target))
         {
-            return Binary(kind, target, wellKnown(WellKnownTypes.Int32), wellKnown);
+            return Binary(kind, target, wellKnown(WellKnownTypes.Int32), wellKnown, constants: [null, 1]);
         }
 
         return target is UnknownType ? ProgramAnalysisDiagnostics.UnknownHasNoOperators : ProgramAnalysisDiagnostics.OperatorNotApplicable;

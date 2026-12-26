@@ -437,68 +437,32 @@ internal static class LocalNames
                 break;
 
             case IfStatement conditional:
-                {
-                    var header = conditional.ConditionBinds ? new Scope(scope) : scope;
-                    Walk(conditional.Condition, header, declared);
-                    Walk(conditional.ThenBranch, new Scope(header), declared);
-
-                    if(conditional.ElseBranch is Block elseBlock)
-                    {
-                        Walk(elseBlock, new Scope(header), declared);
-                    }
-                    else if(conditional.ElseBranch is { } elseStatement)
-                    {
-                        Walk(elseStatement, header, declared);
-                    }
-
-                    break;
-                }
+                WalkControl(conditional, conditional.ConditionBinds ? new Scope(scope) : scope, declared);
+                return;
 
             case WhileStatement loop:
-                {
-                    var header = loop.ConditionBinds ? new Scope(scope) : scope;
-                    Walk(loop.Condition, header, declared);
-                    Walk(loop.Body, new Scope(header), declared);
-                    break;
-                }
+                WalkControl(loop, loop.ConditionBinds ? new Scope(scope) : scope, declared);
+                return;
 
             case ForStatement counted:
-                {
-                    var header = new Scope(scope);
-
-                    if(counted.Initializer is { } initializer)
-                    {
-                        Walk(initializer, header, declared);
-                    }
-
-                    Walk(counted.Condition, header, declared);
-                    Walk(counted.Iterator, header, declared);
-                    Walk(counted.Body, new Scope(header), declared);
-                    break;
-                }
+                WalkControl(counted, new Scope(scope), declared);
+                return;
 
             case ForEachStatement iteration:
-                {
-                    Walk(iteration.Collection, scope, declared);
-                    var header = new Scope(scope);
-                    Declare(iteration.Variable, header, declared);
-                    Walk(iteration.Body, new Scope(header), declared);
-                    break;
-                }
+                Walk(iteration.Collection, scope, declared);
+                scope = new Scope(scope);
+                Declare(iteration.Variable, scope, declared);
+                break;
 
             case WithBlockStatement withBlock:
+                Walk(withBlock.Value, scope, declared);
+                scope = new Scope(scope);
+                if(withBlock.Binding is { } binding)
                 {
-                    Walk(withBlock.Value, scope, declared);
-                    var header = new Scope(scope);
-
-                    if(withBlock.Binding is { } binding)
-                    {
-                        Declare(binding, header, declared);
-                    }
-
-                    Walk(withBlock.Body, new Scope(header), declared);
-                    break;
+                    Declare(binding, scope, declared);
                 }
+
+                break;
 
             case TupleDeconstructionStatement deconstruction:
                 foreach(var target in deconstruction.Targets)
@@ -511,22 +475,39 @@ internal static class LocalNames
 
             case Block nested:
                 Walk(nested, new Scope(scope), declared);
-                break;
+                return;
 
             case LocalFunctionStatement function:
+                _ = scope.Names.Add(function.Function.Name);
+                declared.Functions.Add((function.Function, scope));
+                scope = new Scope(scope);
+
+                foreach(var parameter in function.Parameters)
                 {
-                    _ = scope.Names.Add(function.Function.Name);
-                    declared.Functions.Add((function.Function, scope));
-                    var header = new Scope(scope);
-
-                    foreach(var parameter in function.Parameters)
-                    {
-                        Declare(parameter, header, declared);
-                    }
-
-                    Walk(function.Body, new Scope(header), declared);
-                    break;
+                    Declare(parameter, scope, declared);
                 }
+
+                break;
+        }
+
+        foreach(var child in BodyWalker.NestedStatements(statement))
+        {
+            Walk(child, scope, declared);
+        }
+    }
+
+    private static void WalkControl(Statement statement, Scope scope, Declared declared)
+    {
+        foreach(var child in BodyWalker.ChildrenOf(statement))
+        {
+            if(child is Statement nested)
+            {
+                Walk(nested, scope, declared);
+            }
+            else if(child is Expression expression)
+            {
+                Walk(expression, scope, declared);
+            }
         }
     }
 

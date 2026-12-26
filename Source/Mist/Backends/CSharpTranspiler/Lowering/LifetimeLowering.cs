@@ -189,7 +189,7 @@ internal static partial class LifetimeLowering
         {
             var ended = branch.ConditionBinds ? [] : LentValues.Receivers(branch.Condition)
                 .Where(lent.ContainsKey).Select(value => (lent[value].Temp, lent[value].Flag, value.Type)).Reverse().ToList();
-            foreach(var exit in new object?[] { branch.ThenBranch, branch.ElseBranch }.OfType<object>().Where(_ => ended.Count > 0))
+            foreach(var exit in BodyWalker.NestedStatements(branch).Where(_ => ended.Count > 0))
             {
                 renewed[exit] = [.. Renewed(exit), .. ended];
             }

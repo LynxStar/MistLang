@@ -529,15 +529,19 @@ internal static partial class BodyEmitter
                     return true;
                 }
 
-                var then = awaited;
-                var otherwise = awaited;
-                if(ReadsResumed(branch.ThenBranch, local, ref then)
-                    || (branch.ElseBranch is { } alternative && ReadsResumed(alternative, local, ref otherwise)))
+                var joined = awaited;
+                foreach(var arm in BodyWalker.NestedStatements(branch))
                 {
-                    return true;
+                    var armAwaited = awaited;
+                    if(ReadsResumed(arm, local, ref armAwaited))
+                    {
+                        return true;
+                    }
+
+                    joined |= armAwaited;
                 }
 
-                awaited = then || otherwise;
+                awaited = joined;
                 return false;
             default:
                 awaited |= ContainsAwait(node);

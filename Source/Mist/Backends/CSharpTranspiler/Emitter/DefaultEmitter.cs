@@ -211,6 +211,7 @@ internal static class DefaultEmitter
 
             if(value is not null)
             {
+                ShiftedPackElements.RefuseInitializer(value, slot.Type, diagnostics);
                 var state = receiverState is not null && StructFieldInitializers.StateKey(slot) is { } key
                     ? $"{ConstructionLowering.Runtime()}.State.Field(ref {receiverState}, {key})"
                     : ConstructionLowering.InstanceInitializerState(slot);

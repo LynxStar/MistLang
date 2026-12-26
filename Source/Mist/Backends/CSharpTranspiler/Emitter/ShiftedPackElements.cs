@@ -9,7 +9,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -48,28 +47,27 @@ internal static class ShiftedPackElements
         }
     }
 
+    public static void RefuseInitializer(Expression value, IMistType type, DiagnosticBag diagnostics)
+    {
+        if(value is MemberAccessExpression { Member: FieldResult { TuplePosition: not null } })
+        {
+            Refuse(new ReturnStatement(value, type), diagnostics);
+        }
+    }
+
     /// <summary>
-    /// A position counted through a pack of unknown length names another element once the pack moves it. Only the two
-    /// uses <see cref="Takes"/> lists are right for whatever element is there, so every other parent refuses the read.
-    /// A property pattern that names the position is refused as well. A statement is walked whole, up to the blocks
-    /// whose statements are emitted one by one, so a read is judged even where its parent is not emitted on its own.
+    /// Walk a statement up to the blocks whose statements are emitted separately, so a read is judged
+    /// even where its parent is not emitted on its own.
     /// </summary>
     private static void RefuseCounted(object consumer, DiagnosticBag diagnostics, bool whole)
     {
         foreach(var child in BodyWalker.ChildrenOf(consumer))
         {
-            var (member, name, node) = child switch
+            if(child is MemberAccessExpression { Member: FieldResult { TuplePosition: var (shape, index) } } read
+                && Moved(shape, index) is var (pack, held) && !Takes(consumer, read, held))
             {
-                MemberAccessExpression read => (read.Member, read.MemberName, read.Node),
-                PropertySubpattern named => (named.Member, named.MemberName, named.Node),
-                _ => default,
-            };
-
-            if(member is FieldResult { TuplePosition: var (shape, index) } && Moved(shape, index) is var (pack, held)
-                && !(child is MemberAccessExpression taken && Takes(consumer, taken, held)))
-            {
-                using var emission = EmissionDiagnostics.Enter(diagnostics, node);
-                EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.PackElementOfUnknownType, new NameValue(name), new NameValue(pack.Name));
+                using var emission = EmissionDiagnostics.Enter(diagnostics, read.Node);
+                EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.PackElementOfUnknownType, new NameValue(read.MemberName), new NameValue(pack.Name));
             }
 
             if(whole ? child is not Block : child is not (Expression or Statement))
@@ -88,10 +86,6 @@ internal static class ShiftedPackElements
                 : null;
     }
 
-    /// <summary>
-    /// A hole of an interpolated string shows any element. A typed local, a return, a field or a variable, and a
-    /// parameter of the one method or constructor Mist declares under that name, take it where their type does.
-    /// </summary>
     private static bool Takes(object consumer, MemberAccessExpression read, IMistType held)
     {
         var handed = consumer switch

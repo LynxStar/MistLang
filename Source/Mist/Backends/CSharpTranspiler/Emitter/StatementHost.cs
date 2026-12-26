@@ -104,6 +104,11 @@ internal static class StatementHost
         IReadOnlyList<ChainOperands.Captured>? ending = null, ChainOperands.Owing? owing = null,
         IReadOnlyList<ChainOperands.Captured>? leaves = null, bool guarded = false, IReadOnlyList<string>? hidden = null)
     {
+        if(constructor is null)
+        {
+            ShiftedPackElements.RefuseInitializer(value, type, diagnostics);
+        }
+
         if(RefuseSuspendingInitializer(value, diagnostics))
         {
             writer.Append("default!");

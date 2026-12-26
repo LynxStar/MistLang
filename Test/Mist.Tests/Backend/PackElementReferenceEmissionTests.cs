@@ -70,10 +70,46 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Equal(use != "hole", Refuses(packParameter, Handed(use, access, number)));
     }
 
+    [Fact]
+    public void APropertyPatternCanNameAShiftedPosition()
+    {
+        var (packParameter, access) = CountedRead();
+        var all = new CatchAllPattern(HandBuiltModel.Node(), number, null);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), access.Receiver.Type,
+            [new PropertySubpattern(HandBuiltModel.Node(), "Item2", all, number, access.Member!)]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), access.Receiver, pattern, number);
+
+        Assert.False(Refuses(packParameter, test));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADirectInitializerChecksTheDeclaredStorageType(bool property, bool accepts)
+    {
+        var (packParameter, access) = CountedRead();
+        MistType type = accepts ? Anything() : number;
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        using var closing = Monomorph.For([packParameter], [2])!.Enter();
+        if(property)
+        {
+            PropertyEmitter.Emit(new Property("T", type, default) { Initializer = access, DeclaringType = bag }, false, false, writer, diagnostics);
+        }
+        else
+        {
+            FieldEmitter.Emit(new Field("T", type, default, default) { Initializer = access, DeclaringType = bag }, false, writer, diagnostics);
+        }
+
+        Assert.Contains("whole.Item2", writer.ToString());
+        Assert.Equal(!accepts, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
+    }
+
     [Theory]
     [InlineData("switch")]
     [InlineData("is")]
-    [InlineData("property pattern")]
     [InlineData("guard")]
     [InlineData("overloaded call")]
     [InlineData("generic call")]
@@ -86,7 +122,6 @@ public sealed class PackElementReferenceEmissionTests
         var (packParameter, access) = CountedRead();
         var any = Anything();
         var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", any));
-        var whole = (TupleType)access.Receiver.Type;
         var all = new CatchAllPattern(HandBuiltModel.Node(), any, null);
         var call = (InvocationExpression)Handed("argument", access, any);
         if(use == "overloaded call")
@@ -102,8 +137,6 @@ public sealed class PackElementReferenceEmissionTests
         {
             "switch" => new SwitchExpression(HandBuiltModel.Node(), access, [new SwitchArm(HandBuiltModel.Node(), all, null, other)], any),
             "is" => new IsPatternExpression(HandBuiltModel.Node(), access, all, any),
-            "property pattern" => new IsPatternExpression(HandBuiltModel.Node(), access.Receiver, new PropertyPattern(HandBuiltModel.Node(), whole,
-                [new PropertySubpattern(HandBuiltModel.Node(), "Item2", all, number, access.Member!)]), any),
             "guard" => new SwitchExpression(HandBuiltModel.Node(), other, [new SwitchArm(HandBuiltModel.Node(), all, access, other)], any),
             "tuple" => new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], new TupleType([any, any])),
             "anonymous object" => new AnonymousObjectExpression(HandBuiltModel.Node(), [access], new AnonymousType(["Flag"], [any])),

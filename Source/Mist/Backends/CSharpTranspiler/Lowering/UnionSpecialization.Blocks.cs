@@ -209,7 +209,7 @@ internal sealed partial class UnionSpecialization
                 Calls = [.. nodes.Select(Use).OfType<MethodUse>()];
                 Written = [.. MethodEmitter.SignatureTypes(method).Concat(method.Modifiers.IsStatic || block.ResolvedReceiverType is null ? [] : [block.ResolvedReceiverType])
                     .Concat(nodes.SelectMany(NestedUnionDependencies.NamedTypes)).Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()
-                    .SelectMany(Parts).Where(type => type is ConstructedType || (type is UnionType && OptionalUnion.InnerType(type) is null))
+                    .SelectMany(CarrierVisibility.PartsAndSelf).Where(type => type is ConstructedType || (type is UnionType && OptionalUnion.InnerType(type) is null))
                     .Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()];
             }
 
@@ -230,17 +230,6 @@ internal sealed partial class UnionSpecialization
                 return part is MethodUse use
                     ? Calls.Exists(call => call.Method.Equals(use.Slot ?? use.Method) && blocks.Arguments(call).SequenceEqual(use.Arguments))
                     : Written.Contains(part);
-            }
-
-            public static IEnumerable<IMistType> Parts(IMistType type)
-            {
-                var parts = CarrierVisibility.Parts(type);
-                if(type is ConstructedType { Enclosing: { } enclosing })
-                {
-                    parts = parts.Append(enclosing);
-                }
-
-                return parts.SelectMany(Parts).Prepend(BodyEmitter.Unaliased(type));
             }
 
             public static MethodUse? Use(object node)

@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -22,6 +23,12 @@ internal sealed class MemberConditions
         }
 
         return conditions.All(condition => OverloadResolution.AdmitsCondition(condition, closing, interner));
+    }
+
+    public IReadOnlySet<Method> Excluded(MemberType? type, TypeSubstitution closing)
+    {
+        return (type?.MethodsList ?? []).Where(method => method.EnclosingConditions.Exists(condition => !OverloadResolution.AdmitsCondition(condition, closing, interner)))
+            .ToHashSet<Method>(ReferenceEqualityComparer.Instance);
     }
 
     public string State(MemberType type, TypeSubstitution closing)

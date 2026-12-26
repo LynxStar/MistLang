@@ -37,7 +37,7 @@ internal sealed partial class UnionSpecialization
 
     private static IEnumerable<ConstructedType> Constructions(object node)
     {
-        return NestedUnionDependencies.NamedTypes(node).SelectMany(BlockMethods.Candidate.Parts).OfType<ConstructedType>()
+        return NestedUnionDependencies.NamedTypes(node).SelectMany(CarrierVisibility.PartsAndSelf).OfType<ConstructedType>()
             .Where(constructed => constructed.Definition is MemberType && CarriesSlot(constructed));
     }
 

@@ -100,6 +100,12 @@ internal sealed partial class UnionSpecialization
                 : [];
         }
 
+        public object NameOver(IReadOnlyList<IMistType> arguments)
+        {
+            var method = Slot ?? Method;
+            return (method.SourceDeclaration ?? method, string.Join(";", arguments.Select(argument => argument.FullyQualifiedName)));
+        }
+
         public bool Admits(IReadOnlyList<IMistType> closing)
         {
             return Slot is null || (CopyVisibility.AdmitsInAssembly(Slot.DeclaringType!, Slot, closing)

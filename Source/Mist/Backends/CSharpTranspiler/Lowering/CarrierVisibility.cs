@@ -126,6 +126,17 @@ internal static class CarrierVisibility
         };
     }
 
+    public static IEnumerable<IMistType> PartsAndSelf(IMistType type)
+    {
+        var parts = Parts(type);
+        if(type is ConstructedType { Enclosing: { } enclosing })
+        {
+            parts = parts.Append(enclosing);
+        }
+
+        return parts.SelectMany(PartsAndSelf).Prepend(BodyEmitter.Unaliased(type));
+    }
+
     internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access, bool AssemblyAccess = false)
     {
         public bool IsAssemblyOnly { get; init; }

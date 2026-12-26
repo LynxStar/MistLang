@@ -862,7 +862,7 @@ internal sealed partial class UnionSpecialization
             MemberType type when types.TryGetValue(type, out var closings) => closings.Count,
             Method method when methods.TryGetValue(method, out var copies) => copies.Count,
             _ => null,
-        });
+        }, node => BlockMethods.UseIn(node) is { } use ? use.NameOver(blocks.Arguments(use)) : null);
         var unwritten = new List<(ConstructedType Construction, (TypeSubstitution, IHasTypeParameters, Method?) Unit)>();
 
         bool isWritten(ConstructedType constructed)
@@ -988,12 +988,20 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
-            foreach(var union in unions.Of(sourceStates.Keys).Where(union => conditions.Admit(union, substitution)))
+            var writer = owner as MemberType;
+            var excluded = conditions.Excluded(writer, substitution);
+            bool isExcluded(object name)
+            {
+                return excluded.Count > 0 && mentions.IsWrittenOnlyBy(writer!, name, excluded);
+            }
+
+            foreach(var union in unions.Of(sourceStates.Keys).Where(union => conditions.Admit(union, substitution) && !isExcluded(union.FullyQualifiedName)))
             {
                 _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in constructions.Of(sourceStates.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed) && conditions.Admit(constructed, substitution)))
+            foreach(var constructed in constructions.Of(sourceStates.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed) && conditions.Admit(constructed, substitution)
+                && !isExcluded(constructed.FullyQualifiedName)))
             {
                 var isOpen = carried.Of(constructed).Any(parameter => sourceStates.ContainsKey(TypeParameterReach.Source(parameter)));
                 if(!isOpen && carriedBy(constructed).Any(parameter => sourceStates.ContainsKey(TypeParameterReach.Source(parameter))))
@@ -1034,7 +1042,7 @@ internal sealed partial class UnionSpecialization
             foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(parameters.Overlaps(sourceStates.Keys) && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution)))
+                if(parameters.Overlaps(sourceStates.Keys) && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution)) && !isExcluded(call.NameOver(arguments)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 

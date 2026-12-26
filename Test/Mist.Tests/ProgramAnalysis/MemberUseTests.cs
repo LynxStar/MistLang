@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -79,5 +81,47 @@ public sealed class MemberUseTests
     private MemberAccessExpression Member(Expression receiver, string name, LookupResult member)
     {
         return new MemberAccessExpression(Node(), receiver, name, integer, member: member);
+    }
+
+    [Theory]
+    [InlineData("method", "nothing proved", false)]
+    [InlineData("method", "proved readonly", true)]
+    [InlineData("method", "takes this frozen", true)]
+    [InlineData("method", "takes this borrowed", false)]
+    [InlineData("method", "declared readonly", true)]
+    [InlineData("property", "nothing proved", false)]
+    [InlineData("property", "proved readonly", true)]
+    [InlineData("property", "takes this frozen", true)]
+    [InlineData("property", "declared readonly", true)]
+    [InlineData("indexer", "nothing proved", false)]
+    [InlineData("indexer", "proved readonly", true)]
+    [InlineData("indexer", "declared readonly", true)]
+    public void WhatFlowProvedOfAMemberSaysWhetherItKeepsItsReceiverWhateverKindOfMemberItIs(string kind, string proof, bool keeps)
+    {
+        var declared = new MemberModifiers { IsReadonly = proof == "declared readonly" };
+        var method = new Method("Run", integer, [], declared) { DeclaringType = structure };
+        var property = new Property("Next", integer, declared) { DeclaringType = structure, Getter = new PropertyAccessor() };
+        var indexer = new Indexer(integer, [new Parameter("at", integer)], declared) { DeclaringType = structure };
+        var signature = proof switch
+        {
+            "proved readonly" => MemberSignature.Nothing with { Readonly = true },
+            "takes this frozen" => MemberSignature.Nothing with { Level = ThisTier.Frozen },
+            "takes this borrowed" => MemberSignature.Nothing with { Level = ThisTier.Borrowed },
+            _ => MemberSignature.Nothing,
+        };
+        var known = new Signatures(new Dictionary<object, MemberSignature> { [method] = signature },
+            new Dictionary<object, MemberSignature> { [property] = signature, [indexer] = signature }, new Dictionary<object, MemberSignature>());
+
+        Assert.Equal(keeps, ReceiverWrites.Keeps(kind switch { "method" => method, "property" => property, _ => indexer }, known));
+    }
+
+    [Fact]
+    public void AMemberOfAReadonlyStructKeepsItsReceiverWithNothingProved()
+    {
+        var frozen = new StructType("R", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = true } };
+        var property = new Property("Next", integer, default) { DeclaringType = frozen, Getter = new PropertyAccessor() };
+
+        Assert.True(ReceiverWrites.Keeps(property, Signatures.Empty));
+        Assert.False(ReceiverWrites.Keeps(new Field("Count", integer, OwnershipKind.Unrestricted, default), Signatures.Empty));
     }
 }

@@ -32,24 +32,7 @@ internal static class StructReceivers
 
     public static bool KeepsReceiver(object member)
     {
-        return member switch
-        {
-            Method method => KeepsReceiver(Signature(method), method.SourceDeclaration ?? method),
-            Property property => KeepsReceiver(OfGetter(property), property.Modifiers, property.DeclaringType),
-            Indexer indexer => KeepsReceiver(OfGetter(indexer), indexer.Modifiers, indexer.DeclaringType),
-            _ => false,
-        };
-    }
-
-    private static bool KeepsReceiver(MemberSignature signature, Method declared)
-    {
-        return KeepsReceiver(signature, declared.Modifiers, declared.DeclaringType);
-    }
-
-    private static bool KeepsReceiver(MemberSignature signature, MemberModifiers modifiers, MemberType? declaring)
-    {
-        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
-            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
+        return ReceiverWrites.Keeps(member is ExtensionGetter getter ? getter.Property : member, Known ?? Signatures.Empty);
     }
 
     public static (MemberType? Declaring, ThisTier Level)? Held(object member)

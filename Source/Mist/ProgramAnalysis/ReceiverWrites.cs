@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,7 +20,8 @@ internal readonly record struct MemberUse(Expression? Receiver, object Member);
 /// getter runs on, or the one a local holds. The member answers, whichever syntax reaches it: a call, a property or element
 /// read, a clone or a pattern. <see cref="ReadonlyInference"/> answers a wider question, because it also refuses a write to
 /// storage the struct only refers to. A member whose body is not known counts as writing, and so does a use no rule here
-/// follows.
+/// follows. <see cref="Keeps"/> is the second judgement of a member, from what the flow pass proved of it: there a member
+/// that proved nothing counts as writing, and one whose proof says it leaves <c>this</c> alone does not, body or no body.
 /// </summary>
 internal static class ReceiverWrites
 {
@@ -55,6 +57,19 @@ internal static class ReceiverWrites
             _ => null as MemberModifiers?,
         };
         return filled is { IsReadonly: false, IsPure: false } || Reached(new Stack<object>([member]));
+    }
+
+    public static bool Keeps(object member, Signatures known)
+    {
+        var (signature, modifiers, declaring) = (member is Method { SourceDeclaration: { } source } ? source : member) switch
+        {
+            Method method => (known.Of(method), method.Modifiers, method.DeclaringType),
+            Property property => (known.OfGetter(property), property.Modifiers, property.DeclaringType),
+            Indexer indexer => (known.OfGetter(indexer), indexer.Modifiers, indexer.DeclaringType),
+            _ => (MemberSignature.Nothing, default, null),
+        };
+        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
+            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
     }
 
     public static bool To(LocalVariable local, IEnumerable<object> code)

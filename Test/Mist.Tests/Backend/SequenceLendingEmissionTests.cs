@@ -199,6 +199,45 @@ public sealed class SequenceLendingEmissionTests
         Assert.DoesNotContain("ǀMark", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnAnyReachedAgainThroughACapturedLengthIsMarkedOnce()
+    {
+        var held = f.Local("held", f.Shared);
+        var queried = Queried(Call(Any(f.Shared), sequence, Lambda(held, Passing(isDelegate: true, Ref(held)))));
+        var size = new Method("Size", f.Int32, [new Parameter("data", f.Boolean)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        var length = new MemberAccessExpression(HandBuiltModel.Node(), queried, "Length", f.Int32);
+        var sized = new InvocationExpression(HandBuiltModel.Node(), f.Call(size).Receiver, [queried], f.Int32, size, [f.Boolean])
+        {
+            Captures = [new SlotCapture("data.Length", f.Int32, f.Int32, length, 0)],
+        };
+
+        var emitted = Emit([Run(sized)], (writer, diagnostics) => writer.Append(BodyEmitter.Render(queried, diagnostics)));
+
+        AssertPerExecutor($@"source\.Any\(\(Probe\.Shared held\) => {Marked("source", "held", @"test\(held\)")}\)", @"source\.Any\(\(Probe\.Shared held\) => test\(held\)\)", emitted);
+    }
+
+    [Theory]
+    [InlineData("Concat")]
+    [InlineData("Union")]
+    [InlineData("Intersect")]
+    [InlineData("Except")]
+    public void AnElementOfTwoCombinedSequencesIsMarkedByItsPredicate(string combining)
+    {
+        var held = f.Local("held", f.Shared);
+        var combine = new Method(combining, sequence, [new Parameter("second", sequence)], default)
+        {
+            DeclaringBlock = new ExtensionBlock("source", "System.Linq", new Scope(null), null) { ResolvedReceiverType = sequence, CarrierName = "Enumerable" },
+        };
+        var combined = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Source(sequence), combining, sequence),
+            [Source(sequence)], sequence, combine, [sequence]);
+        var any = Any(f.Shared);
+        var inner = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), combined, any.Name, f.Boolean),
+            [Lambda(held, Passing(isDelegate: true, Ref(held)))], f.Boolean, any, [.. any.ParametersList.Select(parameter => parameter.Type)]);
+        var source = $@"source\.{combining}\(source\)";
+
+        AssertPerExecutor($@"{source}\.Any\(\(Probe\.Shared held\) => {Marked(source, "held", @"test\(held\)")}\)", $@"{source}\.Any\(\(Probe\.Shared held\) => test\(held\)\)", Emit(Queried(inner)));
+    }
+
     private InvocationExpression Queried(Expression result)
     {
         return Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), result));

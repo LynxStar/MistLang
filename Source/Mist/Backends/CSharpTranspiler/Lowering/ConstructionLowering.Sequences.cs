@@ -150,7 +150,13 @@ internal static partial class ConstructionLowering
             .Where(call => call is { Arguments: [.., LambdaExpression lambda], ParameterTypes: [.., var predicate] }
                 && queriedLambdas!.Contains(lambda) && !QueriedLambdas.Of(call).Any() && AnyPredicate(call.Method, predicate) is not null)
             .Where(call => call.Arguments[^1] is LambdaExpression { Parameters: [var element] } lambda && BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
-            .ToDictionary<InvocationExpression, LocalVariable>(call => ((LambdaExpression)call.Arguments[^1]).Parameters[0], ReferenceEqualityComparer.Instance);
+            .DistinctBy<InvocationExpression, LocalVariable>(ElementOf, ReferenceEqualityComparer.Instance)
+            .ToDictionary<InvocationExpression, LocalVariable>(ElementOf, ReferenceEqualityComparer.Instance);
+    }
+
+    private static LocalVariable ElementOf(InvocationExpression call)
+    {
+        return ((LambdaExpression)call.Arguments[^1]).Parameters[0];
     }
 
     private static IReadOnlyList<Expression> MistArguments(object node)

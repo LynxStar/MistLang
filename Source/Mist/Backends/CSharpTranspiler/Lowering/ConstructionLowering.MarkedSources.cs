@@ -22,7 +22,8 @@ internal static partial class ConstructionLowering
         ["System.Collections.Generic.ICollection<>", "System.Collections.Generic.IReadOnlyCollection<>", "System.Collections.ICollection"];
 
     private static readonly HashSet<string> DeferredOperators =
-        ["Where", "Select", "SelectMany", "OfType", "Cast", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Skip", "Take", "Distinct"];
+        ["Where", "Select", "SelectMany", "OfType", "Cast", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Skip", "Take", "Distinct",
+            "Concat", "Union", "Intersect", "Except"];
 
     public static (IMistType Element, Expression? Source)? MarkedBy(LambdaExpression lambda)
     {

@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
             decisions = plan();
         }
 
-        if(!reads.HasReads || decisions.Count != arms.Count || (site == SwitchReadSite.Native && !reads.Repeated && !ReadsAfterTest(choice)))
+        if(!reads.HasReads || decisions.Count != arms.Count)
         {
             return null;
         }
@@ -107,6 +107,38 @@ internal static partial class BodyEmitter
     private static IMistType HeldType(SwitchExpression choice, PatternStorage? storage)
     {
         return storage is { Copy: null, Carrier: { } carrier } ? carrier : choice.Scrutinee.Type;
+    }
+
+    private static bool RepeatsRead(IEnumerable<SwitchArm> arms)
+    {
+        var seen = new HashSet<string>();
+        var guarded = false;
+        foreach(var arm in arms)
+        {
+            var reads = MemberReads(arm.Pattern, "").ToList();
+            if(reads.Exists(read => seen.Contains(read.Path) && (guarded || read.Runs)))
+            {
+                return true;
+            }
+
+            seen.UnionWith(reads.Select(read => read.Path));
+            guarded |= arm.Guard is not null;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<(string Path, bool Runs)> MemberReads(Pattern pattern, string path)
+    {
+        return pattern switch
+        {
+            PropertyPattern property => property.Subpatterns.Where(part => PatternCalls.TestsOrBinds(part.Pattern))
+                .SelectMany(part => MemberReads(part.Pattern, $"{path}.{part.MemberName}").Prepend(($"{path}.{part.MemberName}", RunsGetter(part)))),
+            ListPattern list => list.Elements.SelectMany((element, at) => element.Subpattern is { } part ? MemberReads(part, $"{path}[{at}]") : [])
+                .Prepend(($"{path}#", true)),
+            TuplePattern tuple => tuple.Elements.SelectMany((element, at) => MemberReads(element, $"{path}({at})")),
+            _ => Parts(pattern).SelectMany(part => MemberReads(part, path)),
+        };
     }
 
     private static string RenderRepeatableTest(IsPatternExpression test, PatternStorage storage, IEnumerable<PatternLocationBinding> stored, DiagnosticBag diagnostics)

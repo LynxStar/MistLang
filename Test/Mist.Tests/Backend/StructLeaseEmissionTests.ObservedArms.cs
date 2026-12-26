@@ -179,7 +179,26 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
-    public void ALentFieldSharesTheObservationEvenWithoutAGuard()
+    public void AGuardMakesARepeatedAutoPropertyOnALiveLocationObservable()
+    {
+        var structure = Affine();
+        var whole = Whole(structure);
+        var count = new Property("Count", model.Type("Int32"), Public) { DeclaringType = structure, Getter = new PropertyAccessor { IsAuto = true } };
+        var ready = Ref(new LocalVariable("ready", model.Type("Boolean")));
+        var choice = Choose(Ref(new LocalVariable("lender", structure)),
+            Arm(Tests(structure, count, Equal(2)), Number(3), ready),
+            Arm(Tests(structure, count, Equal(1), whole), Peek(whole)), Fallback(structure, Number(3)));
+
+        var code = EmitValue(choice);
+
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = lender\.Count\)");
+        Assert.Equal(2, reads.Count);
+        Assert.Equal(reads[0].Value, reads[1].Value);
+        Assert.Contains("&& ready => 3", code[reads[0].Index..reads[1].Index], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFieldNoGuardCanChangeKeepsOneNativeTestForEachArm()
     {
         var structure = Affine();
         var whole = Whole(structure);
@@ -187,12 +206,8 @@ public sealed partial class StructLeaseEmissionTests
 
         var code = EmitValue(FieldChoice(structure, "", whole, held, Peek(whole), Number(3)));
 
-        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\((?<value>__e\d+) = __e\d+\.Held\.Count\)");
-        Assert.Equal(2, reads.Count);
-        Assert.Equal(reads[0].Value, reads[1].Value);
-        var value = reads[0].Groups["value"].Value;
-        Assert.Contains($"{value} is 2))) => 3", code, StringComparison.Ordinal);
-        Assert.Contains($"{value} is 1))) => Peek(", code, StringComparison.Ordinal);
+        Assert.Contains(".Held is { Count: 2 } => 3, ", code, StringComparison.Ordinal);
+        Assert.Contains(".Held is { Count: 1 } => Peek(", code, StringComparison.Ordinal);
     }
 
     private SwitchExpression FieldChoice(StructType structure, string carrier, LocalVariable whole, Property next, Expression matched, Expression other)

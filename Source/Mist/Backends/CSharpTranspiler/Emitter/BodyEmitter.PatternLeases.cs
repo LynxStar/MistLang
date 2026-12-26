@@ -337,7 +337,7 @@ internal static partial class BodyEmitter
         using var elements = !live && native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
         var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
         if(reads is null && (live || (!readReceiver && !copyOptional && !retainOptional && !copies))
-            && EmitObservedSubject(choice, storage, writer, diagnostics) is { } observed)
+            && EmitObservedSubject(choice, storage, live, writer, diagnostics) is { } observed)
         {
             live = true;
             return observed;

@@ -18,10 +18,10 @@ namespace Mist.Tests.Backend;
 public sealed partial class StructLeaseEmissionTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void ASwitchThatLendsALocationTestsItsPropertiesInOneNativeSwitch(bool argument, bool guarded)
+    [InlineData(false, false, "ref Chit lease = ref (source switch { { Next: 2 } => 0, { Next: 1 } => 1, var _ => 2 } is var __e1 && __e1 == 0 ? ref left : ref (__e1 == 1 ? ref right : ref (__e1 == 2 ? ref left : ref MistOwnership.NoMatchingLocation<Chit>())));\n")]
+    [InlineData(true, false, "Bump(ref (source switch { { Next: 2 } => 0, { Next: 1 } => 1, var _ => 2 } is var __e1 && __e1 == 0 ? ref left : ref (__e1 == 1 ? ref right : ref (__e1 == 2 ? ref left : ref MistOwnership.NoMatchingLocation<Chit>()))));\n")]
+    [InlineData(true, true, "Bump(ref (source switch { { Next: 2 } when new bool?(true).GetValueOrDefault() && ready => 0, { Next: 1 } => 1, var _ => 2 } is var __e1 && __e1 == 0 ? ref left : ref (__e1 == 1 ? ref right : ref (__e1 == 2 ? ref left : ref MistOwnership.NoMatchingLocation<Chit>()))));\n")]
+    public void ASwitchThatLendsALocationTestsItsPropertiesInOneNativeSwitch(bool argument, bool guarded, string expected)
     {
         var source = HandBuiltModel.Class("Source");
         var structure = Affine();
@@ -38,19 +38,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(statement), Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        var value = SharedNext(code);
-        Assert.StartsWith(argument ? "Bump(ref ((source is var " : "ref Chit lease = ref ((source is var ", code, StringComparison.Ordinal);
-        Assert.Contains($"{value} is 2))){(guarded ? " && ready" : "")} => 0", code, StringComparison.Ordinal);
-        Assert.Contains($"{value} is 1))) => 1", code, StringComparison.Ordinal);
-        Assert.Contains("=> 2, _ => -1 } is var __e1 && __e1 == 0 ? ref left : ref (__e1 == 1 ? ref right : ref (__e1 == 2 ? ref left : ref MistOwnership.NoMatchingLocation<Chit>()))", code, StringComparison.Ordinal);
-    }
-
-    private static string SharedNext(string code)
-    {
-        var reads = Regex.Matches(code, @"(?<cell>__e\d+ \|\| \(\((?<value>__e\d+)) = __e\d+(?:\.GetValueOrDefault\(\))?\.Next\)");
-        Assert.True(reads.Count == 2, code);
-        Assert.Equal(reads[0].Groups["cell"].Value, reads[1].Groups["cell"].Value);
-        return reads[0].Groups["value"].Value;
+        Assert.Equal(expected, code);
     }
 
     [Fact]
@@ -70,9 +58,8 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new ExpressionStatement(Call(Bump(structure), null, 0, choice))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        var value = SharedNext(code);
-        var carried = Regex.Match(code, @"default\(int\) is var (__e\d+) && \(source is var").Groups[1].Value;
-        Assert.Matches($@"{value} is var (__e\d+)\)\)\) && \({carried} = \1\) is var _ => 1", code);
+        var carried = Regex.Match(code, @"default\(int\) is var (__e\d+) && source switch").Groups[1].Value;
+        Assert.Matches($@"\{{ Next: var (__e\d+) \}} when \({carried} = \1\) is var _ => 1", code);
         Assert.Contains($"ref Pick({carried})", code, StringComparison.Ordinal);
     }
 
@@ -112,15 +99,13 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = EmitGuardLoan(tested, other);
 
         Assert.Empty(diagnostics);
-        var value = SharedNext(code);
-        Assert.Contains(" as Kind)", code, StringComparison.Ordinal);
-        Assert.Matches($@"{value} is 1\)+ && tested is var _ => 1", code);
-        Assert.EndsWith("} is var __e1 && __e1 == 0 ? ref other : ref (__e1 == 1 ? ref tested : ref (__e1 == 2 ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()))));\n", code, StringComparison.Ordinal);
+        Assert.Equal("Bump(ref (source switch { { Next: 2 } => 0, Kind { Next: 1 } when new bool?(true).GetValueOrDefault() && tested is var _ => 1, var _ => 2 } is var __e1"
+            + " && __e1 == 0 ? ref other : ref (__e1 == 1 ? ref tested : ref (__e1 == 2 ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()))));\n", code);
     }
 
     [Theory]
-    [InlineData(false, "default(Holder) is var __e2 && (source is var ", "((__e2 = holder) is var _ && (__e2.Held is var _))", "__e2.Held")]
-    [InlineData(true, "default((Chit[], int)) is var __e2 && (source is var ", "((__e2 = (held, 1)) is var _ && (__e2.Item1[__e2.Item2] is var _))", "__e2.Item1[__e2.Item2]")]
+    [InlineData(false, "default(Holder) is var __e2 && source", "((__e2 = holder) is var _ && (__e2.Held is var _))", "__e2.Held")]
+    [InlineData(true, "default((Chit[], int)) is var __e2 && source", "((__e2 = (held, 1)) is var _ && (__e2.Item1[__e2.Item2] is var _))", "__e2.Item1[__e2.Item2]")]
     public void AnArmLendsTheStorageItsGuardReachedFromOneNativeSwitchWhateverTheScrutineeIs(bool element, string subject, string guard, string location)
     {
         var structure = Affine();
@@ -134,10 +119,8 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = EmitGuardLoan(tested, Ref(new LocalVariable("other", structure)), reading, new UnionType([reading, model.Type("Void")]), reading);
 
         Assert.Empty(diagnostics);
-        var value = SharedNext(code);
-        Assert.StartsWith($"Bump(ref ({subject}", code, StringComparison.Ordinal);
-        Assert.Contains($"{value} is 1))) && {guard} => 1", code, StringComparison.Ordinal);
-        Assert.EndsWith($"}} is var __e1 && __e1 == 0 ? ref other : ref (__e1 == 1 ? ref {location} : ref (__e1 == 2 ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()))));\n", code, StringComparison.Ordinal);
+        Assert.Equal($"Bump(ref ({subject} switch {{ {{ Next: 2 }} => 0, Reading {{ Next: 1 }} when new bool?(true).GetValueOrDefault() && {guard} => 1, var _ => 2 }} is var __e1"
+            + $" && __e1 == 0 ? ref other : ref (__e1 == 1 ? ref {location} : ref (__e1 == 2 ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()))));\n", code);
     }
 
     [Fact]

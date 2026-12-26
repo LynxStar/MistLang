@@ -38,9 +38,13 @@ internal static partial class BodyEmitter
         });
     }
 
-    private static ObservedStorage? EmitObservedSubject(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static ObservedStorage? EmitObservedSubject(SwitchExpression choice, PatternStorage? storage, bool live, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(PlanSwitchReads(choice, PackTuplePatterns.Reached(choice).ToArray(), storage, SwitchReadSite.Native) is not { } plan)
+        var arms = PackTuplePatterns.Reached(choice).ToArray();
+        var needsReads = live
+            ? RepeatsRead(arms) || RepeatsNarrowedWrite(arms.Select(arm => arm.Pattern), HeldType(choice, storage))
+            : arms.Any(arm => ReadsAfterTest(arm.Pattern)) && !choice.Arms.Any(arm => WritesTestedCopy(arm.Pattern));
+        if(!needsReads || PlanSwitchReads(choice, arms, storage, SwitchReadSite.Native) is not { } plan)
         {
             return null;
         }
@@ -73,11 +77,6 @@ internal static partial class BodyEmitter
         var condition = RenderLocatedProperties(property, storage.Location, type, diagnostics);
         writer.Append(storage.Selection is null ? condition : $"({storage.Selection} && {condition})");
         return true;
-    }
-
-    private static bool ReadsAfterTest(SwitchExpression choice)
-    {
-        return PackTuplePatterns.Reached(choice).Any(arm => ReadsAfterTest(arm.Pattern));
     }
 
     private static bool ReadsAfterTest(Pattern pattern)

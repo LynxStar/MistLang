@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -57,21 +56,37 @@ public sealed class OrderedReadEmissionTests
     }
 
     [Fact]
+    public void ARepeatedGetterStaysInOneNativeSwitchWithoutAnOrderingConstraint()
+    {
+        var first = First(box);
+
+        var text = Text(Switch(Tests(box, Part(first, Equal(2))), Tests(box, Part(first, Equal(1))), Tests(box, Part(first, Equal(3)))));
+
+        Assert.Equal("b switch { { First: 2 } => 1, { First: 1 } => 1, { First: 3 } => 1, var _ => 0 }", text);
+    }
+
+    [Fact]
+    public void AnUnplannableLaterArmLeavesTheFirstTemporaryForTheNativePattern()
+    {
+        var slot = new Property("Slot", integer, new MemberModifiers { IsRef = true }) { DeclaringType = box };
+        var ordered = Tests(box, Part(Ratio(box), Above(2.5)), Part(First(box), Equal(5)));
+
+        var text = Text(Switch(ordered, Tests(box, Part(slot, Equal(4)))));
+
+        Assert.StartsWith("b switch { { Ratio: var __e1,", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheArmsOfASwitchReadTheGetterOnceAndAfterTheTestBeforeIt()
     {
         var first = First(box);
 
         var text = Text(Switch(Tests(box, Part(Ratio(box), Above(2.5)), Part(first, Equal(5))), Tests(box, Part(first, Equal(4)))));
 
-        var receiver = Regex.Match(text, @"^\(b is var (__e\d+) && ").Groups[1].Value;
-        Assert.NotEmpty(receiver);
-        var reads = Regex.Matches(text, $@"\((?<seen>__e\d+) \|\| \(\((?<value>__e\d+) = {receiver}\.First\) is var _ && \(\k<seen> = true\)\)\)");
-        Assert.Equal(2, reads.Count);
-        Assert.Equal(reads[0].Value, reads[1].Value);
-        Assert.InRange(text.IndexOf(" > 2.5)", StringComparison.Ordinal), 0, reads[0].Index);
-        var value = reads[0].Groups["value"].Value;
-        Assert.Contains($"{value} is 5", text[reads[0].Index..reads[1].Index], StringComparison.Ordinal);
-        Assert.Contains($"{value} is 4", text[reads[1].Index..], StringComparison.Ordinal);
+        var read = text.IndexOf("__e5 = __e1.First)", StringComparison.Ordinal);
+        Assert.StartsWith("(b is var __e1 && ", text, StringComparison.Ordinal);
+        Assert.InRange(text.IndexOf(" > 2.5)", StringComparison.Ordinal), 0, read);
+        Assert.Equal(2, text.Split("(__e4 || ((__e5 = __e1.First) is var _ && (__e4 = true)))").Length - 1);
     }
 
     [Fact]

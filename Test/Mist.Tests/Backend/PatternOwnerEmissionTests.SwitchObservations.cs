@@ -20,7 +20,6 @@ namespace Mist.Tests.Backend;
 public sealed partial class PatternOwnerEmissionTests
 {
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void ARepeatedGetterSharesOneCellAcrossMissesAndRejectedGuards(bool held, bool propagates)
@@ -49,7 +48,7 @@ public sealed partial class PatternOwnerEmissionTests
         var first = demands[0];
         var value = first.Groups["value"].Value;
         var seen = first.Groups["seen"].Value;
-        var declaration = held || propagates ? $"bool {seen} = false;" : $"default(bool) is var {seen}";
+        var declaration = $"bool {seen} = false;";
         _ = Assert.Single(Regex.Matches(code, Regex.Escape(declaration)));
         InOrder(code, declaration, first.Value, $"{value} is 2", first.Value, $"{value} is 1", first.Value, $"{value} is {last}");
         if(propagates)

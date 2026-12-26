@@ -61,7 +61,7 @@ internal sealed class DistinctNames : IDisposable
             UnionType union => $"({string.Join("|", union.Constituents.Select(Key).Order(StringComparer.Ordinal))})",
             IQualifiedType qualified => $"{qualified.Ownership}({Key(qualified.ReferentType)})",
             AnonymousType anonymous => $"{{{string.Join(",", anonymous.Fields.Select(field => $"{field.Name}:{Key(field.Type)}"))}}}",
-            RefinedType refined => $"{Key(refined.BaseType)}{Declaration(refined)}({string.Join(",", Closing(refined))})",
+            RefinedType refined => $"{Key(refined.BaseType)}{Refinement(refined)}",
             _ => type.FullyQualifiedName,
         };
     }
@@ -77,15 +77,16 @@ internal sealed class DistinctNames : IDisposable
         return $"{refined.Name}@{(node.Origin as ParsedOrigin)?.Source.Path}:{node.Span.Start}";
     }
 
+    public static string Refinement(RefinedType refined)
+    {
+        var closing = refined.Closing.Where(pair => !ReferenceEquals(pair.Key, pair.Value))
+            .OrderBy(pair => pair.Key.Name, StringComparer.Ordinal).Select(pair => $"{pair.Key.Name}={Key(pair.Value)}");
+        return $"{Declaration(refined)}({string.Join(",", closing)})";
+    }
+
     private static string Head(ConstructedType constructed)
     {
         return constructed.Enclosing is { } enclosing ? $"{Key(enclosing)}.{constructed.Definition.Name}" : constructed.Definition.FullyQualifiedName;
-    }
-
-    private static IEnumerable<string> Closing(RefinedType refined)
-    {
-        return refined.Closing.Where(pair => !ReferenceEquals(pair.Key, pair.Value))
-            .OrderBy(pair => pair.Key.Name, StringComparer.Ordinal).Select(pair => $"{pair.Key.Name}={Key(pair.Value)}");
     }
 
     private bool Holds(string name, string identity)

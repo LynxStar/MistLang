@@ -514,6 +514,53 @@ public sealed class StorageProjectionTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "Item1")]
+    [InlineData(true, "Item1")]
+    [InlineData(true, "Item2")]
+    public void ACallerDoesNotProveAnOpenElementsType(bool methodPack, string item)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var body = BindingFragments.At<BlockNode>();
+        var method = new Method("Go", f.Built.Type("Void"), [], default)
+        {
+            DeclaringType = bundle,
+            Scope = new MethodScope(bundle.Scope),
+            Body = new Block(body),
+        };
+        var held = new LiftedType(f.Built.Type("Type"), new TypePackValue([f.Built.Type("Int32"), f.Built.Type("Byte")]));
+        if(methodPack)
+        {
+            pack = new TypeParameter("Us", 0, bundle.Scope, null) { DeclaringMethod = method, PackKind = TypePackKind.Unbracketed };
+            method.TypeParametersList.Add(pack);
+            f.Built.Model.GenericCalls.Record(method, [held]);
+        }
+        else
+        {
+            _ = f.Built.Interner.GetOrCreateConstructedType(bundle, [held]);
+        }
+
+        var tuple = new TupleType([new SpreadType(pack), f.Built.Type("Boolean")]);
+        method.ParametersList.Add(new Parameter("a", tuple));
+        body.Statements = [new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+            {
+                Name = BindingFragments.Token("x"),
+                Initializer = BindingFragments.Expression(BindingFragments.Identifier("a"),
+                    new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(item) }),
+            },
+        }];
+        bundle.MethodsList.Add(method);
+
+        MemberBinder.BindAll([bundle], f.Builder);
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        var local = Assert.IsType<LocalDeclarationStatement>(Assert.Single(method.Body.Statements));
+        _ = Assert.IsType<TuplePositionType>(local.Local.Type);
+    }
+
     [Fact]
     public void APatternTestsTheOpenValueEvenWhenTheReadChoseAConcreteType()
     {
@@ -553,6 +600,44 @@ public sealed class StorageProjectionTests
         var reading = Settled(f, bundle, pack, static _ => { });
 
         _ = Assert.IsType<TuplePositionType>(reading.ExpressionBody!.Type);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHiddenArgumentKeepsTheSameOverloadWhenEverySlotAgrees(bool constructs)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var hidden = new ClassType("Hidden", "", null, HandBuiltModel.Class("Other"), null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        Close(f, bundle, [hidden]);
+        var owner = HandBuiltModel.Class("C");
+        var number = f.Built.Type("Int32");
+        var boolean = f.Built.Type("Boolean");
+        foreach(var type in new IMistType[] { UnknownType.Instance, boolean })
+        {
+            owner.ConstructorsList.Add(new Constructor("C", owner, [new Parameter("x", type)], default) { DeclaringType = owner });
+            owner.MethodsList.Add(new Method("F", owner, [new Parameter("x", type), new Parameter("n", number)], default) { DeclaringType = owner });
+        }
+
+        var position = new TuplePositionType(new TupleType([new SpreadType(pack), boolean]), 0);
+        var node = BindingFragments.Expression(BindingFragments.Identifier("a"),
+            new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item1") });
+        var reading = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(node) };
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, bundle, block: null, owner, () =>
+        {
+            var argument = new DefaultExpression(node, f.Builder.TupleReads.Read(position));
+            reading.ExpressionBody = constructs
+                ? new NewExpression(node, owner, [argument], owner.ConstructorsList[0], [], null)
+                : new InvocationExpression(node, new DefaultExpression(node, owner), [argument, new DefaultExpression(node, number)], owner, owner.MethodsList[0], null);
+        }));
+
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     [Fact]

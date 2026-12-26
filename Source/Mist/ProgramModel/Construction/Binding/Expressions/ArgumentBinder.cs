@@ -532,7 +532,7 @@ internal static class ArgumentBinder
         var settled = sole is null
             || (typeArguments is null && sole.TypeParametersList.Count > 0);
 
-        return BindTargeted(
+        var bound = BindTargeted(
             argumentList, targets, ctx, context,
             settlesMethodGroups: settled,
             defersLambdas: settled && candidates.Count > 0,
@@ -540,6 +540,10 @@ internal static class ArgumentBinder
             absorbing: sole is null ? null : Absorbing(sole, inferring: typeArguments is null),
             targetFailures: targetFailures,
             inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
+
+        return sole is null && candidates.Count > 1
+            ? context.TupleReads.ForOverloads(bound, candidates, receiverConstructed, typeArguments, interner)
+            : bound;
     }
 
     private static PackSlot? Absorbing(Method sole, bool inferring)

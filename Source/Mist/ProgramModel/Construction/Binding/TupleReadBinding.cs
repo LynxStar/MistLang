@@ -17,6 +17,10 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 {
     private readonly List<(TuplePositionType Position, IMistType Type)> reads = [];
 
+    private readonly List<TuplePositionType> openPositions = [];
+
+    public bool DependsOnClosing => reads.Count > 0;
+
     public IEnumerable<(TuplePositionType Position, int Size)> Sizes => reads.Select(read => (read.Position, Size(read.Type)));
 
     public int WrittenReads => reads.Count(read => !IsPacked(read.Position, read.Type));
@@ -37,6 +41,25 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
     public static IMistType Written(TuplePositionType position)
     {
         return position.Shape.ElementTypes.ElementAtOrDefault(position.Index) is { } written and not SpreadType ? written : position;
+    }
+
+    // A method pack must type-check independently of callers. The spread itself also stays open
+    // when a class pack has a written suffix. Only overload selection needs its concrete element.
+    public IMistType MemberType(TuplePositionType position)
+    {
+        if(position.Shape.ElementTypes.ElementAtOrDefault(position.Index) is not SpreadType
+            && !position.Shape.ElementTypes.Take(position.Index).Any(element => element is SpreadType { Operand: TypeParameter { DeclaringMethod: not null } }))
+        {
+            return Read(position);
+        }
+
+        if(openPositions.Find(other => SamePosition(other, position)) is { } existing)
+        {
+            return existing;
+        }
+
+        openPositions.Add(position);
+        return position;
     }
 
     public IMistType Read(TuplePositionType position)

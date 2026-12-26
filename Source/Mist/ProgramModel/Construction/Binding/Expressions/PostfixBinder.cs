@@ -557,7 +557,7 @@ internal static partial class PostfixBinder
         }
 
         var memberType = found is FieldResult { Field.Type: TuplePositionType position }
-            ? context.TupleReads.Read(position)
+            ? context.TupleReads.MemberType(position)
             : MemberTypeOf(found, constructed, receiver.Type);
         var (reaching, captures) = found is FieldResult or PropertyResult ? ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner) : (constructed, []);
         var (path, reached) = found switch

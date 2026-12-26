@@ -53,6 +53,10 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Equal("whole.Item2", read(1, local, number));
         Assert.Contains("(in whole.Item2)", read(2, local, bag), StringComparison.Ordinal);
         Assert.StartsWith("((Bag)(object)", read(2, computed, bag), StringComparison.Ordinal);
+        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [tuple, number]);
+        var items = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("items", array));
+        var index = new IndexExpression(HandBuiltModel.Node(), items, Local("i"), tuple);
+        Assert.Contains("(in items[i].Item2)", read(2, index, bag), StringComparison.Ordinal);
 
         string read(int width, Expression receiver, StructType type)
         {

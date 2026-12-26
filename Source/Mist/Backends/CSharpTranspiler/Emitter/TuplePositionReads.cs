@@ -37,6 +37,7 @@ internal static class TuplePositionReads
     {
         return !QueriedValues.IsWithin && expression switch
         {
+            IndexExpression { Indexer: null, Slice: null } index => Indexability.ArrayElement(BodyEmitter.Unaliased(index.Receiver.Type)) is not null,
             ThisExpression or LocalReferenceExpression => true,
             FieldReferenceExpression { Field.Modifiers.IsReadonly: var isReadonly } => !isReadonly,
             MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsReadonly: false }, Receiver: var receiver } =>

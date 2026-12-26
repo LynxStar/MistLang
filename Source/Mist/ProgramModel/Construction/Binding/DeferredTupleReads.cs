@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -59,6 +61,35 @@ internal sealed class DeferredTupleReads
         public List<Growth> Growing { get; } = [];
 
         public List<TuplePositionType> Untyped { get; } = [];
+    }
+
+    public ArgumentBinder.BoundArguments ForOverloads(
+        ArgumentBinder.BoundArguments bound, IReadOnlyList<Method> candidates, ConstructedType? receiver, IReadOnlyList<IMistType>? typeArguments, TypeInterner interner)
+    {
+        if(current is null || !bound.Arguments.Any(argument => argument.Type is TuplePositionType)
+            || candidates.All(candidate => candidate.Modifiers is { IsClrProjected: true } or { IsIntrinsic: true })
+            || OverloadResolution.Select(candidates, bound.Arguments, receiver, typeArguments, interner, bound.WrittenRef).Selected is null)
+        {
+            return bound;
+        }
+
+        var arguments = bound.Arguments.ToArray();
+        for(var index = 0; index < arguments.Length; index++)
+        {
+            var argument = arguments[index];
+            if(argument.Type is TuplePositionType position && !bound.WrittenRef[index]
+                && current.Read(position) is { } element and not TuplePositionType)
+            {
+                arguments[index] = new ImplicitConversionExpression(argument.Node, argument, element, []);
+            }
+        }
+
+        return bound with { Arguments = arguments };
+    }
+
+    public IMistType MemberType(TuplePositionType position)
+    {
+        return current?.MemberType(position) ?? TupleReadBinding.Written(position);
     }
 
     public IMistType Read(TuplePositionType position)
@@ -168,10 +199,10 @@ internal sealed class DeferredTupleReads
         Report(context);
         foreach(var site in sites)
         {
-            foreach(var (node, position, method) in site.Variants.Where(variant => variant.Reads.IsPartial)
+            foreach(var (node, position, method, arguments) in site.Variants.Where(variant => variant.Reads.IsPartial)
                 .SelectMany(variant => UntypedChoices(variant.Tree, projected: false)))
             {
-                if(method is not null && SameChoice(site, closings, position, method, node, context))
+                if(method is not null && SameChoice(site, closings, position, method, arguments, context))
                 {
                     continue;
                 }
@@ -187,15 +218,17 @@ internal sealed class DeferredTupleReads
         }
     }
 
-    private static bool SameChoice(Site site, PackClosings closings, TuplePositionType position, Method method, SyntaxNode node, BuilderContext context)
+    private static bool SameChoice(Site site, PackClosings closings, TuplePositionType position, Method method, IReadOnlyList<Expression> arguments, BuilderContext context)
     {
-        if(method.DeclaringType is not { TypeParametersList.Count: 0 } owner || method is Constructor
+        if(method.DeclaringType is not { TypeParametersList.Count: 0 } owner
             || site.Untyped.Exists(other => TupleReadBinding.SamePosition(other, position)))
         {
             return false;
         }
 
-        var candidates = owner.MethodsList.FindAll(other => other.Name == method.Name);
+        var candidates = method is Constructor && owner is ConcreteType concrete
+            ? concrete.ConstructorsList.Where(candidate => !candidate.Modifiers.IsStatic).Cast<Method>().ToList()
+            : owner.MethodsList.FindAll(other => other.Name == method.Name);
         var hidden = false;
         foreach(var closing in closings.Of(site.Declarations))
         {
@@ -209,7 +242,24 @@ internal sealed class DeferredTupleReads
             if(inaccessible || site.Place is null)
             {
                 hidden |= inaccessible;
-                var choice = OverloadResolution.Select(candidates, [new DefaultExpression(node, element)], null, null, context.ProgramModel.TypeInterner);
+                var actual = new List<Expression>();
+                foreach(var argument in arguments.Select(Operands.Unwrapped))
+                {
+                    if(argument.Type is not TuplePositionType slot)
+                    {
+                        actual.Add(argument);
+                        continue;
+                    }
+
+                    if(TupleReadBinding.Element(closing, slot) is not { } type || type is TuplePositionType)
+                    {
+                        return false;
+                    }
+
+                    actual.Add(new DefaultExpression(argument.Node, type));
+                }
+
+                var choice = OverloadResolution.Select(candidates, actual, null, null, context.ProgramModel.TypeInterner);
                 if(!ReferenceEquals(method, choice.Selected))
                 {
                     return false;
@@ -237,6 +287,11 @@ internal sealed class DeferredTupleReads
         var grew = false;
         foreach(var closing in closings.Of(site.Declarations))
         {
+            if(site.Variants is [var only] && !only.Reads.DependsOnClosing)
+            {
+                break;
+            }
+
             var reads = new TupleReadBinding([closing], site.Untyped, site.Owner);
             if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
             {
@@ -389,7 +444,7 @@ internal sealed class DeferredTupleReads
         CloneDiagnostics.Run(sites.Select(CloneOf).OfType<ConcreteType>().Distinct(), clone => replay(sites.Where(site => ReferenceEquals(CloneOf(site), clone))), bag);
     }
 
-    private static IEnumerable<(SyntaxNode Node, TuplePositionType Position, Method? Method)> UntypedChoices(object? tree, bool projected)
+    private static IEnumerable<(SyntaxNode Node, TuplePositionType Position, Method? Method, IReadOnlyList<Expression> Arguments)> UntypedChoices(object? tree, bool projected)
     {
         var trees = tree as IEnumerable<object> ?? (tree is null ? [] : [tree]);
         foreach(var node in trees.SelectMany(BodyWalker.DescendantsAndSelf))
@@ -412,7 +467,7 @@ internal sealed class DeferredTupleReads
             {
                 if(TypeParameterOccurrences.In(argument.Type).OfType<TuplePositionType>().FirstOrDefault() is { } position)
                 {
-                    yield return (argument.Node, position, arguments.Count == 1 && argument.Type is TuplePositionType ? chosen : null);
+                    yield return (argument.Node, position, argument.Type is TuplePositionType ? chosen : null, arguments);
                 }
             }
         }

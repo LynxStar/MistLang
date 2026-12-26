@@ -87,7 +87,9 @@ internal static class CastLowering
     {
         if(conversion is not { Operator: { } called, ParameterType: { } parameter })
         {
-            return UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
+            return conversion.Operand.Type is TuplePositionType && conversion.TargetType is not TuplePositionType
+                ? $"(({TypeNameEmitter.Emit(conversion.TargetType)})(object)({operand}))"
+                : UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
         }
 
         var argument = entered ? Entered(parameter, operand) : Argument(conversion.Operand, parameter, called, operand);

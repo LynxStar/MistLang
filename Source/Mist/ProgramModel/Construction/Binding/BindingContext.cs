@@ -135,6 +135,8 @@ internal sealed class BindingContext
 
     public ExtensionReadings ExtensionReadings { get; } = new();
 
+    public LambdaReadings LambdaReadings { get; } = new();
+
     private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
 
     public BindingContext(BodyScope scope, IMistType? returnType)
@@ -161,6 +163,7 @@ internal sealed class BindingContext
         AssignedLocals = enclosing.AssignedLocals;
         IndexReadings = enclosing.IndexReadings;
         ExtensionReadings = enclosing.ExtensionReadings;
+        LambdaReadings = enclosing.LambdaReadings;
         ReturnTypeIsFailed = ReferenceEquals(ReturnType, enclosing.ReturnType) && enclosing.ReturnTypeIsFailed;
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;

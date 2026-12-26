@@ -25,9 +25,7 @@ internal sealed class ExtensionReadings
     {
         if(!named.TryGetValue(call, out var names))
         {
-            names = call.Parent is PostfixNode { Origin: ParsedOrigin { Source: var source } } whole
-                ? Regex.Matches(source.Contents.Substring(whole.Span.Start, whole.Span.Length), @"\w+").Select(word => word.Value).ToHashSet(StringComparer.Ordinal)
-                : null;
+            names = call.Parent is PostfixNode whole ? Meeting.Words(whole) : null;
             named.Add(call, names);
         }
 
@@ -57,9 +55,41 @@ internal sealed class ExtensionReadings
                 ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice,
             ];
 
+            foreach(var local in Visible(names, ctx.Scope))
+            {
+                met.Add(local.Name);
+                met.Add(local.Type);
+                met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
+            }
+
+            this = new Meeting(met);
+        }
+
+        public Meeting(IReadOnlyList<object?> met)
+        {
+            around = [.. met];
+            var combined = new HashCode();
+
+            foreach(var part in around)
+            {
+                combined.Add(part);
+            }
+
+            hash = combined.ToHashCode();
+        }
+
+        public static IReadOnlySet<string>? Words(SyntaxNode written)
+        {
+            return written.Origin is ParsedOrigin { Source: var source }
+                ? Regex.Matches(source.Contents.Substring(written.Span.Start, written.Span.Length), @"\w+").Select(word => word.Value).ToHashSet(StringComparer.Ordinal)
+                : null;
+        }
+
+        public static IEnumerable<LocalVariable> Visible(IReadOnlySet<string>? names, Scope? from)
+        {
             var visible = new SortedDictionary<string, LocalVariable>(StringComparer.Ordinal);
 
-            for(Scope? scope = ctx.Scope; scope is not null; scope = scope.Parent)
+            for(var scope = from; scope is not null; scope = scope.Parent)
             {
                 if(scope is BodyScope body)
                 {
@@ -70,22 +100,7 @@ internal sealed class ExtensionReadings
                 }
             }
 
-            foreach(var (name, local) in visible)
-            {
-                met.Add(name);
-                met.Add(local.Type);
-                met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
-            }
-
-            around = [.. met];
-            var combined = new HashCode();
-
-            foreach(var part in around)
-            {
-                combined.Add(part);
-            }
-
-            hash = combined.ToHashCode();
+            return visible.Values;
         }
 
         public bool Equals(Meeting other)

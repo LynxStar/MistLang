@@ -179,8 +179,7 @@ internal static class StackSuspensions
 
     private static SyntaxNode? FirstAwait(Block body)
     {
-        return AsyncCallGraph.OwnNodes(body).Select(node => BodyEmitter.EvaluatedAwait(node, awaitsConditionalTasks: true)?.Node)
-            .OfType<SyntaxNode>().MinBy(node => node.Span.Start);
+        return BodyEmitter.EvaluatedAwaits(body).Select(expression => expression.Node).MinBy(node => node.Span.Start);
     }
 
     private static bool HoldsStackValue(object root)

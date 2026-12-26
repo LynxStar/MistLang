@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -8,13 +8,13 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class AsyncLiftDecisionTests
 {
     [Fact]
     public void AnImmediateTaskDropNeedsAnAwaitInTheScheduledLambda()
     {
-        Assert.True(AsyncLifts.NeedsAwait(Drop()));
+        Assert.NotEmpty(BodyEmitter.EvaluatedAwaits(Drop()));
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public sealed class AsyncLiftDecisionTests
         var invocation = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method),
             [drop], drop.Type, method, [drop.Type]);
 
-        Assert.True(AsyncLifts.NeedsAwait(invocation));
+        Assert.NotEmpty(BodyEmitter.EvaluatedAwaits(invocation));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class AsyncLiftDecisionTests
             [drop], task, method, [drop.Type]);
         var suppression = new AsyncExpression(HandBuiltModel.Node(), invocation, task, isLift: false);
 
-        Assert.True(AsyncLifts.NeedsAwait(suppression));
+        Assert.NotEmpty(BodyEmitter.EvaluatedAwaits(suppression));
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public sealed class AsyncLiftDecisionTests
             _ => new AsyncExpression(HandBuiltModel.Node(), drop, drop.Type, isLift: true),
         };
 
-        Assert.False(AsyncLifts.NeedsAwait(expression));
+        Assert.Empty(BodyEmitter.EvaluatedAwaits(expression));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class AsyncLiftDecisionTests
         var invocation = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method),
             [], result, method, []);
 
-        Assert.False(AsyncLifts.NeedsAwait(invocation));
+        Assert.Empty(BodyEmitter.EvaluatedAwaits(invocation));
     }
 
     private static InvocationExpression Drop()

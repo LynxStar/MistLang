@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -37,23 +35,5 @@ internal static partial class BodyEmitter
         writer.Append($"{ConstructionLowering.Runtime()}.Store(");
         LifetimeLowering.Unheld(expression, () => EmitConstructionValue(expression, expression.Type, writer, diagnostics));
         writer.Append($", out {state})");
-    }
-
-    private static bool EmitScopedLift(AsyncExpression lift, bool constructs, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(!FreshReceivers.Within(lift.Operand).Any())
-        {
-            return false;
-        }
-
-        var result = TaskResult.Of(lift.Type);
-        writer.AppendLine();
-        using(writer.Block())
-        {
-            EmitOwning(lift.Operand, writer, diagnostics, () => EmitSequenced(lift.Operand, result is null ? null : "return ", writer, diagnostics,
-                slot: result, constructionValue: constructs));
-        }
-
-        return true;
     }
 }

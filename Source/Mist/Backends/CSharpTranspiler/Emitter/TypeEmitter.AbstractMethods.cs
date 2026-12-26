@@ -122,6 +122,17 @@ internal static partial class TypeEmitter
         using(BodyEmitter.Releasing(released))
         using(receiver is null ? null : ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(lent)))
         {
+            if(receiver is null && owner is StructType { IsRef: false } structure && ReceiverDefaults.NeedsReceiverLocal(method))
+            {
+                var writes = AsyncReceiverWrites.Of(structure, method.Modifiers, method.Body);
+                EmitWithReceiver(structure, "var", writes, writer, local =>
+                {
+                    using var carried = ReceiverSpelling.Enter(RespelledGroups.OpenOwner(structure), qualifiesEveryMember: true, name: local);
+                    EmitDefaultBody(method, writer, diagnostics, owner);
+                });
+                return;
+            }
+
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
     }
@@ -151,25 +162,37 @@ internal static partial class TypeEmitter
                 }
             }
 
-            if(owner is not StructType { IsReadonly: false } || (held is not null && !DefaultMemberDuplication.KeepsBody(method)))
+            if(owner is not StructType { IsReadonly: false } structure || (held is not null && !DefaultMemberDuplication.KeepsBody(method)))
             {
                 writer.WriteLine(held is null ? $"return (({spelled})this).{call}" : $"{returning}{held}(this);");
                 return;
             }
 
-            var receiver = IdentifierSpelling.Generated("__mistReceiver", "");
-            writer.WriteLine($"{spelled} {receiver} = this;");
-            writer.WriteLine("try");
-            using(writer.Block())
-            {
-                writer.WriteLine(held is null ? $"return {receiver}.{call}" : $"{returning}{held}({receiver});");
-            }
+            EmitWithReceiver(structure, spelled, true, writer, receiver =>
+                writer.WriteLine(held is null ? $"return {receiver}.{call}" : $"{returning}{held}({receiver});"));
+        }
+    }
 
-            writer.WriteLine("finally");
-            using(writer.Block())
-            {
-                writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
-            }
+    private static void EmitWithReceiver(StructType owner, string type, bool writeBack, CSharpWriter writer, Action<string> emit)
+    {
+        var receiver = IdentifierSpelling.Generated("__mistReceiver", "");
+        writer.WriteLine($"{type} {receiver} = this;");
+        if(!writeBack)
+        {
+            emit(receiver);
+            return;
+        }
+
+        writer.WriteLine("try");
+        using(writer.Block())
+        {
+            emit(receiver);
+        }
+
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
         }
     }
 

@@ -1262,33 +1262,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AsyncExpression lift:
-                var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
-                if(TryEmitConstructionLift(lift, needsAwait, writer, diagnostics))
-                {
-                    break;
-                }
-
-                writer.Append(needsAwait
-                    ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{TaskProjection.RunArgument(lift.Type)}(() => ");
-                var enclosingBlocking = blockingAwaits;
-                blockingAwaits = false;
-                try
-                {
-                    using(Emitting(lift.Operand))
-                    {
-                        if(!EmitScopedLift(lift, constructs: false, writer, diagnostics))
-                        {
-                            EmitExpression(lift.Operand, writer, diagnostics);
-                        }
-                    }
-                }
-                finally
-                {
-                    blockingAwaits = enclosingBlocking;
-                }
-
-                writer.Append(")");
+                EmitLift(lift, writer, diagnostics);
                 break;
 
             // A sync lambda cannot be made async, the position it fills having fixed its delegate type, so a wait inside one

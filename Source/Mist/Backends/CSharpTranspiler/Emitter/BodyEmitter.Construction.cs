@@ -428,34 +428,6 @@ internal static partial class BodyEmitter
             is AbstractType or ConstructedType { Definition: AbstractType };
     }
 
-    private static bool TryEmitConstructionLift(AsyncExpression lift, bool needsAwait, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(TaskResult.Of(lift.Type) is not { } result || !ConstructionLowering.Carries(result))
-        {
-            return false;
-        }
-
-        var runtime = ConstructionLowering.Runtime();
-        writer.Append(needsAwait ? $"{runtime}.ScheduleAsync(async () => " : $"{runtime}.Schedule(() => ");
-        var previous = blockingAwaits;
-        blockingAwaits = false;
-        try
-        {
-            using var emitting = Emitting(lift.Operand);
-            if(!EmitScopedLift(lift, constructs: true, writer, diagnostics))
-            {
-                EmitConstructionValue(lift.Operand, result, writer, diagnostics);
-            }
-        }
-        finally
-        {
-            blockingAwaits = previous;
-        }
-
-        writer.Append(")");
-        return true;
-    }
-
     private static bool EmitConstructionConversion(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var operand = value;

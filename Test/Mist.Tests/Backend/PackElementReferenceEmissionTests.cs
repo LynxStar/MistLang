@@ -157,6 +157,7 @@ public sealed class PackElementReferenceEmissionTests
     [InlineData("is")]
     [InlineData("arm")]
     [InlineData("tuple element")]
+    [InlineData("tuple property")]
     [InlineData("property")]
     [InlineData("beside its use")]
     [InlineData("second name")]
@@ -186,6 +187,9 @@ public sealed class PackElementReferenceEmissionTests
             "arm" => new SwitchExpression(HandBuiltModel.Node(), access, [new SwitchArm(HandBuiltModel.Node(), capture, null, other)], number),
             "tuple element" => test(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair),
                 new TuplePattern(HandBuiltModel.Node(), [capture, new CatchAllPattern(HandBuiltModel.Node(), number, null)], pair, null, null)),
+            "tuple property" => test(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair),
+                new PropertyPattern(HandBuiltModel.Node(), pair,
+                    [new PropertySubpattern(HandBuiltModel.Node(), "Item1", capture, number, new FieldResult(pair.PositionalFields[0], pair, []))])),
             "property" => test(access.Receiver, new PropertyPattern(HandBuiltModel.Node(), whole,
                 [new PropertySubpattern(HandBuiltModel.Node(), "Item2", capture, number, access.Member!)])),
             _ => new BinaryExpression(HandBuiltModel.Node(), test(access, new CatchAllPattern(HandBuiltModel.Node(), number, first)), BinaryOperatorKind.Equal,
@@ -202,6 +206,43 @@ public sealed class PackElementReferenceEmissionTests
         Assert.True(Refuses(packParameter, compared()));
         Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), read, [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), number, null), null, other)], number)));
         Assert.False(Refuses(packParameter, new ExpressionStatement(read)));
+    }
+
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("anonymous")]
+    [InlineData("bound anonymous")]
+    public void OnlyTheProjectedShiftedFieldNeedsATypeIndependentUse(string projection)
+    {
+        var (packParameter, access) = CountedRead();
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
+        var pair = new TupleType([number, number]);
+        var shape = new AnonymousType(["Flag", "Other"], [number, number]);
+        Expression receiver = new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair);
+        var anonymous = projection != "tuple";
+        if(anonymous)
+        {
+            var initializer = new AnonymousObjectExpression(HandBuiltModel.Node(), [access, other], shape);
+            var local = new LocalVariable("obj", shape) { FailureSource = initializer };
+            receiver = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        }
+
+        if(projection == "bound anonymous")
+        {
+            var binding = new LocalVariable("copy", shape) { IsPatternBound = true };
+            var capture = new CatchAllPattern(HandBuiltModel.Node(), shape, binding);
+            Assert.False(Refuses(packParameter, new IsPatternExpression(HandBuiltModel.Node(), receiver, capture, number)));
+            receiver = new LocalReferenceExpression(HandBuiltModel.Node(), binding);
+        }
+
+        var fields = anonymous ? shape.Fields : pair.PositionalFields;
+        var shifted = Access(receiver, fields[0]);
+        var unaffected = Access(receiver, fields[1]);
+        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), number, null), null, other);
+        Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), shifted, [arm], number)));
+        Assert.True(Refuses(packParameter, new BinaryExpression(HandBuiltModel.Node(), shifted, BinaryOperatorKind.Equal, other, number)));
+        Assert.False(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), unaffected, [arm], number)));
+        Assert.False(Refuses(packParameter, new ExpressionStatement(shifted)));
     }
 
     [Fact]

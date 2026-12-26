@@ -25,8 +25,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ShiftedPackElements
 {
     /// <summary>
-    /// The counted position each pattern binding holds, or no position where its pattern was read and holds none.
-    /// The binding has the written type in the body and the moved element's type in the closing, as the position does.
+    /// A pattern binding inherits the closing's type, including inferred fields of an anonymous object.
+    /// Keep its source per local because unrelated literals can share the same interned type.
     /// </summary>
     private static readonly ConditionalWeakTable<LocalVariable, Origin> Bound = [];
 
@@ -82,17 +82,71 @@ internal static class ShiftedPackElements
     /// </summary>
     private static IEnumerable<(Expression Site, MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path, object? within)
     {
-        return operand switch
+        var source = Projected(operand);
+        return source switch
         {
-            MemberAccessExpression access => [(access, access, path)],
-            LocalReferenceExpression { Local.IsPatternBound: true } read when Read(read, within) is { } access => [(read, access, path)],
+            MemberAccessExpression access => [(operand, access, path)],
+            LocalReferenceExpression { Local.IsPatternBound: true } read when Read(read, within) is { } access => [(operand, access, path)],
             TupleLiteralExpression literal => literal.Elements.SelectMany((element, index) => Elements(element, [.. path, index], within)),
             _ => [],
         };
     }
 
+    private static Expression Projected(Expression value)
+    {
+        if(value is LocalReferenceExpression { Local: { Type: AnonymousType } local })
+        {
+            if(local.FailureSource is { } initializer)
+            {
+                return Projected(initializer);
+            }
+
+            return Bound.TryGetValue(local, out var origin) ? origin.Value ?? value : value;
+        }
+
+        if(value is not MemberAccessExpression { Member: FieldResult field } access
+            || access.Receiver.Type is not (TupleType or NamedTupleType or AnonymousType)
+            || IsCounted(access))
+        {
+            return value;
+        }
+
+        return Projected(access.Receiver) switch
+        {
+            TupleLiteralExpression tuple when tuple.Type is TupleType shape && shape.DeclaredIndex(field.Field, tuple.ElementNames) is { } index
+                && index < tuple.Elements.Count => Projected(tuple.Elements[index]),
+            AnonymousObjectExpression obj when MemberIndex(obj.Type, field) is { } index => Projected(obj.Values[index]),
+            _ => value,
+        };
+    }
+
+    private static int? MemberIndex(IMistType type, LookupResult member)
+    {
+        if(member is not FieldResult field)
+        {
+            return null;
+        }
+
+        if(type is AnonymousType anonymous)
+        {
+            for(var index = 0; index < anonymous.Fields.Count; index++)
+            {
+                if(anonymous.MemberNames[index] == field.Field.Name)
+                {
+                    return index;
+                }
+            }
+
+            return null;
+        }
+
+        var named = type as NamedTupleType;
+        return (named?.Underlying ?? type as TupleType)?.DeclaredIndex(field.Field, named?.ElementNames);
+    }
+
     private static MemberAccessExpression? Read(Expression value, object? within = null)
     {
+        value = Projected(value);
         if(value is not LocalReferenceExpression { Local: var local })
         {
             return value as MemberAccessExpression;
@@ -109,7 +163,7 @@ internal static class ShiftedPackElements
             _ = Bound.TryGetValue(local, out origin);
         }
 
-        return origin?.Access;
+        return origin?.Value as MemberAccessExpression;
     }
 
     /// <summary>
@@ -130,17 +184,9 @@ internal static class ShiftedPackElements
             return;
         }
 
-        var read = Elements(scrutinee, [], null).Where(element => IsCounted(element.Access)).ToList();
         foreach(var pattern in patterns)
         {
-            foreach(var (_, access, path) in read)
-            {
-                foreach(var capture in Captures(pattern, path, 0).Where(capture => capture.Exact))
-                {
-                    Bound.AddOrUpdate(capture.Local, new Origin(access));
-                }
-            }
-
+            Bind(pattern, Projected(scrutinee));
             foreach(var member in BodyWalker.DescendantsAndSelf(pattern).OfType<PropertySubpattern>())
             {
                 if(member.Member is not FieldResult { TuplePosition: not null })
@@ -157,6 +203,52 @@ internal static class ShiftedPackElements
         }
     }
 
+    private static void Bind(Pattern pattern, Expression source)
+    {
+        var access = Read(source);
+        if(source is AnonymousObjectExpression || (access is not null && IsCounted(access)))
+        {
+            var origin = new Origin(access ?? source);
+            foreach(var capture in Captures(pattern, [], 0))
+            {
+                Bound.AddOrUpdate(capture.Local, origin);
+            }
+        }
+
+        if(source is not (AnonymousObjectExpression or TupleLiteralExpression))
+        {
+            return;
+        }
+
+        switch(pattern)
+        {
+            case ConjunctionPattern both:
+                foreach(var operand in both.Operands)
+                {
+                    Bind(operand, source);
+                }
+
+                break;
+
+            case TuplePattern tuple when source is TupleLiteralExpression literal:
+                foreach(var (element, value) in tuple.Elements.Zip(literal.Elements))
+                {
+                    Bind(element, Projected(value));
+                }
+
+                break;
+
+            case PropertyPattern property:
+                foreach(var member in property.Subpatterns)
+                {
+                    var projection = new MemberAccessExpression(member.Node, source, member.MemberName, member.MemberType, member: member.Member);
+                    Bind(member.Pattern, Projected(projection));
+                }
+
+                break;
+        }
+    }
+
     /// <summary>
     /// The names a pattern binds without testing a type, for the value at <paramref name="path"/> in its scrutinee
     /// (<c>Exact</c>) or for a tuple that holds that value.
@@ -170,6 +262,9 @@ internal static class ShiftedPackElements
 
         var inner = pattern switch
         {
+            PropertyPattern property when depth < path.Count => property.Subpatterns
+                .Where(member => MemberIndex(property.NarrowedType, member.Member) == path[depth])
+                .SelectMany(member => Captures(member.Pattern, path, depth + 1)),
             ConjunctionPattern both => both.Operands.SelectMany(operand => Captures(operand, path, depth)),
             TuplePattern tuple when depth < path.Count && path[depth] < tuple.Elements.Count => Captures(tuple.Elements[path[depth]], path, depth + 1),
             _ => [],
@@ -381,5 +476,5 @@ internal static class ShiftedPackElements
         return element is SpreadType { Operand: TypeParameter { PackLength: null } pack } ? pack : null;
     }
 
-    private sealed record Origin(MemberAccessExpression? Access);
+    private sealed record Origin(Expression? Value);
 }

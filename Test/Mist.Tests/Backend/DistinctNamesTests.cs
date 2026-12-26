@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -97,6 +98,7 @@ public sealed class DistinctNamesTests : IDisposable
 
         Assert.NotEqual(AccessorHolder.Flat(first), AccessorHolder.Flat(second));
         Assert.NotEqual(RefinedConstituentNames.Of(Small("x.mist")), RefinedConstituentNames.Of(Small("y.mist")));
+        Assert.NotEqual(QualifiedCall.HiddenName(Say(In("X", "C"))), QualifiedCall.HiddenName(Say(In("Y", "C"))));
         Assert.NotEqual(MonomorphSet.SpecializedName("Box", [0, 2]), MonomorphSet.SpecializedName("Box_0", [2]));
         Assert.NotEqual(
             ConstructorConstraintInterfaces.InterfaceName([In("", "A"), In("", "dB")]),
@@ -123,6 +125,11 @@ public sealed class DistinctNamesTests : IDisposable
         {
             Predicate = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.GreaterThan, HandBuiltModel.Literal(integer, 0)),
         };
+    }
+
+    private Method Say(ClassType owner)
+    {
+        return new Method("Say", built.Type("String"), [], new MemberModifiers()) { DeclaringType = owner };
     }
 
     private LiftedType Value(object value)

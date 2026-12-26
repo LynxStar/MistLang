@@ -414,6 +414,12 @@ internal static partial class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
+            if(type is ClassType resource && DropInsertion.WithDisposalMember(resource) is { } dispose)
+            {
+                SeparateMember(writer, ref anyEmitted);
+                writer.WriteLine(dispose);
+            }
+
             if(DropInsertion.DispatchesStoredDrop(type))
             {
                 SeparateMember(writer, ref anyEmitted);

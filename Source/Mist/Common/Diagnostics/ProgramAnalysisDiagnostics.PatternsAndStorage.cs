@@ -69,6 +69,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
 
+    public static readonly MistDiagnostic PatternMatchesNoValue = new(
+        DiagnosticNumber.Mint("MIST0735"),
+        Title: "Pattern matches no value",
+        Template: "No value of type '{type}' can match this pattern.",
+        Description: "The parts of the pattern exclude each other or ask for a value the type cannot hold, as '> 5 and < 3' and '> 255' over a byte do, so the test is always false and a switch arm with it never runs. Correct the pattern or remove it.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic OperatorNotApplicable = new(
         DiagnosticNumber.Mint("MIST0200"),
         Title: "Operator not applicable",

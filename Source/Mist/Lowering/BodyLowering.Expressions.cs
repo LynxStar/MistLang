@@ -17,11 +17,22 @@ internal sealed partial class BodyLowering
 
     private Operation Entering(Expression expression, IMistType slot)
     {
+        if(expression is TupleLiteralExpression { UnionEntry: null } tuple && slot is ITupleType shape)
+        {
+            return LowerTuple(tuple, shape);
+        }
+
         var operation = Lower(expression);
         var type = TypeOf(expression);
         if(Same(type, slot))
         {
             return operation;
+        }
+
+        if(expression is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
+            && TypeClasses.IsInteger(type) && TypeClasses.IsInteger(slot))
+        {
+            return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
         if(Route(type, slot) is not { } route)
@@ -148,6 +159,10 @@ internal sealed partial class BodyLowering
             AssignmentExpression assignment => LowerAssignment(assignment),
             CompoundAssignmentExpression compound => LowerCompound(compound),
             InvocationExpression invocation => LowerInvocation(invocation),
+            FunctionReferenceExpression group => LowerGroup(group),
+            StackallocExpression { Captures.Count: 0 } stack when TypeClasses.SpanElement(type) is { } element =>
+                new AllocateArray(stack, element, Value(stack.Size), type) { OnStack = true },
+            TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(tuple, shape),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && array.Captures.Count <= 1 =>

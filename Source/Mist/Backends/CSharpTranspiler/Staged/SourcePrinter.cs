@@ -202,7 +202,7 @@ internal sealed class SourcePrinter
             CsTypeName name => imports.Contains(name.Type) ? Identifier(name.Type.Name) : Type(name.Type),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
-            CsNewArray array => $"new {Type(array.Element)}[{Expression(array.Size)}]",
+            CsNewArray array => $"{(array.OnStack ? "stackalloc" : "new")} {Type(array.Element)}[{Expression(array.Size)}]",
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",

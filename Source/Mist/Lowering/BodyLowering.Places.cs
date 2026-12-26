@@ -28,7 +28,7 @@ internal sealed partial class BodyLowering
                 return Opens(whole) is { } held && Same(held, TypeOf(narrowed)) ? new PayloadPlace(narrowed, whole, TypeOf(narrowed)) : null;
 
             case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } index
-                when TypeClasses.ArrayElement(TypeOf(index.Receiver)) is { } element:
+                when (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is { } element:
                 var array = Mark(Value(index.Receiver));
                 var operands = Settle([array, Mark(Value(index.Index))]);
                 return new ElementPlace(index, operands[0], operands[1], element);
@@ -51,6 +51,11 @@ internal sealed partial class BodyLowering
                     : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
 
             case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
+                if(access.Member is FieldResult tuple && TypeOf(access.Receiver) is TupleType shape && shape.PositionalFields.Contains(tuple.Field))
+                {
+                    return new MemberPlace(access, Holder(access.Receiver), tuple.Field, TypeOf(access));
+                }
+
                 var member = access.Member switch
                 {
                     FieldResult found when Stored(found.Field) => (object)found.Field,

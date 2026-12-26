@@ -88,7 +88,7 @@ internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpressi
 
 internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;
 
-internal sealed record CsNewArray(CsType Element, CsExpression Size) : CsExpression;
+internal sealed record CsNewArray(CsType Element, CsExpression Size, bool OnStack = false) : CsExpression;
 
 internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments) : CsExpression;
 

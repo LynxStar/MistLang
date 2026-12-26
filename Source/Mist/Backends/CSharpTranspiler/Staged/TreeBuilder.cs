@@ -93,11 +93,11 @@ internal sealed partial class TreeBuilder(Representation representation)
             MakeFunction made => Lambda(made.Function),
             Start started => TaskStorage.Start(Lambda(started.Work)),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
-            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
+            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size), array.OnStack),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
-            BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
+            BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
             Test { Kind: TestKind.IsPresent } test => Optional(test.Value).HasValue(Value(test.Value)),
@@ -110,6 +110,14 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private CsExpression Binary(BinaryOperation operation)
+    {
+        var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right));
+        var result = representation.Types[operation.Type];
+        return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
+            ? new CsCast(result, expression) : expression;
     }
 
     private CsLambda Lambda(LoweredFunction function)

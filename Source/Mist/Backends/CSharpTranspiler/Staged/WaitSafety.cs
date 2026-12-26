@@ -56,6 +56,11 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             throw new UnsupportedConstructException($"wait in a {host} ({key.Declaration.Name})");
         }
 
+        if(key.Declaration.Modifiers.IsRef || body.Parameters.Any(parameter => parameter.Passing != ArgumentPassing.Value))
+        {
+            throw new UnsupportedConstructException($"reference signature on a member that waits ({key.Declaration.Name})");
+        }
+
         if(body.Self is { } self && holds(self.Type) == Held.ByValue && Uses(body.Block).Any(operand => Parts(operand).Contains(self)))
         {
             throw new UnsupportedConstructException($"a struct's own storage used by its member that waits ({key.Declaration.Name})");
@@ -169,7 +174,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
 
     private Survival Keep(LoweredLocal local)
     {
-        if(holds(local.Type) == Held.OnStackOnly)
+        if(local.Passing != ArgumentPassing.Value || holds(local.Type) == Held.OnStackOnly)
         {
             throw new UnsupportedConstructException($"a stack-only value alive across a wait ({local.Name})");
         }

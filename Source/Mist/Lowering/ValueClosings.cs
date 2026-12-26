@@ -15,7 +15,10 @@ internal sealed class ValueClosings
     {
         if(type is ConstructedType construction)
         {
-            var arguments = construction.TypeArguments.Select(Canonical).ToArray();
+            var parameters = (construction.Definition as MemberType)?.TypeParametersList;
+            var arguments = construction.TypeArguments.Select((argument, i) =>
+                argument is UnknownType && parameters?.ElementAtOrDefault(i) is { IsDependent: true, IsPack: false } slot
+                    ? types.GetOrCreateUnknownValue(Domain(slot)) : Canonical(argument)).ToArray();
             return arguments.SequenceEqual(construction.TypeArguments) ? type
                 : new ConstructedType(construction.Definition, arguments, construction.Enclosing, construction.ClrNonVectorArrayRank);
         }

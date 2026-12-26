@@ -25,6 +25,8 @@ internal sealed record Representation(
     {
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
         {
+            _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
+            ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType => Held.ByValue,
             _ => TypeClasses.IsPrimitive(type) && !TypeClasses.Is(type, WellKnownTypes.String) ? Held.ByValue : Held.ByReference,
@@ -144,6 +146,16 @@ internal sealed record Representation(
         if(OptionalUnion.IsVoid(type))
         {
             return new CsVoid();
+        }
+
+        if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
+        {
+            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);
+        }
+
+        if(TypeClasses.SpanElement(type) is { } item)
+        {
+            return new CsConstructed(new CsNamed("System", "Span"), [represent(item)]);
         }
 
         if(TypeClasses.ArrayElement(type) is { } element)

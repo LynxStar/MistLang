@@ -100,6 +100,18 @@ internal sealed partial class BodyLowering
         };
     }
 
+    private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)
+    {
+        var elements = new List<Evaluated>();
+        for(var i = 0; i < tuple.Elements.Count; i++)
+        {
+            elements.Add(Mark(Hold(Entering(tuple.Elements[i], shape.ElementTypes[i]))));
+        }
+
+        var values = Settle(elements);
+        return new Construct(tuple, shape, null, [.. values.Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+    }
+
     private Operation LowerArray(ArrayLiteralExpression array, IMistType type, IMistType element)
     {
         var size = new Constant(array, array.Elements.Count, facts.Integer);

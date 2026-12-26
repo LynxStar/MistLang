@@ -180,11 +180,6 @@ internal sealed partial class BodyLowering
     private IMistType Close(IMistType type)
     {
         var closed = facts.Values.Canonical(facts.Closing.Apply(type, interner: null));
-        if(!ReferenceEquals(closed, type) && OptionalUnionIsUnit(closed) && !OptionalUnionIsUnit(type))
-        {
-            throw new UnsupportedConstructException("type: a type parameter closed with the unit type, which is a value there and nothing elsewhere");
-        }
-
         return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
     }
 
@@ -231,7 +226,7 @@ internal sealed partial class BodyLowering
 
     private static bool Same(IMistType left, IMistType right)
     {
-        return ReferenceEquals(left, right) || TypeIdentity.Same(left, right);
+        return ProgramModel.Construction.Defaultability.ClosingComparer.Equals(left, right) || TypeIdentity.Same(left, right);
     }
 
     private void Emit(LoweredStatement statement)

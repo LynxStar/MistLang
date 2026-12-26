@@ -73,6 +73,11 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
+        if(unaliased is ITupleType { ElementTypes.Count: >= 2 and <= 7 })
+        {
+            return (TypeClass.Value, null);
+        }
+
         if(unaliased is UnionType union)
         {
             return Composite(union, clones);
@@ -109,6 +114,12 @@ internal static partial class TypeClasses
         }
 
         return Declaration(unaliased) is StructType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
+    }
+
+    public static IMistType? SpanElement(IMistType type)
+    {
+        return Unaliased(type) is ConstructedType span && span.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
+            ? span.TypeArguments[0] : null;
     }
 
     public static IMistType? ArrayElement(IMistType type)
@@ -171,6 +182,7 @@ internal static partial class TypeClasses
             TypeParameter => "type: type parameter",
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
+            ConstructedType span when SpanElement(span) is { } element && IsPrimitive(element) => null,
             ConstructedType array when ArrayElement(array) is not null => null,
             ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
             EnumType => "type: enum",

@@ -7,7 +7,7 @@ internal sealed class SpecializationCycles<TSlot, TUse> where TSlot : notnull wh
         public readonly List<Edge> Outgoing = [];
     }
 
-    private sealed record Edge(Slot From, Slot To, bool Strict, TUse Use);
+    private sealed record Edge(Slot From, Slot To, bool Strict, List<TUse> Uses);
 
     private readonly Dictionary<TSlot, Slot> slots = [];
     private readonly List<Edge> growing = [];
@@ -23,47 +23,52 @@ internal sealed class SpecializationCycles<TSlot, TUse> where TSlot : notnull wh
         return slot;
     }
 
-    private Edge? Connect(Slot from, Slot to, bool strict, TUse use)
+    private (Edge Edge, bool Added) Connect(Slot from, Slot to, bool strict, TUse use)
     {
-        if(from.Outgoing.Exists(edge => edge.To == to && edge.Strict == strict))
+        if(from.Outgoing.Find(edge => edge.To == to && edge.Strict == strict) is { } known)
         {
-            return null;
+            return (known, false);
         }
 
-        var edge = new Edge(from, to, strict, use);
+        var edge = new Edge(from, to, strict, [use]);
         from.Outgoing.Add(edge);
         if(strict)
         {
             growing.Add(edge);
         }
 
-        return edge;
+        return (edge, true);
     }
 
     public TUse? Add(TSlot from, TSlot to, bool strict, TUse use)
     {
-        return Connect(Get(from), Get(to), strict, use) is null ? null
-            : growing.FirstOrDefault(edge => Path(edge.To, edge.From, true) is not null)?.Use;
+        return !Connect(Get(from), Get(to), strict, use).Added ? null
+            : growing.FirstOrDefault(edge => Path(edge.To, edge.From, true) is not null)?.Uses[0];
     }
 
-    public IReadOnlyList<TUse>? Loop(TSlot from, TSlot to, bool strict, TUse use)
+    public IReadOnlyList<IReadOnlyList<TUse>>? Loop(TSlot from, TSlot to, bool strict, TUse use)
     {
         var source = Get(from);
         var target = Get(to);
-        _ = Connect(source, target, strict, use);
+        var (edge, added) = Connect(source, target, strict, use);
+        if(!added && !edge.Uses.Contains(use, ReferenceEqualityComparer.Instance))
+        {
+            edge.Uses.Add(use);
+        }
+
         if(growing.Count == 0 || Path(target, source, strict) is not { } path)
         {
             return null;
         }
 
-        path.Add(use);
+        path.Add(edge.Uses);
         return path;
     }
 
     private readonly Queue<(Slot Slot, bool Grows)> pending = new();
     private readonly Dictionary<(Slot Slot, bool Grows), (Edge Edge, bool Before)> previous = [];
 
-    private List<TUse>? Path(Slot start, Slot end, bool grows)
+    private List<IReadOnlyList<TUse>>? Path(Slot start, Slot end, bool grows)
     {
         pending.Clear();
         previous.Clear();
@@ -73,11 +78,11 @@ internal sealed class SpecializationCycles<TSlot, TUse> where TSlot : notnull wh
             var (slot, strict) = position;
             if(slot == end && strict)
             {
-                var path = new List<TUse>();
+                var path = new List<IReadOnlyList<TUse>>();
                 while(position != (start, grows))
                 {
                     var (edge, before) = previous[position];
-                    path.Add(edge.Use);
+                    path.Add(edge.Uses);
                     position = (edge.From, before);
                 }
 

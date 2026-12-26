@@ -10,7 +10,7 @@ internal sealed class SpecializationGrowth<TUse>(MemberConditions conditions) wh
 {
     private readonly SpecializationCycles<(TypeParameter Parameter, string State), TUse> cycles = new();
 
-    public IEnumerable<IReadOnlyList<TUse>> Loops(
+    public IEnumerable<IReadOnlyList<IReadOnlyList<TUse>>> Loops(
         TUse use,
         IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, TypeSubstitution closing,
         TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceStates, IReadOnlyList<TypeParameter>? parameters = null)

@@ -312,6 +312,49 @@ public sealed partial class UnionSpecializationGrowthTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TwoStepsWithAlternativeUses_ReplayEveryAdmittedCombination(bool admittedFirst, bool finite)
+    {
+        var box = Generic("Box", 3);
+        var first = Generic("First", 2);
+        var second = Generic("Second", 3);
+        var guard = Generic("Guard", 3);
+        var sibling = Generic("Sibling", 1);
+        var seed = HandBuiltModel.Struct("Seed");
+        var text = HandBuiltModel.Class("Text");
+        var t = box.TypeParametersList[0];
+        _ = built.Interner.GetOrCreateConstructedType(box, [HandBuiltModel.Class(new string('X', 930)), seed, seed]);
+        _ = built.Interner.GetOrCreateConstructedType(sibling, [t]);
+        IMistType alternative = finite ? HandBuiltModel.Class("Other") : seed;
+        IMistType[] choices = admittedFirst ? [alternative, text] : [text, alternative];
+        foreach(var choice in choices)
+        {
+            _ = built.Interner.GetOrCreateConstructedType(first, [t, choice]);
+            _ = built.Interner.GetOrCreateConstructedType(second, [.. first.TypeParametersList, choice]);
+        }
+
+        _ = built.Interner.GetOrCreateConstructedType(guard, [.. second.TypeParametersList]);
+        var c = RequireStructForCheck(guard, guard.TypeParametersList[1]);
+        var d = RequireStructForCheck(guard, guard.TypeParametersList[2]);
+        _ = built.Interner.GetOrCreateConstructedType(box, [Wrap(guard.TypeParametersList[0]), c, d]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        if(finite)
+        {
+            Assert.Empty(diagnostics.Admitted);
+            _ = Assert.Single(UnionSpecialization.InstancesOf(box));
+        }
+        else
+        {
+            Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+            _ = Assert.Single(UnionSpecialization.InstancesOf(sibling));
+        }
+    }
+
+    [Theory]
     [InlineData("never", false)]
     [InlineData("before the walk", true)]
     [InlineData("during the walk", true)]

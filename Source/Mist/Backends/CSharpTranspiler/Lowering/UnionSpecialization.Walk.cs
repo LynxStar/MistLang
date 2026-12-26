@@ -188,16 +188,29 @@ internal sealed partial class UnionSpecialization
             _ = visit(units.Dequeue(), null);
         }
 
-        void replay(IReadOnlyList<Unit> starts, IReadOnlyList<object> loop)
+        void replay(IReadOnlyList<Unit> starts, IReadOnlyList<IReadOnlyList<object>> loop)
         {
             var visited = new HashSet<(Unit, int)>();
             var pending = new Stack<(Unit Unit, int Step)>();
             push(starts, 0);
             while(!limit.IsPassed && pending.TryPop(out var current))
             {
-                if(visited.Add(current) && visit(current.Unit, loop[current.Step]) is { } next)
+                if(!visited.Add(current))
                 {
-                    push(next, (current.Step + 1) % loop.Count);
+                    continue;
+                }
+
+                foreach(var use in loop[current.Step])
+                {
+                    if(visit(current.Unit, use) is { } next)
+                    {
+                        push(next, (current.Step + 1) % loop.Count);
+                    }
+
+                    if(limit.IsPassed)
+                    {
+                        return;
+                    }
                 }
             }
 

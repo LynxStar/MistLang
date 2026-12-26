@@ -22,14 +22,15 @@ internal sealed partial class BodyLowering
             return LowerValueCall(invocation);
         }
 
-        var typeArguments = (invocation.Receiver switch
+        var written = invocation.Receiver switch
         {
             MethodReferenceExpression reference => reference.TypeArguments,
             MemberAccessExpression named => named.TypeArguments,
             _ => [],
-        }).Select(Close).ToList();
+        };
+        var typeArguments = written.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0
+        if(invocation.EmptySpreads.Count > 0
             || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
@@ -85,7 +86,12 @@ internal sealed partial class BodyLowering
 
         var writer = hasReceiver && OnSelf(evaluated[0].Operand) ? facts.Writer : null;
         var result = yields ?? TypeOf(invocation);
-        LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee));
+        var owner = TypeClasses.Unaliased(holder ?? evaluated[0].Operand.Type);
+        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var target = MemberTable.Resolve(selected, writer);
+        var extra = new List<LoweredArgument>();
+        var read = ValueArguments(invocation, written, target, extra);
+        LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee), read);
 
         var operands = Settle(evaluated);
         var receiver = hasReceiver ? operands[0] : null;
@@ -101,10 +107,9 @@ internal sealed partial class BodyLowering
         }
 
         Disturb();
-        var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
-        var target = MemberTable.Resolve(selected, writer);
-        return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
+        var passed = Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes);
+        passed.AddRange(extra);
+        return new Call(invocation, target, receiver, passed, result);
     }
 
     private bool OnSelf(Operand? receiver)
@@ -165,7 +170,7 @@ internal sealed partial class BodyLowering
             Refuse("call: context clause");
         }
 
-        if(callee.Modifiers.IsRef || callee.Modifiers.ReturnsReadonlyRef || callee.ReturnedLoanParameter is not null)
+        if(callee.Modifiers.ReturnsReadonlyRef || (callee.ReturnedLoanParameter is not null && !callee.Modifiers.IsRef))
         {
             Refuse("call: returns a reference or a loan");
         }
@@ -205,16 +210,16 @@ internal sealed partial class BodyLowering
 
     private void LowerArguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound, IReadOnlyList<bool> writtenRef,
-        List<Evaluated> evaluated, bool parameterized)
+        List<Evaluated> evaluated, bool parameterized, Action<int, Operand>? read = null)
     {
         if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
         {
             throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
         }
 
-        if(writtenRef.Any(written => written) || parameters.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None))
+        if(parameters.Any(parameter => parameter.Modifier.Direction == ByRefDirection.Out))
         {
-            Refuse("call: argument by reference");
+            Refuse("call: output argument");
         }
 
         if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
@@ -225,6 +230,15 @@ internal sealed partial class BodyLowering
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
+            if(Passing(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i))
+            {
+                var location = PlaceOf(arguments[i]) ?? throw new UnsupportedConstructException("reference argument without a place");
+                evaluated.Add(Mark(location));
+                read?.Invoke(i, location);
+                MarkOwnership(arguments[i], atArgument: true);
+                continue;
+            }
+
             var argument = Entering(arguments[i], slot);
             if(LendingConvention.ByLocation(parameters[i]) && ClassOf(slot) == TypeClass.Reference)
             {
@@ -236,8 +250,19 @@ internal sealed partial class BodyLowering
                 evaluated.Add(Mark(Hold(argument)));
             }
 
+            read?.Invoke(i, evaluated[^1].Operand);
             MarkOwnership(arguments[i], atArgument: true);
         }
+    }
+
+    private static ArgumentPassing Passing(Parameter parameter)
+    {
+        return parameter.Modifier switch
+        {
+            { Direction: ByRefDirection.In } or { IsRef: true, IsReadonly: true } => ArgumentPassing.ReadonlyReference,
+            { IsRef: true } or { Direction: ByRefDirection.Ref } => ArgumentPassing.Reference,
+            _ => ArgumentPassing.Value,
+        };
     }
 
     private List<LoweredArgument> Passed(Operand[] operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
@@ -246,8 +271,14 @@ internal sealed partial class BodyLowering
         var passed = new List<LoweredArgument>();
         for(var i = from; i < operands.Length; i++)
         {
-            var passing = operands[i] is Place ? ArgumentPassing.Reference : ArgumentPassing.Value;
-            passed.Add(new LoweredArgument(operands[i], passing, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
+            var parameter = parameters[i - from];
+            var passing = Passing(parameter);
+            if(operands[i] is Place && passing == ArgumentPassing.Value)
+            {
+                passing = ArgumentPassing.Reference;
+            }
+
+            passed.Add(new LoweredArgument(operands[i], passing, parameter, slots.ElementAtOrDefault(i - from)));
         }
 
         return passed;

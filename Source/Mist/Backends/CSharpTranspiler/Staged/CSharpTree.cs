@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
+using Mist.Lowering;
 using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.Backends.CSharpTranspiler.Staged;
@@ -24,7 +25,7 @@ internal sealed record CsDeclaration(
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
 
-internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false);
+internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false);
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
@@ -32,6 +33,8 @@ internal sealed record CsMethod(
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
+    public ArgumentPassing Passing { get; init; }
+
     public string Hint { get; } = hint;
 
     public CsType Type { get; } = type;
@@ -92,6 +95,8 @@ internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments
 internal sealed record CsCall(CsExpression Target, ImmutableArray<CsExpression> Arguments) : CsExpression;
 
 internal sealed record CsCast(CsType Type, CsExpression Value) : CsExpression;
+
+internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression;
 
 internal sealed record CsUnary(CsUnaryKind Kind, CsExpression Value) : CsExpression;
 

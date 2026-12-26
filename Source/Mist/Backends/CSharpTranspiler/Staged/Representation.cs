@@ -16,6 +16,11 @@ internal sealed record Representation(
     ImmutableDictionary<IMistType, FunctionStorage> Functions,
     ImmutableDictionary<IMistType, TypeLayout> Layouts)
 {
+    public static CsType Stored(CsType type)
+    {
+        return type is CsVoid ? new CsNamed("System", "ValueTuple") : type;
+    }
+
     public static Held Holds(IMistType type)
     {
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
@@ -126,7 +131,7 @@ internal sealed record Representation(
             var result = typeOf(signature.Result);
             return new CsSignature((CsNamed)typeOf(key.Owner), name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)], waits);
+                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type => TypeLayout.Choose(type, typeOf, signatures), Defaultability.ClosingComparer);

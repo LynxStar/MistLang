@@ -12,6 +12,14 @@ internal sealed partial class BodyLowering
     {
         switch(expression)
         {
+            case InvocationExpression { Method.Modifiers.IsRef: true } call:
+                var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
+                {
+                    Passing = ArgumentPassing.Reference,
+                };
+                Emit(new Declare(call, reference, LowerInvocation(call)));
+                return new LocalPlace(call, reference);
+
             case LocalReferenceExpression { IsNarrowed: false } local:
                 return new LocalPlace(local, LocalOf(local.Local));
 

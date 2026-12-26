@@ -40,6 +40,7 @@ internal static class TreeWalk
             CsNew creation => creation.Arguments.SelectMany(Visit),
             CsCall call => Visit(call.Target).Concat(call.Arguments.SelectMany(Visit)),
             CsCast cast => Visit(cast.Value),
+            CsReference reference => Visit(reference.Value),
             CsUnary unary => Visit(unary.Value),
             CsBinary binary => Visit(binary.Left).Concat(Visit(binary.Right)),
             _ => throw new InvalidOperationException(expression.GetType().Name),

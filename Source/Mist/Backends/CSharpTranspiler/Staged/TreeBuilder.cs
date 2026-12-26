@@ -47,7 +47,8 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         if(!locals.TryGetValue(local, out var variable))
         {
-            variable = new CsLocal(local.Name, representation.Types[local.Type], local.Kind == LoweredLocalKind.Temporary);
+            variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
+                local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value) { Passing = local.Passing };
             locals.Add(local, variable);
         }
 
@@ -70,6 +71,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
             Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
             Break => new CsBreak(),
+            Return { ByReference: true, Value: { } value } => new CsReturn(new CsReference(Value(value), ArgumentPassing.Reference)),
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
             OnExit held => new CsTry(Block(held.During), Block(held.Cleanup)),
@@ -151,13 +153,14 @@ internal sealed partial class TreeBuilder(Representation representation)
     private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)
     {
         return [.. arguments.Select(argument => argument.Passing == ArgumentPassing.Value
-            ? Value(argument.Value) : throw new UnsupportedConstructException($"argument passed by {argument.Passing}"))];
+            ? Value(argument.Value) : new CsReference(Value(argument.Value), argument.Passing))];
     }
 
     private CsExpression Value(Operand operand)
     {
         return operand switch
         {
+            Constant { Kind: ConstantKind.Unit } unit => new CsDefault(Representation.Stored(representation.Types[unit.Type])),
             Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>
                 new CsLiteral(value, representation.Types[literal.Type]),

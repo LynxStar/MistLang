@@ -101,6 +101,17 @@ internal sealed partial class BodyLowering
         }
 
         var local = LocalOf(declaration.Local);
+        if(declaration.Local.IsRef)
+        {
+            if(declaration.Initializer is not { } source || PlaceOf(source) is not { } location)
+            {
+                throw new UnsupportedConstructException("reference local without a place");
+            }
+
+            Emit(new Declare(declaration, local, new Read(source, location)));
+            return;
+        }
+
         var place = new LocalPlace(declaration, local);
         if(declaration.Initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not LifetimeRelease.None)
         {
@@ -262,7 +273,13 @@ internal sealed partial class BodyLowering
     {
         if(returned.IsRef)
         {
-            throw new UnsupportedConstructException("return: by reference");
+            if(returned.Value is not { } source || PlaceOf(source) is not { } location)
+            {
+                throw new UnsupportedConstructException("reference return without a place");
+            }
+
+            Emit(new Return(returned, location) { ByReference = true });
+            return;
         }
 
         if(returned.IsExitCode)

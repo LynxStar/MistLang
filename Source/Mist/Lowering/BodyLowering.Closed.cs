@@ -123,7 +123,10 @@ internal sealed partial class BodyLowering
                 CheckClosed(call.Target.Owner);
                 foreach(var argument in call.Target.Arguments)
                 {
-                    CheckClosed(argument);
+                    if(argument is not (UnknownValueType or LiftedType))
+                    {
+                        CheckClosed(argument);
+                    }
                 }
 
                 foreach(var argument in call.Arguments)

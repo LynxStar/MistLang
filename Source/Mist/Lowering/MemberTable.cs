@@ -33,7 +33,7 @@ internal sealed record MemberTable(
         var inheritedSlots = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
         var bindings = answers.Concat(inheritedSlots).DistinctBy(binding => binding.Slot).ToImmutableArray();
         var methods = inherited.Concat(own).Concat(getters).Concat(bindings.Select(binding => binding.Target)).Distinct();
-        return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields],
+        return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields, .. ValueClosings.Fields(owner)],
             [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 

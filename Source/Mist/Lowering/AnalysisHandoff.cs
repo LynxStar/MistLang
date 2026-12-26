@@ -43,6 +43,8 @@ internal sealed record BodyRequest(
     IMistType? Receiver = null,
     MemberTable? Writer = null)
 {
+    public ValueClosings Values { get; init; } = new();
+
     public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable);
 }
 

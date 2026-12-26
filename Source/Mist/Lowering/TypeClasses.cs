@@ -36,9 +36,9 @@ internal static partial class TypeClasses
 
     public static IMistType Unaliased(IMistType type)
     {
-        while(type is TypeAlias { AliasedType: { } aliased })
+        while(type is TypeAlias { AliasedType: not null } or RefinedType)
         {
-            type = aliased;
+            type = type is RefinedType refined ? refined.BaseType : ((TypeAlias)type).AliasedType!;
         }
 
         return type;
@@ -171,7 +171,7 @@ internal static partial class TypeClasses
             TypeParameter => "type: type parameter",
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
-            ConstructedType array when ArrayElement(array) is { } element && IsPrimitive(element) => null,
+            ConstructedType array when ArrayElement(array) is not null => null,
             ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
             EnumType => "type: enum",
             Newtype => "type: newtype",

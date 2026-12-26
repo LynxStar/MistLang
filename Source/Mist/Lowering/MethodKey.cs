@@ -42,7 +42,8 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
             .Extend(TypeSubstitution.ForMethod(Declaration, Arguments));
         var result = Declaration is Constructor ? Owner : closing.Apply(Declaration.ReturnType, interner: null);
         return new ClosedSignature(this, closing, result,
-            [.. Declaration.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null))], writer);
+            [.. Declaration.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null)),
+                .. ValueClosings.Parameters(Declaration, closing).Select(ValueClosings.Domain)], writer);
     }
 }
 

@@ -134,8 +134,10 @@ internal sealed partial class BodyLowering
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
             ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
-                when facts.Closing.Apply(slot, interner: null) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type) =>
-                new Copy(expression, new Constant(expression, closed.Value, closed.Type)),
+                => ReadParameter(expression, slot),
+            MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
+                when (found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
+                ReadSlot(access, Value(access.Receiver), slot),
             FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
                 new Read(expression, place),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
@@ -148,8 +150,10 @@ internal sealed partial class BodyLowering
             InvocationExpression invocation => LowerInvocation(invocation),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
-            ArrayCreationExpression { Captures.Count: 0 } array when TypeClasses.ArrayElement(type) is { } element =>
+            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && array.Captures.Count <= 1 =>
                 new AllocateArray(array, element, Value(array.Size), type),
+            ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
+            DefaultExpression initial => LowerDefault(initial, type),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),

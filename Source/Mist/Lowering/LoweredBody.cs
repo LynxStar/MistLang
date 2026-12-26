@@ -41,5 +41,7 @@ internal sealed class LoweredLocal(string name, IMistType type, LoweredLocalKind
 
     public object? Origin { get; } = origin;
 
+    public ArgumentPassing Passing { get; init; }
+
     public bool IsTemporary => Kind is LoweredLocalKind.Temporary or LoweredLocalKind.OwnershipFlag;
 }

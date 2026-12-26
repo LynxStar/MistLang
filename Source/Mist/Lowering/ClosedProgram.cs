@@ -11,7 +11,7 @@ namespace Mist.Lowering;
 
 internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body);
 
-internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer);
+internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer, TypeParameter? Slot = null);
 
 internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initializer);
 
@@ -56,6 +56,7 @@ internal sealed class CloseDeclarations(
             throw new UnsupportedConstructException("extension blocks");
         }
 
+        var values = new ValueClosings();
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
             (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)));
         return closure.From(entry, units.SelectMany(unit => unit.Types));
@@ -66,6 +67,7 @@ internal sealed class CloseDeclarations(
             {
                 Receiver = signature.Key.Owner,
                 Writer = signature.Writer,
+                Values = values,
             };
         }
     }
@@ -80,6 +82,11 @@ internal sealed class CloseDeclarations(
 
         foreach(var root in roots)
         {
+            if(root is TypeAlias { AliasedType: not null })
+            {
+                continue;
+            }
+
             if(root is not MemberType type)
             {
                 var reason = $"declaration {root.GetType().Name} {root.Name}";

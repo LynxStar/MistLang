@@ -1,0 +1,35 @@
+public abstract IWorker
+{
+    int Compute();
+
+    int Run()
+    {
+        Task<int> t = async Compute();
+        return await t;
+    }
+}
+
+public struct Worker : IWorker
+{
+    static async int Side()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        Console.WriteLine("  side work done");
+        return 1;
+    }
+
+    public int Compute()
+    {
+        Task<int> held = async Side();
+        return 7;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var worker = new Worker();
+        Console.WriteLine($"result {worker.Run()}");
+    }
+}

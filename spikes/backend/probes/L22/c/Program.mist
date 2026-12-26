@@ -1,0 +1,46 @@
+public abstract IHold
+{
+    async int Step();
+
+    async int Label()
+    {
+        return 100 + await Step();
+    }
+}
+
+public struct Root : IHold
+{
+    public int N;
+
+    public async int Step()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        N = N + 1;
+        return N;
+    }
+
+    public async int Go()
+    {
+        return await Label();
+    }
+}
+
+public struct Leaf : Root
+{
+    public async int Label()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return -1;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var root = new Root();
+        Console.WriteLine($"Go on the base:    {root.Go()}");
+        var leaf = new Leaf();
+        Console.WriteLine($"Go on the derived: {leaf.Go()}");
+    }
+}

@@ -1,0 +1,4 @@
+name = "L18b"
+
+[global_usings]
+namespaces = ["Standard"]

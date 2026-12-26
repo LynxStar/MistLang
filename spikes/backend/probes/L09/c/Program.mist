@@ -1,0 +1,26 @@
+public struct Point
+{
+    public byte X;
+    public byte Y;
+
+    public void Shift()
+    {
+        Y = 7;
+    }
+}
+
+public packed struct Header
+{
+    public bool Ready;
+    public Point Where;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var header = new Header();
+        header.Where.Shift();
+        Console.WriteLine($"component after a writing receiver: {header.Where.Y}");
+    }
+}

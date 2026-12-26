@@ -1,0 +1,4 @@
+name = "L12"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,38 @@
+public linear class Probe
+{
+    int reads;
+
+    public int Next
+    {
+        get
+        {
+            reads = reads + 1;
+            Console.WriteLine($"  read {reads}");
+            return reads;
+        }
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  dropped after {reads}");
+    }
+}
+
+public class Program
+{
+    static owned Probe Open()
+    {
+        return new Probe();
+    }
+
+    public static void Main(string[] args)
+    {
+        var text = Open() switch
+        {
+            { Next: 2 } => "two",
+            { Next: 1 } => "one",
+            _ => "other",
+        };
+        Console.WriteLine($"fresh subject: {text}");
+    }
+}

@@ -1,0 +1,45 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct Item : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Program
+{
+    static int F0<T>() where T : stampable, IRead
+    {
+        var items = new T[1];
+        return items[0].Get();
+    }
+
+    static int F1<T>() where T : stampable, IRead { return F0<T>(); }
+    static int F2<T>() where T : stampable, IRead { return F1<T>(); }
+    static int F3<T>() where T : stampable, IRead { return F2<T>(); }
+    static int F4<T>() where T : stampable, IRead { return F3<T>(); }
+    static int F5<T>() where T : stampable, IRead { return F4<T>(); }
+    static int F6<T>() where T : stampable, IRead { return F5<T>(); }
+    static int F7<T>() where T : stampable, IRead { return F6<T>(); }
+    static int F8<T>() where T : stampable, IRead { return F7<T>(); }
+    static int F9<T>() where T : stampable, IRead { return F8<T>(); }
+    static int F10<T>() where T : stampable, IRead { return F9<T>(); }
+    static int F11<T>() where T : stampable, IRead { return F10<T>(); }
+    static int F12<T>() where T : stampable, IRead { return F11<T>(); }
+    static int F13<T>() where T : stampable, IRead { return F12<T>(); }
+    static int F14<T>() where T : stampable, IRead { return F13<T>(); }
+    static int F15<T>() where T : stampable, IRead { return F14<T>(); }
+    static int F16<T>() where T : stampable, IRead { return F15<T>(); }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"through 16 forwarding generics: {F16<Item>()}");
+    }
+}

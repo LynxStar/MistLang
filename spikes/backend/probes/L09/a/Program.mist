@@ -1,0 +1,32 @@
+public owned struct Point
+{
+    public byte X;
+    public byte Y;
+
+    public void Shift()
+    {
+        Y = 7;
+    }
+}
+
+public packed struct Header
+{
+    public bool Ready;
+    public Point Where;
+}
+
+public class Program
+{
+    static int Borrow(borrowed Point p)
+    {
+        p.Shift();
+        return p.Y;
+    }
+
+    public static void Main(string[] args)
+    {
+        var header = new Header();
+        Console.WriteLine($"borrowed parameter: {Borrow(header.Where)}");
+        Console.WriteLine($"component after:    {header.Where.Y}");
+    }
+}

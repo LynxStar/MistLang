@@ -1,0 +1,67 @@
+public class Program
+{
+    int stored;
+
+    static async int Side()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return 1;
+    }
+
+    static int Prepare()
+    {
+        Task<int> held = async Side();
+        return 1;
+    }
+
+    public int Plain
+    {
+        get
+        {
+            return stored;
+        }
+        set
+        {
+            stored = value;
+        }
+    }
+
+    public int Count
+    {
+        get
+        {
+            return stored + Prepare();
+        }
+        set
+        {
+            stored = value;
+        }
+    }
+
+    public async int ThroughPlain()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        var cells = new int[2];
+        ref int cell = cells[0];
+        this.Plain = 3;
+        cell = cell + 1;
+        return cells[0];
+    }
+
+    public async int ThroughPromoted()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        var cells = new int[2];
+        ref int cell = cells[0];
+        this.Count = 3;
+        cell = cell + 1;
+        return cells[0];
+    }
+
+    public static void Main(string[] args)
+    {
+        var program = new Program();
+        Console.WriteLine($"plain getter:    {program.ThroughPlain()}");
+        Console.WriteLine($"promoted getter: {program.ThroughPromoted()}");
+    }
+}

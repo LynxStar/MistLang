@@ -1,0 +1,52 @@
+public abstract IHold
+{
+    void Bump();
+    int Read();
+
+    async int Label()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        Bump();
+        return 100 + Read();
+    }
+}
+
+public struct Root : IHold
+{
+    public int N;
+
+    public void Bump()
+    {
+        N = N + 1;
+    }
+
+    public int Read()
+    {
+        return N;
+    }
+
+    public async int Go()
+    {
+        return await Label();
+    }
+}
+
+public struct Leaf : Root
+{
+    public async int Label()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return -1;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var root = new Root();
+        Console.WriteLine($"Go on the base:    {root.Go()}");
+        var leaf = new Leaf();
+        Console.WriteLine($"Go on the derived: {leaf.Go()}");
+    }
+}

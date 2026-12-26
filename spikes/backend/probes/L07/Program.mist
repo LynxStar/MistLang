@@ -1,0 +1,51 @@
+public linear class Handle
+{
+    string name;
+
+    public Handle(string name)
+    {
+        this.name = name;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  dropped {name}");
+    }
+}
+
+public class Probe : System.EventArgs
+{
+    public string ToString()
+    {
+        return $"{System.Convert.ToInt32("not a number")}";
+    }
+}
+
+public class Program
+{
+    static int Take(owned Handle handle, string text)
+    {
+        Console.WriteLine($"  took {text}");
+        return 1;
+    }
+
+    static int Interpolated()
+    {
+        var probe = new Probe();
+        return Take(new Handle("interpolated"), $"x{probe}");
+    }
+
+    static int Concatenated()
+    {
+        var probe = new Probe();
+        return Take(new Handle("concatenated"), "x" + probe);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("interpolation:");
+        Console.WriteLine($"  threw: {System.Exception.Catch(Interpolated) is System.Exception}");
+        Console.WriteLine("concatenation:");
+        Console.WriteLine($"  threw: {System.Exception.Catch(Concatenated) is System.Exception}");
+    }
+}

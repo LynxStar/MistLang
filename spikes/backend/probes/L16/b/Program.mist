@@ -1,0 +1,41 @@
+public linear class Source
+{
+    public int Read()
+    {
+        Console.WriteLine("  read");
+        return 5;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine("  source dropped");
+    }
+}
+
+public class Program
+{
+    static owned Source Open()
+    {
+        return new Source();
+    }
+
+    static async int Direct()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return Open().Read();
+    }
+
+    static async int Lifted()
+    {
+        Task<int> t = async Open().Read();
+        return await t;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("direct:");
+        Console.WriteLine($"  result {Direct()}");
+        Console.WriteLine("lifted, with a Drop that is not async:");
+        Console.WriteLine($"  result {Lifted()}");
+    }
+}

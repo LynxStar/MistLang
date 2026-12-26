@@ -1,0 +1,39 @@
+public owned class Box
+{
+    public int N = 0;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+}
+
+public class Program
+{
+    static string Keep(owned Box box, bool matched)
+    {
+        return $"N {box.N}, matched {matched}";
+    }
+
+    static string ByPattern(borrowed Box box)
+    {
+        return Keep(box, box is { Next: 1 });
+    }
+
+    static string ByRead(borrowed Box box)
+    {
+        return Keep(box, box.Next == 1);
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var a = new Box();
+        owned var b = new Box();
+        Console.WriteLine($"property read:    {ByRead(a)}");
+        Console.WriteLine($"property pattern: {ByPattern(b)}");
+    }
+}

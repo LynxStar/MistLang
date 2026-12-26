@@ -1,0 +1,35 @@
+public class Program
+{
+    static async int Work(int i)
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return i;
+    }
+
+    static void InWhile()
+    {
+        var i = 0;
+        while (i < 2)
+        {
+            Task<int> t = async Work(i);
+            Console.WriteLine($"  while body {i}");
+            i = i + 1;
+        }
+    }
+
+    static void InFor()
+    {
+        for (int i = 0; i < 2; i = i + 1)
+        {
+            Task<int> t = async Work(i);
+            Console.WriteLine($"  for body {i}");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        InWhile();
+        InFor();
+        Console.WriteLine("end");
+    }
+}

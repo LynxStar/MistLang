@@ -1,0 +1,26 @@
+public class Program
+{
+    static int Work()
+    {
+        Console.WriteLine("  work done");
+        return 1;
+    }
+
+    static void InElseIf(bool a, bool b)
+    {
+        if (a)
+        {
+            Console.WriteLine("  first");
+        }
+        else if (b)
+        {
+            Task<int> t = async Work();
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        InElseIf(false, true);
+        Console.WriteLine("end");
+    }
+}

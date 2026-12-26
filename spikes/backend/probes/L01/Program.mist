@@ -1,0 +1,53 @@
+public class Counter
+{
+    public int[] Items = new int[2147483647];
+}
+
+public owned class Box
+{
+    public int N = 0;
+}
+
+public class Program
+{
+    static int Bump()
+    {
+        Console.WriteLine("  bump ran");
+        return 2;
+    }
+
+    static int Keep(Counter c, owned Box box, int bumped)
+    {
+        return c.Items.Length + box.N + bumped;
+    }
+
+    static int Suspect(borrowed Box box)
+    {
+        return Keep(default(Counter), box, Bump());
+    }
+
+    static int Control(borrowed Box box)
+    {
+        return Keep(new Counter(), box, Bump());
+    }
+
+    static int RunSuspect()
+    {
+        owned var box = new Box();
+        return Suspect(box);
+    }
+
+    static int RunControl()
+    {
+        owned var box = new Box();
+        return Control(box);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("new Counter(), whose initializer throws first:");
+        Console.WriteLine($"  threw: {System.Exception.Catch(RunControl) is System.Exception}");
+        Console.WriteLine("default(Counter), whose initializer throws first:");
+        Console.WriteLine($"  threw: {System.Exception.Catch(RunSuspect) is System.Exception}");
+    }
+}

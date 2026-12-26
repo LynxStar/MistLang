@@ -1,0 +1,44 @@
+public struct A<T>
+{
+    public int V = 7;
+}
+
+public struct B<T>
+{
+    public int V = 7;
+}
+
+public struct C<T>
+{
+    public int V = 7;
+}
+
+public class Program
+{
+    static int Reads = 0;
+    static int Missed = 0;
+
+    static void Walk<T>(int depth)
+    {
+        var cells = new A<T>[1];
+        Reads = Reads + 1;
+        if (cells[0].V != 7)
+        {
+            Missed = Missed + 1;
+        }
+
+        if (depth > 0)
+        {
+            Walk<A<T>>(depth - 1);
+            Walk<B<T>>(depth - 1);
+            Walk<C<T>>(depth - 1);
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        Walk<int>(6);
+        Console.WriteLine($"closings read: {Reads}");
+        Console.WriteLine($"elements without the declared default: {Missed}");
+    }
+}

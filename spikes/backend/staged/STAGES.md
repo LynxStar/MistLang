@@ -10,7 +10,7 @@ driver turns the first refusal into one **MIST0736** that names the construct.
 Sources stay in memory until every file has printed. There is no partial
 emission and no retry through the standard emitter.
 
-This document states each contract once, as it stands after MIST-4590.
+This document states each contract once, as it stands after MIST-4591.
 `NOTES.md` holds the report of each task and the reason for each change.
 
 ## The hand-offs
@@ -392,11 +392,21 @@ constructor, a getter or a field initializer.
   becomes a function with a `CsCatch`, and a payload test a `CsIs`. The tree
   carries reference prefixes, reference returns, stack allocation and the
   casts C# needs after it promotes small integer arithmetic. A reference
-  temporary keeps its binding.
-* **Stage 8** is the only place a temporary is folded. Only an initialized,
-  single-use temporary immediately before its consumer can fold, never into a
-  repeated test. Adjacent branches on the same single-assignment temporary
-  can share a guard. A leading exit test can become the loop condition.
+  temporary keeps its binding. Each local carries the storage classification
+  from stage 5 so a copy of a struct can keep its own mutable receiver.
+* **Stage 8** decides folding in `TemporaryFolding`. In one block an
+  initialized single-use value temporary can become an eager input if its
+  initializer can cross every intervening step and every earlier input of
+  the consumer. Count uses inside functions and guarded regions too. Fixed
+  inputs admit ordered work. Plain reads admit other reads. Calls, member
+  and element reads, waits and other computations block movement past them.
+  A plain local read can cross a simple store to a different by-value local.
+  Reference bindings, stack-only storage and receivers needing a value
+  copy retain their storage. Unknown cases retain the declaration.
+  Two arms consisting only of stores to the same boolean, integer
+  (`Int32`) or string temporary can supply a single conditional value.
+  Only the chosen arm runs. Adjacent branches on the same single-assignment
+  temporary can share a guard. A leading exit test can become the loop condition.
   A delegation moves to the initializer when it is the first step, or when
   every step before it is a single-use temporary that reads a parameter or a
   literal and is named in the delegation: nothing runs between those reads

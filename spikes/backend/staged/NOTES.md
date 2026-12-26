@@ -2031,3 +2031,315 @@ is installed here.
   and has no C# wording. The static fields are the same four immutable ones
   as before: two sets in `TypeClasses`, the array of exits in `BodyPaths`
   and the task type name in stage 5. None of the three branches added one.
+
+## MIST-4591 — Folding temporaries in stage 8
+
+For the 23 programs that ran at `bd1cb549a`, staged C# fell from **5,097
+lines to 3,811**. Standard emits **3,843** for their own declarations.
+The number of temporary declarations fell from **1,288 to 430**. All 23
+programs kept their stdout and exit status. The three new programs gave
+the same answers with folding on, with it off and with standard. No
+stopping result occurred.
+
+### The rule and its home
+
+[`TemporaryFolding.cs`](../../../Source/Mist/Backends/CSharpTranspiler/Staged/TemporaryFolding.cs)
+in stage 8 decides every substitution, including constructor arguments.
+Keep a binding unless it has one eager value use in the same block and its
+initializer can move past **both** the intervening statements **and** the
+earlier inputs of that consumer. Try inputs right to left, so a later call
+can move into its argument before we try moving an earlier read. The
+result still evaluates left to right.
+
+* Literals, defaults, type names and a single-use value temporary are fixed
+  inputs. A computation can move past them. A plain read can also pass
+  another plain read, an empty declaration or a simple store of a fixed
+  value or read to a different by-value local.
+* Everything else imposes order. This includes calls through any target,
+  getters, element access, arithmetic that could throw and waits. The rule
+  assumes any call could invoke a closure or write through a reference. It
+  needs no catalogue of functions or aliases.
+* Count uses across the whole method, including nested functions. Never
+  move into a deferred, repeated or conditional use, or substitute a value
+  for a place. Two branches that do nothing except store to the same
+  `bool`, `int` or `string` temporary can form one lazy initializer.
+  The test runs once and only the chosen arm runs. Its result goes through
+  the same single-use rule.
+
+This is the first stage with both the final evaluation order and the C#
+storage and syntax to prove a substitution legal. In particular, replacing
+a copy of a struct with the original as a receiver could mutate the
+original. Stage 7 carries stage 5's storage answer on the local. Stage 8
+keeps that copy. Stage 9 prints the tree. Lowering still fixes every read.
+
+In `HelloMist.Factorial`, the old cleanup left four lines for the recursive case.
+
+```csharp
+int t3 = n;
+int t4 = n;
+int t6 = global::HelloMist.Program.Factorial((t4 - 1));
+return (t3 * t6);
+```
+
+The same reads and call now appear in order on one line.
+
+```csharp
+return (n * global::HelloMist.Program.Factorial((n - 1)));
+```
+
+### Measurements
+
+I ran `mist run <path> --quiet --pipeline <selector> --output <fresh-dir>`
+on the five samples and every project under `programs/`. Before uses the
+stage 8 code at `bd1cb549a`, including its adjacent folds. After uses
+`d6e823ae8`. I counted physical lines in all staged `.cs` files and, for
+standard, the program subdirectories excluding `Standard/` and top-level
+support files. The temporary columns count declarations named `tN` or
+`refN`, including uninitialized bindings and name suffixes. None of the inputs declares
+such names. Ownership flags and loop counters have their own local kinds.
+The last four rows emitted no staged files.
+
+| Program | Standard own lines | Before lines | Before temps | After lines | After temps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `HelloMist` | 189 | 316 | 88 | 196 | 22 |
+| `GenericOptionals` | 108 | 178 | 45 | 102 | 9 |
+| `AsyncDropChaining` | 222 | 226 | 27 | 204 | 5 |
+| `StructInheritance` | 399 | 398 | 161 | 273 | 36 |
+| `AbstractTypes` | 214 | 229 | 27 | 204 | 2 |
+| `InheritedDefault` | 120 | 83 | 6 | 80 | 3 |
+| `ChosenPlaceAcrossWait` | 104 | 68 | 19 | 56 | 7 |
+| `PlacesAcrossWaits` | 79 | 55 | 19 | 44 | 8 |
+| `CleanupThatWaits` | 86 | 89 | 18 | 76 | 5 |
+| `ClosingRoutedCalls` | 444 | 706 | 387 | 470 | 168 |
+| `SessionFromStorage` | 132 | 221 | 37 | 196 | 12 |
+| `ConstructionStates` | 285 | 424 | 53 | 404 | 33 |
+| `OwnedTypes` | 179 | 224 | 44 | 192 | 12 |
+| `DropSemanticsSections` | 422 | 538 | 98 | 456 | 16 |
+| `ConstructorThatThrows` | 87 | 122 | 15 | 113 | 6 |
+| `L00` | 65 | 130 | 21 | 53 | 6 |
+| `L01` | 115 | 112 | 23 | 98 | 9 |
+| `L02` | 68 | 65 | 18 | 54 | 7 |
+| `L03` | 73 | 205 | 38 | 67 | 9 |
+| `L05` | 105 | 252 | 44 | 151 | 19 |
+| `L06` | 71 | 144 | 24 | 57 | 7 |
+| `CopiesAtCalls` | 203 | 230 | 49 | 192 | 11 |
+| `CarrierThenWrite` | 73 | 82 | 27 | 73 | 18 |
+| `StoreInArgument` | 26 | 23 | 8 | 16 | 1 |
+| `ReferenceInArgument` | 36 | 36 | 12 | 26 | 2 |
+| `CaptureInArgument` | 36 | 38 | 14 | 26 | 2 |
+| `StructMemberThatWaits` | 81 | 0 | 0 | 0 | 0 |
+| `WaitInGetter` | 42 | 0 | 0 | 0 | 0 |
+| `WaitingFunctionToSuppliedCode` | 33 | 0 | 0 | 0 | 0 |
+| `CopyOfNestedOwned` | 70 | 0 | 0 | 0 | 0 |
+
+Across all 26 that ran, the totals are 5,194 to 3,879 lines and 1,322 to
+435 temporaries, against 3,941 standard lines. Some expressions got wider.
+Across the 99 files, lines longer than 140 characters after stripping
+indentation rose from three to nine. The longest grew from 230 characters
+to 249. I did not add line wrapping.
+
+### Reads on either side of a write
+
+`Combine` puts the first read in the hundreds digit, the middle argument in
+the tens digit and the final read in the units digit. Every row starts with
+`x = 1` and changes it to 2. In the last two programs a second invocation
+saves the result of the middle argument and prints it again. The reuse
+requires the call to stay separate, so moving the first read past it would
+give 232 or 242.
+
+For the **Off** column I built a scratch CLI at `ecc90860d` with the tree passed
+directly from `TreeBuilder.Build` to `SourcePrinter.Print` in
+`StagedEmission.Emit`. These three programs need no other stage 8
+legalization. I restored the driver before building the new rule. Each
+column lists the lines in order. All runs exited 0 with empty stderr.
+
+| Program | Off | Before | After | Standard |
+| --- | --- | --- | --- | --- |
+| `StoreInArgument` | 122 | 122 | 122 | 122 |
+| `ReferenceInArgument` | 132, 132, 3 | 132, 132, 3 | 132, 132, 3 | 132, 132, 3 |
+| `CaptureInArgument` | 142, 142, 4 | 142, 142, 4 | 142, 142, 4 | 142, 142, 4 |
+
+The direct store keeps the first snapshot.
+
+```csharp
+int t1 = x;
+x = 2;
+Console.WriteLine(global::StoreInArgument.Program.Combine(t1, 2, x));
+```
+
+A reference call can nest when the order is already right. With reuse the
+same rule keeps both the snapshot and the call.
+
+```csharp
+Console.WriteLine(global::ReferenceInArgument.Program.Combine(x, global::ReferenceInArgument.Program.Change(ref x), x));
+x = 1;
+int saved = 0;
+int t5 = x;
+int t6 = global::ReferenceInArgument.Program.Change(ref x);
+saved = t6;
+Console.WriteLine(global::ReferenceInArgument.Program.Combine(t5, t6, x));
+```
+
+A function that captures `x` follows the same rule.
+
+```csharp
+Console.WriteLine(global::CaptureInArgument.Program.Combine(x, change(), x));
+x = 1;
+int saved = 0;
+int t6 = x;
+int t8 = change();
+saved = t8;
+Console.WriteLine(global::CaptureInArgument.Program.Combine(t6, t8, x));
+```
+
+### What stays separate
+
+**An earlier input can do work.** In `L02` the getter runs before the
+copy, although the copy is the first argument. Inlining the test into the
+second argument would reverse them. The snapshot also stays because the
+getter could run code.
+
+```csharp
+global::L02.Box t1 = box;
+bool t4 = (box.Next == 1);
+return global::L02.Program.Keep(t1.Copy__2(), t4);
+```
+
+**Repeated uses and control flow.** The array in `HelloMist.Sum` is used
+twice. Its length is read once before the loop. Nesting it in the test
+would repeat that read.
+
+```csharp
+int[] t1 = numbers;
+int t2 = t1.Length;
+int index = 0;
+while ((index < t2))
+```
+
+**Storage and waits.** `ClosingRoutedCalls` keeps a reference binding and
+the carrier used for its length and the later call. The rule leaves
+reference arguments intact, including the operands that name their
+locations. It keeps wait results separate to preserve the lifetimes checked by
+stage 6. It also keeps stack-only values, array allocations and lambdas
+bound so storage and target typing stay explicit. It leaves literal, default and constant arithmetic
+initializers alone in ordinary expressions to avoid changing C# constant
+evaluation or overload selection.
+
+```csharp
+ref int ref18 = ref t19.ValuePlace();
+int[] t22 = source.Carry(data);
+int t17 = t22.Length;
+global::RuntimeDependentValues.ClosingRoutedCalls.Change__6(ref ref18, t22, t17);
+```
+
+**Limits of the size comparison.** `ConstructionStates` still has 404
+lines against 285 and `SessionFromStorage` has 196 against 132. The latter
+has only 12 temporaries left. Guarded releases and nested cleanup remain
+explicit. In `L05` the shared observation needs storage across arms and the
+branch also sets a flag. A single conditional value cannot express both
+stores under this rule.
+
+```csharp
+int t3 = default(int);
+bool t4 = false;
+if ((!t4))
+{
+    t3 = t1.Next;
+    t4 = true;
+}
+```
+
+### Stopping results
+
+1. **Source-specific safety rule — no.** The new pass matches C# tree
+   values, statements and storage. A search of the source additions for
+   `Origin`, `Bound` and `ProgramModel` found no matches. The same movement
+   check handles all three writes above.
+2. **Unsafe default — no observed counterexample.** Every original stdout
+   and status matched before and after. The new programs matched with
+   stage 8 bypassed. The reversed-call and live-prefix unit cases also
+   exercise a use where adjacency alone would give a wrong answer.
+3. **Length requires unproved movement — no.** The original set is within
+   1% of standard in total. The three examples in the brief reached 196
+   vs 189, 470 vs 444 and 67 vs 73. The outliers above show the limits of
+   that aggregate.
+4. **More than one folding decision — no.** `TemporaryFolding` owns the
+   movement proof and the conditional rewrite. The separate `Hosted` and
+   `Substitute` paths are gone. Delegation still accepts only parameter
+   reads and literals as substitutions. A computed prelude still refuses.
+
+### Size by stage
+
+`git diff --numstat bd1cb549a` for production source. Stage 7 includes the
+tree data and walk. The check, release duties, census and driver are unchanged.
+
+| Stage | Added | Deleted |
+| --- | ---: | ---: |
+| 1. Analysis hand-off | 0 | 0 |
+| 2. Closed declarations | 0 | 0 |
+| 3. Body steps | 0 | 0 |
+| 4. Wait propagation | 0 | 0 |
+| 5. Representation | 0 | 0 |
+| 6. Wait safety | 0 | 0 |
+| 7. Tree, builder and walk | 8 | 1 |
+| 8. Tree cleanup and folding | 274 | 75 |
+| 9. Names and printing | 3 | 0 |
+| **Total** | **285** | **76** |
+
+### Verification
+
+I used macOS arm64, SDK `10.0.113` and `taskpolicy -a` for builds, tests and
+runs. The runs and ledger used `DOTNET_ROLL_FORWARD=Major` and
+`DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* All sixteen original matches to standard were byte-identical across
+  selectors, before and after. They are the first fourteen rows and
+  `CopiesAtCalls` and `CarrierThenWrite`. Each exited 0 with empty stderr.
+* The six order programs exited 0 and retained every line from the Expected
+  column of [RESULTS.md](programs/RESULTS.md), as detailed below.
+* `ConstructorThatThrows` exited 134 on both selectors. Staged retained
+  standard's nine lines followed by `  Handle(60).Drop() called`.
+* The four refusals exited 1 with empty stdout and the same single
+  `MIST0736` on stderr as before. In table order the constructs were
+  `a struct's own storage used by its member that waits (AddSlow)`,
+  `wait in a getter (Current)`, `a function value that waits handed to
+  supplied code (For)` and `copy into an owned parameter with nontrivial storage`.
+* `CloseDeclarations.Build` passes each body to `BodyCheck.Lower`.
+  Across the 30 projects the census counted 281 lowered bodies, one
+  refused (`CopyOfNestedOwned.Program.Lend`), zero rejected and zero
+  crashed. Separately, the composed `AllFeaturesV2` census counted 1,491
+  lowered and 657 refused, zero rejected or crashed. The census ends
+  before emission.
+* Standard `AllFeaturesV2` exited 0 with empty stderr. `cmp` matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines
+  and 112,314 bytes.
+* The 30 new Tier 1 cases in `TemporaryFoldingTests` call
+  `TreeCleanup.Clean` on hand-built trees. They cover both directions of
+  movement across live reads, simple stores, potential aliases and
+  ordered computations, plus conditional evaluation, multiple uses,
+  addressability, binding types, waits, repeated and deferred use.
+  No new test compiles a program.
+* Searches of `Source/Mist/Lowering`, the staged backend and staged driver
+  files found neither old backend namespace nor `ThreadStatic`. Lowering
+  had no matches for `Mist.Backends`, `CSharp` or `C#`. No mutable static
+  state was added. The standard emitter and whole-program gate are unchanged.
+* On `60491d126`, `dotnet build Mist.slnx` produced zero warnings and
+  zero errors, `dotnet format Mist.slnx --verify-no-changes` exited 0 and
+  `dotnet test Mist.slnx` passed all 39,511 cases across the four
+  assemblies (38,197, 935, 333 and 46). The full ledger run was
+  `TestResults/ledger/20261226-182146-4-g6Nvmi/`.
+
+### Order results and existing standard differences
+
+No new standard defect appeared. Each row records the staged observations
+before and after and the previously reported difference on standard.
+
+| Program | Staged | Standard difference |
+| --- | --- | --- |
+| L00 | Both reads before | Conversion reads after. |
+| L01 | Both threw True, no bump | The default case prints `bump ran`. |
+| L02 | Both `N 1, matched True` | The property pattern prints `N 0, matched True`. |
+| L03 | All three reads before | Interpolation and concatenation read after. |
+| L05 | Both switches `one, reads 1`, both tuple reads before | The abstract tuple reads after. |
+| L06 | Both reads before | The list pattern reads after. |
+| ConstructorThatThrows | The first handle drops on failure | The last drop line is missing. |

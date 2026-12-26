@@ -9,6 +9,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -21,9 +22,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ShiftedPackElements
 {
-    public static void Refuse(object consumer, DiagnosticBag diagnostics)
+    public static void Refuse(object? consumer, DiagnosticBag diagnostics)
     {
-        if(Monomorph.InScope() is null || consumer is TupleLiteralExpression)
+        if(Monomorph.InScope() is null || consumer is null)
+        {
+            return;
+        }
+
+        RefuseCounted(consumer, diagnostics, consumer is Statement and not Block);
+        if(consumer is TupleLiteralExpression)
         {
             return;
         }
@@ -39,6 +46,81 @@ internal static class ShiftedPackElements
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// A position counted through a pack of unknown length names another element once the pack moves it. Only the two
+    /// uses <see cref="Takes"/> lists are right for whatever element is there, so every other parent refuses the read.
+    /// A property pattern that names the position is refused as well. A statement is walked whole, up to the blocks
+    /// whose statements are emitted one by one, so a read is judged even where its parent is not emitted on its own.
+    /// </summary>
+    private static void RefuseCounted(object consumer, DiagnosticBag diagnostics, bool whole)
+    {
+        foreach(var child in BodyWalker.ChildrenOf(consumer))
+        {
+            var (member, name, node) = child switch
+            {
+                MemberAccessExpression read => (read.Member, read.MemberName, read.Node),
+                PropertySubpattern named => (named.Member, named.MemberName, named.Node),
+                _ => default,
+            };
+
+            if(member is FieldResult { TuplePosition: var (shape, index) } && Moved(shape, index) is var (pack, held)
+                && !(child is MemberAccessExpression taken && Takes(consumer, taken, held)))
+            {
+                using var emission = EmissionDiagnostics.Enter(diagnostics, node);
+                EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.PackElementOfUnknownType, new NameValue(name), new NameValue(pack.Name));
+            }
+
+            if(whole ? child is not Block : child is not (Expression or Statement))
+            {
+                RefuseCounted(child, diagnostics, whole);
+            }
+        }
+    }
+
+    private static (TypeParameter Pack, IMistType Held)? Moved(TupleType shape, int index)
+    {
+        return shape.ElementTypes.Take(index).Select(Open).FirstOrDefault(pack => pack is not null) is { } pack
+            && TypeNameEmitter.TupleSlots(shape) is { } slots && !slots.Any(slot => slot is SpreadType) && index < slots.Count
+            && TypeNameEmitter.Emit(shape.ElementTypes[index]) != TypeNameEmitter.Emit(slots[index])
+                ? (pack, slots[index])
+                : null;
+    }
+
+    /// <summary>
+    /// A hole of an interpolated string shows any element. A typed local, a return, a field or a variable, and a
+    /// parameter of the one method or constructor Mist declares under that name, take it where their type does.
+    /// </summary>
+    private static bool Takes(object consumer, MemberAccessExpression read, IMistType held)
+    {
+        var handed = consumer switch
+        {
+            InterpolatedStringHole => true,
+            LocalDeclarationStatement or ReturnStatement { IsRef: false } => true,
+            AssignmentExpression { Target: LocalReferenceExpression or FieldReferenceExpression } => true,
+            AssignmentExpression { Target: MemberAccessExpression { Member: FieldResult { TuplePosition: null } } target } => Shifted(target) is null,
+            InvocationExpression { Method: { TypeParametersList.Count: 0, DeclaringType: { } owner } called } call =>
+                IsDeclaredAlone(called, owner.MethodsList.Count(method => method.Name == called.Name))
+                    && ReferenceEquals(Definition(Operands.ReceiverOf(call)?.Type ?? BodyEmitter.ImplicitReceiver), owner),
+            NewExpression { IsLeftToCSharp: false, Constructor: { DeclaringType: ConcreteType made } constructor } =>
+                IsDeclaredAlone(constructor, made.ConstructorsList.Count(candidate => !candidate.Modifiers.IsStatic)),
+            _ => false,
+        };
+
+        return handed && (consumer is InterpolatedStringHole
+            || (ValueTargets.Of(consumer, new TypeInterner()).FirstOrDefault(target => ReferenceEquals(target.Value, read)) is { RequiresIdentity: false, To: var to }
+                && TypeNameEmitter.Closed(to) is not (SpreadType or TypeParameter) && Gives(held, to)));
+    }
+
+    private static bool IsDeclaredAlone(Method called, int overloads)
+    {
+        return overloads == 1 && !ChosenByCSharp(called, overloads) && !called.ParametersList.Any(parameter => parameter.IsFlattened);
+    }
+
+    private static IMistType? Definition(IMistType? type)
+    {
+        return type is ConstructedType closed ? closed.Definition : type;
     }
 
     private static IEnumerable<(MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path)

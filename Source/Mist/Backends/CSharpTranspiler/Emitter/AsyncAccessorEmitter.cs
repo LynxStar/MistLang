@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -122,6 +123,7 @@ internal static class AsyncAccessorEmitter
             }
             else if(accessor.ExpressionBody is { } expression)
             {
+                ShiftedPackElements.Refuse(setter ? null : new ReturnStatement(expression, result), diagnostics);
                 using var lifetimes = LifetimeLowering.Enter(expression, owner);
                 using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitIndexReceipt(owner, expression, writer, received => BodyEmitter.EmitOwnedSequenced(

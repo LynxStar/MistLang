@@ -34,7 +34,15 @@ internal static class TypeMemberLookup
 
         var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
-        return candidates.Resolve(receiver);
+        var result = candidates.Resolve(receiver);
+        if(result is FieldResult found && ((type as NamedTupleType)?.Underlying ?? type as TupleType) is { } shape
+            && shape.DeclaredIndex(found.Field, null) is { } index
+            && shape.ElementTypes.Take(index).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
+        {
+            return found with { TuplePosition = (shape, index) };
+        }
+
+        return result;
     }
 
     /// <summary>

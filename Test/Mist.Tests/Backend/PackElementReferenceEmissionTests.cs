@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -52,6 +53,130 @@ public sealed class PackElementReferenceEmissionTests
         Assert.False(ExchangeDecision.SameLocation(Through("a", 1), positional));
         Assert.False(ExchangeDecision.SameLocation(Through("b", 0), Through("a", 0)));
         Assert.False(ExchangeDecision.SameLocation(Named(0), Named(1)));
+    }
+
+    [Theory]
+    [InlineData("hole")]
+    [InlineData("local")]
+    [InlineData("return")]
+    [InlineData("assignment")]
+    [InlineData("argument")]
+    [InlineData("constructor argument")]
+    public void AShiftedPositionIsTakenByAHoleOrADeclaredTypeThatTakesIt(string use)
+    {
+        var (packParameter, access) = CountedRead();
+
+        Assert.False(Refuses(packParameter, Handed(use, access, Anything())));
+        Assert.Equal(use != "hole", Refuses(packParameter, Handed(use, access, number)));
+    }
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("is")]
+    [InlineData("property pattern")]
+    [InlineData("guard")]
+    [InlineData("overloaded call")]
+    [InlineData("generic call")]
+    [InlineData("tuple")]
+    [InlineData("anonymous object")]
+    [InlineData("initializer")]
+    [InlineData("inside a statement")]
+    public void EveryOtherUseOfAShiftedPositionIsRefused(string use)
+    {
+        var (packParameter, access) = CountedRead();
+        var any = Anything();
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", any));
+        var whole = (TupleType)access.Receiver.Type;
+        var all = new CatchAllPattern(HandBuiltModel.Node(), any, null);
+        var call = (InvocationExpression)Handed("argument", access, any);
+        if(use == "overloaded call")
+        {
+            call.Method!.DeclaringType!.MethodsList.Add(new Method("F", any, [new Parameter("x", bag)], default) { DeclaringType = call.Method.DeclaringType });
+        }
+        else if(use == "generic call")
+        {
+            call.Method!.TypeParametersList.Add(new TypeParameter("T", 0, call.Method.DeclaringType!.Scope, null));
+        }
+
+        object made = use switch
+        {
+            "switch" => new SwitchExpression(HandBuiltModel.Node(), access, [new SwitchArm(HandBuiltModel.Node(), all, null, other)], any),
+            "is" => new IsPatternExpression(HandBuiltModel.Node(), access, all, any),
+            "property pattern" => new IsPatternExpression(HandBuiltModel.Node(), access.Receiver, new PropertyPattern(HandBuiltModel.Node(), whole,
+                [new PropertySubpattern(HandBuiltModel.Node(), "Item2", all, number, access.Member!)]), any),
+            "guard" => new SwitchExpression(HandBuiltModel.Node(), other, [new SwitchArm(HandBuiltModel.Node(), all, access, other)], any),
+            "tuple" => new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], new TupleType([any, any])),
+            "anonymous object" => new AnonymousObjectExpression(HandBuiltModel.Node(), [access], new AnonymousType(["Flag"], [any])),
+            "initializer" => new NewExpression(HandBuiltModel.Node(), bag, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "X", access, any)], null),
+            "inside a statement" => new ExpressionStatement(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], new TupleType([any, any]))),
+            _ => call,
+        };
+
+        Assert.True(Refuses(packParameter, made));
+    }
+
+    private static object Handed(string use, MemberAccessExpression access, MistType target)
+    {
+        var owner = HandBuiltModel.Class("C");
+        var method = new Method("F", target, [new Parameter("x", target)], default) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        var constructor = new Constructor("C", owner, [new Parameter("x", target)], default) { DeclaringType = owner };
+        owner.ConstructorsList.Add(constructor);
+        var local = new LocalVariable("taken", target);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", owner));
+        return use switch
+        {
+            "hole" => new InterpolatedStringHole(access),
+            "local" => new LocalDeclarationStatement(local, access),
+            "return" => new ReturnStatement(access, target),
+            "assignment" => new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), local), access, target),
+            "argument" => new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "F", target), [access], target, method, [target]),
+            _ => new NewExpression(HandBuiltModel.Node(), owner, [access], constructor, [], [target]),
+        };
+    }
+
+    private static ClassType Anything()
+    {
+        return new ClassType("Object", "System", new Scope(null), null, null);
+    }
+
+    private (TypeParameter Pack, MemberAccessExpression Access) CountedRead()
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var field = new FieldResult(tuple.PositionalFields[1], tuple, []) { TuplePosition = (tuple, 1) };
+        return (open.TypeParametersList[0], new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field));
+    }
+
+    private static bool Refuses(TypeParameter packParameter, object consumer)
+    {
+        var diagnostics = new DiagnosticBag();
+        using var closing = Monomorph.For([packParameter], [2])!.Enter();
+        ShiftedPackElements.Refuse(consumer, diagnostics);
+        return diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number);
+    }
+
+    [Theory]
+    [InlineData(0, true, false)]
+    [InlineData(1, false, false)]
+    [InlineData(2, false, true)]
+    public void APositionalReadKeepsItsIndexAndChecksTheTypeAtThatIndex(int width, bool missing, bool shifted)
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var field = new FieldResult(tuple.PositionalFields[1], tuple, []) { TuplePosition = (tuple, 1) };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field);
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
+        var emitted = BodyEmitter.Render(access, diagnostics);
+        ShiftedPackElements.Refuse(new ReturnStatement(access, number), diagnostics);
+
+        Assert.Equal("whole.Item2", emitted);
+        Assert.Equal(missing, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));
+        Assert.Equal(shifted, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
     }
 
     [Theory]

@@ -11,15 +11,22 @@ namespace Mist.Driver;
 
 internal static class StagedEmission
 {
-    public static Emission Emit(Model model, SlotRefinements refinements, PipelineInput input)
+    public static Emission Emit(Model model, SlotRefinements refinements, PipelineInput input, string? censusPath)
     {
         var diagnostics = input.Diagnostics;
         diagnostics.Stage = PipelineStage.Backend;
         try
         {
             var analysis = new AnalysisHandoff(model, refinements);
-            var closed = CloseDeclarations.Build(model.SelfAssembly!, analysis);
+            var census = string.IsNullOrEmpty(censusPath) ? null : new StagedCensus();
+            var closed = CloseDeclarations.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
             var analyzed = WaitAnalysis.Run(closed);
+            if(census is not null)
+            {
+                StagedCensusReport.Write(censusPath!, census, analyzed);
+                return new Emission(new CompilerResult(true, null, diagnostics.ToImmutableArray()), 0);
+            }
+
             var representation = Representation.Choose(analyzed);
             var safe = WaitSafety.Check(representation);
             var tree = TreeBuilder.Build(safe);

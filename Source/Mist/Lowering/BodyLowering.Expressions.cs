@@ -101,6 +101,11 @@ internal sealed partial class BodyLowering
 
     private Operation Lower(Expression expression)
     {
+        return refusals is null ? LowerValue(expression) : InspectExpression(expression);
+    }
+
+    private Operation LowerValue(Expression expression)
+    {
         var type = TypeOf(expression);
         if(!OptionalUnionIsUnit(type))
         {

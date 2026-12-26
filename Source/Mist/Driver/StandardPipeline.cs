@@ -142,7 +142,8 @@ public sealed class StandardPipeline : ICompilationPipeline
     {
         if(input.Options.Pipeline == PipelineMode.Staged)
         {
-            return StagedEmission.Emit((ProgramModelClass)programModel, refinements, input);
+            var censusPath = Environment.GetEnvironmentVariable("MIST_STAGED_CENSUS");
+            return StagedEmission.Emit((ProgramModelClass)programModel, refinements, input, censusPath);
         }
 
         var emitter = new CSharpEmitterV2(

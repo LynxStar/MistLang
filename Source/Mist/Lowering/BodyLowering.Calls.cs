@@ -27,12 +27,12 @@ internal sealed partial class BodyLowering
         if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0
             || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
-            throw new UnsupportedConstructException("call: closing, spread or catch machinery");
+            Refuse("call: closing, spread or catch machinery");
         }
 
         if(TaskResult.Dropped(invocation) is not null || TaskResult.Awaits(TypeOf(invocation)) || callee.Modifiers.IsAsync)
         {
-            throw new UnsupportedConstructException("call: task or await");
+            Refuse("call: task or await");
         }
 
         var evaluated = new List<Evaluated>();
@@ -156,17 +156,17 @@ internal sealed partial class BodyLowering
 
         if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)
         {
-            throw new UnsupportedConstructException("call: extension member");
+            Refuse("call: extension member");
         }
 
         if(callee.ContextBindingsList.Count > 0)
         {
-            throw new UnsupportedConstructException("call: context clause");
+            Refuse("call: context clause");
         }
 
         if(callee.Modifiers.IsRef || callee.Modifiers.ReturnsReadonlyRef || callee.ReturnedLoanParameter is not null)
         {
-            throw new UnsupportedConstructException("call: returns a reference or a loan");
+            Refuse("call: returns a reference or a loan");
         }
 
         return holder;
@@ -213,7 +213,7 @@ internal sealed partial class BodyLowering
 
         if(writtenRef.Any(written => written) || parameters.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None))
         {
-            throw new UnsupportedConstructException("call: argument by reference");
+            Refuse("call: argument by reference");
         }
 
         if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
@@ -256,12 +256,12 @@ internal sealed partial class BodyLowering
     {
         if(creation.Initializer.Count > 0)
         {
-            throw new UnsupportedConstructException("construction: initializer block");
+            Refuse("construction: initializer block");
         }
 
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
-            throw new UnsupportedConstructException("construction: closing, spread or context machinery");
+            Refuse("construction: closing, spread or context machinery");
         }
 
         var type = TypeOf(creation);

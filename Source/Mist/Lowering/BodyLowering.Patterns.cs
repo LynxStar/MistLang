@@ -148,6 +148,23 @@ internal sealed partial class BodyLowering
 
     private Operand Matches(Pattern pattern, Operand subject)
     {
+        if(refusals is null)
+        {
+            return MatchValue(pattern, subject);
+        }
+
+        try
+        {
+            return InspectNode(pattern, () => MatchValue(pattern, subject));
+        }
+        catch(UnsupportedConstructException)
+        {
+            return Unavailable(pattern, Truth);
+        }
+    }
+
+    private Operand MatchValue(Pattern pattern, Operand subject)
+    {
         if(pattern.IsFailed)
         {
             throw new UnsupportedConstructException("pattern: failed");

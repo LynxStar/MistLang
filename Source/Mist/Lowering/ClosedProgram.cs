@@ -27,7 +27,10 @@ internal sealed record ClosedProgram(
     ImmutableArray<IMistType> Types,
     ImmutableArray<ClosedSignature> Supplied);
 
-internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower)
+internal sealed class CloseDeclarations(
+    Func<ClosedSignature, LoweredBody> lower,
+    StagedCensus? census = null,
+    Action<ClosedSignature, BodyRefusals>? inspect = null)
 {
     private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
     private readonly Dictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
@@ -37,27 +40,34 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
     private readonly List<ClosedSignature> supplied = [];
     private readonly List<ClosedMember> members = [];
 
-    public static ClosedProgram Build(MistAssembly project, AnalysisHandoff analysis)
+    public static ClosedProgram Build(MistAssembly project, AnalysisHandoff analysis,
+        StagedCensus? census = null, IEnumerable<MistAssembly>? assemblies = null)
     {
         var entry = EntryPointSelection.Of(project) switch
         {
             EntryPointSelection.Main main => project.EntryPoints.Single(method => method.DeclaringType?.FullyQualifiedName == main.Class),
             EntryPointSelection.None => null,
+            _ when census is not null => CensusRoots.RefusedEntry(project, census),
             _ => throw new UnsupportedConstructException("top-level statements or an unresolved entry point"),
         };
-
-        if(project.CompilationUnits.Any(unit => unit.Extensions.Count > 0))
+        var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project], census);
+        if(census is null && units.Any(unit => unit.Extensions.Count > 0))
         {
             throw new UnsupportedConstructException("extension blocks");
         }
 
-        var closure = new CloseDeclarations(signature =>
-            BodyLowering.Lower(analysis.Request(signature.Key.Declaration, signature.Closing) with
+        var closure = new CloseDeclarations(signature => BodyLowering.Lower(bodyRequest(signature)), census,
+            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)));
+        return closure.From(entry, units.SelectMany(unit => unit.Types));
+
+        BodyRequest bodyRequest(ClosedSignature signature)
+        {
+            return analysis.Request(signature.Key.Declaration, signature.Closing) with
             {
                 Receiver = signature.Key.Owner,
                 Writer = signature.Writer,
-            }));
-        return closure.From(entry, project.CompilationUnits.SelectMany(unit => unit.Types));
+            };
+        }
     }
 
     public ClosedProgram From(Method? entry, IEnumerable<DeclaredType> roots)
@@ -72,7 +82,15 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         {
             if(root is not MemberType type)
             {
-                throw new UnsupportedConstructException($"declaration {root.GetType().Name} {root.Name}");
+                var reason = $"declaration {root.GetType().Name} {root.Name}";
+                if(census is null)
+                {
+                    throw new UnsupportedConstructException(reason);
+                }
+
+                Reach(root);
+                census.Refuse(root.FullyQualifiedName, "", StagedCensus.Origin(root), reason);
+                continue;
             }
 
             if(type.TypeParametersList.Count != 0)
@@ -89,7 +107,12 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
 
         while(pending.TryDequeue(out var signature))
         {
-            var body = lower(signature);
+            var body = census is null ? lower(signature) : census.Lower(signature, lower, inspect);
+            if(body is null)
+            {
+                continue;
+            }
+
             members.Add(new ClosedMember(signature, body));
             foreach(var type in body.References.Types)
             {
@@ -119,6 +142,19 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             return;
         }
 
+        if(census is null)
+        {
+            ReachMember(key);
+        }
+        else
+        {
+            census.Reach(key);
+            census.Attempt(key.Owner.FullyQualifiedName, StagedCensus.MemberName(key), StagedCensus.Origin(key.Owner), () => ReachMember(key));
+        }
+    }
+
+    private void ReachMember(MethodKey key)
+    {
         var method = key.Declaration;
         if(method.TypeParametersList.Count != key.Arguments.Length)
         {
@@ -173,6 +209,19 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             return;
         }
 
+        if(census is null)
+        {
+            ReachType(type);
+        }
+        else
+        {
+            census.Reach(type);
+            census.Attempt(type.FullyQualifiedName, "", StagedCensus.Origin(type), () => ReachType(type));
+        }
+    }
+
+    private void ReachType(IMistType type)
+    {
         var underlying = TypeClasses.Unaliased(type);
         if(!ReferenceEquals(underlying, type))
         {
@@ -202,21 +251,19 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             return;
         }
 
-        var obstacle = declaration switch
+        foreach(var obstacle in CensusRoots.Obstacles(type, declaration))
         {
-            { TypeParametersList.Count: > 0 } when type is not ConstructedType => "open generic type",
-            ClassType { BaseType: not null } => "class inheritance",
-            StructType { IsRef: true } => "ref struct",
-            ConcreteType { IsOwned: true } => "owned type",
-            AbstractType { OperatorsList.Count: > 0 } => "abstract operator",
-            { IndexersList.Count: > 0 } => "indexer",
-            { CastOperatorsList.Count: > 0 } => "declared operator",
-            { NestedTypes.Count: > 0 } => "nested type",
-            _ => null,
-        };
-        if(obstacle is not null)
+            if(census is null)
+            {
+                throw new UnsupportedConstructException($"{obstacle} on {type.Name}");
+            }
+
+            census.Refuse(type.FullyQualifiedName, "", StagedCensus.Origin(type), obstacle);
+        }
+
+        if(census is not null && type is not ConstructedType && declaration.TypeParametersList.Count > 0)
         {
-            throw new UnsupportedConstructException($"{obstacle} on {type.Name}");
+            return;
         }
 
         var table = Table(type, declaration);
@@ -228,6 +275,7 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
 
         foreach(var field in table.Fields)
         {
+            census?.Reach(type, field.Declaration);
             Reach(field.Type);
             if(field.Initializer is { } initializer)
             {
@@ -258,14 +306,16 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
                 throw new UnsupportedConstructException($"generic abstract {type.Name}");
             }
 
-            if(contract.MethodsList.Exists(method => method.Modifiers.IsStatic || method.TypeParametersList.Count > 0)
-                || contract.PropertiesList.Exists(property => property.Modifiers.IsStatic))
+            if(census is null && (contract.MethodsList.Exists(CensusRoots.UnsupportedSlot)
+                || contract.PropertiesList.Exists(property => property.Modifiers.IsStatic)))
             {
                 throw new UnsupportedConstructException($"static or generic slot on {type.Name}");
             }
 
-            var slots = contract.MethodsList.Select(MethodKey.Plain).Concat(contract.PropertiesList.Select(property => MemberBody.Getter(property, type)));
-            return new MemberTable(type, null, [], [.. slots], [.. MemberTable.ContractsOf(contract)], []);
+            var slots = census is null
+                ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Getters(type, contract.PropertiesList, null))
+                : CensusRoots.Slots(type, contract, census);
+            return new MemberTable(type, null, [], [.. slots], [.. MemberTable.ContractsOf(contract, census)], []);
         }
 
         if(declaration is not ConcreteType concrete)
@@ -274,7 +324,7 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         }
 
         MemberTable? parent = null;
-        if(concrete.BaseType is { } baseType)
+        if(concrete.BaseType is { } baseType && (census is null || concrete is StructType))
         {
             var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
             Reach(ancestor);
@@ -285,6 +335,6 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent));
+        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census);
     }
 }

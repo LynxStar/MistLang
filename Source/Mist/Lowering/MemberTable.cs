@@ -20,7 +20,7 @@ internal sealed record MemberTable(
     ImmutableArray<IMistType> Contracts,
     ImmutableArray<SlotBinding> Bindings)
 {
-    public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers)
+    public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers, StagedCensus? census = null)
     {
         var closing = TypeSubstitution.ForReceiver(owner as ConstructedType);
         var fields = declaration.FieldsList.Select(field =>
@@ -29,15 +29,15 @@ internal sealed record MemberTable(
             .Select(key => key with { Owner = owner }) ?? [];
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
-        var getters = declaration.PropertiesList.Select(property => MemberBody.Getter(property, owner));
+        var getters = Getters(owner, declaration.PropertiesList, census);
         var inheritedSlots = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
         var bindings = answers.Concat(inheritedSlots).DistinctBy(binding => binding.Slot).ToImmutableArray();
         var methods = inherited.Concat(own).Concat(getters).Concat(bindings.Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields],
-            [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration)).Distinct(Defaultability.ClosingComparer)], bindings);
+            [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 
-    public static IEnumerable<IMistType> ContractsOf(MemberType declaration)
+    public static IEnumerable<IMistType> ContractsOf(MemberType declaration, StagedCensus? census = null)
     {
         var concrete = declaration as ConcreteType;
         foreach(var contract in declaration.BaseAbstractTypes.Where(type => type != concrete?.DerivedCloneConformance)
@@ -45,16 +45,23 @@ internal sealed record MemberTable(
         {
             if(contract is not AbstractType { IsSupplied: false } supported || !supported.Assembly.HasMistSource)
             {
-                throw new UnsupportedConstructException($"abstract conformance {contract.Name}");
+                var reason = $"abstract conformance {contract.Name}";
+                if(census is null)
+                {
+                    throw new UnsupportedConstructException(reason);
+                }
+
+                census.Refuse(declaration.FullyQualifiedName, "", StagedCensus.Origin(declaration), reason);
+                continue;
             }
 
             yield return supported;
         }
     }
 
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent)
+    public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent, StagedCensus? census = null)
     {
-        var contracts = ContractsOf(declaration).Concat(parent?.Contracts ?? []).ToArray();
+        var contracts = ContractsOf(declaration, census).Concat(parent?.Contracts ?? []).ToArray();
         if(contracts.Length == 0)
         {
             yield break;
@@ -81,7 +88,19 @@ internal sealed record MemberTable(
             foreach(var slot in contract.MethodsList)
             {
                 var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
-                var target = answer?.Member ?? (slot.Body is not null ? slot : throw new UnsupportedConstructException($"unfilled slot {slot.Name}"));
+                var target = answer?.Member ?? (slot.Body is not null ? slot : null);
+                if(target is null)
+                {
+                    var reason = $"unfilled slot {slot.Name}";
+                    if(census is null)
+                    {
+                        throw new UnsupportedConstructException(reason);
+                    }
+
+                    census.Refuse(owner.FullyQualifiedName, slot.Name, StagedCensus.Origin(owner), reason);
+                    continue;
+                }
+
                 yield return new SlotBinding(MethodKey.Plain(slot), new MethodKey(target, owner, []));
             }
 
@@ -89,10 +108,13 @@ internal sealed record MemberTable(
             {
                 var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
                 var target = answer?.Member ?? slot;
-                yield return new SlotBinding(MemberBody.Getter(slot, contract), MemberBody.Getter(target, owner));
+                if(Getter(contract, slot, census) is { } source && Getter(owner, target, census) is { } destination)
+                {
+                    yield return new SlotBinding(source, destination);
+                }
             }
 
-            foreach(var ancestor in ContractsOf(contract))
+            foreach(var ancestor in ContractsOf(contract, census))
             {
                 foreach(var binding in bind((AbstractType)ancestor, mapping))
                 {
@@ -100,6 +122,30 @@ internal sealed record MemberTable(
                 }
             }
         }
+    }
+
+    public static IEnumerable<MethodKey> Getters(IMistType owner, IEnumerable<Property> properties, StagedCensus? census)
+    {
+        foreach(var property in properties)
+        {
+            if(Getter(owner, property, census) is { } key)
+            {
+                yield return key;
+            }
+        }
+    }
+
+    private static MethodKey? Getter(IMistType owner, Property property, StagedCensus? census)
+    {
+        if(census is null)
+        {
+            return MemberBody.Getter(property, owner);
+        }
+
+        MethodKey? getter = null;
+        census.Attempt(owner.FullyQualifiedName, property.Name, StagedCensus.Origin(owner),
+            () => getter = MemberBody.Getter(property, owner));
+        return getter;
     }
 
     // A default keeps the slot answers of the first concrete type that took its body.

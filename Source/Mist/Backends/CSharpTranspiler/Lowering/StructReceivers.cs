@@ -48,6 +48,17 @@ internal static class StructReceivers
             || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
     }
 
+    public static (MemberType? Declaring, ThisTier Level)? Held(object member)
+    {
+        return member switch
+        {
+            Method { Modifiers.IsStatic: false } method => ((method.SourceDeclaration ?? method).DeclaringType, Level(method)),
+            Property { Modifiers.IsStatic: false } property => (property.DeclaringType, GetterLevel(property)),
+            Indexer indexer => (indexer.DeclaringType, GetterLevel(indexer)),
+            _ => null,
+        };
+    }
+
     public static ThisTier GetterLevel(object member)
     {
         return Known?.OfGetter(member).Level ?? ThisTier.None;

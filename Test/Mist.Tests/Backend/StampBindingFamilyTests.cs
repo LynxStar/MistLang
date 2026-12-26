@@ -36,29 +36,10 @@ public sealed class StampBindingFamilyTests
 
         var before = GC.GetAllocatedBytesForCurrentThread();
 
-        var closings = StampInstantiations.Close(model, [first]);
+        var closings = StampInstantiations.Closings(model, [first]);
 
         Assert.Equal(256, closings.Count);
         Assert.InRange((GC.GetAllocatedBytesForCurrentThread() - before) / (1024 * 1024), 0, 1024);
-    }
-
-    [Fact]
-    public void ANestedStructWrittenWithoutItsEnclosingArguments_IsClosedWithEachOfThem()
-    {
-        var buffer = shapes.Type("Buffer");
-        var held = Stampable(buffer, "T");
-        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, buffer.DeclarationNode) { Modifiers = buffer.Modifiers };
-        _ = Slot(nested, "K", held);
-        _ = Slot(nested, "J", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 4L));
-        var fill = shapes.Type("Fill");
-        var element = Stampable(fill, "X");
-        Close(buffer, shapes.Integer);
-        Close(fill, nested);
-
-        var closing = Assert.Single(StampInstantiations.Close(model, [element]), type => TypeParameterReach.Spelled(type).Count == 0);
-
-        var closed = Assert.IsType<ConstructedType>(closing);
-        Assert.Equal([shapes.Integer], Assert.IsType<ConstructedType>(closed.Enclosing).TypeArguments);
     }
 
     [Fact]
@@ -70,7 +51,7 @@ public sealed class StampBindingFamilyTests
         Close((ConcreteType)pack.DeclaringType!, new LiftedType(domain, new TypePackValue([shapes.Integer, shapes.String])));
         Close((ConcreteType)pack.DeclaringType!, new LiftedType(domain, new TypePackValue([shapes.String])));
 
-        var closings = StampInstantiations.Close(model, [new TupleType([new SpreadType(pack)])]);
+        var closings = StampInstantiations.Closings(model, [new TupleType([new SpreadType(pack)])]);
 
         Assert.Equal([[shapes.Integer, shapes.String], [shapes.String]],
             closings.Select(closing => Assert.IsType<TupleType>(closing).ElementTypes).OrderByDescending(elements => elements.Count));

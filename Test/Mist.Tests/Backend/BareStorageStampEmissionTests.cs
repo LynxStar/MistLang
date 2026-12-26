@@ -19,6 +19,8 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class BareStorageStampEmissionTests
 {
+    private const string BoxOverT = "MistDefault<Probe.Box<T>>.Ensure(() => Probe.Box<T>.__CreateDefault(() => MistDefault<T>.Value));";
+
     private readonly GenericDefaultShapes shapes = new();
 
     private readonly ProgramModelClass model = new();
@@ -134,18 +136,49 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
-    public void ForwardedConstruction_IsRegisteredThoughNoSourceNamesIt()
+    public void ForwardedConstruction_IsRegisteredByTheBodyThatForwardsIt()
     {
-        var seven = Seven();
-        var boxDefinition = shapes.Box(isStruct: true);
         var (blank, blankParameter) = StampableMethod("Blank");
         var (outer, outerParameter) = StampableMethod("Outer");
-        model.GenericCalls.Record(outer, [seven]);
-        model.GenericCalls.Record(blank, [Construct(boxDefinition, outerParameter)]);
+        model.GenericCalls.Record(outer, [Seven()]);
+        model.GenericCalls.Record(blank, [Construct(shapes.Box(isStruct: true), outerParameter)]);
+
+        Assert.Equal([BoxOverT], RegisteredIn(outer, null));
+        Assert.Empty(RegisteredIn(blank, null));
 
         var (_, runtime) = EmitWithRuntime(Creation(blankParameter));
 
-        Assert.Contains("if(type == typeof(Probe.Box<Seven>))", runtime, StringComparison.Ordinal);
+        Assert.Contains("if(type == typeof(Seven))", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("Probe.Box", runtime, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(40)]
+    public void ForwardedConstruction_IsRegisteredByEachBodyOfAChainHoweverLong(int links)
+    {
+        var box = shapes.Box(isStruct: true);
+        var chain = Enumerable.Range(0, links).Select(ordinal => StampableMethod($"Link{ordinal}")).ToList();
+        model.GenericCalls.Record(chain[0].Method, [Seven()]);
+
+        foreach(var (from, to) in chain.Zip(chain.Skip(1)))
+        {
+            model.GenericCalls.Record(to.Method, [Construct(box, from.Parameter)]);
+        }
+
+        Assert.All(chain.SkipLast(1), link => Assert.Equal([BoxOverT], RegisteredIn(link.Method, null)));
+        Assert.Equal(1, EmitWithRuntime(Creation(chain[^1].Parameter)).Runtime.Split("if(type == typeof(").Length - 1);
+    }
+
+    [Fact]
+    public void AConstructionABodyPassesToItself_IsRegisteredOnceForEveryDepthItRunsTo()
+    {
+        var (nest, parameter) = StampableMethod("Nest");
+        model.GenericCalls.Record(nest, [Seven()]);
+        model.GenericCalls.Record(nest, [Construct(shapes.Box(isStruct: true), parameter)]);
+
+        Assert.Equal([BoxOverT], RegisteredIn(nest, null));
+        Assert.Equal(1, EmitWithRuntime(Creation(parameter)).Runtime.Split("if(type == typeof(").Length - 1);
     }
 
     [Fact]
@@ -163,251 +196,115 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForWhatClosesAnUnstampableParameterAndNotForAnUnknown()
+    public void DeclaredDefaultOfAGenericStruct_IsListedForATypeAsWrittenAndNotOverAnUnknown()
     {
-        var bank = shapes.Type("Bank");
-        var held = Parameter(bank);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [UnknownType.Instance]);
+        var top = Top();
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [Construct(top, shapes.String)]);
+        model.GenericCalls.Record(blank, [Construct(top, UnknownType.Instance)]);
 
-        var runtime = RegistrarFor(Construct(Top(), held));
+        var runtime = EmitWithRuntime(Creation(parameter)).Runtime;
 
         Assert.Contains("if(type == typeof(Probe.Top<string>))", runtime, StringComparison.Ordinal);
         Assert.DoesNotContain("dynamic", runtime, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForFinitelyManyClosingsOfAGenericThatNestsItself()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(300)]
+    public void DeclaredDefaultOfAGenericStruct_IsListedForEveryClosingWrittenWhateverTheirNumber(int closings)
     {
-        var bank = shapes.Type("Bank");
-        var held = Parameter(bank);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([held, held])]);
+        var top = Top();
+        var (blank, parameter) = StampableMethod("Blank");
 
-        var runtime = RegistrarFor(Construct(Top(), held));
+        foreach(var ordinal in Enumerable.Range(0, closings))
+        {
+            model.GenericCalls.Record(blank, [Construct(top, shapes.Type($"L{ordinal}"))]);
+        }
 
-        Assert.Contains("if(type == typeof(Probe.Top<(string, string)>))", runtime, StringComparison.Ordinal);
-        Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
+        var runtime = EmitWithRuntime(Creation(parameter)).Runtime;
+
+        Assert.Equal(closings, runtime.Split("if(type == typeof(Probe.Top<L").Length - 1);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForEveryClosingOfAGenericThatIsNestedAndDoesNotNestItself(bool isDerived)
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredOverATypesParameterByABodyOfThatTypeThatWritesIt()
     {
         var bank = shapes.Type("Bank");
-        var table = shapes.Type("Table");
-        var (held, listed) = (Parameter(bank), Parameter(table));
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([listed, listed])]);
+        var top = Construct(Top(), Parameter(bank));
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [top]);
 
         foreach(var ordinal in Enumerable.Range(0, 300))
         {
-            var closing = shapes.Type($"L{ordinal}");
-            Write(table, closing);
-
-            if(isDerived)
-            {
-                _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([closing, closing])]);
-            }
+            Write(bank, shapes.Type($"L{ordinal}"));
         }
 
-        var runtime = RegistrarFor(Construct(Top(), held));
-
-        Assert.Equal(300, runtime.Split("if(type == typeof(").Length - 1);
+        Assert.Equal(["MistDefault<Probe.Top<T>>.Ensure(() => Probe.Top<T>.__CreateDefault());"], RegisteredIn(Member(bank), bank, Call(blank, top)));
+        Assert.Empty(RegisteredIn(Member(bank), bank));
+        Assert.DoesNotContain("Probe.Top", EmitWithRuntime(Creation(parameter)).Runtime, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(10, false, 1)]
-    [InlineData(30, true, 0)]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredHoweverDeepAFiniteChainGoesWhileItsNameIsHeldInSize(int links, bool doubles, int registered)
-    {
-        var link = shapes.Type("Link");
-        var held = Parameter(link);
-        Write(link, shapes.String);
-
-        foreach(var ordinal in Enumerable.Range(0, links))
-        {
-            var next = shapes.Type($"Link{ordinal}");
-            Write(next, new TupleType([held, doubles ? held : shapes.Integer]));
-            held = Parameter(next);
-        }
-
-        var runtime = RegistrarFor(Construct(Top(), held));
-
-        Assert.Equal(registered, runtime.Split("if(type == typeof(").Length - 1);
-    }
-
-    [Theory]
-    [InlineData(17, 17)]
-    [InlineData(300, 1)]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForEveryPairNoCallTies(int types, int calls)
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredOnceOverTwoParametersHoweverManyTypesCloseEach()
     {
         var table = shapes.Type("Table");
         var held = Parameter(table, "A");
-        var first = new Method("First", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = table };
+        var first = Member(table);
         var ranked = new TypeParameter("K", 0, table.Scope, null) { DeclaringMethod = first };
         first.TypeParametersList.Add(ranked);
         var duo = shapes.Type("Duo", isStruct: true);
         _ = (Parameter(duo, "A"), Parameter(duo, "K"));
         _ = Slot(duo, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        var written = Construct(duo, held, ranked);
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [written]);
 
-        foreach(var ordinal in Enumerable.Range(0, types))
+        foreach(var ordinal in Enumerable.Range(0, 300))
         {
             Write(table, shapes.Type($"L{ordinal}"));
-        }
-
-        foreach(var ordinal in Enumerable.Range(0, calls))
-        {
             model.GenericCalls.Record(first, [shapes.Type($"R{ordinal}")]);
         }
 
-        var runtime = RegistrarFor(Construct(duo, held, ranked));
-
-        Assert.Equal(types * calls, runtime.Split("if(type == typeof(").Length - 1);
+        Assert.Equal(["MistDefault<Probe.Duo<A, K>>.Ensure(() => Probe.Duo<A, K>.__CreateDefault());"], RegisteredIn(first, table));
+        Assert.DoesNotContain("Probe.Duo", EmitWithRuntime(Creation(parameter)).Runtime, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsNotFollowedDeeperForAClosingNoSourceWrites()
-    {
-        var bank = shapes.Type("Bank");
-        var held = Parameter(bank);
-        IMistType derived = shapes.Integer;
-
-        for(var level = 0; level < 9; level++)
-        {
-            derived = new TupleType([derived, derived]);
-        }
-
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [derived]);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([held, held])]);
-
-        var runtime = RegistrarFor(Construct(Top(), held));
-
-        Assert.Contains("if(type == typeof(Probe.Top<(string, string)>))", runtime, StringComparison.Ordinal);
-        Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
-    }
-
-    [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForWhatOneCallClosesTogether()
-    {
-        var table = shapes.Type("Table");
-        var held = Parameter(table, "A");
-        var scope = new MethodScope(new TypeScope(null, table));
-        var first = new Method("First", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = table, Scope = scope };
-        var ranked = new TypeParameter("K", 0, scope, null) { DeclaringMethod = first };
-        first.TypeParametersList.Add(ranked);
-        scope.DeclareType("K", ranked);
-        var duo = shapes.Type("Duo", isStruct: true);
-        _ = (Parameter(duo, "A"), Parameter(duo, "K"));
-        _ = Slot(duo, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
-
-        foreach(var (closing, name) in new[] { ((IMistType)shapes.Integer, "ByInt"), (shapes.String, "ByText") })
-        {
-            IMistType[] ranking = [shapes.Type(name)];
-            _ = model.TypeInterner.GetOrCreateConstructedType(table, [closing]);
-            model.GenericCalls.Record(first, ranking);
-            model.ConstructorConstraintClosures.RecordMethod(
-                first, ranking, TypeSubstitution.ForParameters([held, ranked], [closing, .. ranking]), HandBuiltModel.Node());
-        }
-
-        var runtime = RegistrarFor(Construct(duo, held, ranked));
-
-        Assert.Contains("if(type == typeof(Probe.Duo<int, ByInt>))", runtime, StringComparison.Ordinal);
-        Assert.Contains("if(type == typeof(Probe.Duo<string, ByText>))", runtime, StringComparison.Ordinal);
-        Assert.Equal(2, runtime.Split("if(type == typeof(").Length - 1);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForEveryClosingWrittenAndNotForPairingsOfTheirArguments(bool nestsItself)
-    {
-        var bank = shapes.Type("Bank");
-        var (first, second) = (Parameter(bank, "A"), Parameter(bank, "B"));
-        var duo = shapes.Type("Duo", isStruct: true);
-        _ = (Parameter(duo, "A"), Parameter(duo, "B"));
-        _ = Slot(duo, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
-
-        if(nestsItself)
-        {
-            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([first, second]), second]);
-            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [first, new TupleType([second, first])]);
-        }
-
-        foreach(var ordinal in Enumerable.Range(0, 20))
-        {
-            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.Type($"L{ordinal}"), shapes.Type($"R{ordinal}")]);
-        }
-
-        var runtime = RegistrarFor(Construct(duo, second, first));
-
-        Assert.All(Enumerable.Range(0, 20), ordinal => Assert.Contains($"if(type == typeof(Probe.Duo<R{ordinal}, L{ordinal}>))", runtime, StringComparison.Ordinal));
-        Assert.DoesNotContain("Probe.Duo<R0, L1>", runtime, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsNotRegisteredForArgumentsAConstraintBetweenThemRefuses()
-    {
-        var key = new AbstractType("IKey<>", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
-        _ = DeclarationFragments.Parameter(key, key.Scope, "A");
-        var table = shapes.Type("Table");
-        var held = Parameter(table, "A");
-        var first = new Method("First", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = table };
-        var ranked = new TypeParameter("K", 0, table.Scope, null) { DeclaringMethod = first };
-        ranked.ConstraintsList.Add(new TypeConstraint(model.TypeInterner.GetOrCreateConstructedType(key, [held])));
-        first.TypeParametersList.Add(ranked);
-        var slot = shapes.Type("Slot", isStruct: true);
-        _ = (Parameter(slot, "A"), Parameter(slot, "K"));
-        _ = Slot(slot, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
-
-        foreach(var (closing, name) in new[] { ((IMistType)shapes.Integer, "ByInt"), (shapes.String, "ByText") })
-        {
-            var ranking = shapes.Type(name);
-            ranking.BaseAbstractTypes.Add(model.TypeInterner.GetOrCreateConstructedType(key, [closing]));
-            _ = model.TypeInterner.GetOrCreateConstructedType(table, [closing]);
-            model.GenericCalls.Record(first, [ranking]);
-        }
-
-        var runtime = RegistrarFor(Construct(slot, held, ranked));
-
-        Assert.Contains("if(type == typeof(Probe.Slot<int, ByInt>))", runtime, StringComparison.Ordinal);
-        Assert.Contains("if(type == typeof(Probe.Slot<string, ByText>))", runtime, StringComparison.Ordinal);
-        Assert.Equal(2, runtime.Split("if(type == typeof(").Length - 1);
-    }
-
-    [Fact]
-    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForATypeNestedInEachClosing()
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredOverATypeNestedInAGenericByABodyOfThatGeneric()
     {
         var bank = shapes.Type("Bank");
         _ = Parameter(bank);
         var inner = new StructType("Inner", "Probe", new Scope(bank.Scope), bank, null) { Modifiers = DeclarationFragments.Public };
         bank.NestedTypes.Add(inner);
         _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+        var top = Construct(Top(), inner);
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [top]);
 
-        var runtime = RegistrarFor(Construct(Top(), inner));
-
-        Assert.Contains("if(type == typeof(Probe.Top<Probe.Bank<string>.Inner>))", runtime, StringComparison.Ordinal);
+        Assert.Equal(["MistDefault<Probe.Top<Inner>>.Ensure(() => Probe.Top<Inner>.__CreateDefault());"], RegisteredIn(Member(bank), bank, Call(blank, top)));
+        Assert.DoesNotContain("Probe.Top", EmitWithRuntime(Creation(parameter)).Runtime, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void DeclaredDefaultOfAGenericStruct_IsNotRegisteredForARunTimeValueItsNameSpells(bool isRouted)
+    public void DeclaredDefaultOfAGenericStruct_IsNotListedOverARunTimeValueNoHolderReadReaches(bool isRead)
     {
-        var bank = shapes.Type("Bank");
-        var held = Parameter(bank);
+        var top = Top();
         var cell = shapes.Type("Cell", isStruct: true);
         cell.TypeParametersList.Add(new TypeParameter("N", 0, cell.Scope, cell) { IsDependent = true, Domain = shapes.Integer });
         var capture = new SlotCapture("n", shapes.Integer, shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 5L), 0);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
-        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [model.TypeInterner.GetOrCreateConstructedType(cell, [capture.Value])]);
+        var (blank, parameter) = StampableMethod("Blank");
+        var (other, _) = StampableMethod("Other");
+        model.GenericCalls.Record(blank, [Construct(top, shapes.String)]);
+        model.GenericCalls.Record(isRead ? blank : other, [Construct(top, model.TypeInterner.GetOrCreateConstructedType(cell, [capture.Value]))]);
 
-        using var routes = SlotRoutes.Enter(isRouted ? cell.TypeParametersList : []);
-        var runtime = RegistrarFor(Construct(Top(), held));
+        using var routes = SlotRoutes.Enter(cell.TypeParametersList);
+        var runtime = EmitWithRuntime(Creation(parameter)).Runtime;
 
         Assert.Contains("if(type == typeof(Probe.Top<string>))", runtime, StringComparison.Ordinal);
-        Assert.Equal(isRouted, !runtime.Contains("Cell", StringComparison.Ordinal));
+        Assert.Equal(isRead, runtime.Contains("Cell", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -465,6 +362,21 @@ public sealed class BareStorageStampEmissionTests
 
         Assert.Equal("MistStamp.Array(new Probe.Box<T>[2])", Emit(Creation(box)));
         Assert.Equal("MistStamp.Array(new (Probe.Top<T>, T)[2])", Emit(Creation(new TupleType([top, parameter]))));
+    }
+
+    [Fact]
+    public void OpenElementHoldingItsParameter_IsRegisteredByTheBodyThatAllocatesIt()
+    {
+        var bank = shapes.Type("Bank");
+        var held = Parameter(bank);
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var box = Construct(shapes.Box(isStruct: true), held);
+        var (blank, _) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [Seven()]);
+
+        Assert.Equal([BoxOverT], RegisteredIn(Member(bank), bank, Creation(box)));
+        Assert.Equal([BoxOverT], RegisteredIn(Member(bank), bank, Stackalloc(box)));
+        Assert.Empty(RegisteredIn(Member(bank), bank, Creation(Seven())));
     }
 
     [Fact]
@@ -566,11 +478,25 @@ public sealed class BareStorageStampEmissionTests
         }
     }
 
-    private string RegistrarFor(ConstructedType argument)
+    private IReadOnlyList<string> RegisteredIn(Method method, IMistType? enclosing, params Expression[] written)
     {
-        var (blank, parameter) = StampableMethod("Blank");
-        model.GenericCalls.Record(blank, [argument]);
-        return EmitWithRuntime(Creation(parameter)).Runtime;
+        method.Body!.Statements = [.. written.Select(Statement (expression) => new ExpressionStatement(expression))];
+
+        using(StorageStamping.Enter(model))
+        {
+            return [.. StorageStamping.Registrations(method.Body, enclosing)];
+        }
+    }
+
+    private static InvocationExpression Call(Method method, params IMistType[] arguments)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, arguments), [], method.ReturnType, method, null);
+    }
+
+    private Method Member(ConcreteType owner)
+    {
+        return new Method("Read", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = owner, Body = HandBuiltModel.Block() };
     }
 
     private void Write(ConcreteType definition, IMistType argument)
@@ -619,7 +545,7 @@ public sealed class BareStorageStampEmissionTests
 
     private (Method Method, TypeParameter Parameter) StampableMethod(string name)
     {
-        var method = new Method(name, shapes.Integer, [], new MemberModifiers { IsStatic = true });
+        var method = new Method(name, shapes.Integer, [], new MemberModifiers { IsStatic = true }) { Body = HandBuiltModel.Block() };
         var parameter = new TypeParameter("T", 0, new Scope(null), null) { DeclaringMethod = method };
         parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
         method.TypeParametersList.Add(parameter);

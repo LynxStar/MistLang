@@ -19,12 +19,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class WrittenStamps
 {
-    private readonly Dictionary<IMistType, IReadOnlyList<IMistType>> closed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IMistType, IReadOnlyList<(TypeParameter Parameter, IMistType Argument)>> closed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IMistType, IReadOnlyList<IMistType>> held = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<MemberType, bool> closing = new(ReferenceEqualityComparer.Instance);
     private readonly TypeInterner interner = new();
 
-    public IReadOnlyList<IMistType> ClosedBy(IMistType written)
+    public IReadOnlyList<(TypeParameter Parameter, IMistType Argument)> ClosedBy(IMistType written)
     {
         if(!closed.TryGetValue(written, out var arguments))
         {
@@ -41,13 +41,43 @@ internal sealed class WrittenStamps
     {
         if(!held.TryGetValue(argument, out var parts))
         {
-            var use = new Use(this);
-            use.Hold(argument);
-            parts = use.Arguments;
+            var found = new List<IMistType>();
+            Hold(argument, isPart: false, found, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), new HashSet<MemberType>(ReferenceEqualityComparer.Instance));
+            parts = found;
             held[argument] = parts;
         }
 
         return parts;
+    }
+
+    private static void Hold(IMistType argument, bool isPart, List<IMistType> found, HashSet<IMistType> stored, HashSet<MemberType> holding)
+    {
+        var type = BodyEmitter.Unaliased(argument);
+
+        if(type is TypeParameter || (isPart && TypeParameterReach.Collect(type).Count == 0) || !stored.Add(type))
+        {
+            return;
+        }
+
+        found.Add(type);
+        var definition = Definition(type) as MemberType;
+
+        if(!StampRepresentation.IsStructValue(type) || (definition is not null && !holding.Add(definition)))
+        {
+            return;
+        }
+
+        var layout = ValueStorage.Describe(type);
+
+        foreach(var part in layout.Fields.Select(field => field.Type).Concat(layout.BaseType is { } parent ? [parent] : []))
+        {
+            Hold(part, isPart: true, found, stored, holding);
+        }
+
+        if(definition is not null)
+        {
+            _ = holding.Remove(definition);
+        }
     }
 
     private bool Closes(MemberType definition)
@@ -122,11 +152,9 @@ internal sealed class WrittenStamps
     {
         private readonly HashSet<IMistType> entered = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<IMistType> declared = new(ReferenceEqualityComparer.Instance);
-        private readonly HashSet<IMistType> stored = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<MemberType> declaring = new(ReferenceEqualityComparer.Instance);
-        private readonly HashSet<MemberType> holding = new(ReferenceEqualityComparer.Instance);
 
-        public List<IMistType> Arguments { get; } = [];
+        public List<(TypeParameter Parameter, IMistType Argument)> Arguments { get; } = [];
 
         public void Enter(IMistType written)
         {
@@ -137,13 +165,7 @@ internal sealed class WrittenStamps
             {
                 if(constructed is { Definition: IHasTypeParameters generic })
                 {
-                    for(var ordinal = 0; ordinal < generic.TypeParametersList.Count && ordinal < constructed.TypeArguments.Count; ordinal++)
-                    {
-                        if(StampInstantiations.IsStamped(generic.TypeParametersList[ordinal]))
-                        {
-                            Hold(constructed.TypeArguments[ordinal]);
-                        }
-                    }
+                    Arguments.AddRange(generic.TypeParametersList.Zip(constructed.TypeArguments).Where(given => StampInstantiations.IsStamped(given.First)));
                 }
 
                 foreach(var part in constructed is null ? CarrierVisibility.Parts(type) : constructed.TypeArguments)
@@ -169,36 +191,6 @@ internal sealed class WrittenStamps
                 }
 
                 _ = declaring.Remove(definition);
-            }
-        }
-
-        public void Hold(IMistType argument)
-        {
-            var type = BodyEmitter.Unaliased(argument);
-
-            if(type is TypeParameter || !stored.Add(type))
-            {
-                return;
-            }
-
-            Arguments.Add(type);
-            var definition = Definition(type) as MemberType;
-
-            if(!StampRepresentation.IsStructValue(type) || (definition is not null && !holding.Add(definition)))
-            {
-                return;
-            }
-
-            var layout = ValueStorage.Describe(type);
-
-            foreach(var part in layout.Fields.Select(field => field.Type).Concat(layout.BaseType is { } parent ? [parent] : []))
-            {
-                Hold(part);
-            }
-
-            if(definition is not null)
-            {
-                _ = holding.Remove(definition);
             }
         }
     }

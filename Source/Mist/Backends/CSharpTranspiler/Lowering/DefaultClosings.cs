@@ -11,7 +11,9 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The closings a program gives each struct that declares a default, where a type parameter names what closes it. The
+/// The closings a program gives a declaration's type parameters, where a type parameter names what closes it, read by
+/// <see cref="JointClosings"/> for a type nested in one emitted once per closing. No default is decided here
+/// (<see cref="WrittenStamps"/>). The
 /// arguments of one closing are followed together with those of the declarations around it
 /// (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once per call
 /// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. A
@@ -101,41 +103,6 @@ internal sealed class DefaultClosings
         }
     }
 
-    public static IEnumerable<IMistType> Of(ProgramModelClass model, IReadOnlyList<IMistType> allocated, IEnumerable<IMistType> stored)
-    {
-        if(!allocated.Concat(stored).Any(IsFollowed))
-        {
-            return [];
-        }
-
-        var open = allocated.Where(DeclaresDefault).Select(type => (Type: type, Parameters: Parameters(type))).Where(entry => entry.Parameters.Count > 0).ToList();
-        var fills = ClosingFills.Of(model).Where(fill => !fill.Arguments.Any(AnonymousTypeArguments.HasNoName) && Confined(fill).All(IsCopied)).ToList();
-        var unconfined = fills.FindAll(fill => !Confined(fill).Any());
-        var closed = Close(model, open, unconfined);
-
-        // Followed apart, so that these take no room from the closings above, and kept only where no value is lost.
-        return fills.Count == unconfined.Count ? closed
-            : closed.Concat(Close(model, open, fills).Where(type => TypeParameterOccurrences.BearsCapture(type) && !StorageStamping.ReadsCapture(type)));
-    }
-
-    private static IEnumerable<IMistType> Close(ProgramModelClass model, List<(IMistType Type, List<TypeParameter> Parameters)> open, IEnumerable<ClosingFill> fills)
-    {
-        var byParameter = fills.SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
-            .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter, model.Clones);
-
-        var written = ClosingFills.Written(model);
-        var derived = open.Where(entry => entry.Type is ConstructedType && !written.Contains(entry.Type.FullyQualifiedName)).Select(entry => entry.Type).ToHashSet();
-
-        return open.Select(entry => entry.Type).Where(type => !derived.Contains(type))
-            .Concat(derived.OrderBy(closings.Depth).Take(Derived))
-            .SelectMany(type => closings.Substitutions(closings.Declarations([type]), fixedAt: null, ties: [])
-                .Select(substitution => substitution.Apply(type, closings.interner))
-                .Where(closed => !derived.Contains(type) || closings.Depth(closed) <= closings.nesting))
-            .Distinct()
-            .Where(closings.IsAdmitted);
-    }
-
     /// <returns>Null when a limit left some closing out, so that the list tells nothing about a type missing from it.</returns>
     public static IReadOnlyList<IMistType>? Joined(ProgramModelClass model, MemberType definition)
     {
@@ -159,29 +126,6 @@ internal sealed class DefaultClosings
     public static Func<IMistType, bool> Admission(ProgramModelClass model)
     {
         return new DefaultClosings([], Array.Empty<ClosingFill>().ToLookup(fill => fill.Owner), model.Clones).IsAdmitted;
-    }
-
-    private static bool IsFollowed(IMistType type)
-    {
-        return Parameters(type) is { Count: > 0 } parameters
-            && (parameters.Any(parameter => !StampInstantiations.IsStamped(parameter)) || parameters.Count > 1 || EnclosingWitnesses.Stored(type).Any())
-            && DeclaresDefault(type);
-    }
-
-    private static bool DeclaresDefault(IMistType type)
-    {
-        return type is not (ClassType or AbstractType or ConstructedType { Definition: ClassType or AbstractType }) && !DeclaredZero.Holds(type);
-    }
-
-    private static IEnumerable<TypeParameter> Confined(ClosingFill fill)
-    {
-        return fill.Parameters.Zip(fill.Arguments).Where(pair => TypeParameterOccurrences.BearsCapture(pair.Second)
-            && (pair.First.IsDependent || SlotSensitivity.RoutedClosings(pair.Second).Count > 0)).Select(pair => pair.First);
-    }
-
-    private static bool IsCopied(TypeParameter parameter)
-    {
-        return !parameter.IsDependent && (parameter.DeclaringMethod is { } method ? UnionSpecialization.Specializes(method) : parameter.DeclaringType is { } owner && UnionSpecialization.Specializes(owner));
     }
 
     private List<(TypeParameter Source, ClosingFill Fill, List<TypeParameter> Declarations)> Open(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills)

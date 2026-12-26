@@ -52,6 +52,7 @@ internal sealed partial class LoweredBodyPrinter
             (ConstantKind.Value, decimal number) => $"{number.ToString(CultureInfo.InvariantCulture)}m",
             (ConstantKind.Value, char letter) => letter is >= ' ' and <= '~' and not ('\'' or '\\' or '"') ? $"'{letter}'" : $"'\\u{(int)letter:X4}'",
             (ConstantKind.Value, { } value) when IntegralConstant.Of(value) is { } integral => Integer(integral, constant.Type),
+            (ConstantKind.Absent, _) => Absent(constant),
             _ => Unspelled($"printer: constant {constant.Kind} {constant.Value?.GetType().Name ?? "null"}"),
         };
     }
@@ -98,6 +99,9 @@ internal sealed partial class LoweredBodyPrinter
             case StaticPlace { Property: { } property } place:
                 CheckProperty(property, place.Holder ?? property.DeclaringType!);
                 return $"{TypeNameEmitter.EmitNamed(place.Holder ?? property.DeclaringType!)}.{IdentifierSpelling.Of(property.Name)}";
+
+            case PayloadPlace payload:
+                return Payload(payload, writes);
 
             default:
                 return Unspelled($"printer: place {stored.GetType().Name}");
@@ -229,7 +233,7 @@ internal sealed partial class LoweredBodyPrinter
             ConvertKind.Text => InvariantCulture.Fixes(convert.Value.Type)
                 ? "$\"{" + value + "}\""
                 : InvariantCulture.Text(Atom(convert.Value), convert.Value.Type),
-            _ => Unspelled($"printer: conversion {convert.Kind}"),
+            _ => Lifting(convert, value) ?? Unspelled($"printer: conversion {convert.Kind}"),
         };
     }
 
@@ -248,6 +252,11 @@ internal sealed partial class LoweredBodyPrinter
                 }
 
                 text = prefix + text;
+
+                if(BorrowedCarrier.PassesLoan(parameter, callee, argument.Slot))
+                {
+                    Refuse("printer: argument lent as the storage of an optional or a union");
+                }
 
                 if(ConstructionLowering.PassesAliases(parameter.Type) || ConstructionLowering.PassesAliases(argument.Slot))
                 {
@@ -367,12 +376,9 @@ internal sealed partial class LoweredBodyPrinter
 
     private string Test(Test test)
     {
-        return test.Kind switch
-        {
-            TestKind.IsType when test.Tested is { } tested => $"({Atom(test.Value)} is {TypeNameEmitter.Emit(tested)})",
-            TestKind.IsPresent => $"({Atom(test.Value)} is not null)",
-            _ => Unspelled($"printer: test {test.Kind}"),
-        };
+        return test is { Kind: TestKind.IsType, Tested: { } tested }
+            ? $"({Atom(test.Value)} is {TypeNameEmitter.Emit(tested)})"
+            : Asking(test) ?? Unspelled($"printer: test {test.Kind}");
     }
 
     private void PrintRelease(Place target)

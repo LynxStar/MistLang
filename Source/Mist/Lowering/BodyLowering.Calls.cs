@@ -9,7 +9,7 @@ namespace Mist.Lowering;
 
 internal sealed partial class BodyLowering
 {
-    private Operation LowerInvocation(InvocationExpression invocation)
+    private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
         if(invocation.Method is not { } callee)
         {
@@ -55,7 +55,7 @@ internal sealed partial class BodyLowering
 
                 break;
 
-            case MemberAccessExpression { IsConditional: false, Captures.Count: 0 } access:
+            case MemberAccessExpression { Captures.Count: 0 } access when access.IsConditional == opened is not null:
                 if(NamesType(access.Receiver))
                 {
                     if(!callee.Modifiers.IsStatic)
@@ -69,7 +69,7 @@ internal sealed partial class BodyLowering
                 }
                 else
                 {
-                    evaluated.Add(Mark(Holder(access.Receiver)));
+                    evaluated.Add(Mark(opened ?? Holder(access.Receiver)));
                     hasReceiver = true;
                 }
 
@@ -84,7 +84,7 @@ internal sealed partial class BodyLowering
                 break;
         }
 
-        var result = TypeOf(invocation);
+        var result = yields ?? TypeOf(invocation);
         if(LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee)) is null)
         {
             return new Copy(invocation, new Constant(invocation, null, result));

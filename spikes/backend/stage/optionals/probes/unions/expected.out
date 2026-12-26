@@ -1,0 +1,47 @@
+  next 1
+lazy right: 5 1
+optional right: 5
+widened: 5
+joined: fallback Void
+  next 2
+narrowed: 2 3
+field: 4
+reference: cat
+struct in place: 12
+  find False
+call absent: Void
+  find True
+  speak rex
+call present: rex speaks
+  find True
+read: rex Void
+  speak owl
+chained: 3
+struct field in place: 4 4
+struct local in place: 21
+nested: owl Void
+dog with 4
+animal tom
+nobody
+rex himself, zero, True
+clever ace, many, True
+tom, 7, True
+none, no count, False
+int 3
+big 9
+text three
+dog fido
+dog hidden
+int or bool
+int or bool
+string
+int 4
+four
+shape
+number
+local union: True False
+field union: tag
+entered wide: True
+T 1 | R | T 3
+8 eight
+6 six

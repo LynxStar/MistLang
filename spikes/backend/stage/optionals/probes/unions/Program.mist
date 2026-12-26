@@ -1,0 +1,340 @@
+using Standard;
+
+namespace Opt3;
+
+public class Animal
+{
+    public string Name;
+    public Animal(string name)
+    {
+        Name = name;
+    }
+    public string Speak()
+    {
+        Console.WriteLine($"  speak {Name}");
+        return $"{Name} speaks";
+    }
+}
+
+public class Dog : Animal
+{
+    public int Tricks;
+    public Dog(string name, int tricks) : base(name)
+    {
+        Tricks = tricks;
+    }
+}
+
+public abstract Shape
+{
+    int Sides();
+}
+
+public class Square : Shape
+{
+    public int Edge;
+    public Square(int edge)
+    {
+        Edge = edge;
+    }
+    public int Sides()
+    {
+        return 4;
+    }
+}
+
+public struct Gauge
+{
+    public int Level;
+    public Gauge(int level)
+    {
+        Level = level;
+    }
+    public int Bump()
+    {
+        Level = Level + 1;
+        return Level;
+    }
+}
+
+public class Shelf
+{
+    public Animal? Pet;
+    public int? Count;
+    public Gauge? Meter;
+    public int | string Tag;
+    public Shelf()
+    {
+        Pet = void;
+        Count = void;
+        Meter = void;
+        Tag = 0;
+    }
+    public Animal? Find(bool there)
+    {
+        Console.WriteLine($"  find {there}");
+        if (there)
+        {
+            return new Dog("rex", 3);
+        }
+        return void;
+    }
+    public int | string Label(bool number)
+    {
+        if (number)
+        {
+            return 7;
+        }
+        return "seven";
+    }
+}
+
+public class Pair<T, R>
+{
+    public T | R Held;
+    public T? First;
+    public Pair(T | R start)
+    {
+        this.Held = start;
+        this.First = void;
+    }
+    public string Side()
+    {
+        if (this.Held is T left)
+        {
+            return $"T {left}";
+        }
+        return "R";
+    }
+    public T OrElse(T other)
+    {
+        return this.First ?? other;
+    }
+    public void Fill(T value)
+    {
+        this.First = value;
+    }
+}
+
+public class Ticker
+{
+    public int Count;
+    public Ticker()
+    {
+        Count = 0;
+    }
+    public int Next()
+    {
+        Count = Count + 1;
+        Console.WriteLine($"  next {Count}");
+        return Count;
+    }
+}
+
+public class Program
+{
+    public static void Coalescing(Ticker ticker)
+    {
+        int? none = void;
+        int? some = 5;
+        Console.WriteLine($"lazy right: {some ?? ticker.Next()} {none ?? ticker.Next()}");
+        int? other = none ?? some;
+        Console.WriteLine($"optional right: {other}");
+        long wide = some ?? 9;
+        Console.WriteLine($"widened: {wide}");
+        string? text = void;
+        Console.WriteLine("joined: " + (text ?? "fallback") + $" {text}");
+    }
+
+    public static void CoalescingAssignment(Ticker ticker)
+    {
+        int? x = void;
+        x ??= ticker.Next();
+        x ??= ticker.Next();
+        int y = x + 1;
+        Console.WriteLine($"narrowed: {x} {y}");
+        Shelf shelf = new Shelf();
+        shelf.Count ??= 4;
+        shelf.Count ??= ticker.Next();
+        Console.WriteLine($"field: {shelf.Count}");
+        Animal? pet = void;
+        pet ??= new Animal("cat");
+        Console.WriteLine($"reference: {pet.Name}");
+        Gauge? meter = void;
+        meter ??= new Gauge(1);
+        meter.Bump();
+        meter.Level = meter.Level + 10;
+        Console.WriteLine($"struct in place: {meter.Level}");
+    }
+
+    public static void Conditional()
+    {
+        Shelf shelf = new Shelf();
+        Console.WriteLine($"call absent: {shelf.Find(false)?.Speak()}");
+        Console.WriteLine($"call present: {shelf.Find(true)?.Speak()}");
+        Console.WriteLine($"read: {shelf.Find(true)?.Name} {shelf.Pet?.Name}");
+        shelf.Pet = new Animal("owl");
+        shelf.Pet?.Speak();
+        int? length = shelf.Pet?.Name?.Length;
+        Console.WriteLine($"chained: {length}");
+        shelf.Meter = new Gauge(3);
+        int? bumped = shelf.Meter?.Bump();
+        Console.WriteLine($"struct field in place: {bumped} {shelf.Meter?.Level}");
+        Gauge? mine = new Gauge(20);
+        mine?.Bump();
+        Console.WriteLine($"struct local in place: {mine?.Level}");
+        Shelf? maybe = shelf;
+        Console.WriteLine($"nested: {maybe?.Pet?.Name} {maybe?.Count}");
+    }
+
+    public static string Classify(Animal? pet)
+    {
+        if (pet is Dog dog)
+        {
+            return $"dog with {dog.Tricks}";
+        }
+        if (pet is Animal other)
+        {
+            return $"animal {other.Name}";
+        }
+        if (pet is void)
+        {
+            return "nobody";
+        }
+        return "unreachable";
+    }
+
+    public static string Members(Animal? pet, int? count)
+    {
+        string named = pet switch {
+            { Name: "rex" } => "rex himself",
+            Dog { Tricks: > 2 } d => $"clever {d.Name}",
+            Animal a => a.Name,
+            void => "none",
+        };
+        string counted = count switch {
+            0 => "zero",
+            > 10 => "many",
+            int n => $"{n}",
+            void => "no count",
+        };
+        bool counts = count is not void;
+        return $"{named}, {counted}, {counts}";
+    }
+
+    public static string Tagged(int | string | Animal value)
+    {
+        return value switch {
+            int n when n > 5 => $"big {n}",
+            int n => $"int {n}",
+            string s => $"text {s}",
+            Dog d => $"dog {d.Name}",
+            Animal a => $"animal {a.Name}",
+        };
+    }
+
+    public static string Either(int | string | bool value)
+    {
+        if (value is int or bool)
+        {
+            return "int or bool";
+        }
+        if (value is not string)
+        {
+            return "unreachable";
+        }
+        return "string";
+    }
+
+    public static string WithNothing(int | string | void value)
+    {
+        return value switch {
+            int n => $"int {n}",
+            string s => s,
+            void => "nothing",
+        };
+    }
+
+    public static string Shapes(Shape | int value)
+    {
+        if (value is Shape)
+        {
+            return "shape";
+        }
+        return "number";
+    }
+
+    public static int | string | Animal Enter(int which)
+    {
+        if (which == 0)
+        {
+            return 3;
+        }
+        if (which == 1)
+        {
+            return "three";
+        }
+        if (which == 2)
+        {
+            return new Dog("fido", 1);
+        }
+        Animal plain = new Dog("hidden", 9);
+        return plain;
+    }
+
+    public static void Unions()
+    {
+        Console.WriteLine(Tagged(Enter(0)));
+        Console.WriteLine(Tagged(9));
+        Console.WriteLine(Tagged(Enter(1)));
+        Console.WriteLine(Tagged(Enter(2)));
+        Console.WriteLine(Tagged(Enter(3)));
+        Console.WriteLine(Either(1));
+        Console.WriteLine(Either(true));
+        Console.WriteLine(Either("s"));
+        Console.WriteLine(WithNothing(4));
+        Console.WriteLine(WithNothing("four"));
+        Console.WriteLine(Shapes(new Square(2)));
+        Console.WriteLine(Shapes(2));
+        Shelf shelf = new Shelf();
+        int | string label = shelf.Label(true);
+        Console.WriteLine($"local union: {label is int} {shelf.Label(false) is int}");
+        shelf.Tag = "tag";
+        if (shelf.Tag is string t)
+        {
+            Console.WriteLine($"field union: {t}");
+        }
+        int small = 4;
+        long | string widened = small;
+        Console.WriteLine($"entered wide: {widened is long}");
+    }
+
+    public static void Copies()
+    {
+        var a = new Pair<int, string>(1);
+        var b = new Pair<string, int>(2);
+        var c = new Pair<int, int>(3);
+        Console.WriteLine($"{a.Side()} | {b.Side()} | {c.Side()}");
+        Console.WriteLine($"{a.OrElse(8)} {b.OrElse("eight")}");
+        a.Fill(6);
+        b.Fill("six");
+        Console.WriteLine($"{a.OrElse(8)} {b.OrElse("eight")}");
+    }
+
+    public static void Main(string[] args)
+    {
+        Ticker ticker = new Ticker();
+        Coalescing(ticker);
+        CoalescingAssignment(ticker);
+        Conditional();
+        Console.WriteLine(Classify(new Dog("rex", 4)));
+        Console.WriteLine(Classify(new Animal("tom")));
+        Console.WriteLine(Classify(void));
+        Console.WriteLine(Members(new Dog("rex", 1), 0));
+        Console.WriteLine(Members(new Dog("ace", 5), 50));
+        Console.WriteLine(Members(new Animal("tom"), 7));
+        Console.WriteLine(Members(void, void));
+        Unions();
+        Copies();
+    }
+}

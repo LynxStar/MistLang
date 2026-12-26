@@ -155,6 +155,10 @@ internal sealed partial class BodyLowering
                 CheckClosed(held.Holder);
                 break;
 
+            case PayloadPlace payload:
+                CheckClosed(payload.Optional);
+                break;
+
             case ElementPlace element:
                 CheckClosed(element.Holder);
                 CheckClosed(element.Index);

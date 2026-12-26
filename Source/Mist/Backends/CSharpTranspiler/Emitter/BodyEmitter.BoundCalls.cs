@@ -240,8 +240,7 @@ internal static partial class BodyEmitter
 
     private static bool EvaluatesNothing(Expression part)
     {
-        return part is LiteralExpression or VoidLiteralExpression or LambdaExpression or RegexLiteralExpression or TypeLiteralExpression
-            || ConstantConversion.IntegerConstant(part) is not null;
+        return Evaluations.IsFixed(part);
     }
 
     private static string RenderBoundOperand(CallBinding binding, DiagnosticBag diagnostics)

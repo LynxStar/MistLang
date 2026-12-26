@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -183,11 +184,7 @@ internal static partial class UnitHoisting
     private static bool HasOperandEffect(Expression expression)
     {
         return Substitution(expression) is null
-            && (expression is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression
-                or MemberAccessExpression { Member: PropertyResult } or IndexExpression { Indexer: not null }
-                or BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null }
-                or CastExpression { Operator: not null } or ImplicitConversionExpression { Operator: not null }
-                or AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression
+            && ((expression is not CloneExpression && Evaluations.RunsCode(expression)) || UnseenWrites.Stores(expression).Any()
                 || Operands(expression).Exists(operand => HasOperandEffect(operand.Expression)));
     }
 }

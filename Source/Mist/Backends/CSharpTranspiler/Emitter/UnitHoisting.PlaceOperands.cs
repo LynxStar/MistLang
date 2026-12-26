@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -87,12 +88,7 @@ internal static partial class UnitHoisting
     private static bool MayStore(Expression expression)
     {
         return Substitution(expression) is null
-            && (expression is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression
-                or AssignmentExpression or CompoundAssignmentExpression or ReplaceExpression or SwapExpression
-                or MemberAccessExpression { Member: PropertyResult { Property.IsSupplied: false } }
-                or IndexExpression { Indexer.IsSupplied: false }
-                or BinaryExpression { Operator.IsSupplied: false } or UnaryExpression { Operator.IsSupplied: false }
-                or CastExpression { Operator.IsSupplied: false } or ImplicitConversionExpression { Operator.IsSupplied: false }
+            && (Evaluations.RunsCode(expression) || UnseenWrites.Stores(expression).Any()
                 || Operands(expression).Exists(operand => MayStore(operand.Expression)));
     }
 

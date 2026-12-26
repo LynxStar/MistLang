@@ -104,7 +104,7 @@ internal static class StatementExits
         };
     }
 
-    private static bool DefaultLeaves(IMistType type)
+    internal static bool DefaultLeaves(IMistType type)
     {
         return type switch
         {

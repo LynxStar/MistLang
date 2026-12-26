@@ -280,18 +280,7 @@ internal static partial class UnitHoisting
 
     internal static bool IsStable(Expression expression)
     {
-        return expression is LiteralExpression
-            or VoidLiteralExpression
-            or LocalReferenceExpression
-            or ThisExpression
-            or TypeReferenceExpression
-            or TypeLiteralExpression
-            or LambdaExpression
-            or DefaultExpression { Captures.Count: 0 }
-            or RegexLiteralExpression
-            or SpreadSourceReadExpression
-            or FunctionReferenceExpression { Receiver: null, Captures.Count: 0 }
-            || ConstantConversion.IntegerConstant(expression) is not null;
+        return Evaluations.StaysTheSame(expression);
     }
 
     private static bool IsLocation(Expression expression)

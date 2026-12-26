@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -84,7 +85,7 @@ internal static partial class BodyEmitter
 
     private static bool RunsGetter(PropertySubpattern subpattern)
     {
-        return subpattern.Member is PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: false } };
+        return subpattern.Member is PropertyResult { Property: { Modifiers.IsStatic: false } property } && Evaluations.Runs(property);
     }
 
     private static List<PropertyPattern> DisplacedStructClauses(Pattern pattern)

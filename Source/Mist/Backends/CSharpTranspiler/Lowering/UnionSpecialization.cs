@@ -712,12 +712,17 @@ internal sealed partial class UnionSpecialization
             }
         }
 
+        var requiredTypes = new HashSet<MemberType>(respelled);
+        if(specializeAll)
+        {
+            SeedSourceCopies(model, requiredTypes, requiredMethods);
+        }
+
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
         var blocks = new BlockMethods(model, carried, refused, views);
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
-        var requiredTypes = new HashSet<MemberType>(respelled);
         requiredTypes.UnionWith(PackedDeclarations(read));
         foreach(var op in read.SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))

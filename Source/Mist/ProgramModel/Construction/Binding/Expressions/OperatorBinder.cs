@@ -318,7 +318,7 @@ internal static partial class OperatorBinder
         var interner = context.ProgramModel.TypeInterner;
         var choice = OperatorAdmissibility.Binary(
             op, left.Type, right.Type, context.Resolver.LookupWellKnown,
-            [ConstantConversion.IntegerConstant(left), ConstantConversion.IntegerConstant(right)], interner);
+            OperatorAdmissibility.ConstantsOf(left, right), interner);
         var selected = choice.Selected;
         var numeric = ResultTypes.Of(choice.Type)?.Success ?? choice.Type;
 

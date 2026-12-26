@@ -149,7 +149,8 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner) is not { } descriptor)
+        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner,
+            OperatorAdmissibility.ConstantsOf(binary.Left, binary.Right)) is not { } descriptor)
         {
             return;
         }
@@ -178,7 +179,8 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         }
 
         var descriptor = compound.IncrementForm == IncrementForm.None
-            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown, context.Model.TypeInterner)
+            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown, context.Model.TypeInterner,
+                OperatorAdmissibility.ConstantsOf(compound.Target, compound.Value))
             : OperatorDecision.Increment(compound.Target.Type, compound.OperatorKind, wellKnown);
 
         if(descriptor is null || context.HasFailure(compound.Target))

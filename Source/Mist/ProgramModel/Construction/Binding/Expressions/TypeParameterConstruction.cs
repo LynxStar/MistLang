@@ -60,7 +60,8 @@ internal static class TypeParameterConstruction
             arguments = retargeted;
             choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
-        else if(Selection(parameter, arguments, bound.WrittenRef, context) is { } selection)
+        else if(ctx.Enums.Choose(arguments, context,
+            () => Selection(parameter, arguments, bound.WrittenRef, context, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen ?? choice) is { } selection)
         {
             if(selection is { Selected: null, Ambiguous.Count: 0 } && IsBeyondCSharp(parameter, arguments, context))
             {
@@ -81,7 +82,7 @@ internal static class TypeParameterConstruction
     }
 
     private static OverloadChoice<Constructor>? Selection(
-        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context, bool erasesLengths = false)
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context, bool erasesLengths = false, bool readsEnums = false)
     {
         return arguments.Count == 0 || parameter.HasInvalidConstraints || writtenRef.Contains(true)
             || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument))
@@ -89,7 +90,7 @@ internal static class TypeParameterConstruction
                 : OverloadResolution.Select(
                     ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
                     context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask,
-                    erasesLengths: erasesLengths);
+                    erasesLengths: erasesLengths, readsEnums: readsEnums);
     }
 
     private static bool IsBeyondCSharp(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)

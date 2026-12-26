@@ -24,18 +24,20 @@ internal sealed partial class FactFlow(
     private readonly FieldEffects effects = effects ?? new();
     private readonly FactReading reading = new(lifted);
     private readonly Dictionary<object, List<CompoundAssignmentExpression>> compoundReads = CompoundReads(graph);
+    private readonly Dictionary<object, IndexExpression> countedIndexes = CountedIndexes(graph);
+    private readonly Dictionary<object, List<LocalVariable>> implicitlyWritten = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FlowBlock, LoopChanges> loopChanges = LoopChanges.Of(graph);
     public static readonly FactState Nothing = FactState.Empty;
 
     public FactState Transfer(FactState state, FlowStep step)
     {
         var after = Step(state, step);
-        return after.Bag.Unreachable ? after : FollowObjects(after, step);
+        return after.Bag.Unreachable ? after : FollowObjects(ForgetImplicitReceivers(after, step), step);
     }
 
     private FactState Step(FactState state, FlowStep step)
     {
-        state = state with { Unseen = holders.Unseen, Bag = state.Bag.WithCap(alternativeCap), WideningEntry = null, WideningHeader = null };
+        state = state with { Holders = holders, Unseen = holders.Unseen, Bag = state.Bag.WithCap(alternativeCap), WideningEntry = null, WideningHeader = null };
         if(state.Bag.Unreachable)
         {
             return state;
@@ -97,6 +99,8 @@ internal sealed partial class FactFlow(
                 return RemoveLocals(state, block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local));
 
             case { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression readingTarget }:
+                // The target's getter runs before the right operand, so the facts it may end cannot serve that operand.
+                state = effects.MayWrite(readingTarget.Target) ? ForgetStructReceiver(state, readingTarget.Target) : state;
                 return RememberCompoundPresence(state, readingTarget);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
@@ -113,7 +117,7 @@ internal sealed partial class FactFlow(
                 state = state with { Results = state.Results.SetItem(longForm.Value, result), CompoundInputs = state.CompoundInputs.Remove(compound) };
                 if(effects.MayWrite(compound))
                 {
-                    state = InvalidateFields(state);
+                    state = InvalidateFields(state, compound.Target);
                 }
 
                 state = EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target);
@@ -123,7 +127,7 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 var beforeAssignment = state;
                 state = Assign(state, assignment);
-                state = effects.MayWrite(assignment) ? InvalidateFields(state) : state;
+                state = effects.MayWrite(assignment) ? InvalidateFields(state, assignment.Target) : state;
                 foreach(var (target, value) in Deconstructions.Pairs(assignment))
                 {
                     state = EndReached(EndPlaces(state, target), target);
@@ -448,8 +452,9 @@ internal sealed partial class FactFlow(
         };
     }
 
-    private FactState InvalidateFields(FactState state, bool all = false, bool byRef = true)
+    private FactState InvalidateFields(FactState state, object? operation = null, bool all = false, bool byRef = true)
     {
+        state = ForgetStructReceiver(state, operation);
         foreach(var holder in state.Bindings.Order)
         {
             if((holder is Field field && (all || !field.Modifiers.IsReadonly)) || (byRef && holder is LocalVariable { Parameter.Modifier.IsRef: true }))
@@ -543,7 +548,7 @@ internal sealed partial class FactFlow(
     {
         if(effects.MayWrite(node))
         {
-            state = InvalidateFields(state, byRef: effects.MayWriteUnhanded(node));
+            state = InvalidateFields(state, node, byRef: effects.MayWriteUnhanded(node));
         }
 
         state = InvalidateArguments(state, node);

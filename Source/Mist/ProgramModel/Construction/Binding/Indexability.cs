@@ -284,19 +284,19 @@ internal static class Indexability
 
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
-        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays = false)
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays = false, bool readsEnums = false)
     {
         var closings = SeveralClosings(indexers, receiverType, context.ProgramModel.TypeInterner);
         if(closings.Count == 0)
         {
-            return SelectAmong(indexers, receiverType, index, context, binding, paths, retypesArrays);
+            return SelectAmong(indexers, receiverType, index, context, binding, paths, retypesArrays, readsEnums);
         }
 
         var reached = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(paths ?? new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(), ReferenceEqualityComparer.Instance);
         closings.ForEach(each => reached[each.Closed] = each.Path);
 
         var single = indexers.Where(indexer => !closings.Exists(each => ReferenceEquals(each.Declared, indexer)));
-        var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, index, context, binding, reached, retypesArrays);
+        var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, index, context, binding, reached, retypesArrays, readsEnums);
         return choice.Selected is not { } selected ? choice : new OverloadChoice<Indexer>
         {
             Selected = closings.Find(each => ReferenceEquals(each.Closed, selected)).Declared ?? selected,
@@ -333,7 +333,7 @@ internal static class Indexability
 
     private static OverloadChoice<Indexer> SelectAmong(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
-        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays)
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays, bool readsEnums)
     {
         var isRange = IsRange(index.Type);
         var constructed = Unwrapped(receiverType) as ConstructedType;
@@ -343,7 +343,8 @@ internal static class Indexability
             && index is TupleLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
             ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
                 new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
-            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType, retypesArrays: retypesArrays);
+            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType, retypesArrays: retypesArrays,
+                readsEnums: readsEnums);
 
         if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
         {

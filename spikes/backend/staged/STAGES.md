@@ -87,8 +87,8 @@ unfilled. A type that inherits a body keeps the writer's table for it, even
 where its own binding for a slot differs.
 
 Each reached Mist construction and generic method gets a concrete copy.
-Nested declarations, class inheritance, top-level statements and supplied
-generic methods remain outside the emitted subset.
+Nested declarations, Mist class inheritance, top-level statements and
+ordinary supplied generic methods remain outside the emitted subset.
 
 ## Stage 3. The step vocabulary
 
@@ -101,7 +101,7 @@ flag. A temporary gets one value per path through its declaration.
 | --- | --- | --- |
 | Operand | `Constant`, `LocalValue`, `Place` | Already available. A constant is a value, source text, unit or absence. |
 | Place | `LocalPlace`, `MemberPlace`, `StaticPlace`, `ElementPlace`, `PayloadPlace`, `ChosenPlace` | Storage. A payload place is the value inside an optional. A chosen place is one of several candidates, picked by an evaluated integer. |
-| Operation | `Copy`, `Read`, `StorageDefault`, `UnaryOperation`, `BinaryOperation`, `Convert`, `Test`, `Clone`, `Call`, `GetProperty`, `Construct`, `AllocateArray`, `ArrayLength`, `MakeFunction`, `Start`, `Invoke` | Computes from operands. No operation nests another. `Call` and `GetProperty` carry the final `MethodKey`. |
+| Operation | `Copy`, `Read`, `StorageDefault`, `UnaryOperation`, `BinaryOperation`, `Convert`, `Test`, `Clone`, `Call`, `GetProperty`, `Construct`, `AllocateArray`, `ArrayLength`, `MakeFunction`, `Start`, `Invoke`, `Attempt` | Computes from operands. No operation nests another. `Call` and `GetProperty` carry the final `MethodKey`. |
 | Sequential step | `Declare`, `Store`, `Evaluate`, `DelegateConstruction` | Bind an operation, write a value, run for effects, call a sibling or base constructor. |
 | Control | `LoweredBlock`, `Branch`, `Loop`, `Break`, `Continue`, `Return`, `Unreachable` | Structured control. A loop repeats until a step leaves it. |
 | Lifetime and suspension | `OnExit`, `Release`, `Suspend` | Run cleanup on every way out, end ownership of a place with the steps that do it, wait for an operation with an optional result local. |
@@ -109,16 +109,16 @@ flag. A temporary gets one value per path through its declaration.
 
 What the lowering guarantees about these steps:
 
-* **Order.** Operands are evaluated where the source evaluates them. If a
-  later evaluation overwrites a local read earlier, `Settle` snapshots it at
-  the earlier point. Short-circuit logic branches before the right operand.
+* **Order.** A sequence of inputs snapshots mutable locals as it reads
+  them. Short-circuit logic branches before the right operand. See the
+  MIST-4589 contract below.
 * **Exits.** A block stops at its first `Return`, `Break`, `Continue` or
   `Unreachable`. Statements after it in the same source block are dropped by
   the lowering, not by a later stage.
 * **Optionals and unions.** `Present`, `IsPresent`, `IsAbsent` and `Unwrap`
   for optionals, `Enter`, `Spread`, `Holds` and `Take` for wider unions. A
-  pattern opens its subject only under its guard. Storage for wider unions is
-  outside the emitted subset.
+  pattern opens its subject only under its guard. The first wider union
+  storage covers a primitive paired with a nonprimitive class.
 * **Call targets.** Stage 3 reads stage 2's decision through
   `MemberTable.Resolve`. A call on the current receiver uses the writer's
   binding for the slot and the closed receiver for the copy. A call on an
@@ -127,8 +127,8 @@ What the lowering guarantees about these steps:
   the instance fields in ancestor order before its own statements. A
   conversion to an ancestor is an `Upcast`.
 * **Captures.** A capture names a local of the enclosing body by identity.
-  No capture is copied. A read of a captured local taken before a call, a
-  getter, a construction or a wait is settled into a temporary there.
+  The capture shares storage. Reads follow the same snapshot rule as other
+  locals.
 * **Waits.** `Suspend` appears where the source waits for a task it holds.
   A call to a member declared `async` is an ordinary `Call` that yields its
   task. `async` before other work is a `Start` of a nested body.
@@ -148,6 +148,49 @@ What the lowering guarantees about these steps:
 
 `StepWalk` enumerates the statements, blocks, operands and locals of one
 body without entering nested functions. `Functions` lists those.
+
+## MIST-4589 contract changes for evaluation order
+
+**Stages 1 and 2.** A class with a supplied ambient base keeps that base.
+The hand-off identifies the methods that fill its virtual slots. Calls
+through a supplied declaration keep that declaration as their owner. Declared
+casts and standalone, single-parameter indexer getters have ordinary method
+keys. An indexer getter uses the indexer as its identity. A closed Standard
+`Result` reaches both constituents and uses dedicated storage.
+
+**Stage 3.** `Snapshot` names each mutable local value as a sequence of
+operands consumes it, including the values used to identify a location.
+It leaves a location a location. Constants, the receiver and already
+named temporaries need no further copy. This removes the write clock and
+the need to predict what can disturb a captured variable.
+
+* A call reads the receiver and written inputs in order, then transfers
+  the inputs to parameter slots in order. A `CallInput` carries a settled
+  operand and any inserted copy that belongs to the transfer. A `Clone`
+  reads the saved reference at transfer time. Release duties still govern
+  hand-offs and cleanup. Only compiler-derived copies of flat owned classes
+  with primitive instance fields and no release duty are admitted here.
+* A switch subject carries an observation tree for repeated member paths.
+  Each shared path has a value slot and a ready flag in the steps. The
+  first demand fills the slot and sets the flag. Failed arms and guards
+  leave both intact. Each tuple position has independent paths. An ordinary
+  access outside the pattern reads the member independently.
+* Fixed-length list tests check the count first. Each successful test
+  enables the next positional read. A static method value becomes a
+  function whose body calls the selected method.
+* `Attempt` invokes a function with settled arguments and returns a
+  success or exception. The function and every argument are value positions
+  in the check. All must be defined and closed. The operation counts as
+  potentially throwing because building the result can fail. `ResultTag`
+  and `ResultValue` use the existing single-value `Convert` row. `Holds`
+  tests the payload and `Take` extracts it under its guard.
+
+**Stages 5, 7 and 9.** Flat copies use a typed memberwise copy method.
+A synchronous caught call with a primitive result uses a tag and boxed
+payload in a pair. The tree has a `CsCatch` in a function and a `CsIs`
+test. The printer spells the supplied base, method overrides, catch and
+type test. A caught function that waits is refused. Stage 8 keeps its
+existing folding contract.
 
 ## The check
 

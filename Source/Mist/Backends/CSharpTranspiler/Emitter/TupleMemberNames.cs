@@ -11,11 +11,6 @@ internal static class TupleMemberNames
 {
     public static string For(MemberAccessExpression access)
     {
-        if(access.Member is FieldResult { TuplePosition: { } counted })
-        {
-            return TupleType.PositionalName(counted.Index + 1);
-        }
-
         var receiver = access.BoundReceiverType ?? access.Receiver.Type;
         if(Shared(receiver, access.Member) is { } shared)
         {

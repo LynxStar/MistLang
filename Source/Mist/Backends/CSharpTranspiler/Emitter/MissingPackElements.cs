@@ -100,14 +100,6 @@ internal static class MissingPackElements
 
     private static (TypeParameter Pack, int Index, TupleType Held)? Positional(MemberAccessExpression access)
     {
-        if(access.Member is FieldResult { TuplePosition: { } position })
-        {
-            return position.Shape.ElementTypes.Take(position.Index).OfType<SpreadType>()
-                .Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault(pack => pack.PackLength is null) is { } open
-                ? (open, position.Index, position.Shape)
-                : null;
-        }
-
         return access is { Member: FieldResult found, Receiver.Type: TupleType tuple }
             && tuple.DeclaredIndex(found.Field, null) is { } index
             && tuple.ElementTypes[index] is SpreadType { Operand: TypeParameter pack }

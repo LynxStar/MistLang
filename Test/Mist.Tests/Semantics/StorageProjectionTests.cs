@@ -16,25 +16,6 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class StorageProjectionTests
 {
-    [Fact]
-    public void OnlyTheNumberedReadCountsThroughTheOpenPack()
-    {
-        var (_, pack, _) = Bundle();
-        var flag = HandBuiltModel.Struct("Flag");
-        var tuple = new TupleType([flag, new SpreadType(pack), flag]);
-        var named = new NamedTupleType(tuple, [null, null, "last"]);
-
-        Assert.Null(find("Item1").TuplePosition);
-        Assert.Null(find("last").TuplePosition);
-        Assert.Equal((tuple, 2), find("Item3").TuplePosition);
-        Assert.Same(flag, find("Item3").Field.Type);
-
-        FieldResult find(string name)
-        {
-            return Assert.IsType<FieldResult>(TypeMemberLookup.Find(named, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)));
-        }
-    }
-
     [Theory]
     [InlineData("Item1")]
     [InlineData("Slot1")]

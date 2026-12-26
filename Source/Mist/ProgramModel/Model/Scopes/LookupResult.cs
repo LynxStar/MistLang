@@ -46,10 +46,7 @@ internal sealed record MethodGroupResult(
 /// <see cref="TypeSubstitution.ForMember"/>.
 /// </param>
 internal sealed record FieldResult(
-    Field Field, IMistType DeclaringType, IReadOnlyList<ConstructedType> BaseConstructions) : LookupResult
-{
-    public (TupleType Shape, int Index)? TuplePosition { get; init; }
-}
+    Field Field, IMistType DeclaringType, IReadOnlyList<ConstructedType> BaseConstructions) : LookupResult;
 
 /// <param name="DeclaringType">See <see cref="FieldResult.DeclaringType"/>.</param>
 /// <param name="BaseConstructions">See <see cref="FieldResult.BaseConstructions"/>.</param>

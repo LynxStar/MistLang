@@ -5,7 +5,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -228,7 +227,6 @@ internal static class ExtensionBlockEmitter
             }
             else if(getter.ExpressionBody is { } expression)
             {
-                ShiftedPackElements.Refuse(new ReturnStatement(expression, property.Type), diagnostics);
                 using var lifetimes = LifetimeLowering.Enter(expression, property);
                 using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);

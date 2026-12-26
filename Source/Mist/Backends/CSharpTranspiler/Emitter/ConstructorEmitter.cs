@@ -195,7 +195,6 @@ internal static class ConstructorEmitter
             }
 
             var chain = constructor.ChainedConstructor;
-            ShiftedPackElements.Refuse(ChainCalls.Of(constructor), diagnostics);
             var inline = UnitHoisting.PlanInlineArguments(constructor.ChainArgumentsList, chain?.ParametersList, chain);
             var hostedArguments = inline is null ? constructor.ChainArgumentsList
                 : constructor.ChainArgumentsList.Where(argument => !inline.DelayedClones.Contains(argument))

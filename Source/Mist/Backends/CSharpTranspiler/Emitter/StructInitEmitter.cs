@@ -188,7 +188,6 @@ internal static class StructInitEmitter
         }
 
         var arguments = ChainCalls.Of(constructor);
-        ShiftedPackElements.Refuse(arguments, diagnostics);
         using var lifetimes = arguments is null ? LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList) : null;
         if(arguments is null)
         {

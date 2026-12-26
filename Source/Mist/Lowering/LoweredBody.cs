@@ -1,0 +1,45 @@
+using System.Collections.Immutable;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.Lowering;
+
+internal sealed record BodyReferences(
+    ImmutableArray<IMistType> Types, ImmutableArray<Method> Calls, ImmutableArray<Field> Fields, bool Suspends);
+
+internal sealed class LoweredBody(object origin, IReadOnlyList<LoweredLocal> parameters, LoweredLocal? self, LoweredBlock block, BodyReferences references)
+{
+    public BodyReferences References { get; } = references;
+
+    public object Origin { get; } = origin;
+
+    public IReadOnlyList<LoweredLocal> Parameters { get; } = parameters;
+
+    public LoweredLocal? Self { get; } = self;
+
+    public LoweredBlock Block { get; } = block;
+}
+
+internal enum LoweredLocalKind
+{
+    Self,
+    Parameter,
+
+    Declared,
+    Counter,
+    Temporary,
+    OwnershipFlag,
+}
+
+internal sealed class LoweredLocal(string name, IMistType type, LoweredLocalKind kind, object? origin)
+{
+    public string Name { get; } = name;
+
+    public IMistType Type { get; } = type;
+
+    public LoweredLocalKind Kind { get; } = kind;
+
+    public object? Origin { get; } = origin;
+
+    public bool IsTemporary => Kind is LoweredLocalKind.Temporary or LoweredLocalKind.OwnershipFlag;
+}

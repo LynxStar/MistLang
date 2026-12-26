@@ -1,0 +1,72 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.Lowering;
+
+internal sealed partial class BodyLowering
+{
+    private Operation LowerReplace(ReplaceExpression replace)
+    {
+        var type = TypeOf(replace.Slot);
+        _ = Supported(type, "replacement slot");
+        var incoming = Capture(replace is { IsTake: true, Value: DefaultExpression }
+            ? new StorageDefault(replace.Value, type) : Entering(replace.Value, type));
+        if(ExchangePlace(replace.Slot) is not { } slot)
+        {
+            throw new UnsupportedConstructException($"replace: location {replace.Slot.GetType().Name}");
+        }
+
+        var old = Capture(new Read(replace, slot));
+        Emit(new Store(replace, slot, incoming));
+        Wrote(slot);
+        return new Copy(replace, old);
+    }
+
+    private Place? ExchangePlace(Expression expression)
+    {
+        return PlaceOf(expression) switch
+        {
+            MemberPlace { Property: not null } member => new MemberPlace(expression, member.Holder, member.Member, member.Type) { Storage = true },
+            StaticPlace { Property: not null } => null,
+            var place => place,
+        };
+    }
+
+    private void LowerSwap(SwapExpression swap)
+    {
+        _ = Supported(TypeOf(swap.Left), "swap slot");
+        _ = Supported(TypeOf(swap.Right), "swap slot");
+        if(ExchangePlace(swap.Left) is not { } first || ExchangePlace(swap.Right) is not { } second)
+        {
+            Refuse($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
+            return;
+        }
+
+        var left = Capture(new Read(swap.Left, first));
+        var right = Capture(new Read(swap.Right, second));
+        Emit(new Store(swap, first, right));
+        Emit(new Store(swap, second, left));
+        Wrote(first);
+        Wrote(second);
+
+        var changes = new List<Store>();
+        foreach(var side in plan.SwappedAt(swap))
+        {
+            if(!flags.TryGetValue(side.Owner, out var target))
+            {
+                continue;
+            }
+
+            Operand held = side.Holding switch
+            {
+                Holding.Owned => Answer(swap, true),
+                Holding.Unowned => Answer(swap, false),
+                _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Capture(new Copy(swap, new LocalValue(swap, source))),
+                _ => throw new UnsupportedConstructException("swap: source ownership unavailable"),
+            };
+            changes.Add(new Store(swap, new LocalPlace(swap, target), held));
+        }
+
+        changes.ForEach(Emit);
+    }
+}

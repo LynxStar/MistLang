@@ -1,0 +1,206 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Lowering;
+
+internal sealed partial class BodyLowering
+{
+    private readonly HashSet<IMistType> types = [];
+    private readonly HashSet<Method> calls = [];
+    private readonly HashSet<Field> fields = [];
+    private bool suspends;
+
+    private void CheckBody(LoweredBlock body)
+    {
+        CheckClosed(self?.Type);
+        CheckClosed(Close(method.ReturnType));
+        foreach(var local in locals.Values)
+        {
+            CheckClosed(local.Type);
+        }
+
+        CheckClosed(body);
+    }
+
+    private void CheckClosed(IMistType? type)
+    {
+        if(type is not null && types.Add(type) && (TypeParameterOccurrences.In(type).Count > 0 || TypeClasses.Unaliased(type) is MemberType { TypeParametersList.Count: > 0 }))
+        {
+            Refuse("type: stays open after the type arguments are applied");
+        }
+    }
+
+    private void CheckClosed(LoweredStatement? statement)
+    {
+        switch(statement)
+        {
+            case LoweredBlock block:
+                block.Statements.ForEach(CheckClosed);
+                break;
+
+            case DelegateConstruction chain:
+                _ = calls.Add(chain.Target);
+                foreach(var argument in chain.Arguments)
+                {
+                    CheckClosed(argument.Value);
+                }
+
+                break;
+
+            case Declare declare:
+                CheckClosed(declare.Local.Type);
+                CheckClosed(declare.Initial);
+                break;
+
+            case Store store:
+                CheckClosed(store.Target);
+                CheckClosed(store.Value);
+                break;
+
+            case Evaluate evaluate:
+                CheckClosed(evaluate.Operation);
+                break;
+
+            case Branch branch:
+                CheckClosed(branch.Condition);
+                CheckClosed(branch.Then);
+                CheckClosed(branch.Otherwise);
+                break;
+
+            case Loop loop:
+                CheckClosed(loop.Body);
+                break;
+
+            case Return returned:
+                CheckClosed(returned.Value);
+                break;
+
+            case Release released:
+                CheckClosed(released.Target);
+                break;
+
+            case Suspend wait:
+                suspends = true;
+                CheckClosed(wait.Awaited);
+                CheckClosed(wait.Result?.Type);
+                break;
+
+            case OnExit held:
+                CheckClosed(held.During);
+                CheckClosed(held.Cleanup);
+                break;
+        }
+    }
+
+    private void CheckClosed(Operation? operation)
+    {
+        CheckClosed(operation?.Type);
+        switch(operation)
+        {
+            case Copy copy:
+                CheckClosed(copy.Value);
+                break;
+
+            case Read read:
+                CheckClosed(read.Place);
+                break;
+
+            case UnaryOperation unary:
+                CheckClosed(unary.Operand);
+                break;
+
+            case BinaryOperation binary:
+                CheckClosed(binary.Left);
+                CheckClosed(binary.Right);
+                break;
+
+            case Call call:
+                _ = calls.Add(call.Method);
+                CheckClosed(call.Receiver);
+                CheckClosed(call.Holder);
+                foreach(var argument in call.TypeArguments)
+                {
+                    CheckClosed(argument);
+                }
+
+                foreach(var argument in call.Arguments)
+                {
+                    CheckClosed(argument.Value);
+                }
+
+                break;
+
+            case GetProperty get:
+                CheckClosed(get.Receiver);
+                CheckClosed(get.Holder);
+                break;
+
+            case AllocateArray allocation:
+                CheckClosed(allocation.Element);
+                CheckClosed(allocation.Size);
+                break;
+
+            case ArrayLength length:
+                CheckClosed(length.Array);
+                break;
+
+            case Construct construct:
+                if(construct.Constructor is { } constructor)
+                {
+                    _ = calls.Add(constructor);
+                }
+
+                foreach(var argument in construct.Arguments)
+                {
+                    CheckClosed(argument.Value);
+                }
+
+                break;
+
+            case Convert convert:
+                CheckClosed(convert.Value);
+                break;
+
+            case Clone clone:
+                CheckClosed(clone.Value);
+                break;
+
+            case Test test:
+                CheckClosed(test.Value);
+                CheckClosed(test.Tested);
+                break;
+        }
+    }
+
+    private void CheckClosed(Operand? operand)
+    {
+        CheckClosed(operand?.Type);
+        switch(operand)
+        {
+            case MemberPlace member:
+                if(member.Field is { } field)
+                {
+                    _ = fields.Add(field);
+                }
+
+                CheckClosed(member.Holder);
+                break;
+
+            case StaticPlace held:
+                if(held.Field is { } storage)
+                {
+                    _ = fields.Add(storage);
+                }
+
+                CheckClosed(held.Holder);
+                break;
+
+            case ElementPlace element:
+                CheckClosed(element.Holder);
+                CheckClosed(element.Index);
+                break;
+        }
+    }
+}

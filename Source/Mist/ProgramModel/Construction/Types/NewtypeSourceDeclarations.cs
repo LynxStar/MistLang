@@ -103,7 +103,7 @@ internal sealed class NewtypeSourceDeclarations
         }
 
         var found = written.Enclosing is { } enclosing
-            ? resolver.ResolveNestedGeneric(written.Name, enclosing.OuterArgs, enclosing.Nested, written.TypeArgs, scope, written)
+            ? resolver.ResolveNestedGeneric(written.Name, enclosing.OuterArgs, enclosing.Nested, written.TypeArgs, scope, written, written.Continuation)
             : resolver.ResolveNamed(written.Name, written.TypeArgs, scope, written);
         var definition = Definition(found);
         if(definition is Newtype)

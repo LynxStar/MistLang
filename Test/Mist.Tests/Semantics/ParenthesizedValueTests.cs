@@ -2,6 +2,8 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
 
@@ -109,6 +111,58 @@ public sealed class ParenthesizedValueTests
         var cast = Assert.IsType<CastExpression>(OperatorBinder.BindBitwiseXor(node, fragments.Binding, fragments.Builder));
 
         _ = Assert.IsType<UnaryExpression>(cast.Operand);
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALayeredQualifierDistinguishesAStaticReadFromACast(bool isType)
+    {
+        var fragments = Locals();
+        var outer = new ClassType("Outer<>", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        var inner = new ClassType("Inner<>", "Probe", new Scope(outer.Scope), outer, null) { Modifiers = DeclarationFragments.Public };
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
+        outer.NestedTypes.Add(inner);
+        fragments.Register(outer);
+        var integer = fragments.Built.Type("Int32");
+        var property = new Property("Value", integer, DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = inner };
+        inner.PropertiesList.Add(property);
+        var leaf = new ClassType("Leaf", "Probe", new Scope(inner.Scope), inner, null) { Modifiers = DeclarationFragments.Public };
+        inner.NestedTypes.Add(leaf);
+
+        var target = new TypeReferenceNode
+        {
+            First = At<NestedGenericSingleTypeRefSingleTypeRefNode>(),
+        };
+        var nested = (NestedGenericSingleTypeRefSingleTypeRefNode)target.First;
+        nested.Outer = Name("Outer");
+        nested.OuterArgs = TypeArguments("Int32");
+        nested.Nested = Name("Inner");
+        nested.TypeArgs = TypeArguments("String");
+        nested.Continuation = new ObjectCreationNestedNode { Name = Name(isType ? "Leaf" : "Value") };
+        var unary = new CastExpressionUnaryNode
+        {
+            TargetType = target,
+            Operand = new NegateUnaryNode { Operand = Read("x") },
+        };
+
+        var split = ParenthesizedValue.Split(unary, (fragments.Binding, fragments.Builder));
+
+        if(isType)
+        {
+            Assert.Null(split);
+        }
+        else
+        {
+            var subtraction = Assert.IsType<ParenthesizedValue.Infix>(split);
+            Assert.Equal(BinaryOperatorKind.Subtract, subtraction.Kind);
+            var bound = OperatorBinder.BindBitwiseXor(Chain(subtraction.Left), fragments.Binding, fragments.Builder);
+            Assert.Same(property, Assert.IsType<PropertyResult>(Assert.IsType<MemberAccessExpression>(bound).Member).Property);
+        }
+
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
     }
 

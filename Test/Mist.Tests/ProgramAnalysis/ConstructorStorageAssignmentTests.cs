@@ -1,4 +1,6 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,6 +21,94 @@ public sealed class ConstructorStorageAssignmentTests
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
     private readonly HandBuiltModel model = new();
+
+    [Theory]
+    [InlineData(false, "=")]
+    [InlineData(true, "=")]
+    [InlineData(false, "+=")]
+    [InlineData(false, "??=")]
+    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed(bool nested, string operation)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        Expression fieldTarget(string name)
+        {
+            var field = new Field(name, need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+            owner.FieldsList.Add(field);
+            return new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        }
+
+        Expression target = Tuple(fieldTarget("A"), fieldTarget("B"));
+        if(nested)
+        {
+            target = Tuple(target, fieldTarget("D"));
+        }
+
+        _ = fieldTarget("C");
+        var value = HandBuiltModel.Literal(target.Type);
+        var body = HandBuiltModel.Block(operation switch
+        {
+            "+=" => new ExpressionStatement(new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, ErrorType.Instance, null, IncrementForm.None)),
+            "??=" => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, target.Type, isCoalescing: true)),
+            _ => Write(target),
+        });
+
+        Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, body));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedTupleTargetNamingAClassReceiverCreditsOnlyTheNamedField(bool nested)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var named = new Field("A", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        var owed = new Field("B", NonDefaultable(), OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.AddRange([named, owed]);
+        Expression receiver = new ThisExpression(HandBuiltModel.Node(), owner);
+        var target = Tuple(nested ? Tuple(receiver, receiver) : receiver, new FieldReferenceExpression(HandBuiltModel.Node(), named));
+
+        Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, HandBuiltModel.Block(Write(target))));
+    }
+
+    [Fact]
+    public void RefusedTupleTargetLeavesOnlyAnUnrelatedLocalUnassigned()
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        LocalVariable[] locals = [new("x", need), new("y", need), new("z", need)];
+        Expression read(int index)
+        {
+            return new LocalReferenceExpression(HandBuiltModel.Node(), locals[index]);
+        }
+
+        var body = HandBuiltModel.Block(
+        [
+            .. locals.Select(local => new LocalDeclarationStatement(local, null)),
+            Write(Tuple(read(0), read(1))),
+            .. locals.Select((_, index) => new ExpressionStatement(read(index))),
+        ]);
+
+        Assert.Equal(["MIST0210", "MIST0220"], PositionsThenAssignments(owner, body));
+    }
+
+    private static TupleLiteralExpression Tuple(params Expression[] elements)
+    {
+        return new(HandBuiltModel.Node(), elements, new string?[elements.Length], new TupleType([.. elements.Select(element => element.Type)]));
+    }
+
+    private IEnumerable<string> PositionsThenAssignments(ConcreteType owner, Block body)
+    {
+        var constructor = Declare(owner, body);
+        var diagnostics = new DiagnosticBag();
+        var failures = new ExpressionFailures();
+        foreach(var rule in new IProgramAnalyzer[] { new OperatorAnalyzer(), new PositionAnalyzer(), new DefiniteAssignmentAnalyzer() })
+        {
+            rule.Analyze(model.Context(rule, diagnostics, body, [owner], owner, constructor, failures: failures));
+        }
+
+        return diagnostics.ToImmutableArray().Select(finding => finding.Number.Value);
+    }
 
     [Theory]
     [InlineData("positive-field", true)]
@@ -194,6 +284,68 @@ public sealed class ConstructorStorageAssignmentTests
         owner.FieldsList.Add(field);
 
         AssertAssignment(owner, new FieldReferenceExpression(HandBuiltModel.Node(20), field), assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("every-branch", false, false, false)]
+    [InlineData("one-branch", false, false, true)]
+    [InlineData("every-branch", true, false, true)]
+    [InlineData("every-branch", false, true, false)]
+    [InlineData("one-branch", false, true, true)]
+    [InlineData("every-branch", true, true, true)]
+    public void NestedTupleWritesMustCoverEachRequiredLeafOnEveryPath(string assignment, bool needsSibling, bool throughThis, bool refused)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var inner = new TupleType([NonDefaultable(), needsSibling ? NonDefaultable() : Number()]);
+        var outer = new TupleType([Number(), inner]);
+        var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        Expression whole = throughThis ? ThroughThis(owner, field) : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        AssertAssignment(owner, Element(Element(whole, outer, 1), inner, 0), assignment, refused);
+    }
+
+    [Theory]
+    [InlineData("write", null)]
+    [InlineData("read", "MIST0222")]
+    [InlineData("compound", "MIST0222")]
+    [InlineData("swap", "MIST0222")]
+    [InlineData("self", null, false)]
+    [InlineData("compound", null, false)]
+    [InlineData("swap", null, false)]
+    [InlineData("self", null, false, true)]
+    [InlineData("compound", null, false, true)]
+    [InlineData("swap", null, false, true)]
+    public void OnlyAPlainWriteNavigatesANestedTupleOfThisUnread(string use, string? expected, bool throughThis = true, bool initialized = false)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        var inner = new TupleType([need, NonDefaultable()]);
+        var outer = new TupleType([Number(), inner]);
+        var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        Expression targetElement()
+        {
+            Expression whole = throughThis ? ThroughThis(owner, field) : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+            return Element(Element(whole, outer, 1), inner, 0);
+        }
+
+        var target = targetElement();
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", need));
+        var used = use switch
+        {
+            "write" => Write(target).Expression,
+            "read" => target,
+            "self" => new AssignmentExpression(HandBuiltModel.Node(), target, targetElement(), need),
+            "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, need, null, IncrementForm.None),
+            _ => new SwapExpression(HandBuiltModel.Node(), target, value, need),
+        };
+        var body = initialized
+            ? HandBuiltModel.Block(Write(targetElement()), new ExpressionStatement(used), Write(ThroughThis(owner, field)))
+            : HandBuiltModel.Block(new ExpressionStatement(used), Write(ThroughThis(owner, field)));
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, Declare(owner, body));
+
+        Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
     }
 
     [Theory]
@@ -448,6 +600,17 @@ public sealed class ConstructorStorageAssignmentTests
         }
 
         return parameter;
+    }
+
+    private static MemberAccessExpression ThroughThis(ConcreteType owner, Field field)
+    {
+        return new(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, field.Type, member: new FieldResult(field, owner, []));
+    }
+
+    private static MemberAccessExpression Element(Expression receiver, TupleType tuple, int index)
+    {
+        var item = tuple.PositionalFields[index];
+        return new(HandBuiltModel.Node(), receiver, item.Name, item.Type, member: new FieldResult(item, tuple, []));
     }
 
     private static StructType Number()

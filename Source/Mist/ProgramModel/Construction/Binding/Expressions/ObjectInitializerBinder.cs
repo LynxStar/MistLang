@@ -169,12 +169,12 @@ internal static class ObjectInitializerBinder
     {
         if(MemberResolution.IsStaticStorage(found))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotInstance, node, null, DiagnosticSnapshot.Type(type, type.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotInstance, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
             return true;
         }
         else if(found is MethodGroupResult or TypeResult or EnumMemberResult)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotAssignable, node, null, DiagnosticSnapshot.Type(type, type.Name), new NameValue(memberName));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InitializerTargetNotAssignable, node, null, DiagnosticSnapshot.Type(type), new NameValue(memberName));
             return true;
         }
 

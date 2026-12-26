@@ -144,6 +144,6 @@ public sealed class UnsupportedUnionPatternRefusalTests
         Assert.Equal(("MIST0010", DiagnosticSeverity.Error), (refusal.Number.Value, refusal.Severity));
         var at = Assert.IsType<SourceRange>(refusal.Location);
         Assert.Equal((path, offset), (at.Path, at.Offset));
-        Assert.Equal("Int32 | String | Boolean", Assert.IsType<TypeValue>(Assert.Single(refusal.Arguments)).Spelling);
+        Assert.Equal("int | string | bool", Assert.IsType<TypeValue>(Assert.Single(refusal.Arguments)).Spelling);
     }
 }

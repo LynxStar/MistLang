@@ -385,7 +385,7 @@ internal static class ArgumentBinder
 
         if(Structural(spread.Operand.Type) is not { } elements)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnprovableSpread, spread.Node, null, DiagnosticSnapshot.Type(spread.Operand.Type, spread.Operand.Type.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnprovableSpread, spread.Node, null, DiagnosticSnapshot.Type(spread.Operand.Type));
             bound.Add(argument);
             return;
         }

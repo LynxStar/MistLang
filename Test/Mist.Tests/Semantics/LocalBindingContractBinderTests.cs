@@ -10,6 +10,30 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class LocalBindingContractBinderTests
 {
+    [Fact]
+    public void AFailedArgumentDoesNotMakeAnIntegerReturnTypeEnumerable()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var bar = f.Function("Bar", integer, integer);
+        f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), bar, f.Diagnostics);
+        var call = BindingFragments.Expression(BindingFragments.Identifier("Bar"),
+            new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(BindingFragments.Expression(BindingFragments.Identifier("missing"))) });
+        var syntax = new ForeachStatementStatementNode
+        {
+            ForeachStatement = new VarForeachForeachStatementNode
+            {
+                Name = BindingFragments.Token("i"),
+                Collection = call,
+                Body = new BlockNode { Statements = [] },
+            },
+        };
+
+        _ = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
+
+        Assert.Equal(["MIST0296", "MIST0373"], f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value));
+    }
+
     [Theory]
     [InlineData("new")]
     [InlineData("default")]

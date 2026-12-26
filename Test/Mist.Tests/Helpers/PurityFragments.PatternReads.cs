@@ -90,6 +90,18 @@ internal sealed partial class PurityFragments
         };
     }
 
+    public IReadOnlyList<Diagnostic> ImpureNestedPackAllocation()
+    {
+        var bag = HandBuiltModel.Class("Bag");
+        bag.TypeParametersList.Add(new TypeParameter("Ts", 0, bag.Scope, bag) { PackKind = TypePackKind.Unbracketed });
+        var constructor = new Constructor(bag.Name, bag, [], Public) { DeclaringType = bag, Body = HandBuiltModel.Block(WriteStatic(ticks)) };
+        bag.ConstructorsList.Add(constructor);
+        var inner = new ConstructedType(bag, [new LiftedType(integer, new TypePackValue([integer]))]);
+        var outer = new ConstructedType(bag, [new LiftedType(integer, new TypePackValue([inner]))]);
+        var allocation = new NewExpression(HandBuiltModel.Node(), outer, [], constructor, [], []);
+        return Judge(new PurityAnalyzer(), Method(probe, "Make", outer, PureStatic, Returning(allocation)), bag);
+    }
+
     public IReadOnlyList<Diagnostic> CompoundAssignmentWithStaticInitializer(bool impureInitializer)
     {
         var noisy = HandBuiltModel.Struct("Noisy");

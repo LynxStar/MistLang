@@ -83,8 +83,8 @@ public sealed class AwaitOperandBindingTests
     }
 
     [Theory]
-    [InlineData("plain-value", "Int32")]
-    [InlineData("task-lookalike-outside-standard", "Task<Int32>")]
+    [InlineData("plain-value", "int")]
+    [InlineData("task-lookalike-outside-standard", "Task<int>")]
     public void AwaitOfANonTaskIsRefusedOnceAtTheAwait(string operand, string operandTypeName)
     {
         var f = new BindingFragments();

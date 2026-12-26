@@ -144,7 +144,7 @@ internal static partial class BodyEmitter
                 else
                 {
                     diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedUnionPattern,
-                        diagnosticSite ?? pattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
+                        diagnosticSite ?? pattern.Node, null, DiagnosticSnapshot.Type(union));
                     writer.Append("var _");
                 }
 

@@ -27,6 +27,11 @@ internal static class Assignability
 
     public static MistDiagnostic? JudgeSlot(ValueTarget target, TypeInterner interner)
     {
+        if(PriorFailure.RejectedNewtype(target.From) || PriorFailure.RejectedNewtype(target.To))
+        {
+            return null;
+        }
+
         var diagnostic = Judge(target, interner);
 
         return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity

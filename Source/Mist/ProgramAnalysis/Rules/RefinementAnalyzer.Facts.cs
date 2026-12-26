@@ -105,7 +105,7 @@ internal sealed partial class RefinementAnalyzer
         {
             if(measured is not null)
             {
-                yield return $"{RefinementFindings.Display(measured)}.Length";
+                yield return $"{RefinementFindings.Receiver(measured)}.Length";
             }
 
             yield return RefinementFindings.Display(expression);
@@ -162,7 +162,7 @@ internal sealed partial class RefinementAnalyzer
                     var holder = new MemberHolder(receiver, FactReading.LengthMember(measured.Type));
                     if(state.Bindings.Get(holder) is not { } length)
                     {
-                        var value = FactReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Display(measured)}.Length", measured.Node);
+                        var value = FactReading.Fresh(ref state, expression.Type, $"{RefinementFindings.Receiver(measured)}.Length", measured.Node);
                         state = state with
                         {
                             Bindings = state.Bindings.Set(holder, value),

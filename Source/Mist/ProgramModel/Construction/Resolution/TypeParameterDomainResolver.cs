@@ -94,7 +94,7 @@ internal sealed class TypeParameterDomainResolver
             return true;
         }
 
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain));
 
         return false;
     }

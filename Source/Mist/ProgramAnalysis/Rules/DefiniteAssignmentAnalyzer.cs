@@ -135,6 +135,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Except(slots.Required(new LocalStoragePath(declaration.Local))),
                 { Kind: FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } declared }
                     => state.Union(slots.Written(new LocalStoragePath(declared))),
+                { Kind: FlowStepKind.Run, Node: AssignmentExpression { IsCoalescing: true, Target: TupleLiteralExpression tuple } }
+                    => elements.Completed(state.Union(Written(tuple))),
                 { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }
                     => elements.Completed(state.Union(Written(assignment.Target))),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
@@ -178,6 +180,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 JudgeLentFields(state, (Expression)step.Node);
             }
 
+            if(storage.Count > 0 && step is { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression operation })
+            {
+                JudgeTupleRead(state, operation.Target);
+            }
+
             if(step.Kind != FlowStepKind.Evaluate)
             {
                 return;
@@ -186,6 +193,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             foreach(var exchanged in Exchanges.Written(step.Node))
             {
                 JudgeExchanged(state, exchanged);
+            }
+
+            if(storage.Count > 0 && step.Node is Expression readAccess)
+            {
+                JudgeTupleRead(state, readAccess);
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -256,6 +268,21 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeTupleRead(ImmutableHashSet<object> state, Expression access)
+        {
+            if(FlowGraphBuilder.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || IsThroughThis(access)) && StoragePart(access, out var member) is { } part
+                && member is not null && storage.Contains(member) && !elements.Whole(part).All(state.Contains))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
+                    new NameValue(NameOf(member)), new NameValue(constructor!.Name));
+            }
+        }
+
+        private static bool IsThroughThis(Expression access)
+        {
+            return access is ThisExpression || (access is MemberAccessExpression member && IsThroughThis(member.Receiver));
+        }
+
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
         {
             if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
@@ -266,6 +293,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             {
                 context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor!.Name));
             }
+            else if(storage.Count > 0)
+            {
+                JudgeTupleRead(state, exchanged);
+            }
         }
 
         private Field? Storage(Expression location)
@@ -275,6 +306,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private IEnumerable<object> Written(Expression target)
         {
+            if(target is TupleLiteralExpression tuple && context.HasFailure(tuple))
+            {
+                return Named(tuple);
+            }
+
             if(target is SpreadExpression spread)
             {
                 return Written(spread.Operand);
@@ -290,20 +326,32 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return storage.SelectMany(elements.Whole);
             }
 
-            if(DirectStorage(target) is { } member)
+            return StoragePart(target, out _) is { } part ? elements.Whole(part) : [];
+        }
+
+        private IEnumerable<object> Named(Expression target)
+        {
+            return target is TupleLiteralExpression tuple ? tuple.Elements.SelectMany(Named)
+                : StorageLocations.NotAssignable(Operands.Unwrapped(target)) is null ? Written(target) : [];
+        }
+
+        private object? StoragePart(Expression target, out object? member)
+        {
+            member = DirectStorage(target);
+            if(member is not null)
             {
                 return member switch
                 {
                     Field { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
                     Property { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
-                    _ => elements.Whole(member),
+                    _ => member,
                 };
             }
 
             return target is MemberAccessExpression { Member: FieldResult { Field: var element }, Receiver: { Type: ITupleType tuple } receiver }
-                && DirectStorage(receiver) is { } holder && IndexOf(tuple, element) is { } index
+                && StoragePart(receiver, out member) is { } holder && IndexOf(tuple, element) is { } index
                     ? elements.Part(holder, index)
-                    : [];
+                    : null;
         }
 
         private static int? IndexOf(ITupleType tuple, Field element)

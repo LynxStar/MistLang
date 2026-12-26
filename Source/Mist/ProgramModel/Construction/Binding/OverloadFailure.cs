@@ -159,18 +159,23 @@ internal static class OverloadFailure
         return string.Join(", ", candidates.Select(candidate => DescribeSignature(candidate)));
     }
 
-    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates)
+    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates, bool forResolution = false)
         where T : class, IOverload
     {
-        return candidates.GroupBy(candidate => DescribeSignature(candidate), StringComparer.Ordinal)
+        return candidates.GroupBy(candidate => DescribeSignature(candidate, forResolution: forResolution), StringComparer.Ordinal)
             .Where(alike => alike.Count() > 1)
             .Select(alike => alike.ToList());
     }
 
-    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false)
+    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false, bool forResolution = false)
     {
         string spell(IMistType type)
         {
+            if(forResolution)
+            {
+                return TypeDisplay.Structural(type);
+            }
+
             return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Mist(type);
         }
 

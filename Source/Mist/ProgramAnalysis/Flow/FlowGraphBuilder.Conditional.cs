@@ -114,11 +114,11 @@ internal sealed partial class FlowGraphBuilder
         return current;
     }
 
-    private FlowBlock WithTarget(Expression target, FlowBlock current, Func<FlowBlock, FlowBlock> operate)
+    private FlowBlock WithTarget(Expression target, FlowBlock current, Func<FlowBlock, FlowBlock> operate, bool isWrittenOnly = false)
     {
         if(!HasConditionalReceiver(target))
         {
-            return operate(TargetParts(target, current));
+            return operate(TargetParts(target, current, isWrittenOnly));
         }
 
         var skipped = new List<FlowBlock>();
@@ -129,7 +129,7 @@ internal sealed partial class FlowGraphBuilder
 
     private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
     {
-        return WithTarget(assignment.Target, current, block => Assign(assignment, block));
+        return WithTarget(assignment.Target, current, block => Assign(assignment, block), isWrittenOnly: !assignment.IsCoalescing);
     }
 
     private FlowBlock Assign(AssignmentExpression assignment, FlowBlock current)

@@ -225,10 +225,13 @@ public sealed class ConstructorStorageAssignmentTests
     }
 
     [Theory]
-    [InlineData("every-branch", false, false)]
-    [InlineData("one-branch", false, true)]
-    [InlineData("every-branch", true, true)]
-    public void NestedTupleWritesMustCoverEachRequiredLeafOnEveryPath(string assignment, bool needsSibling, bool refused)
+    [InlineData("every-branch", false, false, false)]
+    [InlineData("one-branch", false, false, true)]
+    [InlineData("every-branch", true, false, true)]
+    [InlineData("every-branch", false, true, false)]
+    [InlineData("one-branch", false, true, true)]
+    [InlineData("every-branch", true, true, true)]
+    public void NestedTupleWritesMustCoverEachRequiredLeafOnEveryPath(string assignment, bool needsSibling, bool throughThis, bool refused)
     {
         var owner = HandBuiltModel.Class("Holder");
         var inner = new TupleType([NonDefaultable(), needsSibling ? NonDefaultable() : Number()]);
@@ -236,14 +239,36 @@ public sealed class ConstructorStorageAssignmentTests
         var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
         owner.FieldsList.Add(field);
 
-        static Expression element(Expression receiver, TupleType tuple, int index)
-        {
-            var item = tuple.PositionalFields[index];
-            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, item.Name, item.Type, member: new FieldResult(item, tuple, []));
-        }
+        Expression whole = throughThis ? ThroughThis(owner, field) : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        AssertAssignment(owner, Element(Element(whole, outer, 1), inner, 0), assignment, refused);
+    }
 
-        var nested = element(new FieldReferenceExpression(HandBuiltModel.Node(), field), outer, 1);
-        AssertAssignment(owner, element(nested, inner, 0), assignment, refused);
+    [Theory]
+    [InlineData("write", null)]
+    [InlineData("read", "MIST0222")]
+    [InlineData("compound", "MIST0222")]
+    [InlineData("swap", "MIST0222")]
+    public void OnlyAPlainWriteNavigatesANestedTupleOfThisUnread(string use, string? expected)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        var inner = new TupleType([need, Number()]);
+        var outer = new TupleType([Number(), inner]);
+        var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var target = Element(Element(ThroughThis(owner, field), outer, 1), inner, 0);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", need));
+        Expression used = use switch
+        {
+            "write" => Write(target).Expression,
+            "read" => target,
+            "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, need, null, IncrementForm.None),
+            _ => new SwapExpression(HandBuiltModel.Node(), target, value, need),
+        };
+        var body = HandBuiltModel.Block(new ExpressionStatement(used), Write(ThroughThis(owner, field)));
+        var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, Declare(owner, body));
+
+        Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
     }
 
     [Theory]
@@ -498,6 +523,17 @@ public sealed class ConstructorStorageAssignmentTests
         }
 
         return parameter;
+    }
+
+    private static MemberAccessExpression ThroughThis(ConcreteType owner, Field field)
+    {
+        return new(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), owner), field.Name, field.Type, member: new FieldResult(field, owner, []));
+    }
+
+    private static MemberAccessExpression Element(Expression receiver, TupleType tuple, int index)
+    {
+        var item = tuple.PositionalFields[index];
+        return new(HandBuiltModel.Node(), receiver, item.Name, item.Type, member: new FieldResult(item, tuple, []));
     }
 
     private static StructType Number()

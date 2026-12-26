@@ -175,14 +175,14 @@ public sealed class ReleaseTests
         var steps = Lower(method, plan);
 
         var incoming = Assert.IsType<Declare>(steps[0]);
-        Assert.IsType<Construct>(incoming.Initial);
+        _ = Assert.IsType<Construct>(incoming.Initial);
         var old = Assert.IsType<Declare>(steps[1]);
-        Assert.IsType<Read>(old.Initial);
+        _ = Assert.IsType<Read>(old.Initial);
         var store = Assert.IsType<Store>(steps[2]);
         Assert.Same(incoming.Local, Assert.IsType<LocalValue>(store.Value).Local);
         if(discard)
         {
-            Assert.IsType<Release>(steps[^1]);
+            _ = Assert.IsType<Release>(steps[^1]);
         }
         else
         {
@@ -219,7 +219,7 @@ public sealed class ReleaseTests
         var steps = Lower(method, plan);
 
         var replace = Assert.IsType<OnExit>(steps[^1]);
-        Assert.True(replace.During.Statements is [Declare { Initial: Mist.Lowering.Test }, Branch { Then.Statements: [Release] }]);
+        Assert.True(replace.During.Statements is [Declare { Initial: Test }, Branch { Then.Statements: [Release] }]);
         Assert.True(replace.Cleanup.Statements is [Store { Target: MemberPlace }]);
     }
 
@@ -259,7 +259,7 @@ public sealed class ReleaseTests
         var steps = Lower(method, plan);
 
         var held = Assert.IsType<OnExit>(steps[1]);
-        Assert.True(held.During.Statements is [Declare, Declare { Initial: Mist.Lowering.Test { Kind: TestKind.IsPresent } },
+        Assert.True(held.During.Statements is [Declare, Declare { Initial: Test { Kind: TestKind.IsPresent } },
             Branch { Then.Statements: [Store { Value: Constant { Value: false } }] }, Evaluate { Operation: Call }]);
     }
 

@@ -57,7 +57,7 @@ internal sealed partial class BodyLowering
                 continue;
             }
 
-            Operand held = side.Holding switch
+            var held = side.Holding switch
             {
                 Holding.Owned => Answer(swap, true),
                 Holding.Unowned => Answer(swap, false),

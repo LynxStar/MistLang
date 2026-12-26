@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -51,7 +52,14 @@ internal static partial class MatchedSpaces
 
     private static ValueAlgebra<object> Element(IMistType type, bool refusing, bool nullable = true)
     {
-        return Of(type, nullable, refusing) ?? Token(pattern => pattern is TypeTestPattern { Refinement: null } test && Same(test.NarrowedType, type));
+        if(Of(type, nullable, refusing) is { } space)
+        {
+            return space;
+        }
+
+        var value = Token(pattern => pattern is TypeTestPattern { Refinement: null } test && Same(test.NarrowedType, type));
+
+        return refusing && nullable && !EmittedType.IsValue(type) ? WithNull(value) : value;
     }
 
     private static ValueAlgebra<object> WithNull(ValueAlgebra<object> value)

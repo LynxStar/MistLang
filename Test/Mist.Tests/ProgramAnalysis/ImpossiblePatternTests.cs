@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -240,6 +241,63 @@ public sealed class ImpossiblePatternTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("T", "(not own, _)", false)]
+    [InlineData("T", "not (own, _)", false)]
+    [InlineData("T", "{ V: not own }", false)]
+    [InlineData("T", "{ F: not own }", false)]
+    [InlineData("T", "[not own]", false)]
+    [InlineData("T", "(own and not own, _)", true)]
+    [InlineData("T", "(not own, > 5 and < 3)", true)]
+    [InlineData("Action", "(not own, _)", false)]
+    [InlineData("Action", "{ F: not own }", false)]
+    [InlineData("unknown", "(not own, _)", false)]
+    [InlineData("Hue", "(not own, _)", true)]
+    [InlineData("T : struct", "(not own, _)", true)]
+    [InlineData("T : class", "(not own, _)", false)]
+    [InlineData("Int32", "(not own, _)", true)]
+    public void APartThatIsNotItsOwnTypeMatchesOnlyWhereItsValueCanBeAbsent(string type, string shape, bool expected)
+    {
+        var part = type switch
+        {
+            "Action" => new FunctionType([], h.Built.Type("Void")),
+            "Hue" => HandBuiltModel.Enum("Hue", h.Int),
+            "T : struct" => Constrained(TypeParameterConstraintKind.Struct),
+            "T : class" => Constrained(TypeParameterConstraintKind.Class),
+            _ => Named(type),
+        };
+        var probe = HandBuiltModel.Class("Probe");
+        IMistType pair = new TupleType([part, h.Int]);
+        var own = new TypeTestPattern(HandBuiltModel.Node(), part, null);
+        var other = new NegatedPattern(HandBuiltModel.Node(), part, own);
+        var any = new CatchAllPattern(HandBuiltModel.Node(), h.Int, null);
+        var field = new FieldResult(new Field("F", part, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = probe }, probe, []);
+
+        TuplePattern both(Pattern first, Pattern second)
+        {
+            return new TuplePattern(HandBuiltModel.Node(), [first, second], pair, null, null);
+        }
+
+        PropertyPattern on(LookupResult member, string name)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), probe, [new PropertySubpattern(HandBuiltModel.Node(), name, other, part, member)]);
+        }
+
+        var (pattern, input) = shape switch
+        {
+            "(not own, _)" => ((Pattern)both(other, any), pair),
+            "not (own, _)" => (new NegatedPattern(HandBuiltModel.Node(), pair, both(own, any)), pair),
+            "{ V: not own }" => (on(ReadOf("V", part, probe), "V"), probe),
+            "{ F: not own }" => (on(field, "F"), probe),
+            "[not own]" => (new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(other, false, part)], SizedSequenceTypes.ArrayOf(part, null)), SizedSequenceTypes.ArrayOf(part, null)),
+            "(own and not own, _)" => (both(Every(part, own, other), any), pair),
+            _ => (both(other, Between(h.Int, 5, 3)), pair),
+        };
+
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, input));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(true, true, true)]
@@ -315,6 +373,13 @@ public sealed class ImpossiblePatternTests
             "optional" => new UnionType([h.Int, h.Built.Type("Void")]),
             _ => h.Built.Type(name),
         };
+    }
+
+    private static TypeParameter Constrained(TypeParameterConstraintKind kind)
+    {
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new KeywordConstraint(kind));
+        return parameter;
     }
 
     private ConjunctionPattern Between(IMistType type, object above, object below)

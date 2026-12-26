@@ -84,7 +84,9 @@ internal sealed partial class UnionSpecialization
 
         bool canCopy(IHasTypeParameters declaration)
         {
-            return !routed.Contains(declaration) && declaration.TypeParametersList.Any(parameter => !SlotRoutes.IsValueRouted(parameter));
+            // The generated clone helper tests and builds the open contract at run time, so it stays one C# generic.
+            return !routed.Contains(declaration) && declaration.TypeParametersList.Any(parameter => !SlotRoutes.IsValueRouted(parameter))
+                && (declaration as MistType)?.FullyQualifiedName != ProgramModel.WellKnownTypes.IClonable.FullyQualifiedName;
         }
 
         foreach(var type in EmittedSources.Types(model).OfType<MemberType>().Where(TypeEmitter.ProducesDeclaration))

@@ -15,7 +15,7 @@ public sealed class TreeCleanupTests
     }
 
     [Fact]
-    public void OnlyAdjacentSingleUseTemporariesFold()
+    public void AnAdjacentSingleUseCallFoldsIntoItsReturn()
     {
         var local = new CsLocal("t", integer, true);
         var call = new CsCall(new CsMember(new CsThis(), "Read"), []);

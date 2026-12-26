@@ -30,7 +30,7 @@ internal static partial class BodyEmitter
             return TypeNameEmitter.Emit(whole) != TypeNameEmitter.Emit(tested);
         }
 
-        return (subject as TypeReferenceExpression)?.ReferencedType is TypeParameter { IsPack: true } pack
+        return subject is TypeReferenceExpression { ReferencedType: TypeParameter { IsPack: true } pack }
             && TypeNameEmitter.Closed(pack) is LiftedType { Value: TypePackValue closing }
             && Unaliased(tested) is ConstructedType sized && LengthErasure.ErasedLength(sized) is { } length
             && length != closing.Elements.Length;

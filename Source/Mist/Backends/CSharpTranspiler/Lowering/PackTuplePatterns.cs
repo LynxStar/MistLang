@@ -29,7 +29,7 @@ internal static class PackTuplePatterns
         }
 
         // A copy made per closing has no width scope; its closing lists the pack's elements.
-        var width = UnionSpecialization.SpecializeAll && Emitter.TypeNameEmitter.Closed((IMistType)pack) is LiftedType { Value: TypePackValue closed }
+        var width = UnionSpecialization.SpecializeAll && Emitter.TypeNameEmitter.Closed(pack) is LiftedType { Value: TypePackValue closed }
             ? closed.Elements.Length
             : Monomorph.InScope()?.Expansion(pack).Count ?? 0;
 

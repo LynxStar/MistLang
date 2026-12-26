@@ -447,7 +447,7 @@ internal static class DefaultMemberDuplication
     private static List<StructType>? AncestorsCalling(StructType derived, IMistType closing, Method slot)
     {
         var answering = ConformanceAnalyzer.ReceiverChain(derived).Skip(1)
-            .Where(link => link.Type is StructType && AnswersByDefault(link.Type, link.Substitution, closing, slot)).ToList();
+            .Where(link => link.Type is StructType && AnswersByDefault(derived, link.Type, link.Substitution, closing, slot)).ToList();
 
         return answering.Count == 0 ? null : [.. answering
             .Where(link => SourceBodies.OfMembers(link.Type)
@@ -455,14 +455,11 @@ internal static class DefaultMemberDuplication
             .Select(link => (StructType)link.Type)];
     }
 
-    public static bool AnswersByDefault(ConcreteType ancestor, TypeSubstitution chain, IMistType closing, Method slot)
+    public static bool AnswersByDefault(StructType derived, ConcreteType ancestor, TypeSubstitution chain, IMistType closing, Method slot)
     {
-        var reached = ConformanceAnalyzer.ReachedTypes(AbsorbedAbstracts.WithWithheld(ancestor), interner: null, ancestor)
-            .FirstOrDefault(each => ReferenceEquals(each.Abstract, slot.DeclaringType) && ContextKeys.Same(chain.Apply(each.Type, interner: null), closing));
-
-        return reached.Type is not null
-            && !AnsweredByMember(ancestor, reached.Type, slot, reached.Substitution, [.. ConformanceAnalyzer.Fillers(ancestor)])
-            && !AnsweredByMapping(AbsorbedAbstracts.Mappings(ancestor), reached.Type, slot, reached.Substitution);
+        return ConformanceAnalyzer.ReachedTypes(AbsorbedAbstracts.WithWithheld(ancestor), interner: null, ancestor)
+                .Any(each => ReferenceEquals(each.Abstract, slot.DeclaringType) && ContextKeys.Same(chain.Apply(each.Type, interner: null), closing))
+            && WrittenAnswers.IsDefault(derived, ancestor, closing, slot);
     }
 
     private static bool AnsweredByMember(

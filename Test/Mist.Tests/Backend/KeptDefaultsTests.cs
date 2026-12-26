@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -162,6 +163,35 @@ public sealed class KeptDefaultsTests
 
         Assert.Equal($"return {(onThis ? "this." : "")}Step();", lines[lines.FindIndex(line => line.EndsWith($"int {restated}()", StringComparison.Ordinal)) + 2]);
         Assert.Equal($"return {kept}();", lines[lines.FindIndex(line => line.EndsWith("int Go()", StringComparison.Ordinal)) + 2]);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AnAbsorbedBody_CallsTheDefaultItsWriterMeantWhereTheDerivedStructDeclaresTheName(bool isRef, bool writerMaps)
+    {
+        var label = Declare(hold, "Label", Number());
+        var root = Struct("Root", null, hold);
+        var writer = writerMaps ? Struct("Middle", root) : root;
+        if(writerMaps)
+        {
+            var own = Declare(writer, "Own", Number());
+            writer.ConformancesList.Add(new ConformanceDeclaration(writer, hold, "Probe", [new MethodMapping(own, label, hold)], [], HandBuiltModel.Node()));
+        }
+
+        _ = Declare(writer, "Go", CloneFragments.Call(label, receiver: null, 50));
+        var leaf = Struct("Leaf", writer);
+        leaf.Modifiers = leaf.Modifiers with { IsRef = isRef };
+        _ = Declare(leaf, "Label", Number());
+        var kept = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => ReferenceEquals(entry.Method, label));
+
+        var lines = Emit(leaf).Split('\n', StringSplitOptions.TrimEntries).ToList();
+
+        Assert.Contains(writer, kept.CalledFrom!);
+        Assert.Equal($"return {kept.GeneratedName}();", lines[lines.FindIndex(line => line.EndsWith("int Go()", StringComparison.Ordinal)) + 2]);
     }
 
     [Fact]

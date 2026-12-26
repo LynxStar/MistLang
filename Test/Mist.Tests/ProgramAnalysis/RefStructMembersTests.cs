@@ -120,15 +120,17 @@ public sealed class RefStructMembersTests
     }
 
     [Theory]
-    [InlineData("Outer", true)]
-    [InlineData("Again", false)]
-    public void AnInheritedBody_RunsTheAnswerOfTheStructThatWroteIt(string called, bool refused)
+    [InlineData("Outer", "a member", true)]
+    [InlineData("Again", "a member", false)]
+    [InlineData("Outer", "a mapping", true)]
+    [InlineData("Again", "a mapping", true)]
+    public void AnInheritedBody_RunsWhatTheNameMeansToTheStructThatWroteIt(string called, string answer, bool refused)
     {
         var boxing = Member(contract, "D", HoldingThis());
         var middle = Structure("Middle", isRef: false);
         middle.BaseType = root;
         leaf.BaseType = middle;
-        Answer(middle, "D", "a mapping");
+        Answer(middle, "D", answer);
         Method[] inherited = [Inherit("Outer", Calling(boxing)), Member(middle, "Again", Calling(boxing))];
 
         AssertRefused(Call(inherited.Single(method => method.Name == called)), refused);

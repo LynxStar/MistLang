@@ -42,20 +42,29 @@ public sealed class WrittenAnswersTests
         Assert.Same(label, WrittenAnswers.At(leaf, middle, contract, label)!.Member);
         Assert.True(WrittenAnswers.IsDefault(leaf, root, contract, label));
         Assert.Same(own, WrittenAnswers.At(leaf, writer: null, contract, label)!.Member);
-        Assert.Same(own, WrittenAnswers.At(leaf, leaf, contract, label)!.Member);
+        Assert.Same(answer == "a member" ? own : label, WrittenAnswers.At(leaf, leaf, contract, label)!.Member);
         Assert.False(WrittenAnswers.IsDefault(leaf, writer: null, contract, label));
     }
 
-    [Theory]
-    [InlineData("a member")]
-    [InlineData("a mapping")]
-    public void ABodyAStructWrote_RunsTheAnswerThatStructOrItsBaseHas(string answer)
+    [Fact]
+    public void ABodyAStructWrote_RunsTheMemberThatStructOrItsBaseHas()
     {
-        var own = Answer(middle, answer);
+        var own = Answer(middle, "a member");
 
         Assert.Same(label, WrittenAnswers.At(leaf, root, contract, label)!.Member);
         Assert.Same(own, WrittenAnswers.At(leaf, middle, contract, label)!.Member);
         Assert.Same(own, WrittenAnswers.At(leaf, writer: null, contract, label)!.Member);
+    }
+
+    [Fact]
+    public void AMapping_AnswersTheClosingAndLeavesTheDefaultToANameInTheBodyOfTheStructThatMapsIt()
+    {
+        var own = Answer(middle, "a mapping");
+
+        Assert.Same(label, WrittenAnswers.At(leaf, middle, contract, label)!.Member);
+        Assert.True(WrittenAnswers.IsDefault(leaf, middle, contract, label));
+        Assert.Same(own, WrittenAnswers.At(leaf, writer: null, contract, label)!.Member);
+        Assert.Same(own, WrittenAnswers.At(middle, writer: null, contract, label)!.Member);
     }
 
     [Fact]

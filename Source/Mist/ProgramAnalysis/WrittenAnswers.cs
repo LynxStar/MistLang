@@ -6,11 +6,12 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The member a use of an abstract's slot on <c>this</c> runs in a body a struct wrote, whichever struct the body runs on.
-/// Struct inheritance has static dispatch and overrides nothing (struct-inheritance, introduction), so a body a derived
-/// struct inherits keeps the answer its writer has: a member, a qualified member or a <c>with</c> mapping of a nearer
-/// struct answers that struct's own bodies only. Stage 5 and the emitter both ask here. A default is copied into each
-/// struct that takes it, so a use inside a default has no writer and is answered by the struct it runs on.
+/// The member a use of an abstract's slot by name on <c>this</c> runs in a body a struct wrote, whichever struct the body
+/// runs on. Struct inheritance has static dispatch and overrides nothing (struct-inheritance, introduction), so a body a
+/// derived struct inherits keeps the answer its writer has: a member or a qualified member of a nearer struct answers that
+/// struct's own bodies only. A <c>with</c> mapping answers its closing and never a name, so the writer's own mapping
+/// leaves the default to such a use as well. Stage 5 and the emitter both ask here. A default is copied into each struct
+/// that takes it, so a use inside a default has no writer and is answered as the struct it runs on answers the closing.
 /// </summary>
 internal static class WrittenAnswers
 {
@@ -30,9 +31,15 @@ internal static class WrittenAnswers
         }
 
         var found = slot is Indexer ? null : QualifiedAnswers.At(seen, reached.Closing, slot);
-        if(found is { Qualified: true } or { Mapping: not null })
+        if(found is { Qualified: true } || (writer is null && found is { Mapping: not null }))
         {
             return found;
+        }
+
+        if(found is { Mapping: not null })
+        {
+            found = slot is Method { } named && (named.SourceDeclaration ?? named) is { Body: not null } kept
+                ? new QualifiedAnswers.ClosingAnswer(reached.Closing, kept, Qualified: false) : null;
         }
 
         var fillers = ConformanceAnalyzer.Fillers(seen).ToList();

@@ -20,15 +20,18 @@ internal sealed partial class BodyLowering
     /// What a pattern is matched against, evaluated once: one value, or the elements of a tuple written in place, which
     /// never has to exist as a tuple.
     /// </summary>
-    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts);
+    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies);
 
     private List<LoweredLocal> bound = [];
+
+    private bool varying;
 
     private IMistType Truth => facts.Truth ?? method.ReturnType;
 
     private Operation LowerIsPattern(IsPatternExpression test)
     {
         var subject = Subjected(test.Scrutinee);
+        varying = subject.Varies;
         return new Copy(test, Matches(test.Pattern, subject));
     }
 
@@ -39,16 +42,17 @@ internal sealed partial class BodyLowering
     private Operation LowerSwitch(SwitchExpression selection)
     {
         var subject = Subjected(selection.Scrutinee);
+        var type = TypeOf(selection);
         LoweredLocal? result = null;
-        if(!OptionalUnionIsUnit(selection.Type))
+        if(!OptionalUnionIsUnit(type))
         {
-            result = Temporary(selection.Type, selection);
+            result = Temporary(type, selection);
             Emit(new Declare(selection, result, null));
         }
 
         LowerArms(selection, subject, 0, result);
         return new Copy(selection, result is null
-            ? new Constant(selection, null, selection.Type, ConstantKind.Unit)
+            ? new Constant(selection, null, type, ConstantKind.Unit)
             : new LocalValue(selection, result));
     }
 
@@ -67,10 +71,20 @@ internal sealed partial class BodyLowering
             steps.Add(() => Value(guard));
         }
 
+        var settled = decided.Count;
+        varying = subject.Varies;
         var matched = All(arm, steps, null);
         if(Holds(matched))
         {
             take();
+            return;
+        }
+
+        if(Fails(matched) && decided.Count > settled)
+        {
+            // The arm is written for other type arguments. Its result need not make sense for these, so it is not lowered.
+            Decide("arm: left out, its test cannot hold for these type arguments");
+            LowerArms(selection, subject, index + 1, result);
             return;
         }
 
@@ -84,7 +98,7 @@ internal sealed partial class BodyLowering
                 return;
             }
 
-            var value = Hold(Entering(arm.Result, selection.Type));
+            var value = Hold(Entering(arm.Result, result.Type));
             Emit(new Store(arm, new LocalPlace(arm, result), value));
         }
     }
@@ -96,7 +110,7 @@ internal sealed partial class BodyLowering
             Refuse("pattern: no boolean type at hand");
         }
 
-        if(scrutinee is TupleLiteralExpression { UnionEntry: null } tuple && TypeClasses.Unaliased(tuple.Type) is ITupleType shape
+        if(scrutinee is TupleLiteralExpression { UnionEntry: null } tuple && TypeClasses.Unaliased(TypeOf(tuple)) is ITupleType shape
             && shape.ElementTypes.Count == tuple.Elements.Count)
         {
             var parts = new List<Operand>();
@@ -105,10 +119,10 @@ internal sealed partial class BodyLowering
                 parts.Add(Fixed(Hold(Entering(tuple.Elements[i], shape.ElementTypes[i])), tuple.Elements[i]));
             }
 
-            return new Subject(null, parts);
+            return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0);
         }
 
-        return new Subject(Fixed(Value(scrutinee), scrutinee), []);
+        return new Subject(Fixed(Value(scrutinee), scrutinee), [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0);
     }
 
     /// <summary>
@@ -218,6 +232,11 @@ internal sealed partial class BodyLowering
         return test is Constant { Value: true };
     }
 
+    private static bool Fails(Operand test)
+    {
+        return test is Constant { Value: false };
+    }
+
     private static bool Plain(TypeTestPattern typed)
     {
         return typed is
@@ -234,7 +253,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(Owned(binding.Type))
+        if(Owned(Close(binding.Type)))
         {
             Refuse("pattern: binding of an owned value");
         }
@@ -254,9 +273,9 @@ internal sealed partial class BodyLowering
     {
         var limit = comparison.Bound;
         var ordered = TypeClasses.IsNumber(subject.Type) || TypeClasses.Is(subject.Type, WellKnownTypes.Char);
-        if(!TypeClasses.IsPrimitive(subject.Type) || !TypeClasses.IsPrimitive(limit.Type) || (comparison.Kind != ComparisonKind.Equal && !ordered))
+        if(!TypeClasses.IsPrimitive(subject.Type) || !TypeClasses.IsPrimitive(TypeOf(limit)) || (comparison.Kind != ComparisonKind.Equal && !ordered))
         {
-            return Refused($"pattern: comparison of {Describe(subject.Type)} with {Describe(limit.Type)}", Truth, comparison);
+            return Refused($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}", Truth, comparison);
         }
 
         var kind = comparison.Kind switch
@@ -268,7 +287,7 @@ internal sealed partial class BodyLowering
             _ => BinaryOperatorKind.Equal,
         };
 
-        var against = Converted(Value(limit), limit.Type, subject.Type, comparison);
+        var against = Converted(Value(limit), TypeOf(limit), subject.Type, comparison);
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));
     }
 
@@ -278,7 +297,8 @@ internal sealed partial class BodyLowering
     /// </summary>
     private (Operand Test, IMistType? Narrows) Tested(TypeTestPattern typed, Operand subject)
     {
-        var target = typed.NarrowedType;
+        var target = Close(typed.NarrowedType);
+        var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
         if(Conversion(subject.Type, target) is ConvertKind.Retype or ConvertKind.Upcast)
         {
             if(typed.Binding is { } same)
@@ -286,11 +306,22 @@ internal sealed partial class BodyLowering
                 Bind(same, subject, typed);
             }
 
+            if(varies)
+            {
+                Decide("test: always holds for these type arguments");
+            }
+
             return (Answer(typed, true), null);
         }
 
-        if(ClassOf(subject.Type) != TypeClass.Reference || TypeClasses.Unaliased(subject.Type) is not (ClassType or AbstractType)
-            || TypeClasses.Unaliased(target) is not ClassType || ClassOf(target) != TypeClass.Reference || Supported(target, "tested type") != TypeClass.Reference)
+        if(varies && ClassOf(subject.Type) is TypeClass.Primitive or TypeClass.Value && ClassOf(target) is TypeClass.Primitive or TypeClass.Value)
+        {
+            Decide("test: cannot hold for these type arguments");
+            return (Answer(typed, false), null);
+        }
+
+        if(ClassOf(subject.Type) != TypeClass.Reference || TypeClasses.Declaration(subject.Type) is not (ClassType or AbstractType)
+            || TypeClasses.Declaration(target) is not ClassType || ClassOf(target) != TypeClass.Reference || Supported(target, "tested type") != TypeClass.Reference)
         {
             return (Refused($"pattern: type test from {Describe(subject.Type)} to {Describe(target)}", Truth, typed), null);
         }
@@ -386,16 +417,17 @@ internal sealed partial class BodyLowering
         {
             FieldResult { BaseConstructions.Count: 0 } found => (found.Field, found.Field.DeclaringType),
             PropertyResult { BaseConstructions.Count: 0 } found => (found.Property, found.Property.DeclaringType),
-            _ => (new object(), (IMistType?)null),
+            _ => (new object(), (MemberType?)null),
         };
 
-        if(sub.IsMemberFailed || declaring is null || Static(member)
-            || !(Same(declaring, held.Type) || ConversionRelation.Inherits(TypeClasses.Unaliased(held.Type), declaring)))
+        if(sub.IsMemberFailed || declaring is null || Static(member) || !Declares(held.Type, declaring)
+            || !(Same(declaring, TypeClasses.Declaration(held.Type)) || ConversionRelation.Inherits(TypeClasses.Unaliased(held.Type), declaring)))
         {
             return null;
         }
 
-        _ = Supported(sub.MemberType, "value");
+        var type = Close(sub.MemberType);
+        _ = Supported(type, "value");
         var copied = ClassOf(held.Type) == TypeClass.Value;
         var holder = copied ? held is LocalValue read ? new LocalPlace(sub, read.Local) : null : held;
         if(holder is null)
@@ -405,11 +437,11 @@ internal sealed partial class BodyLowering
 
         if(Stored(member))
         {
-            return Hold(new Read(sub, new MemberPlace(sub, holder, member, sub.MemberType)));
+            return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));
         }
 
         // A getter of a value type could write the copy the pattern holds rather than the storage the program named.
-        return !copied && member is Property property && Runs(property) ? Hold(new GetProperty(sub, property, holder, sub.MemberType)) : null;
+        return !copied && member is Property property && Runs(property) ? Hold(new GetProperty(sub, property, holder, type)) : null;
     }
 
     /// <summary>
@@ -422,8 +454,13 @@ internal sealed partial class BodyLowering
         Operand? test = null;
         while(index < steps.Count && test is null)
         {
+            var settled = decided.Count;
             var next = steps[index++]();
             test = Holds(next) ? null : next;
+            if(Fails(next) && decided.Count > settled)
+            {
+                return next;
+            }
         }
 
         if(test is null)

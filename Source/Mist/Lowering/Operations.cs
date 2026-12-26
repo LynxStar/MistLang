@@ -80,8 +80,10 @@ internal enum ArgumentPassing
     ReadonlyReference,
 }
 
-internal sealed class LoweredArgument(Operand value, ArgumentPassing passing, Parameter? parameter)
+internal sealed class LoweredArgument(Operand value, ArgumentPassing passing, Parameter? parameter, IMistType? slot = null)
 {
+    public IMistType Slot { get; } = slot ?? parameter?.Type ?? value.Type;
+
     public Operand Value { get; } = value;
 
     public ArgumentPassing Passing { get; } = passing;
@@ -102,6 +104,14 @@ internal sealed class Call(
     public Operand? Receiver { get; } = receiver;
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;
+
+    /// <summary>
+    /// The closed type a call with no receiver is made on, and the closed type arguments of a generic method. With
+    /// the receiver's type these say which declaration is called without anything outside the node.
+    /// </summary>
+    public IMistType? Holder { get; init; }
+
+    public IReadOnlyList<IMistType> TypeArguments { get; init; } = [];
 }
 
 /// <summary>
@@ -113,6 +123,8 @@ internal sealed class GetProperty(object? origin, Property property, Operand? re
     public Property Property { get; } = property;
 
     public Operand? Receiver { get; } = receiver;
+
+    public IMistType? Holder { get; init; }
 }
 
 /// <summary>

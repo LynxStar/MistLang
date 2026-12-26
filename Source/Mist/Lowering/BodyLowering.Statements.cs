@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -22,13 +23,13 @@ internal sealed partial class BodyLowering
     {
         var enclosing = bound;
         bound = [];
-        var start = current.Count;
+        var (block, start) = (current, current.Count);
         LowerOne(statement);
 
         // Every operand of the statement has settled by now, so nothing still counts positions in this block.
         foreach(var binding in bound)
         {
-            current.Insert(start++, new Declare(binding.Origin, binding, null));
+            block.Insert(start++, new Declare(binding.Origin, binding, null));
         }
 
         bound = enclosing;
@@ -67,7 +68,6 @@ internal sealed partial class BodyLowering
                 break;
 
             case BreakStatement:
-                ReleaseLeaving(loop: true, statement);
                 Emit(new Break(statement));
                 break;
 
@@ -90,8 +90,20 @@ internal sealed partial class BodyLowering
         }
 
         var release = LifetimeRelease.None;
-        if(Owned(declaration.Local.Type))
+        var type = Close(declaration.Local.Type);
+        var varies = TypeParameterOccurrences.In(declaration.Local.Type).Count > 0;
+        if(varies && !Owned(type) && facts.Plan is not null && Lifetimes.ReleaseOf(declaration) != LifetimeRelease.None)
         {
+            Decide("release: owed by other type arguments, not by these");
+        }
+
+        if(Owned(type))
+        {
+            if(varies)
+            {
+                Decide("release: owed because of the type arguments");
+            }
+
             _ = ownedLocals.Add(declaration.Local);
             release = Lifetimes.ReleaseOf(declaration);
             if(release == LifetimeRelease.Guarded)
@@ -117,8 +129,10 @@ internal sealed partial class BodyLowering
         Emit(new Declare(declaration, local, Entering(declaration.Initializer, local.Type)));
         if(release == LifetimeRelease.AtExit)
         {
-            // The block that declares the local releases it, on every way out of the block.
-            frames[^1].Owned.Add(local);
+            // What follows in the block is written inside the stretch, so every way out of the block is a way out of it.
+            var during = new LoweredBlock(declaration);
+            Emit(new Held(declaration, local, during));
+            current = during.Statements;
         }
     }
 
@@ -145,11 +159,19 @@ internal sealed partial class BodyLowering
         // The bindings a condition introduces live in a block of their own, so they end with the statement.
         var contained = Scope(branch, () =>
         {
+            var settled = decided.Count;
             var condition = Value(branch.Condition);
-            var then = Scope(branch.ThenBranch, () => LowerStatements(branch.ThenBranch.Statements));
+            var closed = decided.Count > settled && condition is Constant { Value: bool };
+            if(closed)
+            {
+                Decide("branch: one side left out, the type arguments decide the condition");
+            }
+
+            var then = closed && Fails(condition) ? new LoweredBlock(branch.ThenBranch) : Scope(branch.ThenBranch, () => LowerStatements(branch.ThenBranch.Statements));
             var otherwise = branch.ElseBranch switch
             {
                 null => null,
+                _ when closed && Holds(condition) => null,
                 Block block => Scope(block, () => LowerStatements(block.Statements)),
                 var nested => Scope(nested, () => LowerStatement(nested)),
             };
@@ -189,7 +211,7 @@ internal sealed partial class BodyLowering
             var condition = Value(loop.Condition);
             Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
             Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
-        }, loop: true);
+        });
 
         Emit(new Loop(loop, body));
     }
@@ -218,7 +240,7 @@ internal sealed partial class BodyLowering
                 {
                     Discard(loop.Iterator);
                 }
-            }, loop: true);
+            });
 
             Emit(new Loop(loop, body));
         }));
@@ -245,23 +267,19 @@ internal sealed partial class BodyLowering
 
         if(returned.Value is null)
         {
-            ReleaseLeaving(loop: false, returned);
             Emit(new Return(returned, null));
             return;
         }
 
-        if(OptionalUnionIsUnit(returned.Value.Type))
+        if(OptionalUnionIsUnit(TypeOf(returned.Value)))
         {
             Discard(returned.Value);
-            ReleaseLeaving(loop: false, returned);
             Emit(new Return(returned, null));
             return;
         }
 
-        // The result is evaluated first; what the body still owns is released between that and leaving.
         moved = returned.Value;
-        var value = Hold(Entering(returned.Value, returned.TargetType ?? method.ReturnType));
-        ReleaseLeaving(loop: false, returned);
+        var value = Hold(Entering(returned.Value, Close(returned.TargetType ?? method.ReturnType)));
         Emit(new Return(returned, value));
     }
 }

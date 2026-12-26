@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -23,13 +24,14 @@ internal sealed partial class BodyLowering
 
             case FieldReferenceExpression { Through: null } field when Stored(field.Field):
                 return field.Field.Modifiers.IsStatic
-                    ? new StaticPlace(field, field.Field, field.Type)
-                    : self is null ? null : new MemberPlace(field, SelfHolder(field), field.Field, field.Type);
+                    ? new StaticPlace(field, field.Field, TypeOf(field), StaticHolder(field.Field.DeclaringType!, null, "access"))
+                    : self is null || !Declares(self.Type, field.Field.DeclaringType) ? null : new MemberPlace(field, SelfHolder(field), field.Field, TypeOf(field));
 
             case PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } property when Stored(property.Property):
                 return property.Property.Modifiers.IsStatic
-                    ? new StaticPlace(property, property.Property, property.Type)
-                    : self is null ? null : new MemberPlace(property, SelfHolder(property), property.Property, property.Type);
+                    ? new StaticPlace(property, property.Property, TypeOf(property), StaticHolder(property.Property.DeclaringType!, null, "access"))
+                    : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
+                    : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
 
             case MemberAccessExpression { IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false } access:
                 var member = access.Member switch
@@ -46,10 +48,11 @@ internal sealed partial class BodyLowering
 
                 if(NamesType(access.Receiver))
                 {
-                    return Static(member) ? new StaticPlace(access, member, access.Type) : null;
+                    return Static(member) ? new StaticPlace(access, member, TypeOf(access), StaticHolder(DeclaringOf(member), access.Receiver, "access")) : null;
                 }
 
-                return Static(member) ? null : new MemberPlace(access, Holder(access.Receiver), member, access.Type);
+                return Static(member) || !Declares(TypeOf(access.Receiver), DeclaringOf(member)) ? null
+                    : new MemberPlace(access, Holder(access.Receiver), member, TypeOf(access));
 
             default:
                 return null;
@@ -62,6 +65,46 @@ internal sealed partial class BodyLowering
     private static bool NamesType(Expression expression)
     {
         return expression is TypeReferenceExpression or MemberAccessExpression { Member: TypeResult };
+    }
+
+    private static MemberType DeclaringOf(object member)
+    {
+        return (member as Field)?.DeclaringType ?? ((Property)member).DeclaringType!;
+    }
+
+    /// <summary>
+    /// Whether the member is declared by the very type the value has, so the value's type arguments are the member's.
+    /// A member reached through a base is closed by that base's arguments, which the holder's type does not say.
+    /// </summary>
+    private static bool Declares(IMistType holder, MemberType? declaring)
+    {
+        return declaring is not null && (Enclosing(declaring).Count == 0 || ReferenceEquals(TypeClasses.Declaration(holder), declaring));
+    }
+
+    private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
+    {
+        var holder = Holder(declaring);
+        var written = named switch
+        {
+            TypeReferenceExpression reference => Close(reference.ReferencedType),
+            MemberAccessExpression { Member: TypeResult found } => Close(found.Type),
+            _ => null,
+        };
+        if(written is not null && ReferenceEquals(TypeClasses.Declaration(written), declaring))
+        {
+            holder = written;
+        }
+
+        if(TypeClasses.Unaliased(holder) is ConstructedType)
+        {
+            _ = Supported(holder, "holder");
+        }
+        else if(Enclosing(declaring).Count > 0)
+        {
+            Refuse($"{what}: static member of a generic type no closing is known for");
+        }
+
+        return holder;
     }
 
     /// <summary>
@@ -88,25 +131,30 @@ internal sealed partial class BodyLowering
     /// </summary>
     private static bool Runs(Property property)
     {
-        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType }
-            && !Generic(property.DeclaringType);
+        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType };
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver)
     {
+        var type = TypeOf(read);
         if(property.Modifiers.IsStatic)
         {
-            return new GetProperty(read, property, null, read.Type);
+            return new GetProperty(read, property, null, type) { Holder = StaticHolder(property.DeclaringType!, receiver, "access") };
         }
 
         if(receiver is null && self is null)
         {
-            return new Copy(read, Refused("call: instance member without a receiver", read.Type, read));
+            return new Copy(read, Refused("call: instance member without a receiver", type, read));
+        }
+
+        if(!Declares(receiver is null ? self!.Type : TypeOf(receiver), property.DeclaringType))
+        {
+            return new Copy(read, Refused("access: member of a generic type reached through a base", type, read));
         }
 
         var holder = receiver is null ? SelfHolder(read) : Holder(receiver);
         Wrote(holder);
-        return new GetProperty(read, property, holder, read.Type);
+        return new GetProperty(read, property, holder, type);
     }
 
     private static bool Static(object member)
@@ -143,12 +191,13 @@ internal sealed partial class BodyLowering
     /// </summary>
     private Operand Holder(Expression receiver)
     {
-        if(!OptionalUnionIsUnit(receiver.Type))
+        var type = TypeOf(receiver);
+        if(!OptionalUnionIsUnit(type))
         {
-            _ = Supported(receiver.Type, "receiver");
+            _ = Supported(type, "receiver");
         }
 
-        if(ClassOf(receiver.Type) != TypeClass.Value)
+        if(ClassOf(type) != TypeClass.Value)
         {
             return Value(receiver);
         }
@@ -159,7 +208,7 @@ internal sealed partial class BodyLowering
         }
 
         // A value that is no place gets storage of its own; nothing else can see it.
-        var temporary = Temporary(receiver.Type, receiver);
+        var temporary = Temporary(type, receiver);
         Emit(new Declare(receiver, temporary, Lower(receiver)));
         return new LocalPlace(receiver, temporary);
     }
@@ -168,12 +217,12 @@ internal sealed partial class BodyLowering
     {
         if(assignment.IsCoalescing)
         {
-            return new Copy(assignment, Refused("assignment: coalescing", assignment.Type, assignment));
+            return new Copy(assignment, Refused("assignment: coalescing", TypeOf(assignment), assignment));
         }
 
         if(PlaceOf(assignment.Target) is not { } target)
         {
-            return new Copy(assignment, Refused($"assignment: target {assignment.Target.GetType().Name}", assignment.Type, assignment));
+            return new Copy(assignment, Refused($"assignment: target {assignment.Target.GetType().Name}", TypeOf(assignment), assignment));
         }
 
         _ = Supported(target.Type, "assigned place");
@@ -192,23 +241,23 @@ internal sealed partial class BodyLowering
     {
         if(!BuiltIn(compound.Operator) || compound.AmbiguousOperators.Count > 0)
         {
-            return new Copy(compound, Refused("operator: declared operator", compound.Type, compound));
+            return new Copy(compound, Refused("operator: declared operator", TypeOf(compound), compound));
         }
 
         if(!ReferenceEquals(compound.Target, compound.TargetRead) || compound.GuardsRemainder)
         {
-            return new Copy(compound, Refused("compound assignment: guarded or re-read target", compound.Type, compound));
+            return new Copy(compound, Refused("compound assignment: guarded or re-read target", TypeOf(compound), compound));
         }
 
         if(PlaceOf(compound.Target) is not { } target)
         {
-            return new Copy(compound, Refused($"assignment: target {compound.Target.GetType().Name}", compound.Type, compound));
+            return new Copy(compound, Refused($"assignment: target {compound.Target.GetType().Name}", TypeOf(compound), compound));
         }
 
-        if(!TypeClasses.IsPrimitive(target.Type) || !TypeClasses.IsPrimitive(compound.Value.Type) || !Same(compound.ResultType, target.Type)
+        if(!TypeClasses.IsPrimitive(target.Type) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target.Type)
             || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply))
         {
-            return new Copy(compound, Refused($"compound assignment: {compound.OperatorKind} over {Describe(target.Type)}", compound.Type, compound));
+            return new Copy(compound, Refused($"compound assignment: {compound.OperatorKind} over {Describe(target.Type)}", TypeOf(compound), compound));
         }
 
         var joins = TypeClasses.Is(target.Type, ProgramModel.WellKnownTypes.String);
@@ -221,7 +270,7 @@ internal sealed partial class BodyLowering
         }
         else if(compound.ParameterTypes?.ElementAtOrDefault(1) is { } parameter)
         {
-            value = Converted(value, compound.Value.Type, parameter, compound.Value);
+            value = Converted(value, TypeOf(compound.Value), Close(parameter), compound.Value);
         }
 
         var place = (Place)Settle(evaluated)[0];

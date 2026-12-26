@@ -25,14 +25,15 @@ internal sealed partial class BodyLowering
     private Operation Entering(Expression expression, IMistType slot)
     {
         var operation = Lower(expression);
-        if(Same(expression.Type, slot))
+        var type = TypeOf(expression);
+        if(Same(type, slot))
         {
             return operation;
         }
 
-        if(Conversion(expression.Type, slot) is not { } kind)
+        if(Conversion(type, slot) is not { } kind)
         {
-            Refuse($"conversion: {Describe(expression.Type)} to {Describe(slot)}");
+            Refuse($"conversion: {Describe(type)} to {Describe(slot)}");
             return operation;
         }
 
@@ -86,7 +87,7 @@ internal sealed partial class BodyLowering
         return null;
     }
 
-    private static string Describe(IMistType type)
+    private string Describe(IMistType type)
     {
         return TypeClasses.Unaliased(type) switch
         {
@@ -97,7 +98,8 @@ internal sealed partial class BodyLowering
             TypeParameter => "type parameter",
             UnknownType => "unknown",
             QualifiedType => "ownership-qualified",
-            ConstructedType => "constructed generic",
+            ConstructedType { Definition: var definition } constructed => TypeClasses.Of(constructed, facts.Clones, owned: true, facts.Copied).Refusal is null
+                ? $"closed {Describe(definition)}" : "constructed generic",
             EnumType => "enum",
             Newtype => "newtype",
             AbstractType => "abstract",
@@ -109,10 +111,11 @@ internal sealed partial class BodyLowering
 
     private Operation Lower(Expression expression)
     {
-        if(!OptionalUnionIsUnit(expression.Type))
+        var type = TypeOf(expression);
+        if(!OptionalUnionIsUnit(type))
         {
-            _ = Supported(expression.Type, "value");
-            if(Owned(expression.Type) && !(expression is LocalReferenceExpression or ThisExpression || ReferenceEquals(expression, moved)))
+            _ = Supported(type, "value");
+            if(Owned(type) && !(expression is LocalReferenceExpression or ThisExpression || ReferenceEquals(expression, moved)))
             {
                 // Nothing here says who would release it.
                 Refuse("release: an owned value that is neither a local, an initializer nor a result");
@@ -122,7 +125,7 @@ internal sealed partial class BodyLowering
         switch(expression)
         {
             case LiteralExpression { Value: not null } literal:
-                return new Copy(literal, new Constant(literal, literal.Value, literal.Type));
+                return new Copy(literal, new Constant(literal, literal.Value, type));
 
             case LocalReferenceExpression local:
                 if(local.IsNarrowed)
@@ -163,13 +166,13 @@ internal sealed partial class BodyLowering
                 return LowerInterpolation(interpolated);
 
             case ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened:
-                return Entering(widened.Operand, widened.Type);
+                return Entering(widened.Operand, type);
 
             case CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when TypeClasses.IsNumber(cast.Operand.Type) && TypeClasses.IsNumber(cast.Type) && Same(cast.Type, cast.TargetType):
-                return Same(cast.Operand.Type, cast.Type)
+                when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)):
+                return Same(TypeOf(cast.Operand), type)
                     ? Lower(cast.Operand)
-                    : new Convert(cast, ConvertKind.Number, Value(cast.Operand), cast.Type);
+                    : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type);
 
             case IsPatternExpression test when facts.Milestone >= 2:
                 return LowerIsPattern(test);
@@ -178,10 +181,10 @@ internal sealed partial class BodyLowering
                 return LowerSwitch(selection);
 
             case MemberAccessExpression access:
-                return new Copy(access, Refused(DescribeAccess(access), access.Type, access));
+                return new Copy(access, Refused(DescribeAccess(access), type, access));
 
             default:
-                return new Copy(expression, Refused($"expression: {expression.GetType().Name}", expression.Type, expression));
+                return new Copy(expression, Refused($"expression: {expression.GetType().Name}", type, expression));
         }
     }
 
@@ -207,27 +210,28 @@ internal sealed partial class BodyLowering
     {
         if(!BuiltIn(unary.Operator) || unary.AmbiguousOperators.Count > 0)
         {
-            return new Copy(unary, Refused("operator: declared operator", unary.Type, unary));
+            return new Copy(unary, Refused("operator: declared operator", TypeOf(unary), unary));
         }
 
-        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot) || !TypeClasses.IsPrimitive(unary.Operand.Type))
+        if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot) || !TypeClasses.IsPrimitive(TypeOf(unary.Operand)))
         {
-            return new Copy(unary, Refused($"operator: unary {unary.OperatorKind}", unary.Type, unary));
+            return new Copy(unary, Refused($"operator: unary {unary.OperatorKind}", TypeOf(unary), unary));
         }
 
-        return new UnaryOperation(unary, unary.OperatorKind, Value(unary.Operand), unary.Type);
+        return new UnaryOperation(unary, unary.OperatorKind, Value(unary.Operand), TypeOf(unary));
     }
 
     private Operation LowerBinary(BinaryExpression binary)
     {
+        var type = TypeOf(binary);
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)
         {
-            return new Copy(binary, Refused("operator: declared operator", binary.Type, binary));
+            return new Copy(binary, Refused("operator: declared operator", type, binary));
         }
 
-        if(!TypeClasses.IsPrimitive(binary.Left.Type) || !TypeClasses.IsPrimitive(binary.Right.Type))
+        if(!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right)))
         {
-            return new Copy(binary, Refused("operator: built-in operator over a non-primitive", binary.Type, binary));
+            return new Copy(binary, Refused("operator: built-in operator over a non-primitive", type, binary));
         }
 
         switch(binary.OperatorKind)
@@ -237,10 +241,10 @@ internal sealed partial class BodyLowering
 
             case BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr
                 or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.SetFlags:
-                return new Copy(binary, Refused("operator: bitwise", binary.Type, binary));
+                return new Copy(binary, Refused("operator: bitwise", type, binary));
         }
 
-        var joins = TypeClasses.Is(binary.Type, WellKnownTypes.String)
+        var joins = TypeClasses.Is(type, WellKnownTypes.String)
             && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate;
         var evaluated = new List<Evaluated>(2);
         foreach(var (operand, index) in new[] { (binary.Left, 0), (binary.Right, 1) })
@@ -248,18 +252,18 @@ internal sealed partial class BodyLowering
             var value = Value(operand);
             if(joins)
             {
-                value = Text(value, operand, binary.Type);
+                value = Text(value, operand, type);
             }
             else if(binary.ParameterTypes?.ElementAtOrDefault(index) is { } parameter)
             {
-                value = Converted(value, operand.Type, parameter, operand);
+                value = Converted(value, TypeOf(operand), Close(parameter), operand);
             }
 
             evaluated.Add(Mark(value));
         }
 
         var operands = Settle(evaluated);
-        return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, operands[0], operands[1], binary.Type);
+        return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, operands[0], operands[1], type);
     }
 
     /// <summary>
@@ -268,11 +272,11 @@ internal sealed partial class BodyLowering
     /// </summary>
     private Operation LowerShortCircuit(BinaryExpression binary)
     {
-        var result = Temporary(binary.Type, binary);
+        var result = Temporary(TypeOf(binary), binary);
         Emit(new Declare(binary, result, null));
         var left = Value(binary.Left);
         var conjunction = binary.OperatorKind == BinaryOperatorKind.LogicalAnd;
-        var decided = Scope(binary, () => Emit(new Store(binary, new LocalPlace(binary, result), new Constant(binary, !conjunction, binary.Type))));
+        var decided = Scope(binary, () => Emit(new Store(binary, new LocalPlace(binary, result), new Constant(binary, !conjunction, result.Type))));
         var undecided = Scope(binary.Right, () =>
         {
             var right = Value(binary.Right);
@@ -284,7 +288,7 @@ internal sealed partial class BodyLowering
 
     private Operand Text(Operand value, Expression origin, IMistType text)
     {
-        return TypeClasses.Is(origin.Type, WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
+        return TypeClasses.Is(TypeOf(origin), WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
             ? value
             : Hold(new Convert(origin, ConvertKind.Text, value, text));
     }
@@ -294,14 +298,15 @@ internal sealed partial class BodyLowering
     /// </summary>
     private Operation LowerInterpolation(InterpolatedStringExpression interpolated)
     {
+        var type = TypeOf(interpolated);
         var evaluated = new List<Evaluated>();
         foreach(var part in interpolated.Parts)
         {
             evaluated.Add(Mark(part switch
             {
-                InterpolatedStringText text => new Constant(interpolated, text.Text, interpolated.Type, ConstantKind.SourceText),
-                InterpolatedStringHole hole => Text(Value(hole.Expression), hole.Expression, interpolated.Type),
-                _ => Refused("interpolation: unknown part", interpolated.Type, interpolated),
+                InterpolatedStringText text => new Constant(interpolated, text.Text, type, ConstantKind.SourceText),
+                InterpolatedStringHole hole => Text(Value(hole.Expression), hole.Expression, type),
+                _ => Refused("interpolation: unknown part", type, interpolated),
             }));
         }
 
@@ -310,9 +315,9 @@ internal sealed partial class BodyLowering
         {
             joined = joined is null
                 ? next
-                : Hold(new BinaryOperation(interpolated, BinaryOperatorKind.Concatenate, joined, next, interpolated.Type));
+                : Hold(new BinaryOperation(interpolated, BinaryOperatorKind.Concatenate, joined, next, type));
         }
 
-        return new Copy(interpolated, joined ?? new Constant(interpolated, "", interpolated.Type, ConstantKind.SourceText));
+        return new Copy(interpolated, joined ?? new Constant(interpolated, "", type, ConstantKind.SourceText));
     }
 }

@@ -74,9 +74,9 @@ internal sealed partial class LoweredBodyPrinter
         return value < 0 ? $"({spelled})" : spelled;
     }
 
-    private string Place(Place place, bool writes)
+    private string Place(Place stored, bool writes)
     {
-        switch(place)
+        switch(stored)
         {
             case LocalPlace local:
                 return NameOf(local.Local);
@@ -89,16 +89,16 @@ internal sealed partial class LoweredBodyPrinter
                 CheckProperty(property, member.Holder.Type);
                 return $"{Atom(member.Holder)}.{IdentifierSpelling.Of(property.Name)}";
 
-            case StaticPlace { Field: { } field }:
+            case StaticPlace { Field: { } field } place:
                 CheckField(field, writes);
-                return $"{TypeNameEmitter.EmitNamed(field.DeclaringType!)}.{StoredField.Name(field)}";
+                return $"{TypeNameEmitter.EmitNamed(place.Holder ?? field.DeclaringType!)}.{StoredField.Name(field)}";
 
-            case StaticPlace { Property: { } property }:
-                CheckProperty(property, property.DeclaringType!);
-                return $"{TypeNameEmitter.EmitNamed(property.DeclaringType!)}.{IdentifierSpelling.Of(property.Name)}";
+            case StaticPlace { Property: { } property } place:
+                CheckProperty(property, place.Holder ?? property.DeclaringType!);
+                return $"{TypeNameEmitter.EmitNamed(place.Holder ?? property.DeclaringType!)}.{IdentifierSpelling.Of(property.Name)}";
 
             default:
-                return Unspelled($"printer: place {place.GetType().Name}");
+                return Unspelled($"printer: place {stored.GetType().Name}");
         }
     }
 
@@ -241,7 +241,7 @@ internal sealed partial class LoweredBodyPrinter
                     Refuse("printer: argument passed by location or with a borrow marker");
                 }
 
-                if(ConstructionLowering.PassesAliases(parameter.Type))
+                if(ConstructionLowering.PassesAliases(parameter.Type) || ConstructionLowering.PassesAliases(argument.Slot))
                 {
                     Refuse("printer: argument that carries construction state");
                 }
@@ -278,7 +278,7 @@ internal sealed partial class LoweredBodyPrinter
             Refuse("printer: call to a member the backend made async");
         }
 
-        var receiverType = call.Receiver?.Type ?? callee.DeclaringType!;
+        var receiverType = call.Receiver?.Type ?? call.Holder ?? callee.DeclaringType!;
         if(HiddenBaseCall.ReceiverType(receiverType, callee) is not null || NativeDefaultCall.ReceiverType(receiverType, callee) is not null
             || QualifiedCall.Name(receiverType, callee) is not null || QualifiedCall.Through(receiverType, callee) is not null)
         {
@@ -290,8 +290,21 @@ internal sealed partial class LoweredBodyPrinter
             Refuse("printer: extension carrier or derived struct call");
         }
 
-        var name = IdentifierSpelling.Of(OverloadNames.Of(callee) ?? callee.Name);
-        var target = call.Receiver is null ? TypeNameEmitter.EmitNamed(callee.DeclaringType!) : Atom(call.Receiver);
+        var declared = OverloadNames.Of(callee) ?? callee.Name;
+        var name = IdentifierSpelling.Of(declared);
+        if(call.TypeArguments.Count > 0)
+        {
+            // The copy's name comes from the closed type arguments on the node, whichever body the call is written in.
+            var copy = TypeNameEmitter.SpecializedCallName(call.TypeArguments, callee.TypeParametersList, out var closed, declared);
+            if(copy is null || closed != call.TypeArguments.Count)
+            {
+                Refuse("printer: call to a generic method that is not one copy per closing");
+            }
+
+            name = copy ?? name;
+        }
+
+        var target = call.Receiver is null ? TypeNameEmitter.EmitNamed(call.Holder ?? callee.DeclaringType!) : Atom(call.Receiver);
         return $"{target}.{name}({Arguments(callee, call.Arguments)})";
     }
 
@@ -332,7 +345,7 @@ internal sealed partial class LoweredBodyPrinter
     private string GetProperty(GetProperty get)
     {
         var property = get.Property;
-        var holder = get.Receiver?.Type ?? property.DeclaringType!;
+        var holder = get.Receiver?.Type ?? get.Holder ?? property.DeclaringType!;
         CheckProperty(property, holder);
         if((get.Origin is Expression read && AsyncAccessors.IsUse(read)) || AsyncPromotion.IsPromoted(property.Getter)
             || (property.IsSupplied && (IntrinsicCalls.RespellsProperty(property.Name, holder) || !IntrinsicSupply.Supplies(property))))
@@ -340,7 +353,7 @@ internal sealed partial class LoweredBodyPrinter
             Refuse("printer: property the backend makes async or respells");
         }
 
-        var target = get.Receiver is null ? TypeNameEmitter.EmitNamed(property.DeclaringType!) : Atom(get.Receiver);
+        var target = get.Receiver is null ? TypeNameEmitter.EmitNamed(get.Holder ?? property.DeclaringType!) : Atom(get.Receiver);
         return $"{target}.{IdentifierSpelling.Of(property.Name)}";
     }
 
@@ -351,9 +364,9 @@ internal sealed partial class LoweredBodyPrinter
             : Unspelled($"printer: test {test.Kind}");
     }
 
-    private void PrintRelease(Release released)
+    private void PrintRelease(LoweredLocal local)
     {
         // The text that ends a value is the existing backend's; blocking only matters to tasks, which never get here.
-        writer.WriteLine(DropInsertion.EndChain(NameOf(released.Local), released.Local.Type, blocking: true));
+        writer.WriteLine(DropInsertion.EndChain(NameOf(local), local.Type, blocking: true));
     }
 }

@@ -97,9 +97,11 @@ internal sealed class MemberPlace(object? origin, Operand holder, object member,
     public override LoweredLocal? Root => Holder is Place place ? place.Root : null;
 }
 
-internal sealed class StaticPlace(object? origin, object member, IMistType type) : Place(origin, type)
+internal sealed class StaticPlace(object? origin, object member, IMistType type, IMistType? holder = null) : Place(origin, type)
 {
     public object Member { get; } = member;
+
+    public IMistType? Holder { get; } = holder;
 
     public Field? Field => Member as Field;
 

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -83,7 +84,8 @@ internal static class TypeClasses
     /// <summary>
     /// The class of a type, or the reason the spike leaves bodies that mention it to the existing path.
     /// </summary>
-    public static (TypeClass Class, string? Refusal) Of(IMistType type, CloneDerivation clones, bool owned = false)
+    public static (TypeClass Class, string? Refusal) Of(
+        IMistType type, CloneDerivation clones, bool owned = false, Func<ConstructedType, bool>? copied = null)
     {
         var unaliased = Unaliased(type);
         if(OptionalUnion.IsVoid(unaliased))
@@ -91,7 +93,7 @@ internal static class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(Kind(unaliased) is { } refusal)
+        if(Kind(unaliased, copied) is { } refusal)
         {
             return (TypeClass.Unsupported, refusal);
         }
@@ -116,7 +118,7 @@ internal static class TypeClasses
             return (TypeClass.Unsupported, "type: owned value");
         }
 
-        return unaliased is StructType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
+        return Declaration(unaliased) is StructType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
     }
 
     /// <summary>
@@ -133,10 +135,10 @@ internal static class TypeClasses
     /// <summary>
     /// Whether a value of the type is owned: someone holds it, and it may have to be released when they let go.
     /// </summary>
-    public static bool IsOwned(IMistType type, CloneDerivation clones)
+    public static bool IsOwned(IMistType type, CloneDerivation clones, Func<ConstructedType, bool>? copied = null)
     {
         var unaliased = Unaliased(type);
-        return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
+        return Kind(unaliased, copied) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
             && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
     }
 
@@ -148,7 +150,36 @@ internal static class TypeClasses
         return OwnedTypes.DisciplineOf(Unaliased(type)) == SubstructuralDiscipline.Relevant;
     }
 
-    private static string? Kind(IMistType type)
+    /// <summary>
+    /// The declaration a type is a use of. A generic closed with known arguments is one declaration per closing, so it
+    /// is classed by what it declares, as a type that takes no arguments is.
+    /// </summary>
+    public static IMistType Declaration(IMistType type)
+    {
+        return Unaliased(type) is ConstructedType constructed ? constructed.Definition : Unaliased(type);
+    }
+
+    private static string? Constructed(ConstructedType constructed, Func<ConstructedType, bool>? copied)
+    {
+        if(TypeParameterOccurrences.In(constructed).Count > 0)
+        {
+            return "type: constructed generic with an open argument";
+        }
+
+        if(TypeParameterOccurrences.BearsUnknown(constructed))
+        {
+            return "type: constructed generic closed with unknown";
+        }
+
+        if(constructed.Definition is not (ClassType or StructType or AbstractType))
+        {
+            return "type: constructed generic";
+        }
+
+        return copied?.Invoke(constructed) == true ? null : "type: constructed generic that stays shared";
+    }
+
+    private static string? Kind(IMistType type, Func<ConstructedType, bool>? copied)
     {
         return type switch
         {
@@ -159,7 +190,7 @@ internal static class TypeClasses
             TypeParameter => "type: type parameter",
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
-            ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : "type: constructed generic",
+            ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed, copied),
             EnumType => "type: enum",
             Newtype => "type: newtype",
             MemberType { TypeParametersList.Count: > 0 } => "type: generic definition",

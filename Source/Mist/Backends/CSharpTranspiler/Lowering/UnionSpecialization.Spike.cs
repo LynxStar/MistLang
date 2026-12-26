@@ -20,6 +20,13 @@ internal sealed partial class UnionSpecialization
 
     private HashSet<Method>? unused;
 
+    internal static IDisposable Outside()
+    {
+        var (type, method) = (current, currentMethod);
+        (current, currentMethod) = (null, null);
+        return new Scope(() => (current, currentMethod) = (type, method));
+    }
+
     internal static bool IsUnused(Method method)
     {
         return active?.unused?.Contains(method) == true;

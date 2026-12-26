@@ -14,8 +14,19 @@ namespace Mist.Lowering;
 /// What the lowering reads from earlier stages besides the bound tree. Each is handed over once per body, so the
 /// lowering asks no ambient scope for anything.
 /// </summary>
-internal sealed class LoweringFacts(CloneDerivation clones, Func<LifetimePlan>? plan = null, IMistType? truth = null, int milestone = 3)
+internal sealed class LoweringFacts(
+    CloneDerivation clones, Func<LifetimePlan>? plan = null, IMistType? truth = null, int milestone = 3, TypeSubstitution? closing = null,
+    Func<ConstructedType, bool>? copied = null)
 {
+    /// <summary>
+    /// The type arguments of the body being lowered: what each type parameter in scope stands for in the copy this
+    /// lowering is for. Empty for a body that is lowered as written. The lowering applies it to every type it reads,
+    /// so nothing on a lowered node still names a parameter it binds.
+    /// </summary>
+    public TypeSubstitution Closing { get; } = closing ?? TypeSubstitution.Empty;
+
+    public Func<ConstructedType, bool>? Copied { get; } = copied;
+
     /// <summary>
     /// The frontend's judgment of which types copy freely, read to tell an owned value from an ordinary one.
     /// </summary>
@@ -37,8 +48,10 @@ internal sealed class LoweringFacts(CloneDerivation clones, Func<LifetimePlan>? 
     public int Milestone { get; } = milestone;
 }
 
-internal sealed class LoweringResult(LoweredBody? body, IReadOnlyList<string> refusals, LifetimePlan? plan)
+internal sealed class LoweringResult(LoweredBody? body, IReadOnlyList<string> refusals, LifetimePlan? plan, IReadOnlyList<string> decided)
 {
+    public IReadOnlyList<string> Decided { get; } = decided;
+
     /// <summary>
     /// The lifetime plan, when the body held something owned and the lowering asked for it.
     /// </summary>
@@ -67,6 +80,8 @@ internal sealed partial class BodyLowering
 
     private readonly List<string> refusals = [];
 
+    private readonly List<string> decided = [];
+
     private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<LoweredLocal, int> lastWrite = [];
@@ -74,12 +89,6 @@ internal sealed partial class BodyLowering
     private readonly HashSet<Parameter> unmentioned = [];
 
     private readonly HashSet<LocalVariable> ownedLocals = [];
-
-    /// <summary>
-    /// One entry per block being filled: the owned locals it must release when control leaves it, in the order they
-    /// were declared, and whether the block is the body of a loop.
-    /// </summary>
-    private readonly List<(List<LoweredLocal> Owned, bool Loop)> frames = [];
 
     private LifetimePlan? plan;
 
@@ -102,7 +111,7 @@ internal sealed partial class BodyLowering
         this.facts = facts;
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
         {
-            self = new LoweredLocal("this", owner, LoweredLocalKind.Self, owner);
+            self = new LoweredLocal("this", Holder(owner), LoweredLocalKind.Self, owner);
         }
     }
 
@@ -114,7 +123,7 @@ internal sealed partial class BodyLowering
         foreach(var parameter in method.ParametersList)
         {
             lowering.CheckParameter(parameter);
-            var local = new LoweredLocal(parameter.Name, parameter.Type, LoweredLocalKind.Parameter, parameter);
+            var local = new LoweredLocal(parameter.Name, lowering.Close(parameter.Type), LoweredLocalKind.Parameter, parameter);
             lowering.locals[parameter] = local;
             parameters.Add(local);
         }
@@ -125,8 +134,13 @@ internal sealed partial class BodyLowering
             lowering.Refuse("release: a value nobody keeps");
         }
 
+        if(lowering.refusals.Count == 0)
+        {
+            lowering.CheckBody(block);
+        }
+
         var distinct = lowering.refusals.Distinct(StringComparer.Ordinal).ToList();
-        return new LoweringResult(distinct.Count == 0 ? new LoweredBody(body, parameters, lowering.self, block) : null, distinct, lowering.plan);
+        return new LoweringResult(distinct.Count == 0 ? new LoweredBody(body, parameters, lowering.self, block) : null, distinct, lowering.plan, lowering.decided);
     }
 
     private void CheckMember()
@@ -141,9 +155,9 @@ internal sealed partial class BodyLowering
             Refuse("member: async");
         }
 
-        if(method.TypeParametersList.Count > 0 || method.SourceDeclaration is not null)
+        if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))
         {
-            Refuse("member: generic method");
+            Refuse("member: generic method that stays shared");
         }
 
         if(method.ContextBindingsList.Count > 0)
@@ -164,18 +178,18 @@ internal sealed partial class BodyLowering
         {
             Refuse("member: declared on an abstract");
         }
-        else if(Generic(method.DeclaringType))
+        else if(Enclosing(method.DeclaringType).Exists(Open))
         {
-            Refuse("member: declared in a generic type");
+            Refuse("member: declared in a generic type that stays shared");
         }
         else if(self is not null)
         {
             _ = Supported(self.Type, "receiver");
         }
 
-        if(method is not Constructor && !OptionalUnionIsUnit(method.ReturnType))
+        if(method is not Constructor && !OptionalUnionIsUnit(Close(method.ReturnType)))
         {
-            _ = Supported(method.ReturnType, "result");
+            _ = Supported(Close(method.ReturnType), "result");
         }
 
         if(method.Modifiers.IsRef || method.Modifiers.ReturnsReadonlyRef)
@@ -197,26 +211,58 @@ internal sealed partial class BodyLowering
         }
 
         // A sequence the body never mentions needs nothing from the lowering; the check waits for a first mention.
-        if(TypeClasses.IsInertSequence(parameter.Type, facts.Clones))
+        if(TypeClasses.IsInertSequence(Close(parameter.Type), facts.Clones))
         {
             _ = unmentioned.Add(parameter);
             return;
         }
 
-        _ = Supported(parameter.Type, "parameter");
+        _ = Supported(Close(parameter.Type), "parameter");
     }
 
-    private static bool Generic(MemberType type)
+    private static List<TypeParameter> Enclosing(MemberType type)
     {
+        var parameters = new List<TypeParameter>();
         for(IMistType? outer = type; outer is not null; outer = outer.DeclaringType)
         {
-            if(outer is MemberType { TypeParametersList.Count: > 0 })
+            if(outer is MemberType generic)
             {
-                return true;
+                parameters.AddRange(generic.TypeParametersList);
             }
         }
 
-        return false;
+        return parameters;
+    }
+
+    private bool Open(TypeParameter parameter)
+    {
+        return TypeParameterOccurrences.In(Close(parameter)).Count > 0;
+    }
+
+    private IMistType Close(IMistType type)
+    {
+        var closed = facts.Closing.Apply(type, interner: null);
+        if(!ReferenceEquals(closed, type) && OptionalUnionIsUnit(closed) && !OptionalUnionIsUnit(type))
+        {
+            Refuse("type: a type parameter closed with the unit type, which is a value there and nothing elsewhere");
+        }
+
+        return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
+    }
+
+    private IMistType Holder(MemberType declaring)
+    {
+        return facts.Closing.EnclosingInstantiation(declaring, interner: null) ?? (IMistType)declaring;
+    }
+
+    private IMistType TypeOf(Expression expression)
+    {
+        return Close(expression.Type);
+    }
+
+    private void Decide(string what)
+    {
+        decided.Add(what);
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)
@@ -242,13 +288,13 @@ internal sealed partial class BodyLowering
 
     private bool Owned(IMistType type)
     {
-        return facts.Milestone >= 3 && TypeClasses.IsOwned(type, facts.Clones);
+        return facts.Milestone >= 3 && TypeClasses.IsOwned(type, facts.Clones, facts.Copied);
     }
 
     private TypeClass Supported(IMistType type, string role)
     {
         var holds = role is "value" or "receiver" or "result" or "owned local" && Owned(type);
-        var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds);
+        var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds, facts.Copied);
         if(holds)
         {
             // From here on the body's releases are the plan's to say.
@@ -273,7 +319,7 @@ internal sealed partial class BodyLowering
 
     private TypeClass ClassOf(IMistType type)
     {
-        return TypeClasses.Of(type, facts.Clones, owned: true).Class;
+        return TypeClasses.Of(type, facts.Clones, owned: true, facts.Copied).Class;
     }
 
     private static bool Same(IMistType left, IMistType right)
@@ -290,68 +336,21 @@ internal sealed partial class BodyLowering
     /// <summary>
     /// Fills a new block, leaving the enclosing one current again afterwards.
     /// </summary>
-    private LoweredBlock Scope(object? origin, Action fill, bool loop = false)
+    private LoweredBlock Scope(object? origin, Action fill)
     {
         var block = new LoweredBlock(origin);
         var enclosing = current;
         current = block.Statements;
-        frames.Add(([], loop));
         try
         {
             fill();
-            if(!Ends(block))
-            {
-                Release(frames[^1].Owned, origin);
-            }
         }
         finally
         {
-            frames.RemoveAt(frames.Count - 1);
             current = enclosing;
         }
 
         return block;
-    }
-
-    /// <summary>
-    /// Whether control cannot run off the end of the statement.
-    /// </summary>
-    private static bool Ends(LoweredStatement statement)
-    {
-        return statement switch
-        {
-            Return or Break or Continue or Unreachable => true,
-            LoweredBlock block => block.Statements.Count > 0 && Ends(block.Statements[^1]),
-            Branch branch => branch.Otherwise is not null && Ends(branch.Then) && Ends(branch.Otherwise),
-            _ => false,
-        };
-    }
-
-    /// <summary>
-    /// Releases what a block still owns, last declared first.
-    /// </summary>
-    private void Release(List<LoweredLocal> owned, object? origin)
-    {
-        for(var i = owned.Count - 1; i >= 0; i--)
-        {
-            Emit(new Release(origin, owned[i]));
-        }
-    }
-
-    /// <summary>
-    /// Releases everything the blocks being left own: every block of the body for a return, and the blocks up to the
-    /// nearest loop for a break.
-    /// </summary>
-    private void ReleaseLeaving(bool loop, object? origin)
-    {
-        for(var i = frames.Count - 1; i >= 0; i--)
-        {
-            Release(frames[i].Owned, origin);
-            if(loop && frames[i].Loop)
-            {
-                return;
-            }
-        }
     }
 
     private LoweredLocal Temporary(IMistType type, object? origin)
@@ -395,7 +394,7 @@ internal sealed partial class BodyLowering
         {
             if(unmentioned.Remove(parameter))
             {
-                _ = Supported(parameter.Type, "parameter");
+                _ = Supported(Close(parameter.Type), "parameter");
             }
 
             return declared;
@@ -413,8 +412,9 @@ internal sealed partial class BodyLowering
                 Refuse("local: receiver or context binding");
             }
 
-            _ = Supported(local.Type, ownedLocals.Contains(local) ? "owned local" : "local");
-            found = new LoweredLocal(local.Name, local.Type, LoweredLocalKind.Declared, local);
+            var type = Close(local.Type);
+            _ = Supported(type, ownedLocals.Contains(local) ? "owned local" : "local");
+            found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local);
             locals[local] = found;
         }
 

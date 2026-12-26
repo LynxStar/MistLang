@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,17 +13,23 @@ internal sealed partial class BodyLowering
     {
         if(invocation.Method is not { } callee)
         {
-            return new Copy(invocation, Refused("call: function value", invocation.Type, invocation));
+            return new Copy(invocation, Refused("call: function value", TypeOf(invocation), invocation));
         }
 
-        CheckCallee(callee);
+        var typeArguments = (invocation.Receiver switch
+        {
+            MethodReferenceExpression reference => reference.TypeArguments,
+            MemberAccessExpression named => named.TypeArguments,
+            _ => [],
+        }).Select(Close).ToList();
+        var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
         if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0 || invocation.ReceiverPath.Count > 0
             || invocation.DefaultClosing is not null || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
 
-        if(TaskResult.Dropped(invocation) is not null || TaskResult.Awaits(invocation.Type) || callee.Modifiers.IsAsync)
+        if(TaskResult.Dropped(invocation) is not null || TaskResult.Awaits(TypeOf(invocation)) || callee.Modifiers.IsAsync)
         {
             Refuse("call: task or await");
         }
@@ -31,7 +38,7 @@ internal sealed partial class BodyLowering
         var hasReceiver = false;
         switch(invocation.Receiver)
         {
-            case MethodReferenceExpression { TypeArguments.Count: 0, DefaultClosing: null }:
+            case MethodReferenceExpression { DefaultClosing: null }:
                 if(!callee.Modifiers.IsStatic)
                 {
                     if(self is null)
@@ -47,7 +54,7 @@ internal sealed partial class BodyLowering
 
                 break;
 
-            case MemberAccessExpression { IsConditional: false, TypeArguments.Count: 0, Captures.Count: 0, MovesReceiver: false } access:
+            case MemberAccessExpression { IsConditional: false, Captures.Count: 0, MovesReceiver: false } access:
                 if(NamesType(access.Receiver))
                 {
                     if(!callee.Modifiers.IsStatic)
@@ -76,9 +83,10 @@ internal sealed partial class BodyLowering
                 break;
         }
 
-        if(LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated) is null)
+        var result = TypeOf(invocation);
+        if(LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee)) is null)
         {
-            return new Copy(invocation, new Constant(invocation, null, invocation.Type));
+            return new Copy(invocation, new Constant(invocation, null, result));
         }
 
         var operands = Settle(evaluated);
@@ -88,26 +96,55 @@ internal sealed partial class BodyLowering
             Wrote(receiver);
         }
 
-        return new Call(invocation, callee, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList), invocation.Type);
+        return new Call(invocation, callee, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result)
+        {
+            Holder = holder,
+            TypeArguments = typeArguments,
+        };
     }
 
-    private void CheckCallee(Method callee)
+    private static bool Parameterized(Method callee)
     {
-        if(callee.TypeParametersList.Count > 0 || callee.SourceDeclaration is not null)
+        return callee.TypeParametersList.Count > 0 || (callee.DeclaringType is { } declaring && Enclosing(declaring).Count > 0);
+    }
+
+    /// <summary>
+    /// Checks what is called and answers the type a static member is called on, closed: the type the call names when
+    /// that is the declaring type's own construction, and otherwise the declaring type as this body closes it.
+    /// </summary>
+    private IMistType? CheckCallee(Method callee, List<IMistType> typeArguments, Expression named)
+    {
+        IMistType? holder = null;
+        if(callee.SourceDeclaration is not null)
         {
             Refuse("call: generic method");
         }
-        else if(callee.DeclaringType is null)
+        else if(typeArguments.Count != callee.TypeParametersList.Count)
+        {
+            Refuse("call: generic method without its type arguments");
+        }
+        else if(typeArguments.Exists(argument => TypeParameterOccurrences.In(argument).Count > 0))
+        {
+            Refuse("call: generic method with an open type argument");
+        }
+        else if(typeArguments.Exists(TypeParameterOccurrences.BearsUnknown))
+        {
+            Refuse("call: generic method closed with unknown");
+        }
+
+        if(callee.DeclaringType is null)
         {
             Refuse("call: local function");
         }
-        else if(Generic(callee.DeclaringType))
-        {
-            Refuse("call: member of a generic type");
-        }
         else if(callee.DeclaringType is not (ClassType or StructType))
         {
-            Refuse("call: member of an abstract");
+            Refuse(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
+                ? "call: member of a constraint through a type parameter, not resolved for the closed type"
+                : "call: member of an abstract");
+        }
+        else if(callee.Modifiers.IsStatic)
+        {
+            holder = StaticHolder(callee.DeclaringType, named is MemberAccessExpression access ? access.Receiver : null, "call");
         }
 
         if(callee.DeclaringBlock is not null || callee.ClosedBlock is not null || callee.ClrReceiver is not null)
@@ -124,6 +161,8 @@ internal sealed partial class BodyLowering
         {
             Refuse("call: returns a reference or a loan");
         }
+
+        return holder;
     }
 
     /// <summary>
@@ -132,7 +171,7 @@ internal sealed partial class BodyLowering
     /// </summary>
     private List<Evaluated>? LowerArguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound, IReadOnlyList<bool> writtenRef,
-        List<Evaluated> evaluated)
+        List<Evaluated> evaluated, bool parameterized)
     {
         if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
         {
@@ -146,21 +185,28 @@ internal sealed partial class BodyLowering
             return null;
         }
 
+        if(parameterized && bound?.Count != arguments.Count)
+        {
+            Refuse("call: parameters of a generic without the types they were bound against");
+            return null;
+        }
+
         for(var i = 0; i < arguments.Count; i++)
         {
-            var slot = bound?.ElementAtOrDefault(i) ?? parameters[i].Type;
+            var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
             evaluated.Add(Mark(Hold(Entering(arguments[i], slot))));
         }
 
         return evaluated;
     }
 
-    private static List<LoweredArgument> Passed(Operand[] operands, int from, IReadOnlyList<Parameter> parameters)
+    private List<LoweredArgument> Passed(Operand[] operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
     {
+        var slots = (bound ?? []).Select(Close).ToList();
         var passed = new List<LoweredArgument>();
         for(var i = from; i < operands.Length; i++)
         {
-            passed.Add(new LoweredArgument(operands[i], ArgumentPassing.Value, parameters.ElementAtOrDefault(i - from)));
+            passed.Add(new LoweredArgument(operands[i], ArgumentPassing.Value, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
         }
 
         return passed;
@@ -178,18 +224,23 @@ internal sealed partial class BodyLowering
             Refuse("construction: closing, spread or context machinery");
         }
 
-        if(TypeClasses.Unaliased(creation.Type) is not (ClassType or StructType))
+        var type = TypeOf(creation);
+        if(TypeClasses.Unaliased(creation.Type) is TypeParameter)
+        {
+            Refuse("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");
+        }
+        else if(TypeClasses.Declaration(type) is not (ClassType or StructType))
         {
             Refuse("construction: not a class or struct");
         }
 
         var evaluated = new List<Evaluated>();
         var parameters = creation.Constructor?.ParametersList ?? [];
-        if(LowerArguments(creation.Arguments, parameters, creation.ParameterTypes, creation.WrittenRef, evaluated) is null)
+        if(LowerArguments(creation.Arguments, parameters, creation.ParameterTypes, creation.WrittenRef, evaluated, TypeClasses.Unaliased(type) is ConstructedType) is null)
         {
-            return new Copy(creation, new Constant(creation, null, creation.Type));
+            return new Copy(creation, new Constant(creation, null, type));
         }
 
-        return new Construct(creation, creation.Type, creation.Constructor, Passed(Settle(evaluated), 0, parameters));
+        return new Construct(creation, type, creation.Constructor, Passed(Settle(evaluated), 0, parameters, creation.ParameterTypes));
     }
 }

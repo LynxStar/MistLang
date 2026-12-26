@@ -151,7 +151,18 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
                 break;
 
             case Release released:
-                PrintRelease(released);
+                PrintRelease(released.Local);
+                break;
+
+            case Held held:
+                writer.WriteLine("try");
+                PrintBlock(held.During);
+                writer.WriteLine("finally");
+                using(writer.Block())
+                {
+                    PrintRelease(held.Local);
+                }
+
                 break;
 
             case Unreachable:
@@ -176,6 +187,7 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
             LoweredBlock block => block.Statements.TrueForAll(Completes),
             Branch branch => Completes(branch.Then) || branch.Otherwise is null || Completes(branch.Otherwise),
             Loop loop => Leaves(loop.Body),
+            Held held => Completes(held.During),
             _ => true,
         };
     }
@@ -187,6 +199,7 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
             Break => true,
             LoweredBlock block => block.Statements.Exists(Leaves),
             Branch branch => Leaves(branch.Then) || (branch.Otherwise is not null && Leaves(branch.Otherwise)),
+            Held held => Leaves(held.During),
             _ => false,
         };
     }

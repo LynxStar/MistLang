@@ -4,6 +4,7 @@ using Mist.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -31,6 +32,8 @@ internal static class LoweredBodyPath
 
     private static readonly (int From, int To) Range = ParseRange(Environment.GetEnvironmentVariable("MIST_SPIKE_LOWERED_RANGE"));
 
+    private static readonly bool Copies = Environment.GetEnvironmentVariable("MIST_SPIKE_LOWERED_COPIES") != "0";
+
     private static readonly Lock Gate = new();
 
     private static int eligible;
@@ -49,12 +52,14 @@ internal static class LoweredBodyPath
     public static bool TryEmit(Method method, Block body, CSharpWriter writer, MemberType? owner, bool plain)
     {
         var reasons = new List<string>();
-        CheckBackend(method, owner, plain, reasons);
+        var copy = ActiveCopy.Read(method);
+        CheckBackend(method, owner, plain, copy, reasons);
         var holder = owner is not ConcreteType concrete ? null
             : method is Constructor constructor && concrete.ConstructorsList.Contains(constructor) ? concrete
             : DropInsertion.StorageOwner(method, concrete);
         var lowered = BodyLowering.Lower(method, body, new LoweringFacts(
-            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, holder), FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone));
+            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, holder), FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone,
+            Copies ? copy.Closing : null, Copies ? ActiveCopy.IsDeclared : null));
         reasons.AddRange(lowered.Refusals);
         if(lowered is { Body: { } held, Plan: { } plan })
         {
@@ -64,6 +69,7 @@ internal static class LoweredBodyPath
         string? text = null;
         if(reasons.Count == 0)
         {
+            using var hidden = Copies ? ActiveCopy.Hidden() : null;
             var scratch = writer.Fork();
             var printer = new LoweredBodyPrinter(scratch, method);
             printer.Print(lowered.Body!);
@@ -84,7 +90,7 @@ internal static class LoweredBodyPath
             reasons.Add("spike: outside the requested range");
         }
 
-        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0);
+        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0, copy, lowered.Decided);
         if(taken)
         {
             writer.Append(text!);
@@ -97,7 +103,7 @@ internal static class LoweredBodyPath
     /// The member-level machinery of the existing emitter that the lowered path does not reproduce. A member that
     /// involves any of it keeps its body on the existing path.
     /// </summary>
-    private static void CheckBackend(Method method, MemberType? owner, bool plain, List<string> reasons)
+    private static void CheckBackend(Method method, MemberType? owner, bool plain, ActiveCopy copy, List<string> reasons)
     {
         if(!plain)
         {
@@ -119,7 +125,11 @@ internal static class LoweredBodyPath
             reasons.Add("backend: construction-tracking member");
         }
 
-        if(Monomorph.InScope() is not null || UnionSpecialization.CopyOf(method) is not null)
+        if(copy.Refusal is not null)
+        {
+            reasons.Add(copy.Refusal);
+        }
+        else if(copy.IsCopy && !Copies)
         {
             reasons.Add("backend: per-width or per-closing copy");
         }
@@ -156,22 +166,60 @@ internal static class LoweredBodyPath
             reasons.Add("backend: storage released by the member");
         }
 
-        if(Revised(lowered, plan))
+        var released = new HashSet<LoweredLocal>();
+        Released(lowered, released);
+        if(Revised(lowered, plan, released))
         {
             reasons.Add("backend: release the backend decides differently from the plan");
         }
     }
 
-    private static bool Revised(LoweredStatement statement, LifetimePlan plan)
+    private static bool Revised(LoweredStatement statement, LifetimePlan plan, HashSet<LoweredLocal> released)
     {
         return statement switch
         {
-            Declare { Origin: LocalDeclarationStatement declaration } => DropInsertion.ReleaseOf(declaration, plan) != plan.ReleaseOf(declaration),
-            LoweredBlock block => block.Statements.Exists(inner => Revised(inner, plan)),
-            Branch branch => Revised(branch.Then, plan) || (branch.Otherwise is not null && Revised(branch.Otherwise, plan)),
-            Loop loop => Revised(loop.Body, plan),
+            Declare { Origin: LocalDeclarationStatement declaration } declared => DropInsertion.ReleaseOf(declaration, plan) != plan.ReleaseOf(declaration)
+                || (TypeParameterOccurrences.In(declaration.Local.Type).Count > 0
+                    && (DropInsertion.Releases(declared.Local.Type) ? plan.ReleaseOf(declaration) : LifetimeRelease.None)
+                        != (released.Contains(declared.Local) ? LifetimeRelease.AtExit : LifetimeRelease.None)),
+            LoweredBlock block => block.Statements.Exists(inner => Revised(inner, plan, released)),
+            Branch branch => Revised(branch.Then, plan, released) || (branch.Otherwise is not null && Revised(branch.Otherwise, plan, released)),
+            Loop loop => Revised(loop.Body, plan, released),
+            Held held => Revised(held.During, plan, released),
             _ => false,
         };
+    }
+
+    private static void Released(LoweredStatement statement, HashSet<LoweredLocal> into)
+    {
+        switch(statement)
+        {
+            case Release release:
+                _ = into.Add(release.Local);
+                break;
+
+            case Held held:
+                _ = into.Add(held.Local);
+                Released(held.During, into);
+                break;
+
+            case LoweredBlock block:
+                block.Statements.ForEach(inner => Released(inner, into));
+                break;
+
+            case Branch branch:
+                Released(branch.Then, into);
+                if(branch.Otherwise is not null)
+                {
+                    Released(branch.Otherwise, into);
+                }
+
+                break;
+
+            case Loop loop:
+                Released(loop.Body, into);
+                break;
+        }
     }
 
     private static int Releases(LoweredStatement statement)
@@ -179,6 +227,7 @@ internal static class LoweredBodyPath
         return statement switch
         {
             Release => 1,
+            Held held => 1 + Releases(held.During),
             LoweredBlock block => block.Statements.Sum(Releases),
             Branch branch => Releases(branch.Then) + (branch.Otherwise is null ? 0 : Releases(branch.Otherwise)),
             Loop loop => Releases(loop.Body),
@@ -186,7 +235,7 @@ internal static class LoweredBodyPath
         };
     }
 
-    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases)
+    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases, ActiveCopy copy, IReadOnlyList<string> decided)
     {
         if(Report is null)
         {
@@ -212,7 +261,9 @@ internal static class LoweredBodyPath
             taken ? "lowered" : "existing",
             number,
             string.Join(" | ", reasons.Distinct(StringComparer.Ordinal)),
-            releases);
+            releases,
+            copy.Describe(),
+            string.Join(" | ", decided));
         lock(Gate)
         {
             File.AppendAllText(Report, line + Environment.NewLine);

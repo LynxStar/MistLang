@@ -42,7 +42,7 @@ internal sealed class Family(IHasTypeParameters definition)
             ExtensionBlock block => block.CarrierName,
             _ => throw new InvalidOperationException(),
         };
-        return string.Join('\t', Definition.GetType().Name, name, Closings.Count, Open.Count, Refusal ?? "candidate",
+        return string.Join('\t', Definition.GetType().Name, name, Closings.Count, Open.Count, Refusal ?? "closed",
             string.Join(" | ", Closings.Concat(Open).Select(args => string.Join(", ", args.Select(t => t.FullyQualifiedName)))));
     }
 

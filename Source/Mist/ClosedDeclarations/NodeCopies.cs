@@ -28,7 +28,7 @@ internal sealed class NodeCopies
 
     public static bool IsNode(object value)
     {
-        return value is not (Scope or MistAssembly or Mist.ProgramModel.Model.ProgramModel)
+        return value is not (Scope or MistAssembly or ProgramModel.Model.ProgramModel)
             && value.GetType().Namespace?.StartsWith("Mist.ProgramModel.Model", StringComparison.Ordinal) == true;
     }
 
@@ -79,7 +79,7 @@ internal sealed class NodeCopies
             if(result is null)
             {
                 var element = items.GetType().GetInterfaces().First(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IList<>)).GenericTypeArguments[0];
-                result = items is Array ? (IList)Array.CreateInstance(element, items.Count)
+                result = items is Array ? Array.CreateInstance(element, items.Count)
                     : (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(element), items.Count)!;
                 foreach(var previous in items)
                 {

@@ -22,7 +22,7 @@ internal sealed class Projection(Model model)
     private readonly Dictionary<object, Closing> receivers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, Method> targets = new(ReferenceEqualityComparer.Instance);
 
-    public Model Build()
+    public Model Build(SlotRefinements refinements)
     {
         var serial = 0;
         foreach(var family in families.Values.Where(family => family.Refusal is null))
@@ -71,7 +71,9 @@ internal sealed class Projection(Model model)
         }
 
         Reconnect();
-        return ProjectModel();
+        var result = ProjectModel();
+        Survey.Record(result, selected.Values.SelectMany(group => group).Select(copy => Project(copy.Declaration)), refinements, nodes);
+        return result;
     }
 
     private void Refuse(IHasTypeParameters family, string reason)
@@ -173,7 +175,7 @@ internal sealed class Projection(Model model)
             return replacement;
         }
 
-        Refuse(definition, "member without direct receiver");
+        Refuse(definition, $"unresolved receiver in {parent.GetType().Name}");
         return child;
     }
 
@@ -215,6 +217,21 @@ internal sealed class Projection(Model model)
                 continue;
             }
 
+            if(node is Expression callee && targets.TryGetValue(callee, out var target))
+            {
+                if(field.Name == "<TypeArguments>k__BackingField")
+                {
+                    Edit(node, field, Array.Empty<IMistType>());
+                    continue;
+                }
+
+                if(field.Name == "<Type>k__BackingField" && callee is not FunctionReferenceExpression)
+                {
+                    Edit(node, field, target.ReturnType);
+                    continue;
+                }
+            }
+
             var value = Expand(node, original);
             var updated = NodeCopies.Map(value, child =>
             {
@@ -231,22 +248,6 @@ internal sealed class Projection(Model model)
             if(!ReferenceEquals(updated, original))
             {
                 Edit(node, field, updated);
-            }
-        }
-
-        if(node is Expression expression && targets.TryGetValue(expression, out var method))
-        {
-            foreach(var field in nodes.Fields(node))
-            {
-                if(field.Name == "<TypeArguments>k__BackingField")
-                {
-                    Edit(node, field, Array.Empty<IMistType>());
-                }
-
-                if(field.Name == "<Type>k__BackingField" && expression is not FunctionReferenceExpression)
-                {
-                    Edit(node, field, method.ReturnType);
-                }
             }
         }
     }

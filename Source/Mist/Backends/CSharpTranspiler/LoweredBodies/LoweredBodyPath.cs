@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ClosedDeclarations;
 using Mist.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -84,7 +85,7 @@ internal static class LoweredBodyPath
             reasons.Add("spike: outside the requested range");
         }
 
-        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0);
+        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0, lowered.Plan is not null);
         if(taken)
         {
             writer.Append(text!);
@@ -186,7 +187,7 @@ internal static class LoweredBodyPath
         };
     }
 
-    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases)
+    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases, bool planned)
     {
         if(Report is null)
         {
@@ -213,6 +214,15 @@ internal static class LoweredBodyPath
             number,
             string.Join(" | ", reasons.Distinct(StringComparer.Ordinal)),
             releases);
+        if(Environment.GetEnvironmentVariable("MIST_SPIKE_CLOSED_REPORT") is not null)
+        {
+            var original = NodeCopies.Original(method);
+            line += string.Join('\t', "", original.DeclaringType?.FullyQualifiedName ?? original.DeclaringBlock?.NamespaceName ?? "",
+                original.Name, ReferenceEquals(body, NodeCopies.Original(body)) ? "shared" : "copied",
+                planned, UnionSpecialization.Current() is not null, UnionSpecialization.CopyOf(method) is not null,
+                Monomorph.InScope() is not null, ReceiverSpelling.Carries || ReceiverSpelling.This != "this");
+        }
+
         lock(Gate)
         {
             File.AppendAllText(Report, line + Environment.NewLine);

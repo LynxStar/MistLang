@@ -143,7 +143,7 @@ public sealed class StandardPipeline : ICompilationPipeline
     {
         if(Environment.GetEnvironmentVariable("MIST_SPIKE_CLOSED_DECLARATIONS") == "1")
         {
-            programModel = new Projection((ProgramModelClass)programModel).Build();
+            programModel = new Projection((ProgramModelClass)programModel).Build(refinements);
         }
 
         var emitter = new CSharpEmitterV2(

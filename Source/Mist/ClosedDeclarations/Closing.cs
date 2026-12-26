@@ -2,7 +2,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -10,7 +9,6 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ClosedDeclarations;
-
 
 internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMistType> arguments, string name)
 {
@@ -20,6 +18,7 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
 
     public IReadOnlyList<IMistType> Arguments => arguments;
     public object Declaration => copies[family.Definition];
+
     public bool TryMember(object source, out object replacement)
     {
         return copies.TryGetValue(source, out replacement!);
@@ -27,18 +26,18 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
 
     public void Build()
     {
-        if(arguments.Any(arg => arg.FullyQualifiedName == "Standard.Void" || arg is ConcreteType { Discipline: not SubstructuralDiscipline.None }))
+        if(arguments.Any(arg => arg.FullyQualifiedName == "Standard.Void"))
         {
-            throw new NotSupportedException("unit or disciplined argument");
+            throw new NotSupportedException("unit argument");
         }
 
         switch(family.Definition)
         {
             case ConcreteType type:
-                if(type.IsOwned || type.HasDrop || type.Discipline != SubstructuralDiscipline.None || type.CloneSource is not null
+                if(type.CloneSource is not null
                     || type is ClassType { DisciplineSlot: not null } or ClassType { ProjectionSource: not null })
                 {
-                    throw new NotSupportedException("ownership or projection");
+                    throw new NotSupportedException("clone or projection");
                 }
 
                 if(type.IndexersList.Count + type.OperatorsList.Count + type.CastOperatorsList.Count > 0 || type.DefaultBlock is not null
@@ -50,6 +49,16 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
                 break;
 
             case Method method when method.DeclaringType is ConcreteType owner:
+                if(method.TypeParametersList.SelectMany(slot => slot.ConstraintsList).Any(constraint => constraint is TypeConstraint { ConstraintType: ConstructedType }))
+                {
+                    throw new NotSupportedException("constructed constraint");
+                }
+
+                if(owner.MethodsList.Exists(sibling => sibling.TypeParametersList.Exists(slot => slot.IsPack)))
+                {
+                    throw new NotSupportedException("pack on same host");
+                }
+
                 if(owner.CloneSource is not null || owner.BaseType is not null || owner.BaseAbstractTypes.Any(b => b != owner.DerivedCloneConformance)
                     || owner.ConformancesList.Count > 0 || owner.Assembly.Kind == MistAssemblyKind.Standard || method.ImplementedClosing is not null)
                 {
@@ -149,7 +158,7 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
 
     private object CopyScope(Scope scope)
     {
-        if(scope is not (TypeScope or InitializerScope or MemberScope) || scope is TypeScope type && !Owns(type.Type))
+        if(scope is not (TypeScope or InitializerScope or MemberScope) || (scope is TypeScope type && !Owns(type.Type)))
         {
             return scope;
         }
@@ -188,21 +197,22 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
             return interner.GetOrCreateConstructedType(conformance.Definition, [(IMistType)Declaration]);
         }
 
-        if(type is UnionType && TypeParameterOccurrences.In(type).Count > 0)
-        {
-            throw new NotSupportedException("union over parameter");
-        }
-
-        if(type is not TypeParameter && TypeParameterOccurrences.In(type).Overlaps(family.Definition.TypeParametersList))
-        {
-            throw new NotSupportedException("composite over parameter");
-        }
-
         if(type is TypeParameter parameter)
         {
             return substitution.Bindings.TryGetValue(parameter, out var closed) ? closed : throw new NotSupportedException("foreign parameter");
         }
 
-        return type;
+        if(type is ConstructedType && TypeParameterOccurrences.In(type).Overlaps(family.Definition.TypeParametersList))
+        {
+            throw new NotSupportedException("construction over parameter");
+        }
+
+        var result = substitution.Apply(type, interner);
+        if(TypeParameterOccurrences.In(result).Count > 0)
+        {
+            throw new NotSupportedException("open composite");
+        }
+
+        return result;
     }
 }

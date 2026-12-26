@@ -15,12 +15,12 @@ internal sealed partial class CSharpEmitterV2
 
     private IDisposable SpecializeUnions(ProgramModelClass model)
     {
-        var specialization = SpecializeSlotOptionals(model);
+        var specialization = EmissionProfile.Measure("SpecializeSlotOptionals", () => SpecializeSlotOptionals(model));
 
         while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(EmittedSources.Bodies(model))))
         {
             specialization.Dispose();
-            _ = ClosingProperties.Enter(model);
+            _ = EmissionProfile.Measure("ClosingProperties.Enter after widening", () => ClosingProperties.Enter(model));
             specialization = UnionSpecialization.Enter(model, diagnostics);
         }
 
@@ -32,7 +32,7 @@ internal sealed partial class CSharpEmitterV2
         IDisposable? specialization = null;
         var withheld = diagnostics.Withhold(() => specialization = UnionSpecialization.Enter(model, diagnostics));
 
-        if(!withheld.Occurrences.IsEmpty || !SlotOptionals.Lift(model))
+        if(!withheld.Occurrences.IsEmpty || !EmissionProfile.Measure("SlotOptionals.Lift", () => SlotOptionals.Lift(model)))
         {
             withheld.Commit();
             return specialization!;

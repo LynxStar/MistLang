@@ -75,6 +75,9 @@ internal sealed partial class SlotBases : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Enter model");
+        EmissionProfile.Current?.Program("SlotBases.Enter model", model.TypeInterner);
+
         var discovered = Discover(model);
         var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded, discovered.Matched,
             Separate(model.TypeInterner, discovered.Forwarded));
@@ -114,6 +117,8 @@ internal sealed partial class SlotBases : IDisposable
         IReadOnlyDictionary<Pattern, IMistType>? matched = null,
         IReadOnlyDictionary<MemberType, IReadOnlyList<ConstructedType>>? separate = null)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Enter state");
+
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
             new HashSet<MemberType>(answering, ReferenceEqualityComparer.Instance),
@@ -124,6 +129,15 @@ internal sealed partial class SlotBases : IDisposable
             forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance),
             matched ?? new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance),
             separate ?? new Dictionary<MemberType, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance));
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Count("SlotBases.Enter state", (
+                profile.Unordered(current.based), profile.Unordered(current.answering), profile.Unordered(current.copied),
+                profile.Unordered(current.bound), profile.Unordered(current.held), profile.Unordered(current.aggregates.Keys),
+                profile.Unordered(current.forwarded.Keys), profile.Unordered(current.matched.Keys), profile.Unordered(current.separate.Keys),
+                profile.Unordered(withheld ?? [])));
+        }
+
         return current;
     }
 
@@ -387,7 +401,13 @@ internal sealed partial class SlotBases : IDisposable
 
     public static IDisposable Withholding(IEnumerable<MemberType> copied)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Withholding state");
         withheld = new HashSet<MemberType>(copied, ReferenceEqualityComparer.Instance);
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Count("SlotBases.Withholding state", profile.Unordered(withheld));
+        }
+
         return new WithheldCopies();
     }
 

@@ -41,6 +41,9 @@ internal sealed partial class FlowGraphBuilder
 
     internal static FlowGraph Build(object root, object? introducer, IReadOnlyList<LocalVariable> introduced, Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? nestedBuilder)
     {
+        using var timer = EmissionProfile.Time("FlowGraphBuilder.Build");
+        EmissionProfile.Current?.Count("FlowGraphBuilder.Build", root);
+
         var builder = new FlowGraphBuilder(nestedBuilder);
         var entry = builder.NewBlock();
 

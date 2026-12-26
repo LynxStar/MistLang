@@ -58,6 +58,8 @@ internal static partial class BodyEmitter
     public static void EmitBlock(
         Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var timer = EmissionProfile.Body();
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
         using var loans = borrowerAliases is null ? EnterBorrowedCarriers(null) : null;
         using var names = LocalNames.Enter(block, parameterNames);
@@ -94,6 +96,8 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
         ConstructorExit? constructorExit = null, string? construction = null)
     {
+        using var timer = EmissionProfile.Body();
+
         if(owner is not null && RefStructMembers.Boxed(owner, method) is not null)
         {
             writer.WriteLine($"{UnreachedBody()};");
@@ -581,6 +585,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
+        using var timer = EmissionProfile.Body();
+
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         ShiftedPackElements.Refuse(statement, diagnostics);
         if(statement is LocalDeclarationStatement local)
@@ -999,6 +1005,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var timer = EmissionProfile.Body();
+
         if(!ReferenceEquals(expression, spelledEntry) && SlotPredicates.Entering(expression, expression.Type) is var (opening, closing))
         {
             var enclosing = spelledEntry;

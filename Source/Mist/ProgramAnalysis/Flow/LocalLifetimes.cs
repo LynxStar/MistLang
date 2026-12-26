@@ -183,6 +183,9 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
         bool handsOn = false)
     {
+        using var timer = EmissionProfile.Time("LocalLifetimes.Plan");
+        EmissionProfile.Current?.Count("LocalLifetimes.Plan", root);
+
         var entering = method is Constructor constructor && ReferenceEquals(constructor.Body, root) ? ChainLifetimes.Of(constructor)?.AtBody : null;
         return Solved(root, method, holder, graph, tiers, member, handsOn, entering: entering).Plan;
     }

@@ -19,6 +19,9 @@ internal sealed partial class UnionSpecialization
     /// </summary>
     private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing, SharedBases shared)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Converted");
+        EmissionProfile.Current?.Program("UnionSpecialization.Converted", model.TypeInterner);
+
         var requests = new Requests();
         var (plan, reported) = Settled(model, diagnostics, requests, enclosing, shared);
         var refused = new HashSet<MemberType>();
@@ -29,7 +32,7 @@ internal sealed partial class UnionSpecialization
             var asked = together ? asking : asking.GetRange(0, 1);
             var widening = requests.With(asked);
             var superseded = plan.Superseded(model);
-            var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing, shared);
+            var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing, shared, "Union trial: converted result types");
             if(widened.AnswersFor(plan, model, superseded) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported, requests) = (widened, widenedReported, widening);
@@ -44,7 +47,7 @@ internal sealed partial class UnionSpecialization
         if(!plan.unbounded && requests.HasOptional)
         {
             var superseded = plan.Superseded(model);
-            var (widened, widenedReported) = Settled(model, diagnostics, requests.WithOptional(), enclosing, shared);
+            var (widened, widenedReported) = Settled(model, diagnostics, requests.WithOptional(), enclosing, shared, "Union trial: converted optional results");
             if(widened.AnswersFor(plan, model, superseded, callsBounds: true) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 return (widened, widenedReported);
@@ -57,8 +60,20 @@ internal sealed partial class UnionSpecialization
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Settled(
-        ProgramModelClass model, DiagnosticBag diagnostics, Requests requests, UnionSpecialization? enclosing, SharedBases shared)
+        ProgramModelClass model, DiagnosticBag diagnostics, Requests requests, UnionSpecialization? enclosing, SharedBases shared, string? trial = null)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Settled");
+        using var trialTimer = trial is null ? default : EmissionProfile.Time(trial);
+        if(EmissionProfile.Current is { } profile)
+        {
+            var input = requests.ProfileInput(profile);
+            profile.Program("UnionSpecialization.Settled", model.TypeInterner, input);
+            if(trial is not null)
+            {
+                profile.Program(trial, model.TypeInterner, input);
+            }
+        }
+
         Withheld reported;
         UnionSpecialization plan;
         do

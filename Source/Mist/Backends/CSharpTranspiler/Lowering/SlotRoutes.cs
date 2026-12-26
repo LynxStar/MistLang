@@ -51,6 +51,12 @@ internal sealed partial class SlotRoutes : IDisposable
 
     public static bool Widen(ProgramModelClass model, IReadOnlyList<TypeParameter> unspelled)
     {
+        using var timer = EmissionProfile.Time("SlotRoutes.Widen");
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Program("SlotRoutes.Widen", model.TypeInterner, $"{profile.Unordered(unspelled)}/{profile.Unordered(current?.valueRouted ?? [])}");
+        }
+
         var before = current?.valueRouted.Count ?? 0;
         if(unspelled.Count == 0)
         {
@@ -58,7 +64,13 @@ internal sealed partial class SlotRoutes : IDisposable
         }
 
         _ = Enter(model, Discover(model, unspelled));
-        return current!.valueRouted.Count > before;
+        var grew = current!.valueRouted.Count > before;
+        if(grew)
+        {
+            EmissionProfile.Current?.Count("SlotRoutes.Widen grew", current);
+        }
+
+        return grew;
     }
 
     public static IDisposable Enter(ProgramModelClass model, IEnumerable<TypeParameter> routed)
@@ -366,6 +378,12 @@ internal sealed partial class SlotRoutes : IDisposable
 
     public static HashSet<TypeParameter> Discover(ProgramModelClass model, IReadOnlyList<TypeParameter>? unspelledInCopies = null)
     {
+        using var timer = EmissionProfile.Time("SlotRoutes.Discover");
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Program("SlotRoutes.Discover", model.TypeInterner, profile.Unordered(unspelledInCopies ?? []));
+        }
+
         var closings = new List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)>();
 
         foreach(var constructed in model.TypeInterner.ConstructedTypes)
@@ -503,6 +521,8 @@ internal sealed partial class SlotRoutes : IDisposable
         IEnumerable<(Method Slot, Method Answer)>? answers = null,
         IEnumerable<(IHasTypeParameters Definition, int Ordinal)>? inferredFromUnknown = null)
     {
+        using var timer = EmissionProfile.Time("SlotRoutes.Discover closure solver");
+
         var routed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var fills = closings.ToList();
         var answered = answers?.ToList() ?? [];

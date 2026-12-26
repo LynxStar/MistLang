@@ -71,6 +71,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitAwaitingBlock(Block body, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var timer = EmissionProfile.Body();
+
         WithCleanupAwaits(true, body, () => EmitOwing(true, writer, owing => EmitBlock(body, parameterNames, owing, diagnostics)));
     }
 

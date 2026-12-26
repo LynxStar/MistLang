@@ -192,6 +192,8 @@ internal static partial class TypeNameEmitter
     /// </summary>
     public static string Emit(IMistType type)
     {
+        EmissionProfile.Current?.Count("TypeNameEmitter.Emit", type);
+
         var abstractSignature = substituting?.AbstractSignature == true;
         if(abstractSignature && type is AssociatedType applied && !UnionSpecialization.Closes(applied) && AppliedSlotLifts.Erased(applied) is { } declared)
         {

@@ -16,6 +16,9 @@ internal sealed partial class SlotBases
 {
     public static Discovered Discover(ProgramModelClass model)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Discover");
+        EmissionProfile.Current?.Program("SlotBases.Discover", model.TypeInterner);
+
         var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
@@ -185,6 +188,9 @@ internal sealed partial class SlotBases
 
     public static IEnumerable<MemberType> Erased(ProgramModelClass model)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Erased");
+        EmissionProfile.Current?.Program("SlotBases.Erased", model.TypeInterner);
+
         return model.TypeInterner.ConstructedTypes.ToList().Select(Asked).OfType<ConstructedType>()
             .Select(closing => (MemberType)closing.Definition).Where(definition => Erases(definition) && !IsRouted(definition));
     }
@@ -264,6 +270,9 @@ internal sealed partial class SlotBases
     /// </summary>
     public static IReadOnlyCollection<MemberType> Withheld(ProgramModelClass model)
     {
+        using var timer = EmissionProfile.Time("SlotBases.Withheld");
+        EmissionProfile.Current?.Program("SlotBases.Withheld", model.TypeInterner);
+
         if(!Erased(model).Any())
         {
             return [];

@@ -65,6 +65,7 @@ internal static partial class TypeEmitter
         // compiles, runs and prints the same, it just stops being stack-only.
         var refModifier = type is StructType { IsRef: true } ? "ref " : "";
         var typeName = EmitTypeName(type);
+        GenericEmissionProfile.Type(type, instance, typeName);
 
         // Every struct, not only the ones with a base: flattening is also what remaps a struct's
         // own protected members, which C# rejects outright.
@@ -355,6 +356,7 @@ internal static partial class TypeEmitter
                     {
                         using var specializing = Specializing(op, arguments);
                         SeparateMember(writer, ref anyEmitted);
+                        GenericEmissionProfile.Method(op);
                         CarriedOperator.Emit(op, writer, diagnostics);
                     }
                 }
@@ -729,6 +731,7 @@ internal static partial class TypeEmitter
     private static void EmitMethod(
         Method method, MemberType type, bool emitReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        GenericEmissionProfile.Method(method);
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
         var holder = StaticHolders.AbsorbingHolder(method, type);
         using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder, method);

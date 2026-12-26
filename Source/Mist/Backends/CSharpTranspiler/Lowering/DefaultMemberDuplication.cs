@@ -60,6 +60,12 @@ internal static class DefaultMemberDuplication
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
+        using var timer = EmissionProfile.Time("DefaultMemberDuplication.For");
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Count("DefaultMemberDuplication.For", (type, profile.Ordered(declared)));
+        }
+
         return Select(type, declared, includeExplicit: true).FindAll(entry => !entry.Explicit || InheritedAbstracts.Holds(type, entry.Closing));
     }
 

@@ -270,6 +270,8 @@ internal static partial class BodyEmitter
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
+        using var timer = EmissionProfile.Body();
+
         EmitOwning(body, writer, diagnostics,
             () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult));
     }

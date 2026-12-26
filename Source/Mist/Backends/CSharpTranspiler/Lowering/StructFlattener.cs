@@ -28,6 +28,9 @@ internal sealed class StructFlattener
     /// </summary>
     public FlattenedStruct Flatten(StructType structType)
     {
+        using var timer = EmissionProfile.Time("StructFlattener.Flatten");
+        EmissionProfile.Current?.Count("StructFlattener.Flatten", structType);
+
         var fields = ImmutableArray.CreateBuilder<FlattenedField>();
         var methods = ImmutableArray.CreateBuilder<Method>();
         var properties = ImmutableArray.CreateBuilder<Property>();

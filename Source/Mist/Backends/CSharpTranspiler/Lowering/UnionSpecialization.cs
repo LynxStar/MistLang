@@ -112,6 +112,9 @@ internal sealed partial class UnionSpecialization
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Enter");
+        EmissionProfile.Current?.Program("UnionSpecialization.Enter", model.TypeInterner);
+
         var enclosing = active;
         var shared = new SharedBases();
         try
@@ -662,6 +665,12 @@ internal sealed partial class UnionSpecialization
 
     private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> refused, ConvertedViews views)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Discover");
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Program("UnionSpecialization.Discover", model.TypeInterner, $"{profile.Unordered(respelled)}/{profile.Unordered(refused)}/{views.ProfileInput(profile)}");
+        }
+
         var interner = model.TypeInterner;
         SlotLift.InternBounds(interner);
         var carried = new CarriedParameters();

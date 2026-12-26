@@ -151,6 +151,7 @@ internal static class ExtensionBlockEmitter
         var located = StructReceivers.ByLocation(method);
         var confined = specialized is null ? [] : UnionSpecialization.OpenedIn(method, specialized.Arguments);
         var target = name + TypeParameters(typeParameters, liftSlots: true, confined);
+        GenericEmissionProfile.Method(method, block, target.Contains('<'));
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
         var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
@@ -212,9 +213,11 @@ internal static class ExtensionBlockEmitter
         Separate(writer, ref first);
 
         var typeParameters = copied is null ? block.TypeParametersList : [.. SlotRoutes.ValueRouted(block.TypeParametersList)];
+        var genericParameters = TypeParameters(typeParameters, liftSlots: false, confined);
+        GenericEmissionProfile.ExtensionProperty(property, block, copied, genericParameters.Length > 0);
         writer.WriteLine(
             $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} {copied ?? $"get_{property.Name}"}"
-            + $"{TypeParameters(typeParameters, liftSlots: false, confined)}"
+            + $"{genericParameters}"
             + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property), isNested)}){ConfinedParts.Constraints(confined ?? [], ConstraintEmitter.Types(block.TypeParametersList).Select(TypeNameEmitter.Closed))}");
         ConstraintEmitter.Emit(typeParameters, writer);
 

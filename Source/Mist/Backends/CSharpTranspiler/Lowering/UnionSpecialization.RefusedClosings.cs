@@ -199,6 +199,11 @@ internal sealed partial class UnionSpecialization
 
         public bool HasOptional { get; private set; }
 
+        public string ProfileInput(EmissionProfile profile)
+        {
+            return $"{isTrial}/{profile.Unordered(Types)}/{profile.Unordered(Methods)}/{profile.Unordered(settled)}";
+        }
+
         public Requests With(IEnumerable<MemberType> types)
         {
             var widened = new Requests { Types = [.. Types, .. types], Methods = [.. Methods] };

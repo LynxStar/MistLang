@@ -69,7 +69,8 @@ internal sealed partial class CSharpEmitterV2
     public CompilerResult Emit()
     {
         diagnostics.Stage = PipelineStage.Backend;
-        if(Transpile() is not { } startup)
+        using var profile = EmissionProfile.Start();
+        if(EmissionProfile.Measure("Transpile", Transpile) is not { } startup)
         {
             return new CompilerResult(false, null, diagnostics.ToImmutableArray());
         }
@@ -77,7 +78,8 @@ internal sealed partial class CSharpEmitterV2
         var binDir = options.BinDirectory;
         _ = Directory.CreateDirectory(binDir);
 
-        var compileResult = CSharpCompilationDriver.Compile(
+        var origins = EmissionProfile.Measure("FacadeTypeSelection.Origins", () => FacadeTypeSelection.Origins(emittedFiles, unitOrigins));
+        var compileResult = EmissionProfile.Measure("C# compile", () => CSharpCompilationDriver.Compile(
             options.OutputDirectory,
             binDir,
             options.ProjectName,
@@ -88,10 +90,11 @@ internal sealed partial class CSharpEmitterV2
             outputType: options.OutputType,
             externalAssemblies: externalAssemblies,
             composedProjects: composedProjects,
-            declarationOrigins: FacadeTypeSelection.Origins(emittedFiles, unitOrigins),
+            declarationOrigins: origins,
             frameworkReferences: options.FrameworkReferences,
             runtimeIdentifiers: runtimeIdentifiers,
-            runtimeAssets: runtimeAssets);
+            runtimeAssets: runtimeAssets));
+        profile?.Sources(emittedFiles, Path.Combine(options.OutputDirectory, $"{options.ProjectName}.csproj"));
 
         if(!compileResult.Succeeded)
         {
@@ -108,172 +111,195 @@ internal sealed partial class CSharpEmitterV2
     /// </summary>
     internal Startup? Transpile()
     {
-        using var emission = EmissionDiagnostics.Enter(diagnostics);
-        using var viewedBodies = ViewedBodies.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var staticDefaults = StaticDefaults.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var graphs = FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel);
-        if(Startup.Of(programModel, options) is not { } startup)
+        using var emission = EmissionProfile.Measure("EmissionDiagnostics.Enter", () => EmissionDiagnostics.Enter(diagnostics));
+        using var viewedBodies = EmissionProfile.Measure("ViewedBodies.Enter", () => ViewedBodies.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var staticDefaults = EmissionProfile.Measure("StaticDefaults.Enter", () => StaticDefaults.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var graphs = EmissionProfile.Measure("FlowGraphs.Enter", () => FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel));
+        if(EmissionProfile.Measure("Startup.Of", () => Startup.Of(programModel, options)) is not { } startup)
         {
             return null;
         }
 
-        FlowGraphs.Shared.PublishConstructors((ProgramModel.Model.ProgramModel)programModel);
-        var carriesEntryPoint = programModel.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0);
+        EmissionProfile.Measure("FlowGraphs.Shared.PublishConstructors", () => FlowGraphs.Shared.PublishConstructors((ProgramModel.Model.ProgramModel)programModel));
+        var carriesEntryPoint = EmissionProfile.Measure("Find entry point declarations", () => programModel.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0));
 
         var outputDir = options.OutputDirectory;
         _ = Directory.CreateDirectory(outputDir);
 
-        ContextLowering.Reset();
-        LifetimeLowering.Reset();
-        IndexerLocations.Reset();
-        using var initializerConstructors = InitializerConstructors.Enter(diagnostics);
-        InitializerWrites.Reset();
-        PackedEmitter.Reset();
-        ConstructorConstraintInterfaces.Reset();
-        BorrowMarker.Used = false;
-        UnknownEntries.Used = false;
-        UnknownReturns.Used = false;
-        BorrowedCarrier.UsesOptional = false;
-        AsyncLoanRuntime.Used = false;
-        GenericReadonlyLoan.Used = false;
-        NullableLocations.Reset();
-        ArrayLowering.Reset();
-        HeldFactories.Reset();
-        ArrayEnumeration.Reset();
-        StaticHolders.Reset();
-        ClosingWitnesses.Reset();
-        TaskCombinators.Reset();
-        InvariantCulture.Reset();
-        ClrExceptionKeys.Reset();
-        ExchangeLowering.Reset();
-        StoredLists.Reset();
-        FlagChanges.Reset();
-        ClrOutEnums.Reset();
-        using var construction = ConstructionLowering.Enter();
-        CapturedReceivers.Reset();
-        UnknownClosings.Reset();
-        BodyEmitter.ResetTemporaries();
-        using var namedDefaults = NamedDefaults.Enter(EmittedSources.Bodies((ProgramModel.Model.ProgramModel)programModel));
-        using var replaced = ReplacedProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
-        var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
-        using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
-        using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var properties = ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var predicates = SlotPredicates.Enter(refinements);
+        EmissionProfile.Measure("ContextLowering.Reset", ContextLowering.Reset);
+        EmissionProfile.Measure("LifetimeLowering.Reset", LifetimeLowering.Reset);
+        EmissionProfile.Measure("IndexerLocations.Reset", IndexerLocations.Reset);
+        using var initializerConstructors = EmissionProfile.Measure("InitializerConstructors.Enter", () => InitializerConstructors.Enter(diagnostics));
+        EmissionProfile.Measure("InitializerWrites.Reset", InitializerWrites.Reset);
+        EmissionProfile.Measure("PackedEmitter.Reset", PackedEmitter.Reset);
+        EmissionProfile.Measure("ConstructorConstraintInterfaces.Reset", ConstructorConstraintInterfaces.Reset);
+        EmissionProfile.Measure("BorrowMarker.Used reset", () =>
+        {
+            BorrowMarker.Used = false;
+        });
+        EmissionProfile.Measure("UnknownEntries.Used reset", () =>
+        {
+            UnknownEntries.Used = false;
+        });
+        EmissionProfile.Measure("UnknownReturns.Used reset", () =>
+        {
+            UnknownReturns.Used = false;
+        });
+        EmissionProfile.Measure("BorrowedCarrier.UsesOptional reset", () =>
+        {
+            BorrowedCarrier.UsesOptional = false;
+        });
+        EmissionProfile.Measure("AsyncLoanRuntime.Used reset", () =>
+        {
+            AsyncLoanRuntime.Used = false;
+        });
+        EmissionProfile.Measure("GenericReadonlyLoan.Used reset", () =>
+        {
+            GenericReadonlyLoan.Used = false;
+        });
+        EmissionProfile.Measure("NullableLocations.Reset", NullableLocations.Reset);
+        EmissionProfile.Measure("ArrayLowering.Reset", ArrayLowering.Reset);
+        EmissionProfile.Measure("HeldFactories.Reset", HeldFactories.Reset);
+        EmissionProfile.Measure("ArrayEnumeration.Reset", ArrayEnumeration.Reset);
+        EmissionProfile.Measure("StaticHolders.Reset", StaticHolders.Reset);
+        EmissionProfile.Measure("ClosingWitnesses.Reset", ClosingWitnesses.Reset);
+        EmissionProfile.Measure("TaskCombinators.Reset", TaskCombinators.Reset);
+        EmissionProfile.Measure("InvariantCulture.Reset", InvariantCulture.Reset);
+        EmissionProfile.Measure("ClrExceptionKeys.Reset", ClrExceptionKeys.Reset);
+        EmissionProfile.Measure("ExchangeLowering.Reset", ExchangeLowering.Reset);
+        EmissionProfile.Measure("StoredLists.Reset", StoredLists.Reset);
+        EmissionProfile.Measure("FlagChanges.Reset", FlagChanges.Reset);
+        EmissionProfile.Measure("ClrOutEnums.Reset", ClrOutEnums.Reset);
+        using var construction = EmissionProfile.Measure("ConstructionLowering.Enter", ConstructionLowering.Enter);
+        EmissionProfile.Measure("CapturedReceivers.Reset", CapturedReceivers.Reset);
+        EmissionProfile.Measure("UnknownClosings.Reset", UnknownClosings.Reset);
+        EmissionProfile.Measure("BodyEmitter.ResetTemporaries", BodyEmitter.ResetTemporaries);
+        using var namedDefaults = EmissionProfile.Measure("NamedDefaults.Enter", () => NamedDefaults.Enter(EmittedSources.Bodies((ProgramModel.Model.ProgramModel)programModel)));
+        using var replaced = EmissionProfile.Measure("ReplacedProperties.Enter", () => ReplacedProperties.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var promotion = EmissionProfile.Measure("AsyncPromotion.Enter", () => AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var readonlySetters = EmissionProfile.Measure("ReadonlySetters.Enter", () => ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel));
+        var closures = EmissionProfile.Measure("ConstraintClosureMap.Build", () => ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics));
+        using var supply = EmissionProfile.Measure("IntrinsicSupply.Enter", () => IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType));
+        using var routes = EmissionProfile.Measure("SlotRoutes.Enter", () => SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var properties = EmissionProfile.Measure("ClosingProperties.Enter", () => ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var predicates = EmissionProfile.Measure("SlotPredicates.Enter", () => SlotPredicates.Enter(refinements));
         var model = (ProgramModel.Model.ProgramModel)programModel;
-        using var enumAttributes = EnumAttributes.Enter(model);
-        using var classBounds = ClassBounds.Enter(model);
-        using var enumObjects = EnumObjects.Enter(model);
+        using var enumAttributes = EmissionProfile.Measure("EnumAttributes.Enter", () => EnumAttributes.Enter(model));
+        using var classBounds = EmissionProfile.Measure("ClassBounds.Enter", () => ClassBounds.Enter(model));
+        using var enumObjects = EmissionProfile.Measure("EnumObjects.Enter", () => EnumObjects.Enter(model));
         var constructionCount = model.TypeInterner.ConstructedTypes.Count;
 
         // A growing width can keep union specialization from finishing its own instance discovery.
-        if(!DiscoverMonomorphs(model))
+        if(!EmissionProfile.Measure("DiscoverMonomorphs", () => DiscoverMonomorphs(model)))
         {
             return null;
         }
 
-        using var copyReach = CopyReach.Enter(model, monomorphs.Select(monomorph => monomorph.Definition));
-        using var viewAccess = UnknownViewAccess.Enter(model);
-        using var binding = RuntimeBinding.Enter(model);
-        using var slotOptionals = SlotOptionals.Enter(model);
-        using var copied = SlotBases.Withholding(SlotBases.Withheld(model));
-        using var erased = SlotBases.Enter(SlotBases.Erased(model), []);
-        using var specialization = SpecializeUnions(model);
+        using var copyReach = EmissionProfile.Measure("CopyReach.Enter", () => CopyReach.Enter(model, monomorphs.Select(monomorph => monomorph.Definition)));
+        using var viewAccess = EmissionProfile.Measure("UnknownViewAccess.Enter", () => UnknownViewAccess.Enter(model));
+        using var binding = EmissionProfile.Measure("RuntimeBinding.Enter", () => RuntimeBinding.Enter(model));
+        using var slotOptionals = EmissionProfile.Measure("SlotOptionals.Enter", () => SlotOptionals.Enter(model));
+        using var copied = EmissionProfile.Measure("SlotBases.Withholding", () => SlotBases.Withholding(SlotBases.Withheld(model)));
+        using var erased = EmissionProfile.Measure("SlotBases.Enter (erased)", () => SlotBases.Enter(SlotBases.Erased(model), []));
+        using var specialization = EmissionProfile.Measure("SpecializeUnions", () => SpecializeUnions(model));
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
             return null;
         }
 
-        using var madeClosings = MadeClosings.Enter(model);
-        using var passed = PassedClosings.Enter(model);
-        using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics, closures);
-        using var heldUnions = HeldUnions.Enter(model);
-        using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
-        using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
-        ConstructionLowering.DiscoverCalls((ProgramModel.Model.ProgramModel)programModel);
-        if(StorageLimits.Refused(model, diagnostics) || AsyncMemberUses.Refused(model, diagnostics) || StackSuspensions.Refused(model, diagnostics))
+        using var madeClosings = EmissionProfile.Measure("MadeClosings.Enter", () => MadeClosings.Enter(model));
+        using var passed = EmissionProfile.Measure("PassedClosings.Enter", () => PassedClosings.Enter(model));
+        using var witnesses = EmissionProfile.Measure("ClosingWitnesses.Enter", () => ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics, closures));
+        using var heldUnions = EmissionProfile.Measure("HeldUnions.Enter", () => HeldUnions.Enter(model));
+        using var representation = EmissionProfile.Measure("StampRepresentation.Enter", () => StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var bases = EmissionProfile.Measure("SlotBases.Enter (model)", () => SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var receiverSignatures = EmissionProfile.Measure("AsyncReceiverSignatures.Enter", () => AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var ceiling = EmissionProfile.Measure("DelegateCeiling.Enter", () => DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics));
+        using var fills = EmissionProfile.Measure("NativeSlotFills.Enter", () => NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel));
+        EmissionProfile.Measure("ConstructionLowering.DiscoverCalls", () => ConstructionLowering.DiscoverCalls((ProgramModel.Model.ProgramModel)programModel));
+        if(EmissionProfile.Measure("StorageLimits.Refused", () => StorageLimits.Refused(model, diagnostics))
+            || EmissionProfile.Measure("AsyncMemberUses.Refused", () => AsyncMemberUses.Refused(model, diagnostics))
+            || EmissionProfile.Measure("StackSuspensions.Refused", () => StackSuspensions.Refused(model, diagnostics)))
         {
             return null;
         }
 
-        using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var declared = ErasedArguments.Enter(SourceTypes.Of(model)
-            .Concat(model.TypesByFQN.Values.OfType<MistType>().Where(type => !type.Assembly.HasMistSource)));
-        using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var carriedOperators = CarriedOperatorUses.Enter();
-        using var initializerAccessors = new InitializerAccessors(diagnostics);
-        using var anchors = SlotAnchors.Enter([]);
-        var unions = ClosedUnions().ToList();
-        using var unionNames = UnionCarrierNames.Disambiguating(unions);
-        using var unionCarriers = UnionCarriers.Enter(unions, EmittedSources.Types(model).OfType<ClassType>());
-        using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var chainGuards = ChainGuards.Enter(EmittedSources.Types(model).OfType<ConcreteType>());
-        using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var overtaken = OvertakenDefaults.Enter(model);
+        using var nullability = EmissionProfile.Measure("NativeSlotNullability.Enter", () => NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var stamping = EmissionProfile.Measure("StorageStamping.Enter", () => StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var declared = EmissionProfile.Measure("ErasedArguments.Enter", () => ErasedArguments.Enter(SourceTypes.Of(model)
+            .Concat(model.TypesByFQN.Values.OfType<MistType>().Where(type => !type.Assembly.HasMistSource))));
+        using var demand = EmissionProfile.Measure("CloneDemand.Enter", () => CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var carriedOperators = EmissionProfile.Measure("CarriedOperatorUses.Enter", CarriedOperatorUses.Enter);
+        using var initializerAccessors = EmissionProfile.Measure("InitializerAccessors", () => new InitializerAccessors(diagnostics));
+        using var anchors = EmissionProfile.Measure("SlotAnchors.Enter", () => SlotAnchors.Enter([]));
+        var unions = EmissionProfile.Measure("ClosedUnions", () => ClosedUnions().ToList());
+        using var unionNames = EmissionProfile.Measure("UnionCarrierNames.Disambiguating", () => UnionCarrierNames.Disambiguating(unions));
+        using var unionCarriers = EmissionProfile.Measure("UnionCarriers.Enter", () => UnionCarriers.Enter(unions, EmittedSources.Types(model).OfType<ClassType>()));
+        using var overloads = EmissionProfile.Measure("OverloadNames.Enter", () => OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var chainGuards = EmissionProfile.Measure("ChainGuards.Enter", () => ChainGuards.Enter(EmittedSources.Types(model).OfType<ConcreteType>()));
+        using var staticCopyReach = EmissionProfile.Measure("StaticCopyReach.Enter", () => StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var closingRelays = EmissionProfile.Measure("UnknownClosingRelays.Enter", () => UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel));
+        using var overtaken = EmissionProfile.Measure("OvertakenDefaults.Enter", () => OvertakenDefaults.Enter(model));
 
-        if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
+        if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !EmissionProfile.Measure("DiscoverMonomorphs", () => DiscoverMonomorphs(model)))
         {
             return null;
         }
 
-        using var zeroed = ZeroedFactories.Enter(model);
-        ReportForeignConformances();
+        using var zeroed = EmissionProfile.Measure("ZeroedFactories.Enter", () => ZeroedFactories.Enter(model));
+        EmissionProfile.Measure("ReportForeignConformances", ReportForeignConformances);
 
-        PackedCodecEmitter.Prepare(model);
+        EmissionProfile.Measure("PackedCodecEmitter.Prepare", () => PackedCodecEmitter.Prepare(model));
         var files = new GeneratedFiles();
-        using var deferral = TypeNames.Defer();
+        using var deferral = EmissionProfile.Measure("TypeNames.Defer", TypeNames.Defer);
 
         // A .g.cs file is generated code to MSBuild, compiled with nullable analysis off whatever the
         // project says, where an annotated reference is CS8669 and an unannotated one is oblivious.
-        using(TypeNameEmitter.Oblivious())
+        using(EmissionProfile.Measure("TypeNameEmitter.Oblivious", TypeNameEmitter.Oblivious))
         {
-            EmitStructInitMarker(outputDir, files);
-            EmitUnionCarriers(outputDir, files);
-            EmitDependentCarriers(outputDir, files);
-            EmitMonomorphs(outputDir, files, closures);
-            EmitVoidStandIn(outputDir, files);
+            EmissionProfile.Measure("EmitStructInitMarker", () => EmitStructInitMarker(outputDir, files));
+            EmissionProfile.Measure("EmitUnionCarriers", () => EmitUnionCarriers(outputDir, files));
+            EmissionProfile.Measure("EmitDependentCarriers", () => EmitDependentCarriers(outputDir, files));
+            EmissionProfile.Measure("EmitMonomorphs", () => EmitMonomorphs(outputDir, files, closures));
+            EmissionProfile.Measure("EmitVoidStandIn", () => EmitVoidStandIn(outputDir, files));
         }
 
-        var usings = UsingSelection.Of(programModel);
+        var usings = EmissionProfile.Measure("UsingSelection.Of", () => UsingSelection.Of(programModel));
 
         // Standard's units take the same path as a user's; TypeEmitter.ProducesDeclaration drops what the target supplies.
-        foreach(var assembly in programModel.Assemblies)
+        using(EmissionProfile.Time("Print source declarations and bodies"))
         {
-            if(!assembly.HasMistSource)
+            foreach(var assembly in programModel.Assemblies)
             {
-                continue;
-            }
-
-            var origin = FacadeTypeSelection.OriginOf(assembly);
-            foreach(var unit in assembly.CompilationUnits)
-            {
-                var written = files.Count;
-                EmitCompilationUnit(
-                    unit, assembly, ReferenceEquals(unit, startup.TopLevelUnit), closures, usings, outputDir, files);
-                if(files.Count > written)
+                if(!assembly.HasMistSource)
                 {
-                    unitOrigins[files.Last] = origin;
+                    continue;
+                }
+
+                var origin = FacadeTypeSelection.OriginOf(assembly);
+                foreach(var unit in assembly.CompilationUnits)
+                {
+                    var written = files.Count;
+                    EmitCompilationUnit(
+                        unit, assembly, ReferenceEquals(unit, startup.TopLevelUnit), closures, usings, outputDir, files);
+                    if(files.Count > written)
+                    {
+                        unitOrigins[files.Last] = origin;
+                    }
                 }
             }
         }
 
-        IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics);
-        OverloadNames.Emit(outputDir, files);
-        initializerAccessors.Emit(outputDir, files);
-        RuntimeFiles.Emit(outputDir, files);
-        LocaleStartup.EmitFile(options, outputDir, files);
-        files.Write(NamesInScope(), clrType, emittedFiles);
+        EmissionProfile.Measure("IntrinsicMemberEmitter.EmitFile", () => IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics));
+        EmissionProfile.Measure("OverloadNames.Emit", () => OverloadNames.Emit(outputDir, files));
+        EmissionProfile.Measure("initializerAccessors.Emit", () => initializerAccessors.Emit(outputDir, files));
+        EmissionProfile.Measure("RuntimeFiles.Emit", () => RuntimeFiles.Emit(outputDir, files));
+        EmissionProfile.Measure("LocaleStartup.EmitFile", () => LocaleStartup.EmitFile(options, outputDir, files));
+        EmissionProfile.Measure("files.Write", () => files.Write(NamesInScope(), clrType, emittedFiles));
 
-        var csprojContent = ProjectFileEmitter.Emit(options, carriesEntryPoint, startup.MainTypeName);
+        var csprojContent = EmissionProfile.Measure("ProjectFileEmitter.Emit", () => ProjectFileEmitter.Emit(options, carriesEntryPoint, startup.MainTypeName));
         var csprojPath = Path.Combine(outputDir, $"{options.ProjectName}.csproj");
-        File.WriteAllText(csprojPath, csprojContent);
+        EmissionProfile.Measure("File.WriteAllText", () => File.WriteAllText(csprojPath, csprojContent));
 
         // Compiling must not follow a failed transpilation: Roslyn would answer with C# errors
         // against generated files, burying the Mist-level cause already in the bag. The pipeline

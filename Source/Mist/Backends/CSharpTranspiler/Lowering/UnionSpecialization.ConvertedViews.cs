@@ -34,6 +34,12 @@ internal sealed partial class UnionSpecialization
     private static (UnionSpecialization Plan, Withheld Reported) Plan(
         ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Plan");
+        if(EmissionProfile.Current is { } profile)
+        {
+            profile.Program("UnionSpecialization.Plan", model.TypeInterner, $"{profile.Unordered(respelled)}/{profile.Unordered(constrained)}");
+        }
+
         var views = new ConvertedViews(model);
         var (plan, reported) = Attempt(model, diagnostics, respelled, constrained, views);
         var generic = plan;
@@ -58,7 +64,7 @@ internal sealed partial class UnionSpecialization
             }
 
             var asked = together ? asking : asking.GetRange(0, 1);
-            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(asked));
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(asked), "Union trial: converted view types");
             if(((!assigns && widened.StandsInFor(plan, model)) || widened.StandsInFor(plan, model, widens: true)) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
@@ -76,7 +82,7 @@ internal sealed partial class UnionSpecialization
         views.CopiedOtherwise = [.. plan.methods.Keys];
         foreach(var tested in plan.unbounded ? [] : views.TestedExtensions().Where(method => !plan.methods.ContainsKey(method)))
         {
-            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(tested));
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(tested), "Union trial: converted view extension");
             if(widened.TakesView(tested) && widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
@@ -100,8 +106,20 @@ internal sealed partial class UnionSpecialization
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Attempt(
-        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained, ConvertedViews views)
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained, ConvertedViews views, string? trial = null)
     {
+        using var timer = EmissionProfile.Time("UnionSpecialization.Attempt");
+        using var trialTimer = trial is null ? default : EmissionProfile.Time(trial);
+        if(EmissionProfile.Current is { } profile)
+        {
+            var input = $"{profile.Unordered(respelled)}/{profile.Unordered(constrained)}/{views.ProfileInput(profile)}";
+            profile.Program("UnionSpecialization.Attempt", model.TypeInterner, input);
+            if(trial is not null)
+            {
+                profile.Program(trial, model.TypeInterner, input);
+            }
+        }
+
         UnionSpecialization? plan = null;
         var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, constrained, views));
         return (plan!, reported);
@@ -173,6 +191,11 @@ internal sealed partial class UnionSpecialization
         private ILookup<MistType?, Handing>? inherited;
 
         private List<MemberType>? sharing;
+
+        public string ProfileInput(EmissionProfile profile)
+        {
+            return $"{profile.Unordered(asked)}/{profile.Unordered(askedMethods)}/{profile.Unordered(CopiedOtherwise)}";
+        }
 
         public HashSet<MemberType> Found { get; } = [];
 

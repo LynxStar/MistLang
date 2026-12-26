@@ -19,9 +19,8 @@ internal sealed class LambdaReadings
     private readonly Dictionary<Meeting, Reading> readings = [];
     private readonly Dictionary<LambdaExpressionNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LambdaExpressionNode, Func<TuplePositionType, IMistType>> typings = new(ReferenceEqualityComparer.Instance);
-    private bool isTrying;
 
-    public bool IsTrying => isTrying;
+    public bool IsTrying { get; private set; }
 
     internal sealed record Reading(Expression Bound, bool Failed)
     {
@@ -46,9 +45,9 @@ internal sealed class LambdaReadings
 
     public Reading Try(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx, Func<Reading> bind)
     {
-        if(!isTrying)
+        if(!IsTrying)
         {
-            isTrying = true;
+            IsTrying = true;
 
             try
             {
@@ -56,7 +55,7 @@ internal sealed class LambdaReadings
             }
             finally
             {
-                isTrying = false;
+                IsTrying = false;
             }
         }
 

@@ -30,7 +30,7 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
     public IEnumerable<TuplePositionType> Partial => reads.Where(read => read.Type is TuplePositionType).Select(read => read.Position);
 
     /// <summary>
-    /// The closings this binding's tree serves, once all of the program's are known. Until then an open choice is not judged.
+    /// The closings this binding's tree serves, once all of the program's are known. An open choice is judged by these alone, so one in a body the program never closes stands.
     /// </summary>
     public IEnumerable<TypeSubstitution> Judged => judged.Where(closing => closings.Count > 1 || Covers(new TupleReadBinding([closing], untyped, owner)));
 

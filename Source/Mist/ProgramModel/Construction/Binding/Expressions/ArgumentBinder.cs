@@ -548,7 +548,7 @@ internal static class ArgumentBinder
 
         object? choose(IReadOnlyList<Expression> arguments)
         {
-            return ArrayArguments.Choose(arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select<Method>(
+            return ArrayArguments.Choose(arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
                 candidates, tried, receiverConstructed, typeArguments, interner, bound.WrittenRef, paths,
                 new LambdaTrials(ctx, context, candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask,
                 statedFor, sourceReceiver: sourceReceiver, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld)).Choice.Selected;

@@ -4,10 +4,12 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -61,14 +63,16 @@ public sealed class PositionArgumentTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     [InlineData(true, false, "String", "Boolean")]
     [InlineData(true, true, "String", "Boolean")]
     [InlineData(false, false, "String", "Int32")]
     [InlineData(false, true, "String", "Int32")]
-    public void AChainIsRefusedOnlyWhereItsClosingsChooseDifferently(bool agrees, bool nests, string first, string second)
+    public void AChainIsRefusedOnlyWhereItsClosingsChooseDifferently(bool agrees, bool nests, params string[] elements)
     {
         var f = new BindingFragments();
-        var (owner, pack) = Owner(f, f.Built.Type(first), f.Built.Type(second));
+        var (owner, pack) = Owner(f, [.. elements.Select(f.Built.Type)]);
         var parent = HandBuiltModel.Class("Parent");
         owner.BaseType = parent;
         var number = f.Built.Type("Int32");
@@ -136,7 +140,7 @@ public sealed class PositionArgumentTests
             if(form == "local")
             {
                 var held = ExpressionBinder.BindExpression(Pair(Item()), binding, f.Builder);
-                ((BodyScope)binding.Scope).DeclareLocal(new LocalVariable("held", held.Type), HandBuiltModel.Node(30), f.Builder.Diagnostics);
+                binding.Scope.DeclareLocal(new LocalVariable("held", held.Type), HandBuiltModel.Node(30), f.Builder.Diagnostics);
             }
 
             reading.ExpressionBody = ExpressionBinder.BindExpression(

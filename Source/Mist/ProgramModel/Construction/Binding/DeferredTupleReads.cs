@@ -2,7 +2,6 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -33,7 +32,6 @@ internal sealed class DeferredTupleReads
     private readonly List<Site> sites = [];
 
     public TupleReadBinding? Current { get; private set; }
-
 
     private sealed class Growth(TuplePositionType position)
     {
@@ -170,7 +168,7 @@ internal sealed class DeferredTupleReads
 
         foreach(var site in sites)
         {
-            Judge(site, [.. closings.Of(site.Declarations)], context);
+            Judge(site, [.. closings.Of(site.Declarations).Where(closing => closing.Bindings.Count > 0)], context);
             Place(site, context);
         }
 

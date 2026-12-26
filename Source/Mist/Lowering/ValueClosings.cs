@@ -13,6 +13,14 @@ internal sealed class ValueClosings
 
     public IMistType Canonical(IMistType type)
     {
+        if(type is FunctionType function)
+        {
+            var parameters = function.ParameterTypes.Select(Canonical).ToArray();
+            var result = Canonical(function.ReturnType);
+            return result == function.ReturnType && parameters.SequenceEqual(function.ParameterTypes) ? type
+                : new FunctionType(parameters, result, function.IsPure, function.ClrDelegateType);
+        }
+
         if(type is ConstructedType construction)
         {
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;

@@ -371,6 +371,6 @@ internal sealed class CloseDeclarations(
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census);
+        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census, values);
     }
 }

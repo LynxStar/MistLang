@@ -73,7 +73,7 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(unaliased is ITupleType { ElementTypes.Count: >= 2 and <= 7 })
+        if(unaliased is ITupleType)
         {
             return (TypeClass.Value, null);
         }
@@ -183,7 +183,7 @@ internal static partial class TypeClasses
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
             ConstructedType span when SpanElement(span) is { } element && IsPrimitive(element) => null,
-            ConstructedType array when ArrayElement(array) is not null => null,
+            ConstructedType array when ArrayElement(array) is MemberType { TypeParametersList.Count: 0 } => null,
             ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
             EnumType => "type: enum",
             Newtype => "type: newtype",

@@ -147,6 +147,8 @@ internal static class ExpressionBinder
             StackallocExpressionPrimaryNode allocation => BindStackalloc(allocation, ctx, context),
             InterpolatedStringExpressionPrimaryNode interpStr => BindInterpolatedString(interpStr, ctx, context),
             ThisExpressionPrimaryNode thisExpr => BindThis(thisExpr, ctx, context),
+            PrimitiveObjectCreationExpressionPrimaryNode primitiveCreation => BindConstruction(primitiveCreation,
+                context.Resolver.ResolveReservedAlias(primitiveCreation.Type), primitiveCreation.Arguments, primitiveCreation.Initializer, ctx, context),
             ObjectCreationExpressionPrimaryNode objectCreation => BindObjectCreation(objectCreation, ctx, context),
             ObjectCreationExpressionNoArgsPrimaryNode noArgs => BindObjectCreationNoArgs(noArgs, ctx, context),
             TargetTypedNewExpressionPrimaryNode targetTypedNew => BindTargetTypedNew(

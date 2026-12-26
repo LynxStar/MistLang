@@ -739,6 +739,7 @@ rule Primary
     | FIELD                                                                        as FieldKeywordExpression
     | NEW type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET            as ArrayCreationExpression
     | STACKALLOC type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET     as StackallocExpression
+    | NEW type:PrimitiveType LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as PrimitiveObjectCreationExpression
     | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
     | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
     | NEW LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as TargetTypedNewExpression

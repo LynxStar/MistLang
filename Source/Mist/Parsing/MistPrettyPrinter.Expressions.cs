@@ -410,6 +410,11 @@ public sealed partial class MistPrettyPrinter
                     var size = EmitExpression(stackallocExpr.Size);
                     return $"stackalloc {type}[{size}]";
                 }
+            case PrimitiveObjectCreationExpressionPrimaryNode primitiveCreation:
+                {
+                    var initializer = primitiveCreation.Initializer is { } block ? $" {{ {EmitPropertyAssignmentList(block)} }}" : "";
+                    return $"new {EmitPrimitiveType(primitiveCreation.Type)}({EmitArgumentList(primitiveCreation.Arguments)}){initializer}";
+                }
             case ObjectCreationExpressionPrimaryNode objCreation:
                 {
                     var type = ExtractQualifiedName(objCreation.Type);

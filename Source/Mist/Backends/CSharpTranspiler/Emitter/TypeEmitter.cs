@@ -305,6 +305,11 @@ internal static partial class TypeEmitter
                     continue;
                 }
 
+                if(UnionSpecialization.IsUnused(method) && UnionSpecialization.Current() is not null)
+                {
+                    continue;
+                }
+
                 if(UnionSpecialization.Specializes(method))
                 {
                     foreach(var arguments in UnionSpecialization.CopiesIn(type, method))

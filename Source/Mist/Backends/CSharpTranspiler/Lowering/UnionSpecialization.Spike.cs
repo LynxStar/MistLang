@@ -15,6 +15,37 @@ internal sealed partial class UnionSpecialization
 {
     internal static bool SpecializeAll { get; } = Environment.GetEnvironmentVariable("MIST_SPIKE_SPECIALIZE_ALL") == "1";
 
+    /// <summary>A second switch for the spike: a copy leaves out the methods of a generic type that no emitted body names.</summary>
+    internal static bool FollowsUse { get; } = SpecializeAll && Environment.GetEnvironmentVariable("MIST_SPIKE_USED_MEMBERS") == "1";
+
+    private HashSet<Method>? unused;
+
+    internal static bool IsUnused(Method method)
+    {
+        return active?.unused?.Contains(method) == true;
+    }
+
+    // Named nowhere is weaker than unreachable from the entry point: a method only an unused method calls is still kept.
+    private static HashSet<Method> Unused(ProgramModelClass model)
+    {
+        var named = EmittedSources.Bodies(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
+            .Select(node => node switch
+            {
+                ProgramModel.Model.Expressions.InvocationExpression call => call.Method,
+                ProgramModel.Model.Expressions.MethodReferenceExpression reference => reference.Method,
+                ProgramModel.Model.Expressions.FunctionReferenceExpression function => function.Method,
+                _ => null,
+            })
+            .OfType<Method>().Select(method => method.SourceDeclaration ?? method).ToHashSet<Method>(ReferenceEqualityComparer.Instance);
+        string[] implicitlyCalled = ["Main", "ToString", "Equals", "GetHashCode", "Drop", "Clone", "Dispose"];
+
+        // The backend writes calls of its own into Standard (a Result's Success and Failure), which no body in the model names.
+        return EmittedSources.Types(model).OfType<ConcreteType>().Where(type => type.TypeParametersList.Count > 0 && !type.FullyQualifiedName.StartsWith("Standard.", StringComparison.Ordinal))
+            .SelectMany(type => type.MethodsList.Where(method => method.DeclarationNode is not null && !named.Contains(method)
+                && method.ImplementedClosing is null && !implicitlyCalled.Contains(method.Name) && !FillsSlot(method, type)))
+            .ToHashSet<Method>(ReferenceEqualityComparer.Instance);
+    }
+
     internal static bool HasKnownCopies(TypeParameter parameter)
     {
         if(!SpecializeAll || SlotRoutes.IsValueRouted(parameter))

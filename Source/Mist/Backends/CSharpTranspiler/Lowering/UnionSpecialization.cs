@@ -869,6 +869,7 @@ internal sealed partial class UnionSpecialization
             _ => null,
         }, node => BlockMethods.UseIn(node) is { } use ? use.NameOver(blocks.Arguments(use)) : null);
         var unwritten = new List<(ConstructedType Construction, (TypeSubstitution, IHasTypeParameters, Method?) Unit)>();
+        var unusedMembers = FollowsUse ? Unused(model) : null;
 
         bool isWritten(ConstructedType constructed)
         {
@@ -995,6 +996,11 @@ internal sealed partial class UnionSpecialization
 
             var writer = owner as MemberType;
             var excluded = conditions.Excluded(writer, substitution);
+            if(unusedMembers is not null && writer is not null)
+            {
+                excluded = excluded.Concat(writer.MethodsList.Where(unusedMembers.Contains)).ToHashSet<Method>(ReferenceEqualityComparer.Instance);
+            }
+
             bool isExcluded(object name)
             {
                 return excluded.Count > 0 && mentions.IsWrittenOnlyBy(writer!, name, excluded);
@@ -1093,7 +1099,7 @@ internal sealed partial class UnionSpecialization
             _ = closings.RemoveAll(closing => sharing.Copies.ContainsKey((definition, SpelledName(closing))));
         }
 
-        return new UnionSpecialization(types, methods, blocks, dispatched, interner, sharing.Copies, growth.Unbounded);
+        return new UnionSpecialization(types, methods, blocks, dispatched, interner, sharing.Copies, growth.Unbounded) { unused = unusedMembers };
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

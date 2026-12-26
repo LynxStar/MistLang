@@ -33,7 +33,7 @@ internal static class BooleanPatternConditions
             ConjunctionPattern or PropertyPattern when BodyEmitter.ReadsThroughView(pattern, comparisonSubject) => true,
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
-            TypeTestPattern or TuplePattern when BodyEmitter.OpenedTuple((pattern as TuplePattern)?.TestedType ?? pattern.NarrowedType, comparisonSubject ?? subject) is not null => true,
+            TypeTestPattern or TuplePattern { MatchesByElement: false } when BodyEmitter.OpenedTuple((pattern as TuplePattern)?.TestedType ?? pattern.NarrowedType, comparisonSubject ?? subject) is not null => true,
             ComparisonPattern comparison => EnumClosings.Declared(comparison.Bound.Type) is not null || ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             ConjunctionPattern conjunction =>

@@ -251,6 +251,7 @@ internal sealed class HeldUnions : IDisposable
             {
                 writer.WriteBlankLine();
                 writer.WriteLine("public static T Enter<T>(object? value) => (T)(default(T) is ICarrier carrier ? carrier.Enter(value) : value)!;");
+                writer.WriteLine("public static bool Fits<T>(object? value) => (default(T) is ICarrier carrier ? carrier.Enter(value) : value) is T || (value is null && default(T) is null);");
             }
         }
     }

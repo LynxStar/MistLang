@@ -72,6 +72,35 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("the same closing", null)]
+    [InlineData("the open declaration", null)]
+    [InlineData("another closing", "MIST0197")]
+    [InlineData("an optional of another closing", "MIST0197")]
+    [InlineData("another enum", "MIST0197")]
+    public void AMemberOfAClosedEnumMeetsOnlyItsOwnClosing(string held, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var box = HandBuiltModel.Class("Box");
+        var color = HandBuiltModel.Enum("Color", h.Int);
+        color.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        color.MembersList.Add(new("Red", false, null));
+        var closing = new ConstructedType(color, [], new ConstructedType(box, [h.String]));
+        var other = new ConstructedType(color, [], new ConstructedType(box, [h.Int]));
+        IMistType input = held switch
+        {
+            "the same closing" => closing,
+            "the open declaration" => color,
+            "another closing" => other,
+            "an optional of another closing" => new UnionType([other, h.Built.Type("Void")]),
+            _ => HandBuiltModel.Enum("Hue", h.Int),
+        };
+        var bound = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), closing), "Red", closing, member: new EnumMemberResult(color.MembersList[0], color));
+
+        Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(input, ComparisonKind.Equal, bound), input, h.Built.Interner)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("IComparable", nameof(ComparisonKind.Equal), 5)]
     [InlineData("IComparable", nameof(ComparisonKind.GreaterThan), 3)]
     [InlineData("IConvertible", nameof(ComparisonKind.Equal), "a")]

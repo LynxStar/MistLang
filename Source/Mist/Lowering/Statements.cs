@@ -51,6 +51,8 @@ internal sealed class Unreachable(object? origin) : LoweredStatement(origin);
 
 internal sealed class Return(object? origin, Operand? value) : LoweredStatement(origin)
 {
+    public bool ByReference { get; init; }
+
     public Operand? Value { get; } = value;
 }
 

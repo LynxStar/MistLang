@@ -1,0 +1,40 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public struct GridCell<N:int> where N >= 0
+{
+    public int count;
+    public int Size() { return N; }
+}
+
+public class CaptureSource
+{
+    public string Trace = "";
+
+    public ZeroOrPositiveInt Size
+    {
+        get { Trace = Trace + " slot"; return 15; }
+    }
+
+    public void Touch<T>() { Trace = Trace + " touch"; }
+
+    public int[] Carry(int[] data)
+    {
+        Trace = Trace + " carry";
+        return data;
+    }
+}
+
+type Range = int > 10 and < 30;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        ClosingRoutedCalls.Locations(15);
+        ClosingRoutedCalls.Result(15);
+        ClosingRoutedCalls.Evaluation(15);
+    }
+}

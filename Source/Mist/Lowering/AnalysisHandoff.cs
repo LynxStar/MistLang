@@ -44,6 +44,8 @@ internal sealed record BodyRequest(
     MemberTable? Writer = null,
     Func<ConcreteType, bool>? Synthesizes = null)
 {
+    public ValueClosings Values { get; init; } = new();
+
     public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable, Synthesizes);
 }
 

@@ -47,6 +47,39 @@ internal sealed partial class BodyLowering
         return [.. used.Where(local => !own.Contains(local)).Distinct()];
     }
 
+    private Operation LowerGroup(FunctionReferenceExpression group)
+    {
+        if(TypeOf(group) is not FunctionType type || group.Receiver is not { } receiver || group.Method.Modifiers.IsStatic
+            || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
+            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || group.Method.ParametersList.Count != type.ParameterTypes.Count
+            || group.Method.ParametersList.Exists(parameter => Passing(parameter) != ArgumentPassing.Value)
+            || group.Method.Modifiers.IsRef || group.Method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
+        {
+            throw new UnsupportedConstructException($"method group {group.Method.Name}");
+        }
+
+        _ = CheckCallee(group.Method, [], group);
+        var held = Capture(Lower(receiver));
+        var target = MemberTable.Resolve(new MethodKey(group.Method, TypeClasses.Unaliased(held.Type), []), null);
+        var parameters = type.ParameterTypes.Select((part, index) =>
+            new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
+        var function = Function(group, parameters, type.ReturnType, () =>
+        {
+            var arguments = parameters.Select((local, index) =>
+                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, group.Method.ParametersList[index])).ToArray();
+            var call = new Call(group, target, held, arguments, type.ReturnType);
+            if(OptionalUnionIsUnit(type.ReturnType))
+            {
+                Emit(new Evaluate(group, call));
+            }
+            else
+            {
+                Emit(new Return(group, Hold(call)));
+            }
+        });
+        return new MakeFunction(group, function, type);
+    }
+
     private Operation LowerLambda(LambdaExpression lambda)
     {
         if(TypeOf(lambda) is not FunctionType type || lambda.IsAsync || lambda.UnionCarrierDelegateType is not null)

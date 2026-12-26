@@ -17,10 +17,17 @@ internal sealed record Representation(
     ImmutableDictionary<IMistType, FunctionStorage> Functions,
     ImmutableDictionary<IMistType, TypeLayout> Layouts)
 {
+    public static CsType Stored(CsType type)
+    {
+        return type is CsVoid ? new CsNamed("System", "ValueTuple") : type;
+    }
+
     public static Held Holds(IMistType type)
     {
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
         {
+            _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
+            ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType => Held.ByValue,
             _ => TypeClasses.IsPrimitive(type) && !TypeClasses.Is(type, WellKnownTypes.String) ? Held.ByValue : Held.ByReference,
@@ -127,7 +134,7 @@ internal sealed record Representation(
             var result = typeOf(signature.Result);
             return new CsSignature((CsNamed)typeOf(key.Owner), name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)], waits);
+                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
@@ -147,6 +154,16 @@ internal sealed record Representation(
         if(OptionalUnion.IsVoid(type))
         {
             return new CsVoid();
+        }
+
+        if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
+        {
+            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);
+        }
+
+        if(TypeClasses.SpanElement(type) is { } item)
+        {
+            return new CsConstructed(new CsNamed("System", "Span"), [represent(item)]);
         }
 
         if(TypeClasses.ArrayElement(type) is { } element)

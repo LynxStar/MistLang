@@ -976,6 +976,423 @@ is installed here.
   and has no C# wording. The static fields are three immutable sets and
   arrays in the lowering and one immutable type name in stage 5.
 
+## MIST-4587 — Values known only at run time
+
+The [project](programs/ClosingRoutedCalls) keeps all 242 lines of
+`samples/RuntimeDependentValues/ClosingRoutedCalls.mist` byte for byte.
+`Program.mist` supplies the sample's `Range`, `GridCell`, the three members
+of `CaptureSource` used here and its trace field. Main makes the same three
+calls with 15 as the sample. On the starting compiler at `6aa37229a`
+standard printed 16 lines and staged stopped at one MIST0736 naming
+`declaration TypeAlias RoutedIndex`. Both now print the same 974 bytes.
+
+| Section | State | Observations in order |
+| --- | --- | --- |
+| `Locations` | All seven lines match | Selected receiver (17, 17, 0), writable reference (19, 19, 8), readonly reference (34, 1), both references before unit and wait (20, 9) and (35, 1), field (17, 0), static field (17). Both unit cases print `select mark await carry`. |
+| `Result` | All three lines match | Forwarded reference `earlier carry (17, 20)`, reference argument `place carry (35)`, contextual arguments `earlier earlier carry (28)`. |
+| `Evaluation` | All six lines match | Both groups print `pick carry load 0/15`. The first yields 15. The default prints `slot carry touch (30)`, the earlier operand `earlier mark carry (17, 1)`, the span `18 carry`, the loop and lambda `carry start/15 body carry step/15 carry lambda/15`. |
+
+### Why the hand-offs changed
+
+A capture identifies one evaluation. Using that identity in the queue
+would make a new member for each call site. Stage 2 gives those arguments
+a common unknown value type by domain within this program. A lifted
+literal still distinguishes a key. The same decision adds the domain
+to a method's parameter list or an instance field to a type. This is the
+[contract change](STAGES.md#mist-4587--values-known-only-at-run-time).
+
+Stage 3 can now read the bound slot from an evaluated argument. In the
+first line of `Locations` the steps bind the selected index, bind the
+earlier argument, wait for the array, bind its length, then call `Write`
+on the element using the saved index. The array temporary supplies both
+the length and the data. Even when another argument follows, the read
+happens at the carrier, as in `DefaultThenTouch`. Here the first argument
+reads `Size` and stores it in the cell, the second calls `Carry` and reads
+the length, and only then does `Touch` run. Requirement 8 of
+`specs/runtime-dependent-values/requirements.md` distinguishes the
+earlier evaluation of stated arguments from inference through a carrier.
+
+Reference locals and returns preserve the identity of a place when a
+call selects it. Array and field places across waits reuse their parts.
+The check now expects a place for a reference return. No new step,
+operation or operand kind was needed. Stage 5 and later only see ordinary
+fields and parameters for the values. Other work there gives the sample
+its reference spelling, stored unit, tuples, small integer arithmetic
+and stack allocation.
+
+### Size
+
+Additions and deletions from `git diff --numstat 6aa37229a` under
+`Source`, with the check separate as in MIST-4586.
+
+| Stage | Added | Deleted |
+| --- | ---: | ---: |
+| 1. Analysis hand-off | 2 | 0 |
+| 2. Closed declarations | 122 | 11 |
+| 3. Body steps | 367 | 45 |
+| Check | 1 | 1 |
+| 4. Wait propagation | 0 | 0 |
+| 5. Representation | 18 | 1 |
+| 6. Wait safety | 6 | 1 |
+| 7. Tree, builder and walk | 24 | 6 |
+| 8. Tree cleanup | 0 | 0 |
+| 9. Names and printing | 18 | 5 |
+| **Total** | **558** | **70** |
+
+I counted every `.cs` file in a separate fresh output directory per
+pipeline and also counted just the program declarations. Hidden counts
+are fields and formal parameters added to carry a dependent value,
+including generated construction helpers. They exclude temporary locals,
+computed properties, ordinary source parameters and construction markers.
+
+| Pipeline | Files | All C# lines | Program C# lines | Hidden fields | Hidden parameters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 19 | 3,563 | 444 | 1 | 14 |
+| Staged | 7 | 589 | 589 | 1 | 10 |
+
+The ten source methods are `Write`, `Refer`, `Change`, `ReadLocation`,
+`Contextual`, `Load`, `DefaultThenTouch`, `KeepEarlier`, `ReadSpan` and
+`Note`. Each takes one extra integer in both outputs. Standard also
+passes it through two `GridCell` constructors, `__FromParts` and
+`__CreateDefault`. Its one field stores an offset. Staged stores the
+value itself in `GridCell.__value_N`.
+
+### Four stopping results
+
+1. **No dependence on expression position, side channel or target limit observed.**
+   The same call lowering handles statements, values, loop headers and
+   the lambda. Stage 3 binds operands and selects places. Stage 6 judges
+   survival and stage 7 supplies the cast for the small integer sum.
+2. **No later lookup of a run-time value observed.** The generated
+   `GridCell.Size` returns its field. A closed `Load` invokes its function
+   and returns its integer parameter. No later pass has a dependent
+   argument lookup or a separate value table.
+3. **No key with competing signatures observed.** Each of the ten
+   methods has one body. Two method groups use the same `Load` copy and
+   all three `Note` calls use one copy. A separate scratch probe passed
+   12 and 22 through inferred array lengths, a stated argument,
+   forwarding and a cell. Both pipelines printed `12 12 12 4 12 12`
+   then `22 22 22 4 22 22`. The literal copy returned 4 with no parameter.
+4. **No disproportionate growth observed on this project.** The census
+   reports 25 type rows, 35 member keys, 11 fields, 33 lowered bodies
+   and three waiting members. Canonicalizing the array inside a function
+   signature reduced two `Array<Int32, unknown>` rows to one.
+   The program declarations grow by 145 lines (33%) with explicit
+   temporaries, while total output falls by 2,974 lines. This measures
+   one project and says little about many combinations of known values.
+
+### Remaining sample needs, from reading only
+
+* `Program`, `ClosingContracts` and `ClosingWrittenContracts` use fields
+  initialized from slots, tests against values and refinements, return
+  lengths tied to regular parameters, stampable domains and static
+  storage per value. A shared run-time copy alone gives no such static
+  separation.
+* `ClosingValues`, `ClosingArrays` and `ClosingPatterns` need dependent
+  elements initialized throughout arrays, collection and factory calls,
+  projections through generic abstracts and patterns on held closings.
+* `ClosingAncestorNames`, `ClosingComposition`, `ClosingDefaults` and
+  `ClosingEntries` need the right inherited slots across multiple
+  closings, conversions, extensions, default implementations, class
+  inheritance, nested allocations and deconstruction.
+* `ClosingInferredCalls`, `ClosingEvaluation` and `ClosingAsync` add
+  object initializers, conditional carriers, captures in more constructs,
+  and mutation of narrowed optionals from async lambdas.
+* `ClosingConversions`, `ClosingOperations`, `ClosingOverloads` and
+  `ClosingUnions` add user conversions, ownership transfers, nested
+  and static storage, overloads distinguished by closings, local
+  functions, union storage and run-time tests of nested type arguments.
+
+This slice handles simple dependent construction and struct defaults.
+It leaves user constructors that consume a run-time slot, dependent
+initializers and the general cases above outside its scope. I found no
+defect in standard in these comparisons.
+
+### Verification for MIST-4587
+
+At `066b0f9b6`, macOS arm64, SDK 10.0.113, `taskpolicy -a` with
+`DOTNET_ROLL_FORWARD=Major` and `DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* Both selectors exited 0 with empty stderr and matching stdout for
+  `ClosingRoutedCalls`, `HelloMist`, `GenericOptionals`, `AsyncDropChaining`,
+  `StructInheritance`, `AbstractTypes`, `InheritedDefault`,
+  `ChosenPlaceAcrossWait`, `PlacesAcrossWaits` and `CleanupThatWaits`.
+  The check ran through `BodyCheck.Lower` throughout. The new project's
+  census had no refusal, rejection or crash.
+* Staged exited 1 with empty stdout, no output directory and one
+  MIST0736 each for `StructMemberThatWaits` (struct storage in `AddSlow`),
+  `WaitInGetter` (getter `Current`) and `WaitingFunctionToSuppliedCode`
+  (waiting function passed to `For`). Standard ran all three.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines
+  and 112,314 bytes. No sample, baseline or standard emitter file changed.
+* Both stage folders are free of the two old namespace imports and
+  `ThreadStatic`. No static fields were added. The compiler folder
+  contains no backend references or C# wording.
+* Six hand-built Tier 1 cases in `RuntimeValueTests` cover signatures,
+  constant and parameter reads, carrier evaluation and operand identity,
+  key sharing and field selection. An early focused run exposed a changed
+  refusal for `default(int)` in the Tier 2 census test. Restricting the
+  new default cases preserved that refusal without changing the test.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+* The full solution ledger passed 39,450 tests in four assemblies with
+  zero failures. The six new cases, the census regression and the Tier 6
+  baseline test all passed. Only this report and the stage contracts
+  changed after the verified code revision.
+
+## MIST-4588 — Owned types, construction tracking and a release made from storage
+
+`samples/DropSemantics` does not run under staged yet. It stops with
+`MIST0736` naming `property Spare without a standalone getter`. The fallback
+holds: `programs/SessionFromStorage` prints the same 24 lines on both
+pipelines, and so do three more new programs. The nine earlier programs
+still match and the three refused ones are refused with the same construct.
+The check ran on every lowered body and accepted all of them. No stopping
+result was met. Code revision is `798f35cbf`; later commits change only
+Markdown under `spikes/`.
+
+### What was built
+
+* **A release made from storage.** A type that owes a release and declares
+  no `Drop` gets `MemberBody.Routine`, the member the repeating chains
+  already use. Its body is nested `OnExit` steps, one per slot analysis says
+  storage ends, in declaration order. Ending a value of the type is one call
+  of it. It prints as `ReleaseChain__N`.
+* **Whether a place is constructed.** The duties pass on the answer analysis
+  already has (`LifetimePlan.ConstructionBefore`). Empty is one store.
+  Constructed ends the old value with no flag. Path-dependent tests the
+  ownership flag of the place before it reads the old value.
+* **A constructor that leaves early.** Each slot a constructor fills has a
+  flag, raised by the store. A cleanup around the body ends the slots whose
+  flag is up. Before each `Return` and at the end of the body the flags are
+  stored false, so only a failure ends anything. No new step kind was needed.
+* **Owned types.** The census obstacle `owned type` is gone. Owned classes
+  and structs lower as declarations. A slot of an owned class with a `Drop`
+  is ended with the storage of a linear class that holds it.
+* **Constructor chains** are only partly done. See "What is missing".
+
+### How far the sample gets
+
+`MIST_STAGED_CENSUS` on `samples/DropSemantics`: 29 user bodies, 22 lowered
+and 7 refused. The refused bodies hold 115 of the 151 statements, and
+`RunDemo` alone holds 62. Four declarations are refused.
+`programs/DropSemanticsSections` is the sample's sections 1–6, 8, 9 and 11
+cut out by line range. It prints the same 47 lines on both pipelines, of the
+93 the sample prints under standard.
+
+| Missing | Where the sample uses it | State |
+| --- | --- | --- |
+| `with` block | `LeaveEarly`, `RunDemo` (sections 7 and 12) | Not built. The release at the end of the block is decided inside the old emitter (`DropInsertion.ReleasesInWith`, the disposable contract and the view tiers), so the hand-off has no analysis answer to package yet. |
+| Parameter and argument by reference | `ReadFd`, `RunDemo` (section 10) | Not built. Refused as `parameter: by reference` and `call: argument by reference`. |
+| A property with a setter and no standalone getter | `PermitSlot.Spare` | Not built. This is the first refusal a normal build reports. |
+| Indexer, element read and write, initializer block | `Rack`, `HandToGenericAndIndexer`, `StoreRefused` (section 14) | Not built. |
+| `Result` construction and propagation | `Refuse`, `StoreRefused`, `Standard.Result<Int32, Error>` | Not built. |
+| Generic method call, local function, array literal, generic constructions of `List`, `IEnumerable`, `IQueryable` | `AnyOverHeldResources` (section 13) | Not built. |
+
+Outside the sample, these are refused by name or left open:
+
+* **Constructor chain duties (work item 5).** A chain that forwards plain
+  names or literals works, also where the target fills slots the body then
+  owes (`Session(int only) : this(only, 0)` in the Session program). A
+  parameter the constructor keeps is held from before the delegation, which
+  is the right lowered form, and then stage 8 refuses it: `constructor
+  delegation after other steps or inside a guarded region`. A computed
+  argument is refused the same way. A parameter handed on beside a computed
+  argument is refused in stage 3 (`release: a parameter handed on by a
+  constructor chain that also computes an argument`), because the clause's
+  own duties (`ChainLifetimes.At` and `OfCall`: what to end when a later
+  argument fails) are not packaged in the request. A parameter handed on
+  only on some paths keeps its old refusal. Two things are needed: the
+  clause's plan as a second set of duties, and a stage 8 host that runs the
+  steps before the delegation and returns flags through `out` locals. The
+  old emitter does exactly that with `__ChainArgument` functions, so it is
+  a C# legalization and not a stopping result.
+* **State beside a location.** A relevant struct in a static field or an
+  array element whose first store depends on the path is refused as
+  `construction: a static field or an array element whose first store is
+  known only at run time`. No local can follow such a place.
+* **Stores a constructor does not see.** `this.F ??= value` and a store made
+  by a method the constructor calls do not raise the slot's flag. The
+  effect is a leak when the constructor then fails, never a double release.
+  Inherited slots of a struct are not covered by constructor flags.
+* **An optional of an owned value in released storage** (`Engine? Spare` in
+  a linear class) keeps its earlier refusal, `type: optional of owned value
+  (released storage)`.
+* **Copies of named owned values at calls** (`CloneExpression`) are left to
+  the order task, as agreed.
+
+### One deliberate difference from standard
+
+`programs/ConstructorThatThrows` stores one linear field and then fails in
+a CLR call. Staged prints `Handle(60).Drop() called` before the exception
+leaves. Standard does not. Both exit 134. The other lines match.
+
+### Size
+
+Lines count as before, one more than `wc -l` per file. Added and deleted are
+`git diff --numstat 6aa37229a`.
+
+| Stage | Files | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: | ---: |
+| 1. Analysis hand-off | 1 | 91 | 19 | 3 |
+| 2. Closed declarations | 4 | 671 | 0 | 0 |
+| 3. Body steps | 24 | 4,327 | 101 | 23 |
+| 4. Wait propagation | 1 | 185 | 0 | 0 |
+| 5. Representation | 4 | 323 | 0 | 0 |
+| 6. Wait safety | 1 | 193 | 0 | 0 |
+| 7. Tree, builder and walk | 4 | 410 | 3 | 2 |
+| 8. Tree cleanup | 1 | 180 | 13 | 2 |
+| 9. Names and printing | 1 | 325 | 0 | 0 |
+| **Stages 1–9** | **41** | **6,705** | **136** | **30** |
+| The check | 5 | 1,674 | 11 | 3 |
+| Release duties | 1 | 348 | 104 | 3 |
+| Census | 4 | 453 | 0 | 5 |
+
+Tests add 306 lines: `ConstructionTests` (292, twelve cases), one case in
+`TreeCleanupTests`, and one changed expectation in `ReleaseTests`. The five
+new programs are 696 lines of Mist.
+
+Emitted C#, counted over `.cs` files from `mist build --output`:
+
+| Program | Staged | Standard, the program's own file | Standard, all it writes |
+| --- | ---: | ---: | ---: |
+| `SessionFromStorage` | 214 | 132 | 2,164 |
+| `ConstructionStates` | 419 | 285 | 3,451 |
+| `OwnedTypes` | 211 | 179 | 2,211 |
+| `DropSemanticsSections` | 516 | 422 | 2,770 |
+| `ConstructorThatThrows` | 118 | 87 | 2,119 |
+| `samples/DropSemantics` | not emitted | 842 | 4,197 |
+
+Staged writes only the program's types. Standard also writes its library and
+helper files. Staged is longer per program because every temporary and every
+flag is a statement of its own. No construction state appears in an emitted
+signature: the only `bool` parameters in the staged output of these programs
+are the ones the Mist source declares (`stored`, `again`, `early`, `keep`).
+Every flag is a local such as `owns5`.
+
+### Why the contracts changed
+
+`STAGES.md` lists the changes under "Contract changes in MIST-4588".
+
+* **`Droppable` and `Synthesizes` on the request.** Which types get a
+  release from their storage, and which slots it ends, is an analysis
+  decision (`DropSynthesis`). The lowering had refused it as `release:
+  cleanup synthesized from storage` because nothing carried the answer.
+* **Constructor slots as duties.** Without them a constructor's early
+  `return` and its failure look the same to the check, and the lowering
+  could omit either without a finding.
+* **Construction state on the duties.** The first lowering ended the old
+  value of every replaced place under its flag. For a place analysis knows
+  is empty that read has no value to read, and the check said so (first row
+  below).
+* **Parameters held before the delegation.** A kept parameter must be ended
+  when the target constructor fails. With the old order the check rejected
+  the body (third row below).
+* **Flag stores for a fill and a hand-over.** The flag of a slot is written
+  by the assignment that fills it and by each way out, and neither is a
+  mark, a fill of a local, a replacement or a swap.
+* **Yielded values the request names.** An owned class with a `Drop` owes
+  nothing on its own, yet the storage release of a linear class ends it.
+  The check knew only types that owe a release (fifth row below).
+* **Presence of a reference.** Ending a replaced class value tests it for
+  presence first, and stage 7 had a row only for types written as optional.
+  This closes the item left open in MIST-4586 (`presence check on Handle`).
+* **A delegation inside a guarded region.** Holding a parameter across the
+  delegation put it in a `CsTry`, and the printer refused it by node name.
+  Stage 8 now names the construct.
+
+### Four stopping results
+
+1. **A stage must know where an expression sits, needs a side table, or the
+   compiler side names a C# limit.** Did not show up. Construction state is
+   asked by assignment (`ConstructionBefore(assignment)`), slot duties by
+   member, and both come from the request. The two refusals added in stage 3
+   name what the steps cannot say (state beside a static field or an
+   element, duties of a chain clause). The C# limit on delegation is named
+   in stage 8 only. The search of `Source/Mist/Lowering` finds no
+   `Mist.Backends` and no C# wording.
+2. **Construction state cannot be an ordinary value in steps and must
+   travel in signatures.** Did not show up in what was built. It is an
+   ownership flag, a truth-valued local, written by `Store` and read by
+   `Branch`. `ConstructionStates` covers empty, constructed, path-dependent,
+   a read between two stores, a parameter, and a field in a constructor, and
+   no emitted signature gained a parameter. Not examined: a place passed by
+   reference, because by-reference parameters are not built. That is where
+   state would have to cross a call if it ever does.
+3. **The printer decides order, or a release cannot be a step.** Did not
+   show up. The storage release is a member whose body is `OnExit` and
+   `Release` steps. A constructor's cleanup is `OnExit`, `Branch` and
+   `Release`. Stage 9 was not touched.
+4. **The check cannot be told what these bodies owe and must be switched
+   off.** Did not show up. The check is on for every body. It reads
+   `OfStorage`, `StoresInto`, `Delivers`, `Builds` and `ConstructionBefore`
+   from the same duties as the lowering. One weakness is real: where the
+   duties themselves are wrong, lowering and check agree. That happened
+   once and is described after the table.
+
+### Bodies the check rejected along the way
+
+| Body | Rule | Finding | Cause |
+| --- | --- | --- | --- |
+| The bodies of the fourteen programs that run | | None. | |
+| `Program.Empty()`, scratch | 1 | `t is read on a path that gives it no value` | Lowering defect. The old value of a replaced place was read before its flag was tested. The read now sits under the flag. |
+| `Session.ReleaseChain()` in `SessionFromStorage` | 2 | `Declare of t1 takes a MemberPlace as a value; a Read must bind it first`, twice | Lowering defect. The ending of a stored reference used the field place where a value is required. It is read into a temporary first. |
+| `Pair.Pair(Int32, Handle)`, scratch chain | 3 | `spare is not released when a step throws` | Lowering defect. The delegation was lowered before the parameter was held. Parameters are now held first. Stage 8 then refuses the body by name. |
+| `Car.Car(Engine, Int32)`, scratch | 3 | `t2 is released though the request owes no release there` | Duties defect. Constructor slots were listed for an owned class that owes no release. They are listed only for a type that owes one. |
+| `Garage.Garage(Int32, Int32)`, scratch | 3 | The same finding for `t4` and `t2` | The check was too narrow. A slot value of an owned class with a `Drop` is ended by the storage release, and the check now takes the request's word for it. `OwnedTypes` holds the shape. |
+
+One wrong body was **accepted**. `Pocket` in `ConstructionStates` stores a
+relevant struct field on one path of its constructor. The plan marks that
+assignment as a replacement with no flag, so lowering ended a value that was
+never stored, the check agreed, and staged printed one extra
+`Token(0).Drop() called`. Only the comparison with standard showed it. The
+constructor's slot flag now guards that store.
+
+To see that the new rules are live I broke the final lowering three ways and
+ran `SessionFromStorage`. All three stopped with `MIST0423`:
+
+* No hand-over before `Return`: `the field Primary is released though the
+  constructor returns the value that holds it`.
+* No hand-over at the end of the body: the same for `Primary` and `Backup`.
+* The flag not raised after the store: `the field Primary is not released
+  when a step throws`.
+
+### Defects seen in the old emitter
+
+* A constructor that fails after storing a linear field never ends that
+  field (`programs/ConstructorThatThrows`).
+
+### Verification for MIST-4588
+
+macOS arm64, SDK `10.0.113` selected by a `global.json` outside the
+worktree. Builds, tests and program runs used `taskpolicy -a`. Program runs
+and tests had `DOTNET_ROLL_FORWARD=Major` set.
+
+* `mist run <program> --quiet` under both selectors exited 0 and `cmp`
+  matched for the nine earlier programs, with the line and byte counts of
+  the MIST-4586 report, and for `SessionFromStorage` (24 lines, 703 bytes),
+  `ConstructionStates` (40, 929), `OwnedTypes` (15, 398) and
+  `DropSemanticsSections` (47, 1,592).
+* `ConstructorThatThrows` exits 134 on both. Staged prints the one extra
+  line described above.
+* Staged printed one `MIST0736` each for `StructMemberThatWaits`,
+  `WaitInGetter` and `WaitingFunctionToSuppliedCode`, with the same
+  constructs as before.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out`, 3,863 lines and 112,314 bytes.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+* `dotnet test Mist.slnx` passed all 39,457 cases in four assemblies.
+* The new tests are Tier 1 with hand-built input and compile no program.
+  `ConstructionTests` holds the release made from storage (three cases),
+  an assignment in each of the three construction states and the refusal
+  beside a static field, the constructor that leaves early with two cases
+  where the check reports a broken one, and the two chain cases.
+* A search of both stage folders found neither old emitter namespace and no
+  `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`.
+  No static field was added.
+
 ## MIST-4589 — Evaluation order in six programs
 
 All six programs print the expected answers after stage 8. No stopping
@@ -1271,255 +1688,3 @@ if (t5)
 * Standard `AllFeaturesV2` exited 0 with empty stderr. Its 3,863 lines
   (112,314 bytes) matched `samples/__baselines__/AllFeaturesV2.out`
   byte for byte.
-
-## MIST-4588 — Owned types, construction tracking and a release made from storage
-
-`samples/DropSemantics` does not run under staged yet. It stops with
-`MIST0736` naming `property Spare without a standalone getter`. The fallback
-holds: `programs/SessionFromStorage` prints the same 24 lines on both
-pipelines, and so do three more new programs. The nine earlier programs
-still match and the three refused ones are refused with the same construct.
-The check ran on every lowered body and accepted all of them. No stopping
-result was met. Code revision is `798f35cbf`; later commits change only
-Markdown under `spikes/`.
-
-### What was built
-
-* **A release made from storage.** A type that owes a release and declares
-  no `Drop` gets `MemberBody.Routine`, the member the repeating chains
-  already use. Its body is nested `OnExit` steps, one per slot analysis says
-  storage ends, in declaration order. Ending a value of the type is one call
-  of it. It prints as `ReleaseChain__N`.
-* **Whether a place is constructed.** The duties pass on the answer analysis
-  already has (`LifetimePlan.ConstructionBefore`). Empty is one store.
-  Constructed ends the old value with no flag. Path-dependent tests the
-  ownership flag of the place before it reads the old value.
-* **A constructor that leaves early.** Each slot a constructor fills has a
-  flag, raised by the store. A cleanup around the body ends the slots whose
-  flag is up. Before each `Return` and at the end of the body the flags are
-  stored false, so only a failure ends anything. No new step kind was needed.
-* **Owned types.** The census obstacle `owned type` is gone. Owned classes
-  and structs lower as declarations. A slot of an owned class with a `Drop`
-  is ended with the storage of a linear class that holds it.
-* **Constructor chains** are only partly done. See "What is missing".
-
-### How far the sample gets
-
-`MIST_STAGED_CENSUS` on `samples/DropSemantics`: 29 user bodies, 22 lowered
-and 7 refused. The refused bodies hold 115 of the 151 statements, and
-`RunDemo` alone holds 62. Four declarations are refused.
-`programs/DropSemanticsSections` is the sample's sections 1–6, 8, 9 and 11
-cut out by line range. It prints the same 47 lines on both pipelines, of the
-93 the sample prints under standard.
-
-| Missing | Where the sample uses it | State |
-| --- | --- | --- |
-| `with` block | `LeaveEarly`, `RunDemo` (sections 7 and 12) | Not built. The release at the end of the block is decided inside the old emitter (`DropInsertion.ReleasesInWith`, the disposable contract and the view tiers), so the hand-off has no analysis answer to package yet. |
-| Parameter and argument by reference | `ReadFd`, `RunDemo` (section 10) | Not built. Refused as `parameter: by reference` and `call: argument by reference`. |
-| A property with a setter and no standalone getter | `PermitSlot.Spare` | Not built. This is the first refusal a normal build reports. |
-| Indexer, element read and write, initializer block | `Rack`, `HandToGenericAndIndexer`, `StoreRefused` (section 14) | Not built. |
-| `Result` construction and propagation | `Refuse`, `StoreRefused`, `Standard.Result<Int32, Error>` | Not built. |
-| Generic method call, local function, array literal, generic constructions of `List`, `IEnumerable`, `IQueryable` | `AnyOverHeldResources` (section 13) | Not built. |
-
-Outside the sample, these are refused by name or left open:
-
-* **Constructor chain duties (work item 5).** A chain that forwards plain
-  names or literals works, also where the target fills slots the body then
-  owes (`Session(int only) : this(only, 0)` in the Session program). A
-  parameter the constructor keeps is held from before the delegation, which
-  is the right lowered form, and then stage 8 refuses it: `constructor
-  delegation after other steps or inside a guarded region`. A computed
-  argument is refused the same way. A parameter handed on beside a computed
-  argument is refused in stage 3 (`release: a parameter handed on by a
-  constructor chain that also computes an argument`), because the clause's
-  own duties (`ChainLifetimes.At` and `OfCall`: what to end when a later
-  argument fails) are not packaged in the request. A parameter handed on
-  only on some paths keeps its old refusal. Two things are needed: the
-  clause's plan as a second set of duties, and a stage 8 host that runs the
-  steps before the delegation and returns flags through `out` locals. The
-  old emitter does exactly that with `__ChainArgument` functions, so it is
-  a C# legalization and not a stopping result.
-* **State beside a location.** A relevant struct in a static field or an
-  array element whose first store depends on the path is refused as
-  `construction: a static field or an array element whose first store is
-  known only at run time`. No local can follow such a place.
-* **Stores a constructor does not see.** `this.F ??= value` and a store made
-  by a method the constructor calls do not raise the slot's flag. The
-  effect is a leak when the constructor then fails, never a double release.
-  Inherited slots of a struct are not covered by constructor flags.
-* **An optional of an owned value in released storage** (`Engine? Spare` in
-  a linear class) keeps its earlier refusal, `type: optional of owned value
-  (released storage)`.
-* **Copies of named owned values at calls** (`CloneExpression`) are left to
-  the order task, as agreed.
-
-### One deliberate difference from standard
-
-`programs/ConstructorThatThrows` stores one linear field and then fails in
-a CLR call. Staged prints `Handle(60).Drop() called` before the exception
-leaves. Standard does not. Both exit 134. The other lines match.
-
-### Size
-
-Lines count as before, one more than `wc -l` per file. Added and deleted are
-`git diff --numstat 6aa37229a`.
-
-| Stage | Files | Lines now | Added | Deleted |
-| --- | ---: | ---: | ---: | ---: |
-| 1. Analysis hand-off | 1 | 91 | 19 | 3 |
-| 2. Closed declarations | 4 | 671 | 0 | 0 |
-| 3. Body steps | 24 | 4,327 | 101 | 23 |
-| 4. Wait propagation | 1 | 185 | 0 | 0 |
-| 5. Representation | 4 | 323 | 0 | 0 |
-| 6. Wait safety | 1 | 193 | 0 | 0 |
-| 7. Tree, builder and walk | 4 | 410 | 3 | 2 |
-| 8. Tree cleanup | 1 | 180 | 13 | 2 |
-| 9. Names and printing | 1 | 325 | 0 | 0 |
-| **Stages 1–9** | **41** | **6,705** | **136** | **30** |
-| The check | 5 | 1,674 | 11 | 3 |
-| Release duties | 1 | 348 | 104 | 3 |
-| Census | 4 | 453 | 0 | 5 |
-
-Tests add 306 lines: `ConstructionTests` (292, twelve cases), one case in
-`TreeCleanupTests`, and one changed expectation in `ReleaseTests`. The five
-new programs are 696 lines of Mist.
-
-Emitted C#, counted over `.cs` files from `mist build --output`:
-
-| Program | Staged | Standard, the program's own file | Standard, all it writes |
-| --- | ---: | ---: | ---: |
-| `SessionFromStorage` | 214 | 132 | 2,164 |
-| `ConstructionStates` | 419 | 285 | 3,451 |
-| `OwnedTypes` | 211 | 179 | 2,211 |
-| `DropSemanticsSections` | 516 | 422 | 2,770 |
-| `ConstructorThatThrows` | 118 | 87 | 2,119 |
-| `samples/DropSemantics` | not emitted | 842 | 4,197 |
-
-Staged writes only the program's types. Standard also writes its library and
-helper files. Staged is longer per program because every temporary and every
-flag is a statement of its own. No construction state appears in an emitted
-signature: the only `bool` parameters in the staged output of these programs
-are the ones the Mist source declares (`stored`, `again`, `early`, `keep`).
-Every flag is a local such as `owns5`.
-
-### Why the contracts changed
-
-`STAGES.md` lists the changes under "Contract changes in MIST-4588".
-
-* **`Droppable` and `Synthesizes` on the request.** Which types get a
-  release from their storage, and which slots it ends, is an analysis
-  decision (`DropSynthesis`). The lowering had refused it as `release:
-  cleanup synthesized from storage` because nothing carried the answer.
-* **Constructor slots as duties.** Without them a constructor's early
-  `return` and its failure look the same to the check, and the lowering
-  could omit either without a finding.
-* **Construction state on the duties.** The first lowering ended the old
-  value of every replaced place under its flag. For a place analysis knows
-  is empty that read has no value to read, and the check said so (first row
-  below).
-* **Parameters held before the delegation.** A kept parameter must be ended
-  when the target constructor fails. With the old order the check rejected
-  the body (third row below).
-* **Flag stores for a fill and a hand-over.** The flag of a slot is written
-  by the assignment that fills it and by each way out, and neither is a
-  mark, a fill of a local, a replacement or a swap.
-* **Yielded values the request names.** An owned class with a `Drop` owes
-  nothing on its own, yet the storage release of a linear class ends it.
-  The check knew only types that owe a release (fifth row below).
-* **Presence of a reference.** Ending a replaced class value tests it for
-  presence first, and stage 7 had a row only for types written as optional.
-  This closes the item left open in MIST-4586 (`presence check on Handle`).
-* **A delegation inside a guarded region.** Holding a parameter across the
-  delegation put it in a `CsTry`, and the printer refused it by node name.
-  Stage 8 now names the construct.
-
-### Four stopping results
-
-1. **A stage must know where an expression sits, needs a side table, or the
-   compiler side names a C# limit.** Did not show up. Construction state is
-   asked by assignment (`ConstructionBefore(assignment)`), slot duties by
-   member, and both come from the request. The two refusals added in stage 3
-   name what the steps cannot say (state beside a static field or an
-   element, duties of a chain clause). The C# limit on delegation is named
-   in stage 8 only. The search of `Source/Mist/Lowering` finds no
-   `Mist.Backends` and no C# wording.
-2. **Construction state cannot be an ordinary value in steps and must
-   travel in signatures.** Did not show up in what was built. It is an
-   ownership flag, a truth-valued local, written by `Store` and read by
-   `Branch`. `ConstructionStates` covers empty, constructed, path-dependent,
-   a read between two stores, a parameter, and a field in a constructor, and
-   no emitted signature gained a parameter. Not examined: a place passed by
-   reference, because by-reference parameters are not built. That is where
-   state would have to cross a call if it ever does.
-3. **The printer decides order, or a release cannot be a step.** Did not
-   show up. The storage release is a member whose body is `OnExit` and
-   `Release` steps. A constructor's cleanup is `OnExit`, `Branch` and
-   `Release`. Stage 9 was not touched.
-4. **The check cannot be told what these bodies owe and must be switched
-   off.** Did not show up. The check is on for every body. It reads
-   `OfStorage`, `StoresInto`, `Delivers`, `Builds` and `ConstructionBefore`
-   from the same duties as the lowering. One weakness is real: where the
-   duties themselves are wrong, lowering and check agree. That happened
-   once and is described after the table.
-
-### Bodies the check rejected along the way
-
-| Body | Rule | Finding | Cause |
-| --- | --- | --- | --- |
-| The bodies of the fourteen programs that run | | None. | |
-| `Program.Empty()`, scratch | 1 | `t is read on a path that gives it no value` | Lowering defect. The old value of a replaced place was read before its flag was tested. The read now sits under the flag. |
-| `Session.ReleaseChain()` in `SessionFromStorage` | 2 | `Declare of t1 takes a MemberPlace as a value; a Read must bind it first`, twice | Lowering defect. The ending of a stored reference used the field place where a value is required. It is read into a temporary first. |
-| `Pair.Pair(Int32, Handle)`, scratch chain | 3 | `spare is not released when a step throws` | Lowering defect. The delegation was lowered before the parameter was held. Parameters are now held first. Stage 8 then refuses the body by name. |
-| `Car.Car(Engine, Int32)`, scratch | 3 | `t2 is released though the request owes no release there` | Duties defect. Constructor slots were listed for an owned class that owes no release. They are listed only for a type that owes one. |
-| `Garage.Garage(Int32, Int32)`, scratch | 3 | The same finding for `t4` and `t2` | The check was too narrow. A slot value of an owned class with a `Drop` is ended by the storage release, and the check now takes the request's word for it. `OwnedTypes` holds the shape. |
-
-One wrong body was **accepted**. `Pocket` in `ConstructionStates` stores a
-relevant struct field on one path of its constructor. The plan marks that
-assignment as a replacement with no flag, so lowering ended a value that was
-never stored, the check agreed, and staged printed one extra
-`Token(0).Drop() called`. Only the comparison with standard showed it. The
-constructor's slot flag now guards that store.
-
-To see that the new rules are live I broke the final lowering three ways and
-ran `SessionFromStorage`. All three stopped with `MIST0423`:
-
-* No hand-over before `Return`: `the field Primary is released though the
-  constructor returns the value that holds it`.
-* No hand-over at the end of the body: the same for `Primary` and `Backup`.
-* The flag not raised after the store: `the field Primary is not released
-  when a step throws`.
-
-### Defects seen in the old emitter
-
-* A constructor that fails after storing a linear field never ends that
-  field (`programs/ConstructorThatThrows`).
-
-### Verification for MIST-4588
-
-macOS arm64, SDK `10.0.113` selected by a `global.json` outside the
-worktree. Builds, tests and program runs used `taskpolicy -a`. Program runs
-and tests had `DOTNET_ROLL_FORWARD=Major` set.
-
-* `mist run <program> --quiet` under both selectors exited 0 and `cmp`
-  matched for the nine earlier programs, with the line and byte counts of
-  the MIST-4586 report, and for `SessionFromStorage` (24 lines, 703 bytes),
-  `ConstructionStates` (40, 929), `OwnedTypes` (15, 398) and
-  `DropSemanticsSections` (47, 1,592).
-* `ConstructorThatThrows` exits 134 on both. Staged prints the one extra
-  line described above.
-* Staged printed one `MIST0736` each for `StructMemberThatWaits`,
-  `WaitInGetter` and `WaitingFunctionToSuppliedCode`, with the same
-  constructs as before.
-* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
-  `samples/__baselines__/AllFeaturesV2.out`, 3,863 lines and 112,314 bytes.
-* `dotnet build Mist.slnx` reported zero warnings and zero errors.
-  `dotnet format Mist.slnx --verify-no-changes` exited 0.
-* `dotnet test Mist.slnx` passed all 39,457 cases in four assemblies.
-* The new tests are Tier 1 with hand-built input and compile no program.
-  `ConstructionTests` holds the release made from storage (three cases),
-  an assignment in each of the three construction states and the refusal
-  beside a static field, the constructor that leaves early with two cases
-  where the check reports a broken one, and the two chain cases.
-* A search of both stage folders found neither old emitter namespace and no
-  `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`.
-  No static field was added.

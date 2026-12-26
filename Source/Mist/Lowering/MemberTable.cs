@@ -20,11 +20,15 @@ internal sealed record MemberTable(
     ImmutableArray<IMistType> Contracts,
     ImmutableArray<SlotBinding> Bindings)
 {
-    public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers, StagedCensus? census = null)
+    public static MemberTable Create(IMistType owner, ConcreteType declaration, MemberTable? parent, IEnumerable<SlotBinding> answers,
+        StagedCensus? census = null, ValueClosings? values = null)
     {
         var closing = TypeSubstitution.ForReceiver(owner as ConstructedType);
         var fields = declaration.FieldsList.Select(field =>
-            new ClosedField(field, closing.Apply(field.Type, interner: null), MemberBody.Initializer(field, owner)));
+        {
+            var type = closing.Apply(field.Type, interner: null);
+            return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
+        });
         var inherited = parent?.Methods.Where(key => !key.Declaration.Modifiers.IsStatic && key.Declaration is not Constructor)
             .Select(key => key with { Owner = owner }) ?? [];
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
@@ -34,7 +38,7 @@ internal sealed record MemberTable(
         var bindings = answers.Concat(inheritedSlots).DistinctBy(binding => binding.Slot).ToImmutableArray();
         var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
         var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
-        return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields],
+        return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields, .. ValueClosings.Fields(owner)],
             [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
 

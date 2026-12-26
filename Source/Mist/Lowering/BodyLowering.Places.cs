@@ -12,6 +12,14 @@ internal sealed partial class BodyLowering
     {
         switch(expression)
         {
+            case InvocationExpression { Method.Modifiers.IsRef: true } call:
+                var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
+                {
+                    Passing = ArgumentPassing.Reference,
+                };
+                Emit(new Declare(call, reference, LowerInvocation(call)));
+                return new LocalPlace(call, reference);
+
             case LocalReferenceExpression { IsNarrowed: false } local:
                 return new LocalPlace(local, LocalOf(local.Local));
 
@@ -20,7 +28,7 @@ internal sealed partial class BodyLowering
                 return Opens(whole) is { } held && Same(held, TypeOf(narrowed)) ? new PayloadPlace(narrowed, whole, TypeOf(narrowed)) : null;
 
             case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } index
-                when TypeClasses.ArrayElement(TypeOf(index.Receiver)) is { } element:
+                when(TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is { } element:
                 var array = Snapshot(Value(index.Receiver));
                 return new ElementPlace(index, array, Snapshot(Value(index.Index)), element);
 
@@ -42,6 +50,11 @@ internal sealed partial class BodyLowering
                     : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
 
             case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
+                if(access.Member is FieldResult tuple && TypeOf(access.Receiver) is TupleType shape && shape.PositionalFields.Contains(tuple.Field))
+                {
+                    return new MemberPlace(access, Holder(access.Receiver), tuple.Field, TypeOf(access));
+                }
+
                 var member = access.Member switch
                 {
                     FieldResult found when Stored(found.Field) => (object)found.Field,

@@ -61,8 +61,15 @@ internal sealed partial class BodyLowering
             lowering.Check(() => lowering.CheckParameter(parameter));
             var type = parameter.Type;
             lowering.Check(() => type = lowering.Close(parameter.Type));
-            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter);
+            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = Passing(parameter) };
             lowering.locals[parameter] = local;
+            parameters.Add(local);
+        }
+
+        foreach(var slot in ValueClosings.Parameters(method, request.Closing))
+        {
+            var local = new LoweredLocal(slot.Name, ValueClosings.Domain(slot), LoweredLocalKind.Parameter, slot);
+            lowering.locals.Add(slot, local);
             parameters.Add(local);
         }
 
@@ -132,17 +139,17 @@ internal sealed partial class BodyLowering
             _ = Supported(Close(method.ReturnType), "result");
         }
 
-        if(method.Modifiers.IsRef || method.Modifiers.ReturnsReadonlyRef)
+        if(method.Modifiers.ReturnsReadonlyRef)
         {
-            Refuse("member: returns a reference");
+            Refuse("member: returns a readonly reference");
         }
     }
 
     private void CheckParameter(Parameter parameter)
     {
-        if(parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None)
+        if(parameter.Modifier.Direction == ByRefDirection.Out)
         {
-            Refuse("parameter: by reference");
+            Refuse("parameter: output reference");
         }
 
         if(parameter.IsFlattened)
@@ -174,12 +181,7 @@ internal sealed partial class BodyLowering
 
     private IMistType Close(IMistType type)
     {
-        var closed = facts.Closing.Apply(type, interner: null);
-        if(!ReferenceEquals(closed, type) && OptionalUnionIsUnit(closed) && !OptionalUnionIsUnit(type))
-        {
-            throw new UnsupportedConstructException("type: a type parameter closed with the unit type, which is a value there and nothing elsewhere");
-        }
-
+        var closed = facts.Values.Canonical(facts.Closing.Apply(type, interner: null));
         return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
     }
 
@@ -217,7 +219,7 @@ internal sealed partial class BodyLowering
         {
             Refuse($"{refusal} ({role})");
         }
-        else if(found == TypeClass.Unit && role != "result")
+        else if(found == TypeClass.Unit && role is not ("result" or "parameter"))
         {
             Refuse($"type: unit value ({role})");
         }
@@ -272,7 +274,7 @@ internal sealed partial class BodyLowering
         if(OptionalUnionIsUnit(operation.Type))
         {
             Emit(new Evaluate(operation.Origin, operation));
-            throw new UnsupportedConstructException("type: unit value (operand)");
+            return new Constant(operation.Origin, null, operation.Type, ConstantKind.Unit);
         }
 
         var temporary = Temporary(operation.Type, operation.Origin);
@@ -289,11 +291,6 @@ internal sealed partial class BodyLowering
 
         if(!locals.TryGetValue(local, out var found))
         {
-            if(local.IsRef)
-            {
-                throw new UnsupportedConstructException("local: reference local");
-            }
-
             if(local.IsReceiver || local.IsContextBound || local.IsClauseBound)
             {
                 throw new UnsupportedConstructException("local: receiver or context binding");
@@ -301,7 +298,10 @@ internal sealed partial class BodyLowering
 
             var type = Close(local.Type);
             _ = Supported(type, "local");
-            found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local);
+            found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local)
+            {
+                Passing = local.IsRef ? ArgumentPassing.Reference : ArgumentPassing.Value,
+            };
             locals[local] = found;
         }
 

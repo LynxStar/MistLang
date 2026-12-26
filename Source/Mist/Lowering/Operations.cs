@@ -151,6 +151,8 @@ internal sealed class AllocateArray(object origin, IMistType element, Operand si
 {
     public IMistType Element { get; } = element;
 
+    public bool OnStack { get; init; }
+
     public Operand Size { get; } = size;
 }
 

@@ -368,3 +368,66 @@ row. These contracts changed. `NOTES.md` gives the reason for each under
 | Check, yielded values | A local declared in a release action counted when its type owes a release. | Also when the request says storage ends its type. |
 | Stage 7, presence | Refused a presence test of a class that was not written as optional. | Compares the reference. |
 | Stage 8, delegation | Refused a delegation that was not the first top-level step. | The same, and a delegation inside a guarded region is refused with the same name instead of reaching the printer. |
+
+## MIST-4587 — Values known only at run time
+
+These additions apply to the stages above.
+
+### Stages 1 and 2
+
+Stage 2 supplies the same `ValueClosings` to the requests of one program.
+It interns a type for an unknown value of each domain. It holds no program
+values. A dependent slot closed by a capture, a refinement argument or
+`unknown` uses that domain in the closed key. A literal keeps its lifted
+identity. Different calls with lengths read from different arrays can
+therefore reach the same member.
+
+* `MemberTable.Fields` includes one instance field per run-time slot of a
+  concrete type. `ClosedField.Slot` identifies the corresponding declaration.
+  Arrays and spans already carry their length.
+* `ClosedSignature.Parameters` ends with the run-time method parameters in
+  declaration order. Each has the type of its domain. Stage 3 uses the same
+  `ValueClosings.Parameters` decision on the closed method for the body's
+  parameter locals and on the selected key for calls.
+* Refinement aliases need no emitted declarations. Underlying values use
+  their base types. This applies after the analysis gate has judged the
+  program and does not implement a test against a refinement.
+
+### Stage 3 and the check
+
+The bound capture identifies the expression that supplies an inferred
+slot. Reserve its temporary, evaluate that argument once and declare the
+temporary with an `ArrayLength` or field `Read` of the evaluated operand
+before continuing to the next argument. A stated capture is evaluated
+before the ordinary arguments. A forwarded slot reads the enclosing
+parameter or field. Append the operands in signature order. No capture
+lookup survives the call step.
+
+A simple dependent default or construction evaluates the slot values,
+binds the storage, then fills the fields with `Store` steps. A method
+group on a reference receiver binds the receiver once and captures the
+local in a `MakeFunction`. A unit call used as a value runs as an
+`Evaluate` and supplies a unit constant. Tuple construction uses
+`Construct`, array literals use allocation and element stores, and
+`AllocateArray.OnStack` distinguishes stack allocation.
+
+The vocabulary of step, operand and operation kinds is unchanged.
+`LoweredLocal.Passing` distinguishes a reference binding from a value.
+A reference-returning call can bind a reference local whose place is
+then available to another call or return. Rule 2 checks a
+`Return.ByReference` operand as a location. Ordinary returns still take
+values. The existing argument rules check references as locations and
+extra value arguments as values. Both allocation forms take a settled
+size and can throw.
+
+### Stages 5 to 9
+
+The representation of a stored unit is `System.ValueTuple`. Plain tuples
+of two through seven elements use constructed value tuples. A span is
+stack-only. Stage 6 refuses a reference local alive across a wait and a
+reference signature on a waiting member. Element and field places built
+from held operands can still be spelled again. The tree carries reference
+prefixes, reference returns, stack allocation and casts for small integer
+arithmetic promoted by C#. A reference temporary keeps its binding.
+Stage 8 remains the only stage that folds temporaries. None of these
+stages selects a source for a dependent value.

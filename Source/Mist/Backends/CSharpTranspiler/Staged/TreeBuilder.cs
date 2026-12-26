@@ -53,7 +53,9 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         if(!locals.TryGetValue(local, out var variable))
         {
-            variable = new CsLocal(local.Name, representation.Types[local.Type], local.Kind == LoweredLocalKind.Temporary);
+            variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
+                local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
+            { Passing = local.Passing };
             locals.Add(local, variable);
         }
 
@@ -76,6 +78,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
             Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
             Break => new CsBreak(),
+            Return { ByReference: true, Value: { } value } => new CsReturn(new CsReference(Value(value), ArgumentPassing.Reference)),
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
             OnExit held => new CsTry(Block(held.During), Block(held.Cleanup)),
@@ -100,11 +103,11 @@ internal sealed partial class TreeBuilder(Representation representation)
             Start started => TaskStorage.Start(Lambda(started.Work)),
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
-            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
+            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size), array.OnStack),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
-            BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
+            BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
             Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
@@ -121,6 +124,14 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private CsExpression Binary(BinaryOperation operation)
+    {
+        var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right));
+        var result = representation.Types[operation.Type];
+        return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
+            ? new CsCast(result, expression) : expression;
     }
 
     private CsLambda Lambda(LoweredFunction function)
@@ -165,13 +176,14 @@ internal sealed partial class TreeBuilder(Representation representation)
     private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)
     {
         return [.. arguments.Select(argument => argument.Passing == ArgumentPassing.Value
-            ? Value(argument.Value) : throw new UnsupportedConstructException($"argument passed by {argument.Passing}"))];
+            ? Value(argument.Value) : new CsReference(Value(argument.Value), argument.Passing))];
     }
 
     private CsExpression Value(Operand operand)
     {
         return operand switch
         {
+            Constant { Kind: ConstantKind.Unit } unit => new CsDefault(Representation.Stored(representation.Types[unit.Type])),
             Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>
                 new CsLiteral(value, representation.Types[literal.Type]),

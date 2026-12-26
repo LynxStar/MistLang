@@ -27,15 +27,15 @@ internal sealed partial class BodyLowering
             return LowerValueCall(invocation);
         }
 
-        var typeArguments = (invocation.Receiver switch
+        var written = invocation.Receiver switch
         {
             MethodReferenceExpression reference => reference.TypeArguments,
             MemberAccessExpression named => named.TypeArguments,
             _ => [],
-        }).Select(Close).ToList();
+        };
+        var typeArguments = written.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0
-            || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
+        if(invocation.EmptySpreads.Count > 0 || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -90,7 +90,12 @@ internal sealed partial class BodyLowering
 
         var writer = hasReceiver && OnSelf(evaluated[0]) ? facts.Writer : null;
         var result = yields ?? TypeOf(invocation);
-        LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee));
+        var owner = TypeClasses.Unaliased(holder ?? evaluated[0].Type);
+        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var target = MemberTable.Resolve(selected, writer);
+        var extra = new List<LoweredArgument>();
+        var read = ValueArguments(invocation, written, target, extra);
+        LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee), read);
 
         var receiver = hasReceiver ? evaluated[0] : null;
         if(receiver is not null && gated.Remove(invocation, out var updates))
@@ -99,10 +104,9 @@ internal sealed partial class BodyLowering
             Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
         }
 
-        var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
-        var target = MemberTable.Resolve(selected, writer);
-        return new Call(invocation, target, receiver, Passed(evaluated, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
+        var passed = Passed(evaluated, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes);
+        passed.AddRange(extra);
+        return new Call(invocation, target, receiver, passed, result);
     }
 
     private bool OnSelf(Operand? receiver)
@@ -163,7 +167,7 @@ internal sealed partial class BodyLowering
             Refuse("call: context clause");
         }
 
-        if(callee.Modifiers.IsRef || callee.Modifiers.ReturnsReadonlyRef || callee.ReturnedLoanParameter is not null)
+        if(callee.Modifiers.ReturnsReadonlyRef || (callee.ReturnedLoanParameter is not null && !callee.Modifiers.IsRef))
         {
             Refuse("call: returns a reference or a loan");
         }
@@ -208,16 +212,16 @@ internal sealed partial class BodyLowering
 
     private void LowerArguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound, IReadOnlyList<bool> writtenRef,
-        List<Operand> evaluated, bool parameterized)
+        List<Operand> evaluated, bool parameterized, Action<int, Operand>? read = null)
     {
         if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
         {
             throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
         }
 
-        if(writtenRef.Any(written => written) || parameters.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None))
+        if(parameters.Any(parameter => parameter.Modifier.Direction == ByRefDirection.Out))
         {
-            Refuse("call: argument by reference");
+            Refuse("call: output argument");
         }
 
         if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
@@ -229,7 +233,9 @@ internal sealed partial class BodyLowering
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            inputs.Add(ReadInput(arguments[i], slot, LendingConvention.ByLocation(parameters[i])));
+            var byReference = Passing(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i);
+            inputs.Add(ReadInput(arguments[i], slot, LendingConvention.ByLocation(parameters[i]), byReference));
+            read?.Invoke(i, inputs[^1].Value);
         }
 
         foreach(var input in inputs)
@@ -240,8 +246,15 @@ internal sealed partial class BodyLowering
 
     private readonly record struct CallInput(Operand Value, CloneExpression? Copy);
 
-    private CallInput ReadInput(Expression argument, IMistType slot, bool byLocation)
+    private CallInput ReadInput(Expression argument, IMistType slot, bool byLocation, bool byReference = false)
     {
+        if(byReference)
+        {
+            var location = PlaceOf(argument) ?? throw new UnsupportedConstructException("reference argument without a place");
+            MarkOwnership(argument, atArgument: true);
+            return new CallInput(Snapshot(location), null);
+        }
+
         var copy = argument as CloneExpression;
         var operation = Entering(copy?.Source ?? argument, slot);
         var value = byLocation && ClassOf(slot) == TypeClass.Reference
@@ -278,14 +291,30 @@ internal sealed partial class BodyLowering
         return [.. inputs.Select(Transfer)];
     }
 
+    private static ArgumentPassing Passing(Parameter parameter)
+    {
+        return parameter.Modifier switch
+        {
+            { Direction: ByRefDirection.In } or { IsRef: true, IsReadonly: true } => ArgumentPassing.ReadonlyReference,
+            { IsRef: true } or { Direction: ByRefDirection.Ref } => ArgumentPassing.Reference,
+            _ => ArgumentPassing.Value,
+        };
+    }
+
     private List<LoweredArgument> Passed(List<Operand> operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
     {
         var slots = (bound ?? []).Select(Close).ToList();
         var passed = new List<LoweredArgument>();
         for(var i = from; i < operands.Count; i++)
         {
-            var passing = operands[i] is Place ? ArgumentPassing.Reference : ArgumentPassing.Value;
-            passed.Add(new LoweredArgument(operands[i], passing, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
+            var parameter = parameters[i - from];
+            var passing = Passing(parameter);
+            if(operands[i] is Place && passing == ArgumentPassing.Value)
+            {
+                passing = ArgumentPassing.Reference;
+            }
+
+            passed.Add(new LoweredArgument(operands[i], passing, parameter, slots.ElementAtOrDefault(i - from)));
         }
 
         return passed;
@@ -298,12 +327,22 @@ internal sealed partial class BodyLowering
             Refuse("construction: initializer block");
         }
 
+        var type = TypeOf(creation);
+        if(ValueClosings.Fields(type).Any())
+        {
+            if(creation.Constructor is not null || creation.Arguments.Count != 0 || creation.ContextTypes.Count != 0)
+            {
+                throw new UnsupportedConstructException($"dependent constructor on {type.Name}");
+            }
+
+            return InitializeSlots(creation, new Construct(creation, type, null, []));
+        }
+
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }
 
-        var type = TypeOf(creation);
         if(TypeClasses.Unaliased(creation.Type) is TypeParameter)
         {
             throw new UnsupportedConstructException("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");

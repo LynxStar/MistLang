@@ -11,7 +11,7 @@ namespace Mist.Lowering;
 
 internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body);
 
-internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer);
+internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer, TypeParameter? Slot = null);
 
 internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initializer);
 
@@ -32,8 +32,10 @@ internal sealed record ClosedProgram(
 internal sealed class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
-    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null)
+    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null,
+    ValueClosings? closings = null)
 {
+    private readonly ValueClosings values = closings ?? new();
     private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
     private readonly Dictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
     private readonly List<SignatureOnly> signatures = [];
@@ -58,8 +60,9 @@ internal sealed class CloseDeclarations(
             throw new UnsupportedConstructException("extension blocks");
         }
 
+        var closings = new ValueClosings();
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
-            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Overrides);
+            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Overrides, closings);
         return closure.From(entry, units.SelectMany(unit => unit.Types));
 
         BodyRequest bodyRequest(ClosedSignature signature)
@@ -68,6 +71,7 @@ internal sealed class CloseDeclarations(
             {
                 Receiver = signature.Key.Owner,
                 Writer = signature.Writer,
+                Values = closings,
             };
         }
     }
@@ -82,6 +86,11 @@ internal sealed class CloseDeclarations(
 
         foreach(var root in roots)
         {
+            if(root is TypeAlias { AliasedType: not null })
+            {
+                continue;
+            }
+
             if(root is not MemberType type)
             {
                 var reason = $"declaration {root.GetType().Name} {root.Name}";
@@ -165,7 +174,7 @@ internal sealed class CloseDeclarations(
 
         Reach(key.Owner);
         var table = declarations.GetValueOrDefault(key.Owner)?.Table;
-        var signature = key.Close(table?.Writer(method));
+        var signature = key.Close(table?.Writer(method), values);
         Reach(signature.Result);
         foreach(var parameter in signature.Parameters)
         {
@@ -234,6 +243,16 @@ internal sealed class CloseDeclarations(
         if(TypeClasses.ArrayElement(type) is { } element)
         {
             Reach(element);
+            return;
+        }
+
+        if(type is ITupleType tuple)
+        {
+            foreach(var part in tuple.ElementTypes)
+            {
+                Reach(part);
+            }
+
             return;
         }
 
@@ -368,6 +387,6 @@ internal sealed class CloseDeclarations(
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census);
+        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census, values);
     }
 }

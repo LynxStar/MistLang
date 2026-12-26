@@ -67,16 +67,27 @@ internal sealed class SourcePrinter
         return new SourceFile(Qualified(type) + ".g.cs", file.Origin, source.ToString());
     }
 
+    private static string Prefix(ArgumentPassing passing)
+    {
+        return passing switch
+        {
+            ArgumentPassing.Value => "",
+            ArgumentPassing.Reference => "ref ",
+            ArgumentPassing.ReadonlyReference => "in ",
+            _ => throw new UnsupportedConstructException($"argument passed by {passing}"),
+        };
+    }
+
     private void Method(CsMethod method)
     {
         names.Clear();
         used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
         var signature = method.Signature;
-        var parameters = string.Join(", ", method.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
+        var parameters = string.Join(", ", method.Parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
-        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
+        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{(signature.RefResult ? "ref " : "")}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
         if(method.Conversion)
         {
             head = $"implicit operator {Type(signature.Result!)}";
@@ -116,8 +127,9 @@ internal sealed class SourcePrinter
                     Block(nested);
                     break;
                 case CsDeclarationStatement declaration:
-                    var initial = declaration.Initial is null ? "" : $" = {Top(declaration.Initial)}";
-                    Line($"{Type(declaration.Local.Type)} {Name(declaration.Local)}{initial};");
+                    var prefix = Prefix(declaration.Local.Passing);
+                    var initial = declaration.Initial is null ? "" : $" = {prefix}{Top(declaration.Initial)}";
+                    Line($"{prefix}{Type(declaration.Local.Type)} {Name(declaration.Local)}{initial};");
                     break;
                 case CsAssign write:
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
@@ -197,10 +209,11 @@ internal sealed class SourcePrinter
             CsTypeName name => imports.Contains(name.Type) ? Identifier(name.Type.Name) : Type(name.Type),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
-            CsNewArray array => $"new {Type(array.Element)}[{Expression(array.Size)}]",
+            CsNewArray array => $"{(array.OnStack ? "stackalloc" : "new")} {Type(array.Element)}[{Expression(array.Size)}]",
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
+            CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
             CsBinary binary => $"({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
             _ => throw new UnsupportedConstructException(expression.GetType().Name),

@@ -116,7 +116,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
                 if(returned.Value is { } value)
                 {
-                    Operand(value, Use.Value, site);
+                    Operand(value, returned.ByReference ? Use.Location : Use.Value, site);
                 }
 
                 break;

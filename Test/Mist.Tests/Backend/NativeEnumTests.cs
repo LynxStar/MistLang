@@ -119,6 +119,48 @@ public sealed class NativeEnumTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void StaticStorageUsesTheClosedTypesOfGenericSlots(bool inProperty, bool nested)
+    {
+        var shapes = new GenericDefaultShapes();
+        var slot = (StructType)shapes.Type("Slot", isStruct: true);
+        var parameter = GenericDefaultShapes.Parameter(slot);
+        if(inProperty)
+        {
+            _ = Auto(slot, "Value", parameter);
+        }
+        else
+        {
+            _ = GenericDefaultShapes.Slot(slot, "Value", parameter);
+        }
+
+        _ = GenericDefaultShapes.Slot(slot, "Text", shapes.String);
+        _ = GenericDefaultShapes.Constructor(slot, parameter);
+
+        var mode = Code("Int32", 1);
+        var inner = GenericDefaultShapes.Construct(slot, mode);
+        var closed = nested ? GenericDefaultShapes.Construct(slot, inner) : inner;
+        var owner = HandBuiltModel.Class("Owner");
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var first = new Field("First", shapes.Integer, OwnershipKind.Unrestricted, modifiers) { Initializer = HandBuiltModel.Literal(shapes.Integer, 1) };
+        var field = new Field("Storage", closed, OwnershipKind.Unrestricted, modifiers);
+        owner.FieldsList.AddRange([first, field]);
+        var property = Auto(owner, "StorageProperty", closed, isStatic: true);
+        var writer = new CSharpWriter();
+        StaticEnumFields.Emit(slot, writer);
+
+        var start = StructStamp.ForStaticStorage(closed, new DiagnosticBag());
+        const string leaf = "Probe.Slot<Probe.Code>.ǀEnumStorage.ǀCreate(Probe.Code.Value)";
+        Assert.Equal(nested ? $"Probe.Slot<Probe.Slot<Probe.Code>>.ǀEnumStorage.ǀCreate({leaf})" : leaf, start);
+        Assert.Contains("ǀCreate(T ǀdefault0)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(inProperty ? "ǀOfValue(ref ǀvalue) = ǀdefault0;" : "ǀvalue.Value = ǀdefault0;", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal([field, property, first], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AStructInsideKeepsTheEnumItsOwnDefaultStates(bool constructed)

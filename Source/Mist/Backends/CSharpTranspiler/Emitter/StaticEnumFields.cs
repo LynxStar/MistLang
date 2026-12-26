@@ -16,7 +16,7 @@ internal static class StaticEnumFields
 
     public static bool Needs(IMistType type)
     {
-        return Definition(type) is { } definition && !Defaultability.StatesAZero(definition) && Holds(definition, []) && !Stampability.IsStampable(type);
+        return Definition(type) is { } definition && !Defaultability.StatesAZero(definition) && Holds(type) && !Stampability.IsStampable(type);
     }
 
     public static string? Initializer(IMistType type)
@@ -26,7 +26,7 @@ internal static class StaticEnumFields
 
     public static string? Held(IMistType type)
     {
-        return Holds(type, []) ? Value(type) : null;
+        return Holds(type) ? Value(type) : null;
     }
 
     private static StructType? Definition(IMistType type)
@@ -35,47 +35,123 @@ internal static class StaticEnumFields
             && !PackedStorage.IsPacked(definition) ? definition : null;
     }
 
-    private static bool Holds(IMistType type, HashSet<StructType> seen)
+    private static bool Holds(IMistType type, IReadOnlyDictionary<TypeParameter, string>? supplied = null)
     {
-        return type is ITupleType tuple ? tuple.ElementTypes.Any(element => Holds(element, seen))
-            : Definition(type) is { } definition ? seen.Add(definition) && Slots(definition).Any(slot => Holds(slot.Type, seen))
-            : EnumClosings.Declared(type) is { Assembly.HasMistSource: true } declared
-                && declared.MembersList.Exists(member => member.IsDefault) && !DeclaredZero.Holds(type);
+        return Leaves(type).Any(leaf => Parameter(leaf) is { } parameter
+            ? supplied?.ContainsKey(parameter) == true
+            : EnumClosings.Declared(leaf) is { Assembly.HasMistSource: true } declared
+                && declared.MembersList.Exists(member => member.IsDefault) && !DeclaredZero.Holds(leaf));
     }
 
-    private static IEnumerable<(DefaultAssignment Assignment, IMistType Type)> Slots(StructType definition)
+    private static IEnumerable<IMistType> Leaves(IMistType type)
+    {
+        var seen = new HashSet<IMistType>(Defaultability.ClosingComparer);
+        var visiting = new StorageRecursion();
+        return walk(type);
+
+        IEnumerable<IMistType> walk(IMistType held)
+        {
+            if(held is ITupleType tuple)
+            {
+                foreach(var element in tuple.ElementTypes.SelectMany(walk))
+                {
+                    yield return element;
+                }
+
+                yield break;
+            }
+
+            if(Definition(held) is not { } definition)
+            {
+                yield return held;
+                yield break;
+            }
+
+            if(seen.Contains(held) || !visiting.Enter(definition, held))
+            {
+                yield break;
+            }
+
+            _ = seen.Add(held);
+            try
+            {
+                foreach(var leaf in Slots(definition, held as ConstructedType).SelectMany(slot => walk(slot.Type)))
+                {
+                    yield return leaf;
+                }
+            }
+            finally
+            {
+                visiting.Exit();
+            }
+        }
+    }
+
+    private static IEnumerable<(DefaultAssignment Assignment, IMistType Type)> Slots(StructType definition, ConstructedType? receiver = null)
     {
         return DefaultSynthesis.FlattenedAssignments(definition).Where(assignment => PackedStorage.Region(assignment.Storage.Member) is null)
-            .Select(assignment => (assignment, TypeSubstitution.ForPath(receiver: null, assignment.Path, interner: null).Apply(assignment.Storage.Type, interner: null)));
+            .Select(assignment => (assignment, TypeSubstitution.ForPath(receiver, assignment.Path, interner: null).Apply(assignment.Storage.Type, interner: null)));
     }
 
-    private static string Value(IMistType type)
+    private static TypeParameter? Parameter(IMistType type)
     {
-        if(!Holds(type, []))
+        return type is SettledParameter settled ? settled.Written : type as TypeParameter;
+    }
+
+    private static IEnumerable<TypeParameter> Parameters(StructType type)
+    {
+        return type.TypeParametersList.Count == 0 && type.DeclaringType is null
+            ? [] : Leaves(type).Select(Parameter).OfType<TypeParameter>().Distinct();
+    }
+
+    private static string Value(IMistType type, IReadOnlyDictionary<TypeParameter, string>? supplied = null)
+    {
+        if(Parameter(type) is { } parameter && supplied?.TryGetValue(parameter, out var value) == true)
+        {
+            return value;
+        }
+
+        if(!Holds(type, supplied))
         {
             return $"default({TypeNameEmitter.Emit(type)})";
         }
 
         if(type is ITupleType tuple)
         {
-            var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(Value).ToArray();
+            var parts = TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Value(element, supplied)).ToArray();
             return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(type)}({string.Join(", ", parts)})" : $"({string.Join(", ", parts)})";
         }
 
-        return Definition(type) is null ? DefaultSynthesis.Expression(type)! : $"{TypeNameEmitter.Emit(type)}.{Helper}.ǀCreate()";
+        if(Definition(type) is not { } definition)
+        {
+            return DefaultSynthesis.Expression(type)!;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        var arguments = Parameters(definition).Select(parameter => Value(closing.Apply(parameter, interner: null), supplied));
+        return $"{TypeNameEmitter.Emit(type)}.{Helper}.ǀCreate({string.Join(", ", arguments)})";
     }
 
-    private static string Value(StructType definition, DefaultAssignment assignment, IMistType type)
+    private static string Value(
+        StructType definition, DefaultAssignment assignment, IMistType type, IReadOnlyDictionary<TypeParameter, string> supplied)
     {
         return Defaultability.StatesAZero(definition) && assignment.Value is MemberAccessExpression { Member: EnumMemberResult { Member: var chosen } }
             && EnumClosings.Declared(type) is { } declared && NativeEnum.Holds(declared)
-            ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Value(type);
+            ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Value(type, supplied);
     }
 
     // A factory on the struct itself runs its static constructor. A nested type can write private fields without triggering it.
     public static void Emit(StructType type, CSharpWriter writer)
     {
-        if(!Holds(type, []))
+        if(Definition(type) is null)
+        {
+            return;
+        }
+
+        var parameters = Parameters(type).ToArray();
+        var supplied = parameters.Index().ToDictionary(entry => entry.Item, entry => $"ǀdefault{entry.Index}");
+        var slots = Slots(type).Where(slot => Holds(slot.Type, supplied)).ToList();
+        if(slots.Count == 0)
         {
             return;
         }
@@ -85,8 +161,8 @@ internal static class StaticEnumFields
         using(writer.Block())
         {
             var self = TypeEmitter.EmitOwnName(type);
-            var slots = Slots(type).Where(slot => Holds(slot.Type, [])).ToList();
-            writer.WriteLine($"internal static {self} ǀCreate()");
+            var signature = parameters.Select(parameter => $"{TypeNameEmitter.Emit(parameter)} {supplied[parameter]}");
+            writer.WriteLine($"internal static {self} ǀCreate({string.Join(", ", signature)})");
             using(writer.Block())
             {
                 writer.WriteLine($"var ǀvalue = default({self});");
@@ -98,7 +174,7 @@ internal static class StaticEnumFields
                         target = $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {target})";
                     }
 
-                    writer.WriteLine($"{target} = {Value(type, assignment, held)};");
+                    writer.WriteLine($"{target} = {Value(type, assignment, held, supplied)};");
                 }
 
                 writer.WriteLine("return ǀvalue;");

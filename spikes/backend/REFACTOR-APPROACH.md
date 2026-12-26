@@ -116,6 +116,69 @@ Any one of these results stops the approach, with the old emitter untouched and 
 3. Starting from what is reached still drags in most of Standard.
 4. The piece passes about 12,000 lines including the 3,450 reused. By the designer's count, on 2026-08-27 the old folders held 43 samples in 5,366 lines.
 
+## The first piece: results
+
+Built on `spike/staged-emitter` at `bd1cb549a` by eleven worker tasks (MIST-4579 to MIST-4590), 2026-12-26. I reran the build, every program on both emitters, the rule searches, the census, format and the full suite on another machine. My run agrees with the workers' reports on every point. Nothing is on main.
+
+| Hard case | Result |
+|---|---|
+| `HelloMist` | Same output. 316 lines of C# against 2,223, because Standard is emitted only where reached. |
+| `GenericOptionals` | Same output. One closed copy per use of a generic. |
+| `AsyncDropChaining` | Same output. Waits and releases that wait are steps. |
+| The evaluation-order programs L00 L01 L02 L03 L05 L06 | All print the right answer. The standard pipeline gets six of the fifteen cases in them wrong. No rule about order was written for any construct. |
+| `ClosingRoutedCalls` | Same output. A run-time value is an ordinary field or parameter: 10 hidden parameters against 14. |
+| A constructor from `DropSemantics` that needs tracking | Partly. Four cut-down programs match. The whole sample does not run yet: 22 of its 29 bodies lower. Construction state is an ordinary true/false local, and no signature carries it. |
+| A place chosen by a `switch` and lent across a wait | Same output (`ChosenPlaceAcrossWait`). |
+| A struct that inherits a member and restates a default | Same output (`InheritedDefault`). |
+
+In all, 21 programs run on the new emitter and four more are refused with one error that names the construct.
+
+| Measure | Value |
+|---|---|
+| New code, stages 1 to 9 | 7,515 lines in 47 files |
+| The check on the lowered form | 1,684 lines |
+| Release duties and the census tool | 801 lines |
+| Thread-static fields, imports from the old emitter | 0 and 0 |
+| Bodies of `AllFeaturesV2` that lower (stages 1 to 4 only) | 1,491 of 2,148, 69% |
+| Statements of `AllFeaturesV2` that lower | 3,486 of 10,436, 33% |
+| Bodies the check rejects, bodies that crash | 0 and 0 |
+| Different things still missing | 290 in bodies, 344 declarations refused |
+| Tests written for the new code | 178 cases in 17 files, all on hand-built input |
+| Whole suite | 39,481 pass |
+
+### The four stopping results
+
+1. **A stage needs to know where an expression sits, a side table, or a C# limit on the compiler side.** Did not show up in any task.
+2. **The printer decides order, or a release cannot be a step.** Did not show up.
+3. **Starting from what is reached still drags in most of Standard.** Did not show up. `HelloMist` emits no Standard at all, and all of `AllFeaturesV2` reaches 33 Standard type definitions.
+4. **Size: the piece passes about 12,000 lines including the 3,450 reused.** Reached. Stages 1 to 9 with the reused code are about 11,000 lines; with the check and the release duties, about 13,000.
+
+On the fourth: the piece does more than the one the line was drawn for. It has the check, which the critics added afterwards, and it lowers two thirds of the bodies in `AllFeaturesV2`, not a few programs. But the count is what it is, and the old emitter was also small when it did little: 5,366 lines for 43 samples in August. Starting small proves nothing.
+
+What decides whether this design sprawls is what each further construct costs. Between the two integrations the new code grew by 916 lines while 668 more statements of `AllFeaturesV2` lowered and three hard cases came in. The evaluation-order task added nine kinds of construct and came out with 234 fewer lines in the old ordering code than it started with. That is the right direction and too short a run to call. **The number to watch is lines added per statement newly lowered. If it rises as the harder two thirds come in, the design is sprawling too.**
+
+### What it found that the design did not expect
+
+- **The new emitter's C# is longer.** For a program's own code it writes 20 to 60 percent more lines than the standard pipeline: `HelloMist` 316 against 189, `ClosingRoutedCalls` 706 against 444. Every read is a temporary of its own and the folding pass merges only a temporary that sits directly before its single use. A spike on this is running (MIST-4591). It also prints every name in full (`global::L01.Counter`), against the ruling that emitted C# uses the shortest name that binds.
+- **Some language decisions live inside the old emitter.** When a `with` block releases its value is decided there, so analysis has no answer to hand over. Each such decision has to move into analysis before the new emitter can use it. Nobody has counted them.
+- **The check is not independent of the lowering.** Both read the same list of what a body owes. Where that list was wrong, both agreed, and one wrong body got through. The comparison with the standard pipeline caught it.
+- **Same output as the standard pipeline cannot be the bar everywhere.** The new emitter differs on purpose in seven programs: the six evaluation-order ones, and a constructor that fails after storing a linear field, which the old emitter never releases.
+- **Refinements lower as their base type.** That matches the ruling that refinements are checked at compile time only, but not every place a refinement can carry a run-time test was examined.
+- **The merge of three branches broke one program with no text conflict**, and the fix was a new rule in the folding stage. Parallel work on the lowering collides more than the plan assumed.
+
+### What it does not show
+
+- No sample from the hard areas runs whole: not `DropSemantics`, not `RuntimeDependentValues`.
+- `AllFeaturesV2` has never gone through the new emitter as one program. The 69% is the compiler side only.
+- Only 22 of the 110 large bodies lower. The large bodies hold half the statements.
+- Compile time with the check on is not measured.
+
+### What it means for the test count
+
+Of the 38,129 cases in `Mist.Tests`, 10,876 sit in the 697 files that name the old emitter's folders. That is 28%. Replacing the emitter can remove that share and no more: the other 72% test the parser, the program model, analysis and the CLI.
+
+The new code has 178 cases for about 10,000 lines. The old folders have 10,876 for 117,908. That comparison flatters the new code, which is young and has had no edge-case campaign run against it.
+
 ## What the critics added
 
 - **A check on the lowered form.** Each owned local released once on every way out, every operand evaluated before use, no type left open. It finds the release-after-throw defect that passed the baseline, without running a program.

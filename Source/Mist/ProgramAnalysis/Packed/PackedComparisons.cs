@@ -13,6 +13,7 @@ internal static class PackedComparisons
 {
     public static void Analyze(AnalysisContext context)
     {
+        IReadOnlyList<MemberClosing>? calls = null;
         var cache = new Dictionary<(IMistType Type, OperatorKind Kind), string?>();
         foreach(var comparison in context.Nodes.OfType<BinaryExpression>().Where(comparison => comparison.Operator is null
             && comparison.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
@@ -24,7 +25,8 @@ internal static class PackedComparisons
                 continue;
             }
 
-            foreach(var call in ClosingSurvey.Callables(context).Where(call => ReferenceEquals(call.Target, context.ScopeOf(comparison))))
+            calls ??= ClosingSurvey.Callables(context);
+            foreach(var call in calls.Where(call => ReferenceEquals(call.Target, context.ScopeOf(comparison))))
             {
                 check(comparison, PackedGenericCasts.Close(comparison.Left.Type, call.Substitution));
             }

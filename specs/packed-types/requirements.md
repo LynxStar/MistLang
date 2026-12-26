@@ -344,7 +344,8 @@ is never forgotten.
 1. `a == b` and `a != b` SHALL be accepted when both are the same Packed_Struct type. An operand SHALL NOT be
    converted to make the types match, as a derived struct to its base. They SHALL be equal when
    every field is equal. A struct inside SHALL be compared with its own `==` where it declares one, and field by
-   field where it does not.
+   field where it does not. WHERE that `==` does not return `bool`, at any depth, THE Compiler SHALL report an
+   error at `a == b` or `a != b`. Reading and writing the field SHALL stay valid.
 2. Skipped bits and padding SHALL NOT count.
 3. WHERE the struct declares an `==` that takes the two operands, that one SHALL be used.
 4. Two equal values SHALL be one key in a `Dictionary` or a `HashSet`. So hashing goes by the fields and not by the

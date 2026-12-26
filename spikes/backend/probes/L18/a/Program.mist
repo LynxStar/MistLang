@@ -1,0 +1,59 @@
+public owned struct Pt
+{
+    public int X;
+
+    public Pt(int x)
+    {
+        this.X = x;
+    }
+}
+
+public class Program
+{
+    int stored;
+
+    static async int Side()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return 1;
+    }
+
+    static int Prepare()
+    {
+        Task<int> held = async Side();
+        return 1;
+    }
+
+    public int Count
+    {
+        get
+        {
+            return stored + Prepare();
+        }
+        set
+        {
+            stored = value;
+        }
+    }
+
+    async int Change(borrowed Pt p)
+    {
+        this.Count = 3;
+        p.X = p.X + 1;
+        return p.X;
+    }
+
+    public async int Run()
+    {
+        owned var a = new Pt(4);
+        var seen = await Change(a);
+        return seen * 10 + a.X;
+    }
+
+    public static void Main(string[] args)
+    {
+        var program = new Program();
+        Console.WriteLine($"inside and after the lease: {program.Run()}");
+        Console.WriteLine($"stored: {program.stored}");
+    }
+}

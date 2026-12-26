@@ -1,0 +1,82 @@
+public struct Counter
+{
+    public int N;
+
+    public void Bump()
+    {
+        this.N = this.N + 1;
+    }
+
+    public void BumpByExtension()
+    {
+        this.Raise();
+    }
+}
+
+public owned struct OwnedCounter
+{
+    public int N;
+
+    public void Bump()
+    {
+        this.N = this.N + 1;
+    }
+
+    public void BumpByExtension()
+    {
+        this.Raise();
+    }
+}
+
+extension(Counter self)
+{
+    public void Raise()
+    {
+        self.N = self.N + 1;
+    }
+}
+
+extension(OwnedCounter self)
+{
+    public void Raise()
+    {
+        self.N = self.N + 1;
+    }
+}
+
+public class Program
+{
+    static string Ordinary(bool flag)
+    {
+        var a = new Counter();
+        var b = new Counter();
+        (flag switch { true => a, _ => b }).Bump();
+        var direct = a.N;
+        a.N = 0;
+        a.BumpByExtension();
+        var named = a.N;
+        a.N = 0;
+        (flag switch { true => a, _ => b }).BumpByExtension();
+        return $"writes this {direct}, extension on a {named}, extension on the selection {a.N}";
+    }
+
+    static string Owned(bool flag)
+    {
+        owned var a = new OwnedCounter();
+        owned var b = new OwnedCounter();
+        (flag switch { true => a, _ => b }).Bump();
+        var direct = a.N;
+        a.N = 0;
+        a.BumpByExtension();
+        var named = a.N;
+        a.N = 0;
+        (flag switch { true => a, _ => b }).BumpByExtension();
+        return $"writes this {direct}, extension on a {named}, extension on the selection {a.N}";
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"ordinary struct: {Ordinary(true)}");
+        Console.WriteLine($"owned struct:    {Owned(true)}");
+    }
+}

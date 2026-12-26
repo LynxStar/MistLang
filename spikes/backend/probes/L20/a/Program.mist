@@ -1,0 +1,541 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct S0 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S1 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S2 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S3 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S4 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S5 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S6 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S7 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S8 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S9 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S10 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S11 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S12 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S13 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S14 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S15 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S16 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S17 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S18 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S19 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S20 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S21 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S22 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S23 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S24 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S25 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S26 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S27 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S28 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S29 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S30 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S31 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S32 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S33 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S34 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S35 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S36 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S37 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S38 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S39 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S40 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S41 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S42 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S43 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S44 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S45 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S46 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S47 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S48 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S49 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S50 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S51 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S52 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S53 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S54 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S55 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S56 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S57 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S58 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S59 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S60 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S61 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S62 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S63 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S64 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S65 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S66 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S67 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S68 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S69 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S70 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S71 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S72 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S73 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S74 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S75 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S76 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S77 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S78 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S79 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S80 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S81 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S82 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S83 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S84 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S85 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S86 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S87 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S88 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S89 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S90 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S91 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S92 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S93 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S94 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S95 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S96 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S97 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S98 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S99 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S100 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S101 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S102 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S103 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S104 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S105 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S106 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S107 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S108 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S109 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S110 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S111 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S112 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S113 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S114 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S115 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S116 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S117 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S118 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S119 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S120 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S121 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S122 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S123 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S124 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S125 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S126 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S127 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S128 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S129 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S130 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S131 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S132 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S133 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S134 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S135 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S136 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S137 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S138 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S139 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S140 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S141 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S142 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S143 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S144 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S145 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S146 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S147 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S148 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S149 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S150 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S151 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S152 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S153 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S154 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S155 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S156 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S157 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S158 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S159 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S160 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S161 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S162 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S163 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S164 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S165 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S166 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S167 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S168 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S169 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S170 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S171 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S172 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S173 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S174 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S175 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S176 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S177 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S178 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S179 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S180 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S181 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S182 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S183 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S184 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S185 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S186 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S187 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S188 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S189 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S190 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S191 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S192 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S193 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S194 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S195 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S196 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S197 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S198 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S199 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S200 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S201 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S202 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S203 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S204 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S205 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S206 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S207 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S208 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S209 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S210 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S211 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S212 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S213 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S214 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S215 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S216 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S217 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S218 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S219 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S220 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S221 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S222 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S223 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S224 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S225 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S226 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S227 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S228 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S229 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S230 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S231 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S232 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S233 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S234 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S235 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S236 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S237 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S238 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S239 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S240 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S241 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S242 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S243 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S244 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S245 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S246 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S247 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S248 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S249 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S250 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S251 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S252 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S253 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S254 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S255 : IRead { public int V = 7; public int Get() { return V; } }
+public struct S256 : IRead { public int V = 7; public int Get() { return V; } }
+
+public class Program
+{
+    static int Missed = 0;
+    static int Calls = 0;
+
+    static void Read<T>() where T : stampable, IRead
+    {
+        var items = new T[1];
+        Calls = Calls + 1;
+        if (items[0].Get() != 7)
+        {
+            Missed = Missed + 1;
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        Read<S0>();
+        Read<S1>();
+        Read<S2>();
+        Read<S3>();
+        Read<S4>();
+        Read<S5>();
+        Read<S6>();
+        Read<S7>();
+        Read<S8>();
+        Read<S9>();
+        Read<S10>();
+        Read<S11>();
+        Read<S12>();
+        Read<S13>();
+        Read<S14>();
+        Read<S15>();
+        Read<S16>();
+        Read<S17>();
+        Read<S18>();
+        Read<S19>();
+        Read<S20>();
+        Read<S21>();
+        Read<S22>();
+        Read<S23>();
+        Read<S24>();
+        Read<S25>();
+        Read<S26>();
+        Read<S27>();
+        Read<S28>();
+        Read<S29>();
+        Read<S30>();
+        Read<S31>();
+        Read<S32>();
+        Read<S33>();
+        Read<S34>();
+        Read<S35>();
+        Read<S36>();
+        Read<S37>();
+        Read<S38>();
+        Read<S39>();
+        Read<S40>();
+        Read<S41>();
+        Read<S42>();
+        Read<S43>();
+        Read<S44>();
+        Read<S45>();
+        Read<S46>();
+        Read<S47>();
+        Read<S48>();
+        Read<S49>();
+        Read<S50>();
+        Read<S51>();
+        Read<S52>();
+        Read<S53>();
+        Read<S54>();
+        Read<S55>();
+        Read<S56>();
+        Read<S57>();
+        Read<S58>();
+        Read<S59>();
+        Read<S60>();
+        Read<S61>();
+        Read<S62>();
+        Read<S63>();
+        Read<S64>();
+        Read<S65>();
+        Read<S66>();
+        Read<S67>();
+        Read<S68>();
+        Read<S69>();
+        Read<S70>();
+        Read<S71>();
+        Read<S72>();
+        Read<S73>();
+        Read<S74>();
+        Read<S75>();
+        Read<S76>();
+        Read<S77>();
+        Read<S78>();
+        Read<S79>();
+        Read<S80>();
+        Read<S81>();
+        Read<S82>();
+        Read<S83>();
+        Read<S84>();
+        Read<S85>();
+        Read<S86>();
+        Read<S87>();
+        Read<S88>();
+        Read<S89>();
+        Read<S90>();
+        Read<S91>();
+        Read<S92>();
+        Read<S93>();
+        Read<S94>();
+        Read<S95>();
+        Read<S96>();
+        Read<S97>();
+        Read<S98>();
+        Read<S99>();
+        Read<S100>();
+        Read<S101>();
+        Read<S102>();
+        Read<S103>();
+        Read<S104>();
+        Read<S105>();
+        Read<S106>();
+        Read<S107>();
+        Read<S108>();
+        Read<S109>();
+        Read<S110>();
+        Read<S111>();
+        Read<S112>();
+        Read<S113>();
+        Read<S114>();
+        Read<S115>();
+        Read<S116>();
+        Read<S117>();
+        Read<S118>();
+        Read<S119>();
+        Read<S120>();
+        Read<S121>();
+        Read<S122>();
+        Read<S123>();
+        Read<S124>();
+        Read<S125>();
+        Read<S126>();
+        Read<S127>();
+        Read<S128>();
+        Read<S129>();
+        Read<S130>();
+        Read<S131>();
+        Read<S132>();
+        Read<S133>();
+        Read<S134>();
+        Read<S135>();
+        Read<S136>();
+        Read<S137>();
+        Read<S138>();
+        Read<S139>();
+        Read<S140>();
+        Read<S141>();
+        Read<S142>();
+        Read<S143>();
+        Read<S144>();
+        Read<S145>();
+        Read<S146>();
+        Read<S147>();
+        Read<S148>();
+        Read<S149>();
+        Read<S150>();
+        Read<S151>();
+        Read<S152>();
+        Read<S153>();
+        Read<S154>();
+        Read<S155>();
+        Read<S156>();
+        Read<S157>();
+        Read<S158>();
+        Read<S159>();
+        Read<S160>();
+        Read<S161>();
+        Read<S162>();
+        Read<S163>();
+        Read<S164>();
+        Read<S165>();
+        Read<S166>();
+        Read<S167>();
+        Read<S168>();
+        Read<S169>();
+        Read<S170>();
+        Read<S171>();
+        Read<S172>();
+        Read<S173>();
+        Read<S174>();
+        Read<S175>();
+        Read<S176>();
+        Read<S177>();
+        Read<S178>();
+        Read<S179>();
+        Read<S180>();
+        Read<S181>();
+        Read<S182>();
+        Read<S183>();
+        Read<S184>();
+        Read<S185>();
+        Read<S186>();
+        Read<S187>();
+        Read<S188>();
+        Read<S189>();
+        Read<S190>();
+        Read<S191>();
+        Read<S192>();
+        Read<S193>();
+        Read<S194>();
+        Read<S195>();
+        Read<S196>();
+        Read<S197>();
+        Read<S198>();
+        Read<S199>();
+        Read<S200>();
+        Read<S201>();
+        Read<S202>();
+        Read<S203>();
+        Read<S204>();
+        Read<S205>();
+        Read<S206>();
+        Read<S207>();
+        Read<S208>();
+        Read<S209>();
+        Read<S210>();
+        Read<S211>();
+        Read<S212>();
+        Read<S213>();
+        Read<S214>();
+        Read<S215>();
+        Read<S216>();
+        Read<S217>();
+        Read<S218>();
+        Read<S219>();
+        Read<S220>();
+        Read<S221>();
+        Read<S222>();
+        Read<S223>();
+        Read<S224>();
+        Read<S225>();
+        Read<S226>();
+        Read<S227>();
+        Read<S228>();
+        Read<S229>();
+        Read<S230>();
+        Read<S231>();
+        Read<S232>();
+        Read<S233>();
+        Read<S234>();
+        Read<S235>();
+        Read<S236>();
+        Read<S237>();
+        Read<S238>();
+        Read<S239>();
+        Read<S240>();
+        Read<S241>();
+        Read<S242>();
+        Read<S243>();
+        Read<S244>();
+        Read<S245>();
+        Read<S246>();
+        Read<S247>();
+        Read<S248>();
+        Read<S249>();
+        Read<S250>();
+        Read<S251>();
+        Read<S252>();
+        Read<S253>();
+        Read<S254>();
+        Read<S255>();
+        Read<S256>();
+        Console.WriteLine($"closings read: {Calls}");
+        Console.WriteLine($"elements without the declared default: {Missed}");
+    }
+}

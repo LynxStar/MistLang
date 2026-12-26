@@ -1,0 +1,67 @@
+public struct Part
+{
+    public int N;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+}
+
+public owned struct Outer
+{
+    public Part Part;
+}
+
+public owned class Holder
+{
+    public Outer Outer;
+}
+
+public class Program
+{
+    static int Touch(borrowed Outer outer)
+    {
+        outer.Part.N = outer.Part.N + 100;
+        return outer.Part.N;
+    }
+
+    static int TouchPart(Part part)
+    {
+        return part.N;
+    }
+
+    static string Direct(borrowed Holder holder)
+    {
+        return holder.Outer.Part switch
+        {
+            { Next: 3 } => "three",
+            { Next: 2 } => "two",
+            { Next: 1 } => "one",
+            Part rest => $"other {TouchPart(rest)}",
+        };
+    }
+
+    static string Nested(borrowed Holder holder)
+    {
+        return holder.Outer switch
+        {
+            { Part: { Next: 3 } } => "three",
+            { Part: { Next: 2 } } => "two",
+            { Part: { Next: 1 } } => "one",
+            Outer rest => $"other {Touch(rest)}",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var a = new Holder();
+        Console.WriteLine($"direct: {Direct(a)}, field after: {a.Outer.Part.N}");
+        owned var b = new Holder();
+        Console.WriteLine($"nested: {Nested(b)}, field after: {b.Outer.Part.N}");
+    }
+}

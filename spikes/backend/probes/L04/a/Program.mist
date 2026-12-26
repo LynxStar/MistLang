@@ -1,0 +1,34 @@
+public class Size
+{
+    func<int> body;
+
+    public Size(func<int> body)
+    {
+        this.body = body;
+    }
+
+    public static implicit operator int(Size s)
+    {
+        return s.body();
+    }
+}
+
+public class Ring<N:int>
+{
+    public string Slots()
+    {
+        return $"{N} {N} {N}";
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var runs = 0;
+        readonly var size = new Size(() => { runs = runs + 1; return 10 + runs; });
+        var ring = new Ring<size>();
+        Console.WriteLine($"slot: {ring.Slots()}");
+        Console.WriteLine($"conversions: {runs}");
+    }
+}

@@ -1,0 +1,4 @@
+name = "L23a"
+
+[global_usings]
+namespaces = ["Standard"]

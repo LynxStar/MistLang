@@ -1,0 +1,30 @@
+public class Raw
+{
+    func<int[]> body;
+
+    public Raw(func<int[]> body)
+    {
+        this.body = body;
+    }
+
+    public static implicit operator int[](Raw raw)
+    {
+        return raw.body();
+    }
+}
+
+public class Program
+{
+    static string Measure<N:ZeroOrPositiveInt>(int[N] data)
+    {
+        return $"slot {N}, length {data.Length}";
+    }
+
+    public static void Main(string[] args)
+    {
+        var runs = 0;
+        var raw = new Raw(() => { runs = runs + 1; return new int[4]; });
+        Console.WriteLine(Measure<4>(raw));
+        Console.WriteLine($"conversions: {runs}");
+    }
+}

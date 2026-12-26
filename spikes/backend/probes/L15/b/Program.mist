@@ -1,0 +1,22 @@
+public class Program
+{
+    static int Work(int i)
+    {
+        Console.WriteLine($"  work {i} done");
+        return i;
+    }
+
+    static void InFor()
+    {
+        for (int i = 0; i < 2; i = i + 1)
+        {
+            Task<int> t = async Work(i);
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        InFor();
+        Console.WriteLine("end");
+    }
+}

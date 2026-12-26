@@ -1,0 +1,52 @@
+public class Probe
+{
+    int reads;
+
+    public int Next
+    {
+        get
+        {
+            reads = reads + 1;
+            Console.WriteLine($"  read {reads}");
+            return reads;
+        }
+    }
+}
+
+public class Program
+{
+    static Result<bool, Error> Allowed()
+    {
+        return false;
+    }
+
+    static Result<string, Error> Guarded(Probe probe)
+    {
+        return probe switch
+        {
+            { Next: 1 } when Allowed()! => "one, allowed",
+            { Next: 1 } => "one",
+            { Next: 2 } => "two",
+            _ => "other",
+        };
+    }
+
+    static string Unguarded(Probe probe)
+    {
+        return probe switch
+        {
+            { Next: 2 } => "two",
+            { Next: 1 } => "one",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"no guard:         {Unguarded(new Probe())}");
+        if (Guarded(new Probe()) is string text)
+        {
+            Console.WriteLine($"propagating guard: {text}");
+        }
+    }
+}

@@ -1,0 +1,60 @@
+public class Probe : System.EventArgs
+{
+    func<int> body;
+
+    public Probe(func<int> body)
+    {
+        this.body = body;
+    }
+
+    public string ToString()
+    {
+        return $"p{body()}";
+    }
+}
+
+public class Program
+{
+    static string ByCall()
+    {
+        var n = 0;
+        var probe = new Probe(() => { n = 1; return 5; });
+        return (n, probe.ToString()) switch
+        {
+            (0, "p5") => "read before",
+            (1, "p5") => "read after",
+            _ => "other",
+        };
+    }
+
+    static string ByInterpolation()
+    {
+        var n = 0;
+        var probe = new Probe(() => { n = 1; return 5; });
+        return (n, $"{probe}") switch
+        {
+            (0, "p5") => "read before",
+            (1, "p5") => "read after",
+            _ => "other",
+        };
+    }
+
+    static string ByConcatenation()
+    {
+        var n = 0;
+        var probe = new Probe(() => { n = 1; return 5; });
+        return (n, "" + probe) switch
+        {
+            (0, "p5") => "read before",
+            (1, "p5") => "read after",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"ToString call: {ByCall()}");
+        Console.WriteLine($"interpolation: {ByInterpolation()}");
+        Console.WriteLine($"concatenation: {ByConcatenation()}");
+    }
+}

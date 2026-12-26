@@ -1,0 +1,40 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct Cell<T> : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Program
+{
+    static int Read<U>() where U : stampable, IRead
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+
+    static int Walk<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Read<Cell<T>>();
+        }
+        return Walk<Cell<T>>(depth - 1);
+    }
+
+    public static void Main(string[] args)
+    {
+        for (int depth = 0; depth < 8; depth = depth + 1)
+        {
+            Console.WriteLine($"nested {depth} deep: {Walk<int>(depth)}");
+        }
+    }
+}

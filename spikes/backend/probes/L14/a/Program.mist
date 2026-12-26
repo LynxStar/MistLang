@@ -1,0 +1,41 @@
+public class Program
+{
+    static async int Work()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        return 1;
+    }
+
+    static void InElse(bool a)
+    {
+        if (a)
+        {
+            Console.WriteLine("  first");
+        }
+        else
+        {
+            Task<int> t = async Work();
+            Console.WriteLine("  plain else");
+        }
+    }
+
+    static void InElseIf(bool a, bool b)
+    {
+        if (a)
+        {
+            Console.WriteLine("  first");
+        }
+        else if (b)
+        {
+            Task<int> t = async Work();
+            Console.WriteLine("  else if");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        InElse(false);
+        InElseIf(false, true);
+        Console.WriteLine("end");
+    }
+}

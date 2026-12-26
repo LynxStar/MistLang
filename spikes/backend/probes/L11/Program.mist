@@ -1,0 +1,61 @@
+public struct Counter
+{
+    public int N;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+
+    public int Take()
+    {
+        N = N + 1;
+        return N;
+    }
+}
+
+public class Base
+{
+    public string Seen;
+
+    public Base(int first, int second)
+    {
+        this.Seen = $"{first} then {second}";
+    }
+
+    protected static void Note()
+    {
+    }
+
+    protected static int After(void noted, int value)
+    {
+        return value;
+    }
+}
+
+public class ByMethod : Base
+{
+    public ByMethod(Counter c) : base(After(Note(), c.Take()), c.N)
+    {
+    }
+}
+
+public class ByGetter : Base
+{
+    public ByGetter(Counter c) : base(After(Note(), c.Next), c.N)
+    {
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"method: {new ByMethod(new Counter()).Seen}");
+        Console.WriteLine($"getter: {new ByGetter(new Counter()).Seen}");
+    }
+}

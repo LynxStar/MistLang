@@ -1,0 +1,45 @@
+public struct Point
+{
+    public byte X;
+    public byte Y;
+
+    public int Sum()
+    {
+        return X + Y;
+    }
+}
+
+public packed struct Header
+{
+    public bool Ready;
+    public Point Where;
+}
+
+public struct Loose
+{
+    public Point Stored;
+
+    public Point Where
+    {
+        get
+        {
+            return Stored;
+        }
+    }
+}
+
+public class Program
+{
+    static int Inspect(readonly ref Point p)
+    {
+        return p.X + p.Y;
+    }
+
+    public static void Main(string[] args)
+    {
+        var loose = new Loose();
+        Console.WriteLine($"property to readonly ref:  {Inspect(loose.Where)}");
+        var header = new Header();
+        Console.WriteLine($"component to readonly ref: {Inspect(header.Where)}");
+    }
+}

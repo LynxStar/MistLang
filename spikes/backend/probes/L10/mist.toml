@@ -1,0 +1,4 @@
+name = "L10"
+
+[global_usings]
+namespaces = ["Standard"]

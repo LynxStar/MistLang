@@ -1,0 +1,64 @@
+public struct Counter
+{
+    public int N;
+
+    public void Grow<T>()
+    {
+        N = N + 1;
+    }
+}
+
+public class Buffer<Size:int>
+{
+}
+
+public class Holder
+{
+    Counter counter;
+    readonly int size;
+
+    public Holder(int size)
+    {
+        this.size = size;
+    }
+
+    public ref Counter Slot
+    {
+        get
+        {
+            return ref this.counter;
+        }
+    }
+
+    public ref Counter SlotCall()
+    {
+        return ref this.counter;
+    }
+
+    public int Size
+    {
+        get
+        {
+            return size + 1;
+        }
+    }
+
+    public int Count()
+    {
+        return counter.N;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var byCall = new Holder(3);
+        byCall.SlotCall().Grow<Buffer<byCall.Size>>();
+        Console.WriteLine($"ref method:   {byCall.Count()}");
+
+        var byProperty = new Holder(3);
+        byProperty.Slot.Grow<Buffer<byProperty.Size>>();
+        Console.WriteLine($"ref property: {byProperty.Count()}");
+    }
+}

@@ -1,0 +1,39 @@
+public class Sign<C:char>
+{
+    public char Get()
+    {
+        return C;
+    }
+}
+
+public class Keep<T>
+{
+    public T | int Value;
+
+    public Keep(T value)
+    {
+        this.Value = value;
+    }
+
+    public string Kind()
+    {
+        return Value switch
+        {
+            int n => "number",
+            _ => "sign",
+        };
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var plus = new Keep<Sign<'+'>>(new Sign<'+'>());
+        var minus = new Keep<Sign<'-'>>(new Sign<'-'>());
+        unknown held = minus;
+        Console.WriteLine($"plus:  {plus.Kind()}");
+        Console.WriteLine($"minus: {minus.Kind()}");
+        Console.WriteLine($"minus is Keep<Sign<'+'>>: {held is Keep<Sign<'+'>>}");
+    }
+}

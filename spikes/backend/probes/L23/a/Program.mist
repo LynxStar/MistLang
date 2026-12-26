@@ -1,0 +1,44 @@
+namespace A_B
+{
+    public class C
+    {
+        public string Name = "A_B.C";
+    }
+}
+
+namespace A
+{
+    public class B_C
+    {
+        public string Name = "A.B_C";
+    }
+}
+
+namespace Probe
+{
+    public class Keep<T>
+    {
+        public T | int Value;
+
+        public Keep(T value)
+        {
+            this.Value = value;
+        }
+
+        public bool HoldsNumber()
+        {
+            return Value is int;
+        }
+    }
+
+    public class Program
+    {
+        public static void Main(string[] args)
+        {
+            var first = new Keep<A_B.C>(new A_B.C());
+            var second = new Keep<A.B_C>(new A.B_C());
+            Console.WriteLine($"first holds a number:  {first.HoldsNumber()}");
+            Console.WriteLine($"second holds a number: {second.HoldsNumber()}");
+        }
+    }
+}

@@ -1,0 +1,93 @@
+public abstract IProbe
+{
+    int Next { get; }
+}
+
+public class Probe : IProbe
+{
+    public int Reads = 0;
+
+    public int Next
+    {
+        get
+        {
+            Reads = Reads + 1;
+            return Reads;
+        }
+    }
+}
+
+public class Program
+{
+    static string ByAbstract(IProbe p)
+    {
+        return p switch
+        {
+            { Next: 2 } => "two",
+            { Next: 1 } => "one",
+            _ => "other",
+        };
+    }
+
+    static string ByClass(Probe p)
+    {
+        return p switch
+        {
+            { Next: 2 } => "two",
+            { Next: 1 } => "one",
+            _ => "other",
+        };
+    }
+
+    static string TupleOverAbstract()
+    {
+        var n = 0;
+        IProbe p = new Caller(() => { n = 1; return 5; });
+        return (n, p is { Next: 5 }) switch
+        {
+            (0, true) => "read before",
+            (1, true) => "read after",
+            _ => "other",
+        };
+    }
+
+    static string TupleOverClass()
+    {
+        var n = 0;
+        var p = new Caller(() => { n = 1; return 5; });
+        return (n, p is { Next: 5 }) switch
+        {
+            (0, true) => "read before",
+            (1, true) => "read after",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        var a = new Probe();
+        var b = new Probe();
+        Console.WriteLine($"switch over class:    {ByClass(a)}, reads {a.Reads}");
+        Console.WriteLine($"switch over abstract: {ByAbstract(b)}, reads {b.Reads}");
+        Console.WriteLine($"tuple over class:     {TupleOverClass()}");
+        Console.WriteLine($"tuple over abstract:  {TupleOverAbstract()}");
+    }
+}
+
+public class Caller : IProbe
+{
+    func<int> body;
+
+    public Caller(func<int> body)
+    {
+        this.body = body;
+    }
+
+    public int Next
+    {
+        get
+        {
+            return body();
+        }
+    }
+}

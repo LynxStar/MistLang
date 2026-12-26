@@ -1,0 +1,61 @@
+public struct Counter
+{
+    public int N;
+
+    public int Next
+    {
+        get
+        {
+            N = N + 1;
+            return N;
+        }
+    }
+
+    public int Take()
+    {
+        N = N + 1;
+        return N;
+    }
+}
+
+public class Holder
+{
+    public Counter? Slot;
+
+    public Holder()
+    {
+        this.Slot = new Counter();
+    }
+
+    public void ByMethod()
+    {
+        var v = this.Slot?.Take();
+    }
+
+    public void ByGetter()
+    {
+        var v = this.Slot?.Next;
+    }
+
+    public int Stored()
+    {
+        if (this.Slot is Counter c)
+        {
+            return c.N;
+        }
+        return -1;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = new Holder();
+        a.ByMethod();
+        Console.WriteLine($"method: {a.Stored()}");
+        var b = new Holder();
+        b.ByGetter();
+        Console.WriteLine($"getter: {b.Stored()}");
+    }
+}

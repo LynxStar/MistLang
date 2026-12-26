@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
@@ -23,6 +24,12 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ShiftedPackElements
 {
+    /// <summary>
+    /// The counted position each pattern binding holds, or no position where its pattern was read and holds none.
+    /// The binding has the written type in the body and the moved element's type in the closing, as the position does.
+    /// </summary>
+    private static readonly ConditionalWeakTable<LocalVariable, Origin> Bound = [];
+
     public static void Refuse(object? consumer, DiagnosticBag diagnostics)
     {
         if(Monomorph.InScope() is null || consumer is null or TupleLiteralExpression)
@@ -31,18 +38,20 @@ internal static class ShiftedPackElements
         }
 
         var direct = BodyWalker.ChildrenOf(consumer).OfType<Expression>().ToList();
+        Note(consumer);
+        direct.ForEach(Note);
         foreach(var operand in direct.Concat(Entries(consumer)))
         {
-            foreach(var (access, path) in Elements(operand, []))
+            foreach(var (site, access, path) in Elements(operand, [], consumer))
             {
                 if(!IsCounted(access) && !direct.Contains(operand))
                 {
                     continue;
                 }
 
-                if(Shifted(access) is var (pack, held) && !Suits(consumer, operand, access, path, pack, held))
+                if(Shifted(access) is var (pack, held) && !Suits(consumer, operand, site, access, path, pack, held))
                 {
-                    using var emission = EmissionDiagnostics.Enter(diagnostics, access.Node);
+                    using var emission = EmissionDiagnostics.Enter(diagnostics, site.Node);
                     EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.PackElementOfUnknownType, new NameValue(access.MemberName), new NameValue(pack.Name));
                 }
             }
@@ -56,7 +65,7 @@ internal static class ShiftedPackElements
     {
         return consumer switch
         {
-            SwitchExpression choice => choice.Arms.Select(arm => arm.Result),
+            SwitchExpression choice => choice.Arms.SelectMany(arm => arm.Guard is { } guard ? [guard, arm.Result] : new[] { arm.Result }),
             NewExpression creation => creation.Initializer.Select(entry => entry.Value),
             _ => [],
         };
@@ -67,22 +76,124 @@ internal static class ShiftedPackElements
         return access.Member is FieldResult { TuplePosition: not null };
     }
 
-    private static IEnumerable<(MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path)
+    /// <summary>
+    /// The element reads in an operand. <paramref name="within"/> is the node whose earlier operands can hold the
+    /// pattern that binds a name read here, such as <c>A.Item2 is var q &amp;&amp; q</c>.
+    /// </summary>
+    private static IEnumerable<(Expression Site, MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path, object? within)
     {
         return operand switch
         {
-            MemberAccessExpression access => [(access, path)],
-            TupleLiteralExpression literal => literal.Elements.SelectMany((element, index) => Elements(element, [.. path, index])),
+            MemberAccessExpression access => [(access, access, path)],
+            LocalReferenceExpression { Local.IsPatternBound: true } read when Read(read, within) is { } access => [(read, access, path)],
+            TupleLiteralExpression literal => literal.Elements.SelectMany((element, index) => Elements(element, [.. path, index], within)),
             _ => [],
         };
     }
 
-    private static bool Suits(object consumer, Expression operand, MemberAccessExpression access, IReadOnlyList<int> path, TypeParameter pack, IMistType held)
+    private static MemberAccessExpression? Read(Expression value, object? within = null)
+    {
+        if(value is not LocalReferenceExpression { Local: var local })
+        {
+            return value as MemberAccessExpression;
+        }
+
+        if(!Bound.TryGetValue(local, out var origin) && within is not null)
+        {
+            foreach(var node in BodyWalker.DescendantsAndSelf(within))
+            {
+                Note(node);
+            }
+
+            _ = Bound.TryAdd(local, new Origin(null));
+            _ = Bound.TryGetValue(local, out origin);
+        }
+
+        return origin?.Access;
+    }
+
+    /// <summary>
+    /// Records the names a pattern gives to a counted position: the scrutinee itself, an element of a tuple written
+    /// as the scrutinee, or a position a property pattern names.
+    /// </summary>
+    private static void Note(object node)
+    {
+        var (scrutinee, patterns) = node switch
+        {
+            IsPatternExpression test => (test.Scrutinee, [test.Pattern]),
+            SwitchExpression choice => (choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern)),
+            _ => default((Expression?, IEnumerable<Pattern>)),
+        };
+
+        if(scrutinee is null)
+        {
+            return;
+        }
+
+        var read = Elements(scrutinee, [], null).Where(element => IsCounted(element.Access)).ToList();
+        foreach(var pattern in patterns)
+        {
+            foreach(var (_, access, path) in read)
+            {
+                foreach(var capture in Captures(pattern, path, 0).Where(capture => capture.Exact))
+                {
+                    Bound.AddOrUpdate(capture.Local, new Origin(access));
+                }
+            }
+
+            foreach(var member in BodyWalker.DescendantsAndSelf(pattern).OfType<PropertySubpattern>())
+            {
+                if(member.Member is not FieldResult { TuplePosition: not null })
+                {
+                    continue;
+                }
+
+                var access = new MemberAccessExpression(member.Node, scrutinee, member.MemberName, member.MemberType, member: member.Member);
+                foreach(var capture in Captures(member.Pattern, [], 0))
+                {
+                    Bound.AddOrUpdate(capture.Local, new Origin(access));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The names a pattern binds without testing a type, for the value at <paramref name="path"/> in its scrutinee
+    /// (<c>Exact</c>) or for a tuple that holds that value.
+    /// </summary>
+    private static IEnumerable<(LocalVariable Local, bool Exact)> Captures(Pattern pattern, IReadOnlyList<int> path, int depth)
+    {
+        if(pattern is { Binding: { } local } and not TypeTestPattern and not PropertyPattern { TypeTest: not null } and not TuplePattern { TestedType: not null })
+        {
+            yield return (local, depth == path.Count);
+        }
+
+        var inner = pattern switch
+        {
+            ConjunctionPattern both => both.Operands.SelectMany(operand => Captures(operand, path, depth)),
+            TuplePattern tuple when depth < path.Count && path[depth] < tuple.Elements.Count => Captures(tuple.Elements[path[depth]], path, depth + 1),
+            _ => [],
+        };
+
+        foreach(var capture in inner)
+        {
+            yield return capture;
+        }
+    }
+
+    private static bool Suits(object consumer, Expression operand, Expression site, MemberAccessExpression access, IReadOnlyList<int> path, TypeParameter pack, IMistType held)
     {
         switch(consumer)
         {
             case SwitchExpression selection when ReferenceEquals(selection.Scrutinee, operand):
-                return !IsCounted(access) || selection.Arms.Any(arm => arm is { Pattern: CatchAllPattern, Guard: null });
+                return !IsCounted(access) || (selection.Arms.Any(arm => arm is { Pattern: CatchAllPattern, Guard: null })
+                    && selection.Arms.All(arm => Captures(arm.Pattern, path, 0).All(capture => capture.Exact)));
+
+            case SwitchExpression selection when selection.Arms.Any(arm => ReferenceEquals(arm.Guard, operand)):
+                return Gives(held, access.Type);
+
+            case IsPatternExpression test when IsCounted(access) && ReferenceEquals(test.Scrutinee, operand):
+                return Captures(test.Pattern, path, 0).All(capture => capture.Exact);
 
             case NewExpression { IsLeftToCSharp: true } left when left.Arguments.Contains(operand):
                 return true;
@@ -114,7 +225,7 @@ internal static class ShiftedPackElements
 
         foreach(var target in ValueTargets.Of(consumer, new TypeInterner()))
         {
-            if(ReferenceEquals(target.Value, operand) || ReferenceEquals(target.Value, access))
+            if(ReferenceEquals(target.Value, operand) || ReferenceEquals(target.Value, site))
             {
                 return Gives(held, At(target.To, ReferenceEquals(target.Value, operand) ? path : []))
                     && !(consumer is LocalDeclarationStatement && path.Count == 0 && TypeNameEmitter.Closed(target.To) is SpreadType);
@@ -154,10 +265,10 @@ internal static class ShiftedPackElements
     {
         switch(argument)
         {
-            case MemberAccessExpression access when Shifted(access) is var (_, held):
-                return new LocalReferenceExpression(access.Node, new LocalVariable(access.MemberName, Known(held)));
+            case var _ when Read(argument) is { } access && Shifted(access) is var (_, held):
+                return new LocalReferenceExpression(argument.Node, new LocalVariable(access.MemberName, Known(held)));
 
-            case TupleLiteralExpression literal when Elements(literal, []).Any(element => Shifted(element.Access) is not null):
+            case TupleLiteralExpression literal when Elements(literal, [], null).Any(element => Shifted(element.Access) is not null):
                 var elements = literal.Elements.Select(Moved).ToList();
                 return new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, new TupleType([.. elements.Select(element => element.Type)]));
 
@@ -220,7 +331,7 @@ internal static class ShiftedPackElements
 
     private static bool Same(Expression other, IMistType held)
     {
-        var type = other is MemberAccessExpression access && Shifted(access) is var (_, moved) ? moved : other.Type;
+        var type = Read(other) is { } access && Shifted(access) is var (_, moved) ? moved : other.Type;
         return TypeNameEmitter.Emit(type) == TypeNameEmitter.Emit(held);
     }
 
@@ -269,4 +380,6 @@ internal static class ShiftedPackElements
     {
         return element is SpreadType { Operand: TypeParameter { PackLength: null } pack } ? pack : null;
     }
+
+    private sealed record Origin(MemberAccessExpression? Access);
 }

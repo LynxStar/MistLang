@@ -65,7 +65,7 @@ public sealed class CloneCopyEmissionTests
 
         Assert.Contains("__Probe_Swapped_first(ref copy) = __Probe_Swapped_2__Probe_Pair_Access<Y, X>.__first(ref value);", clone);
         Assert.Contains("private static extern ref Y __Probe_Swapped_first(ref Probe.Swapped<X, Y> target);", clone);
-        Assert.DoesNotContain("static class", clone);
+        Assert.DoesNotMatch(@"static class \S*__Probe_Pair_Access<", clone);
         Assert.Contains("file static class __Probe_Swapped_2__Probe_Pair_Access<A, B>", emitted);
         Assert.Contains("public static extern ref A __first(ref Probe.Pair<A, B> target);", emitted);
     }

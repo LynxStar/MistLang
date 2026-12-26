@@ -146,6 +146,23 @@ internal sealed partial class BodyLowering
 
     private Operand Matches(Pattern pattern, Operand subject)
     {
+        if(refusals is null)
+        {
+            return MatchValue(pattern, subject);
+        }
+
+        try
+        {
+            return InspectNode(pattern, () => MatchValue(pattern, subject));
+        }
+        catch(UnsupportedConstructException)
+        {
+            return Unavailable(pattern, Truth);
+        }
+    }
+
+    private Operand MatchValue(Pattern pattern, Operand subject)
+    {
         if(pattern.IsFailed)
         {
             throw new UnsupportedConstructException("pattern: failed");
@@ -423,7 +440,7 @@ internal sealed partial class BodyLowering
             return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));
         }
 
-        return !copied && member is Property property && Runs(property) ? Hold(new GetProperty(sub, property, holder, type)) : null;
+        return !copied && member is Property property && Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
     }
 
     private Operand All(object origin, List<Func<Operand>> steps, Action? matched)

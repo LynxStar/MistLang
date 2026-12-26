@@ -36,15 +36,15 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         return hash.ToHashCode();
     }
 
-    public ClosedSignature Close()
+    public ClosedSignature Close(MemberTable? writer = null)
     {
-        var closing = TypeSubstitution.ForReceiver(Owner as ConstructedType)
+        var closing = TypeSubstitution.ForReceiver((writer?.Owner ?? Owner) as ConstructedType)
             .Extend(TypeSubstitution.ForMethod(Declaration, Arguments));
         var result = Declaration is Constructor ? Owner : closing.Apply(Declaration.ReturnType, interner: null);
         return new ClosedSignature(this, closing, result,
-            [.. Declaration.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null))]);
+            [.. Declaration.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null))], writer);
     }
 }
 
 internal sealed record ClosedSignature(
-    MethodKey Key, TypeSubstitution Closing, IMistType Result, ImmutableArray<IMistType> Parameters);
+    MethodKey Key, TypeSubstitution Closing, IMistType Result, ImmutableArray<IMistType> Parameters, MemberTable? Writer);

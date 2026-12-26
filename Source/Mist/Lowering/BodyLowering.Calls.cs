@@ -29,17 +29,17 @@ internal sealed partial class BodyLowering
             _ => [],
         }).Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0 || invocation.ReceiverPath.Count > 0
-            || invocation.DefaultClosing is not null || invocation.CatchAdapter is not null)
+        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0
+            || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
-            throw new UnsupportedConstructException("call: closing, spread or catch machinery");
+            Refuse("call: closing, spread or catch machinery");
         }
 
         var evaluated = new List<Evaluated>();
         var hasReceiver = false;
         switch(invocation.Receiver)
         {
-            case MethodReferenceExpression { DefaultClosing: null }:
+            case MethodReferenceExpression:
                 if(!callee.Modifiers.IsStatic)
                 {
                     MarkOwnership(invocation.Receiver);
@@ -83,6 +83,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
         }
 
+        var writer = hasReceiver && OnSelf(evaluated[0].Operand) ? facts.Writer : null;
         var result = yields ?? TypeOf(invocation);
         LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee));
 
@@ -101,8 +102,14 @@ internal sealed partial class BodyLowering
 
         Disturb();
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        var target = new MethodKey(callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var target = MemberTable.Resolve(selected, writer);
         return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
+    }
+
+    private bool OnSelf(Operand? receiver)
+    {
+        return (receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self);
     }
 
     private static bool Parameterized(Method callee)
@@ -134,11 +141,14 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("call: local function");
         }
-        else if(callee.DeclaringType is not (ClassType or StructType))
+        else if(callee.DeclaringType is AbstractType && named is MemberAccessExpression accessThrough
+            && TypeClasses.Unaliased(accessThrough.Receiver.Type) is TypeParameter)
         {
-            throw new UnsupportedConstructException(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
-                ? "call: member of a constraint through a type parameter, not resolved for the closed type"
-                : "call: member of an abstract");
+            throw new UnsupportedConstructException("call: member of a constraint through a type parameter");
+        }
+        else if(callee is { DeclaringType: AbstractType, Modifiers.IsStatic: true })
+        {
+            throw new UnsupportedConstructException("call: static member of an abstract");
         }
         else if(callee.Modifiers.IsStatic)
         {
@@ -147,17 +157,17 @@ internal sealed partial class BodyLowering
 
         if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)
         {
-            throw new UnsupportedConstructException("call: extension member");
+            Refuse("call: extension member");
         }
 
         if(callee.ContextBindingsList.Count > 0)
         {
-            throw new UnsupportedConstructException("call: context clause");
+            Refuse("call: context clause");
         }
 
         if(callee.Modifiers.IsRef || callee.Modifiers.ReturnsReadonlyRef || callee.ReturnedLoanParameter is not null)
         {
-            throw new UnsupportedConstructException("call: returns a reference or a loan");
+            Refuse("call: returns a reference or a loan");
         }
 
         return holder;
@@ -170,14 +180,27 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(chain is not { ChainKind: ConstructorChainKind.This, ChainedConstructor: { } target })
+        if(chain.ChainedConstructor is not { } target)
         {
-            throw new UnsupportedConstructException("base or unresolved constructor delegation");
+            throw new UnsupportedConstructException("unresolved constructor delegation");
         }
 
         var evaluated = new List<Evaluated>();
         LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
-        Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes)));
+        var arguments = Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes);
+        if(chain.ChainKind == ConstructorChainKind.This)
+        {
+            Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
+            return;
+        }
+
+        var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
+        var source = Hold(new Construct(chain, parent.Owner, target, arguments));
+        foreach(var field in parent.Fields.Where(field => !field.Declaration.Modifiers.IsStatic))
+        {
+            var value = Hold(new Read(chain, new MemberPlace(chain, source, field.Declaration, field.Type)));
+            Emit(new Store(chain, new MemberPlace(chain, SelfHolder(chain), field.Declaration, field.Type), value));
+        }
     }
 
     private void LowerArguments(
@@ -191,7 +214,7 @@ internal sealed partial class BodyLowering
 
         if(writtenRef.Any(written => written) || parameters.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None))
         {
-            throw new UnsupportedConstructException("call: argument by reference");
+            Refuse("call: argument by reference");
         }
 
         if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
@@ -234,12 +257,12 @@ internal sealed partial class BodyLowering
     {
         if(creation.Initializer.Count > 0)
         {
-            throw new UnsupportedConstructException("construction: initializer block");
+            Refuse("construction: initializer block");
         }
 
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
-            throw new UnsupportedConstructException("construction: closing, spread or context machinery");
+            Refuse("construction: closing, spread or context machinery");
         }
 
         var type = TypeOf(creation);

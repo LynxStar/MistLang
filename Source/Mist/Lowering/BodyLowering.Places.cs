@@ -36,7 +36,7 @@ internal sealed partial class BodyLowering
                     ? new StaticPlace(field, field.Field, TypeOf(field), StaticHolder(field.Field.DeclaringType!, null, "access"))
                     : self is null || !Declares(self.Type, field.Field.DeclaringType) ? null : new MemberPlace(field, SelfHolder(field), field.Field, TypeOf(field));
 
-            case PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } property when Stored(property.Property):
+            case PropertyReferenceExpression { Through: null } property when Stored(property.Property):
                 return property.Property.Modifiers.IsStatic
                     ? new StaticPlace(property, property.Property, TypeOf(property), StaticHolder(property.Property.DeclaringType!, null, "access"))
                     : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
@@ -45,8 +45,8 @@ internal sealed partial class BodyLowering
             case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
                 var member = access.Member switch
                 {
-                    FieldResult { BaseConstructions.Count: 0 } found when Stored(found.Field) => (object)found.Field,
-                    PropertyResult { BaseConstructions.Count: 0 } found when Stored(found.Property) => found.Property,
+                    FieldResult found when Stored(found.Field) => (object)found.Field,
+                    PropertyResult found when Stored(found.Property) => found.Property,
                     _ => null,
                 };
 
@@ -80,7 +80,13 @@ internal sealed partial class BodyLowering
 
     private static bool Declares(IMistType holder, MemberType? declaring)
     {
-        return declaring is not null && (Enclosing(declaring).Count == 0 || ReferenceEquals(TypeClasses.Declaration(holder), declaring));
+        var owner = TypeClasses.Declaration(holder);
+        while(owner is StructType { BaseType: { } parent } && owner != declaring)
+        {
+            owner = TypeClasses.Declaration(parent);
+        }
+
+        return declaring is not null && (Enclosing(declaring).Count == 0 || owner == declaring);
     }
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
@@ -113,10 +119,10 @@ internal sealed partial class BodyLowering
     {
         var (property, receiver) = expression switch
         {
-            PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } bare => (bare.Property, null),
+            PropertyReferenceExpression { Through: null } bare => (bare.Property, null),
             MemberAccessExpression
             {
-                IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
+                IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult found,
             } access when access.IsConditional == conditional => (found.Property, access.Receiver),
             _ => (null, null),
         };
@@ -126,7 +132,7 @@ internal sealed partial class BodyLowering
 
     private static bool Runs(Property property)
     {
-        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType };
+        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType or AbstractType };
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
@@ -134,7 +140,8 @@ internal sealed partial class BodyLowering
         var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
-            return new GetProperty(read, property, null, type, StaticHolder(property.DeclaringType!, receiver, "access"));
+            var owner = StaticHolder(property.DeclaringType!, receiver, "access");
+            return new GetProperty(read, MemberBody.Getter(property, owner), null, type);
         }
 
         if(receiver is null && self is null)
@@ -150,7 +157,13 @@ internal sealed partial class BodyLowering
         var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
         Wrote(holder);
         Disturb();
-        return new GetProperty(read, property, holder, type);
+        return GetterCall(read, property, holder, type);
+    }
+
+    private GetProperty GetterCall(object origin, Property property, Operand holder, IMistType type)
+    {
+        var target = MemberTable.Resolve(MemberBody.Getter(property, holder.Type), OnSelf(holder) ? facts.Writer : null);
+        return new GetProperty(origin, target, holder, type);
     }
 
     private static bool Static(object member)
@@ -165,7 +178,7 @@ internal sealed partial class BodyLowering
             Field { StorageSource: null, DeclaringType: ClassType or StructType } => true,
             Property
             {
-                Getter.IsAuto: true, Setter: null or { IsAuto: true }, StorageSource: null, ProjectedParameter: null, IsSupplied: false,
+                Getter.IsAuto: true, Setter.IsAuto: true, StorageSource: null, ProjectedParameter: null, IsSupplied: false,
                 DeclaringBlock: null, DeclaringType: ClassType or StructType, UsesBackingField: false,
             } => true,
             _ => false,

@@ -1,0 +1,49 @@
+using System.Collections.Immutable;
+using Mist.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Staged;
+
+internal enum CsKind
+{
+    Class,
+    Struct,
+    Interface,
+}
+
+internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Getter);
+
+internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
+
+internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts,
+    ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
+{
+    public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    {
+        var kind = type.Declaration switch
+        {
+            StructType => CsKind.Struct,
+            AbstractType => CsKind.Interface,
+            _ => CsKind.Class,
+        };
+        var conversions = ImmutableArray.CreateBuilder<BaseConversion>();
+        for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
+        {
+            var fields = ancestor.Fields.Where(field => !field.Declaration.Modifiers.IsStatic).ToArray();
+            if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private })
+                || ancestor.Methods.Any(key => key.Declaration is MemberBody { Origin: Property { Getter.IsAuto: true } }))
+            {
+                throw new UnsupportedConstructException($"conversion with inaccessible or readonly storage on {ancestor.Owner.Name}");
+            }
+
+            conversions.Add(new BaseConversion((CsNamed)represent(ancestor.Owner), [.. fields.Select(field => field.Declaration.Name)]));
+        }
+
+        var forwards = type.Table.Bindings.Select(binding => new Forwarder(signatures[binding.Slot], signatures[binding.Target],
+            binding.Slot.Declaration is MemberBody { Origin: Property }));
+        return new TypeLayout(kind, [.. type.Table.Contracts.Select(contract => (CsNamed)represent(contract))], [.. forwards], conversions.ToImmutable());
+    }
+}

@@ -1,0 +1,4 @@
+name = "L22b"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -15,7 +15,7 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
 
     public static MethodKey Getter(Property property, IMistType owner)
     {
-        if(property is not { Getter: { IsAuto: false } getter, Setter: null, HasBackingStorage: false, IsSupplied: false })
+        if(property is not { Getter: { } getter, Setter: null, UsesBackingField: false, IsSupplied: false })
         {
             throw new UnsupportedConstructException($"property {property.Name} without a standalone getter");
         }
@@ -23,23 +23,34 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
         var method = new MemberBody(property, property.Name, property.Type, property.Modifiers)
         {
             DeclaringType = property.DeclaringType,
-            Body = getter.Body ?? Returning(getter.ExpressionBody, property.Type, property.Name),
+            Body = getter.IsAuto || (property.DeclaringType is AbstractType && getter.Body is null && getter.ExpressionBody is null)
+                ? null : getter.Body ?? Returning(getter.ExpressionBody, property.Type, property.Name),
         };
         return new MethodKey(method, TypeClasses.Unaliased(owner), []);
     }
 
     public static MethodKey? Initializer(Field field, IMistType owner)
     {
-        if(field.Initializer is null)
+        return Initializer(field, field.Name, field.Type, field.Initializer, field.DeclaringType, owner);
+    }
+
+    public static MethodKey? Initializer(Property property, IMistType owner)
+    {
+        return Initializer(property.Getter!, property.Name, property.Type, property.Initializer, property.DeclaringType, owner);
+    }
+
+    private static MethodKey? Initializer(object origin, string name, IMistType type, Expression? value, MemberType? declaring, IMistType owner)
+    {
+        if(value is null)
         {
             return null;
         }
 
         var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Private };
-        var method = new MemberBody(field, $"Initialize_{field.Name}", field.Type, modifiers)
+        var method = new MemberBody(origin, $"Initialize_{name}", type, modifiers)
         {
-            DeclaringType = field.DeclaringType,
-            Body = Returning(field.Initializer, field.Type, field.Name),
+            DeclaringType = declaring,
+            Body = Returning(value, type, name),
         };
         return new MethodKey(method, owner, []);
     }

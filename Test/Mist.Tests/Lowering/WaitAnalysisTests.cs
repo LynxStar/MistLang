@@ -20,7 +20,7 @@ public sealed class WaitAnalysisTests
         var key = MethodKey.Plain(new Method(name, nothing, [], modifiers) { DeclaringType = owner });
         var block = new LoweredBlock(name);
         block.Statements.AddRange(steps);
-        members.Add(new ClosedMember(new ClosedSignature(key, TypeSubstitution.Empty, nothing, []),
+        members.Add(new ClosedMember(new ClosedSignature(key, TypeSubstitution.Empty, nothing, [], null),
             new LoweredBody(name, [], null, block, new BodyReferences([], [], [], false))));
         return key;
     }
@@ -32,7 +32,7 @@ public sealed class WaitAnalysisTests
 
     private (AnalyzedProgram Analysis, Func<MethodKey, List<LoweredStatement>> Steps) Run()
     {
-        var analysis = WaitAnalysis.Run(new ClosedProgram(null, [new ClosedType(owner, owner, [], [.. members])], [], []));
+        var analysis = WaitAnalysis.Run(new ClosedProgram(null, [new ClosedType(owner, owner, new MemberTable(owner, null, [], [], [], []), [.. members], [])], [], []));
         return (analysis, key => analysis.Program.Declarations.Single().Members.Single(member => member.Signature.Key == key).Body.Block.Statements);
     }
 

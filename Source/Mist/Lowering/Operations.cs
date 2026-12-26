@@ -71,11 +71,9 @@ internal sealed class Call(
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;
 }
 
-internal sealed class GetProperty(object? origin, Property property, Operand? receiver, IMistType type, IMistType? holder = null) : Operation(origin, type)
+internal sealed class GetProperty(object? origin, MethodKey target, Operand? receiver, IMistType type) : Operation(origin, type)
 {
-    public Property Property { get; } = property;
-
-    public MethodKey Target { get; } = MemberBody.Getter(property, holder ?? receiver!.Type);
+    public MethodKey Target { get; } = target;
 
     public Operand? Receiver { get; } = receiver;
 }

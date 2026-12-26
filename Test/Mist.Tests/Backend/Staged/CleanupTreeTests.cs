@@ -27,7 +27,8 @@ public sealed class CleanupTreeTests
         var types = ImmutableDictionary<IMistType, CsType>.Empty.Add(number, Integer).Add(truth, Truth).Add(task, Pending).Add(ledger, Holder);
         var analysis = new AnalyzedProgram(new ClosedProgram(null, [], [], []), [], []);
         return new TreeBuilder(new Representation(analysis, types, ImmutableDictionary<IMistType, OptionalStorage>.Empty,
-            signatures.ToImmutableDictionary(), ImmutableDictionary<IMistType, FunctionStorage>.Empty));
+            signatures.ToImmutableDictionary(), ImmutableDictionary<IMistType, FunctionStorage>.Empty,
+            ImmutableDictionary<IMistType, TypeLayout>.Empty));
     }
 
     private static LoweredLocal Local(string name, IMistType type, LoweredLocalKind kind = LoweredLocalKind.Declared)

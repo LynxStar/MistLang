@@ -9,7 +9,14 @@ internal sealed partial class BodyLowering
     {
         foreach(var statement in statements)
         {
-            LowerStatement(statement);
+            if(refusals is null)
+            {
+                LowerStatement(statement);
+            }
+            else
+            {
+                InspectStatement(statement);
+            }
         }
     }
 
@@ -18,14 +25,18 @@ internal sealed partial class BodyLowering
         var enclosing = bound;
         bound = [];
         var (block, start) = (current, current.Count);
-        LowerOne(statement);
-
-        foreach(var binding in bound)
+        try
         {
-            block.Insert(start++, new Declare(binding.Origin, binding, null));
+            LowerOne(statement);
+            foreach(var binding in bound)
+            {
+                block.Insert(start++, new Declare(binding.Origin, binding, null));
+            }
         }
-
-        bound = enclosing;
+        finally
+        {
+            bound = enclosing;
+        }
     }
 
     private void LowerOne(Statement statement)
@@ -98,7 +109,15 @@ internal sealed partial class BodyLowering
     {
         if(expression is SwapExpression swap)
         {
-            LowerSwap(swap);
+            if(refusals is null)
+            {
+                LowerSwap(swap);
+            }
+            else
+            {
+                Probe(swap);
+            }
+
             return;
         }
 

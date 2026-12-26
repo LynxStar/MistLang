@@ -46,8 +46,10 @@ internal sealed class SourcePrinter
             Line($"namespace {Namespace(type.Namespace)};");
         }
 
-        var modifier = declaration.Static ? "static " : declaration.Sealed && !declaration.Struct ? "sealed " : "";
-        Line($"{Access(declaration.Access)} {modifier}{(declaration.Struct ? "struct" : "class")} {Identifier(type.Name)}");
+        var modifier = declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
+        var kind = declaration.Kind.ToString().ToLowerInvariant();
+        var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
+        Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{contracts}");
         Open();
         foreach(var field in declaration.Fields)
         {
@@ -72,8 +74,22 @@ internal sealed class SourcePrinter
         used.UnionWith(imports.Select(type => type.Name));
         var signature = method.Signature;
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
-        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {Identifier(signature.Name)}";
-        var declaration = $"{Access(method.Access)} {(signature.Static ? "static " : "")}{(signature.Async ? "async " : "")}{head}";
+        var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
+        var access = method.Implements is null ? Access(method.Access) + " " : "";
+        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
+        if(method.Conversion)
+        {
+            head = $"implicit operator {Type(signature.Result!)}";
+        }
+
+        var declaration = $"{access}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
+        if(method.Bodyless)
+        {
+            var initial = method.Initial is null ? "" : $" = {Expression(method.Initial)};";
+            Line(method.Getter ? $"{declaration} {{ get; }}{initial}" : $"{declaration}({parameters});");
+            return;
+        }
+
         if(method.Getter)
         {
             Line(declaration);

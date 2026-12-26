@@ -552,3 +552,169 @@ All runs below are at `538d17efc`, after a full rebuild.
   on that build. All 39,377 cases passed across four assemblies in 131 s.
   The final ledger is `TestResults/ledger/20261226-144056-3-YO82Xw/`. The
   failure log is empty.
+
+## MIST-4584 — Struct inheritance and default members
+
+The [ordinary struct probe](programs/InheritedDefault/Program.mist) prints
+the same two lines on both pipelines. It is L22/b from
+`origin/spike/backend-shared-answers` with only `ref` removed from `Leaf`.
+
+```text
+Go on the base:    101
+Go on the derived: 101
+```
+
+At `835908f57` staged stopped with one `MIST0736` each on inheritance on
+`Point3D`, the declaration of `IHold` and the declaration of `IDescribable`.
+`HelloMist` and `GenericOptionals` already matched. All five now match.
+The implementation is at `4ad14e61e` on `spike/staged-emitter-structs`.
+
+### Size and reach
+
+Physical lines include blanks and an unterminated final line. Additions
+and deletions use `git diff --numstat 835908f57` for the two stage folders.
+`MemberTable` belongs to stage 2, `TypeLayout` to stage 5 and
+`TreeBuilder.Declarations` to stage 7. The test helper, tests, probe and
+documentation are separate.
+
+| Stage | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: |
+| 1. Analysis hand-off | 70 | 3 | 1 |
+| 2. Closed declarations | 547 | 272 | 37 |
+| 3. Body steps | 3,573 | 73 | 30 |
+| 4. Wait propagation | 49 | 0 | 0 |
+| 5. Representation | 226 | 60 | 5 |
+| 6. Wait safety | 18 | 0 | 0 |
+| 7. Tree, builder and walk | 370 | 54 | 6 |
+| 8. Tree cleanup | 98 | 0 | 0 |
+| 9. Names and printing | 300 | 20 | 4 |
+| **Total** | **5,251** | **482** | **83** |
+
+The C# columns count all emitted source files for a fresh output directory.
+A temporary trace at the end of stage 2 counted project declarations,
+all reached types including supplied and composite types, and members
+with and without bodies. Fields are separate. Every run also reached
+one supplied method, `Console.WriteLine(String)`. No Standard bodies were
+emitted. The trace was removed before delivery.
+
+| Program | Mist lines | Standard C# | Staged C# | Closed declarations / all types | Bodies + signatures only | Fields |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HelloMist | 179 | 2,223 | 254 | 3 / 13 | 11 + 0 | 5 |
+| GenericOptionals | 112 | 2,232 | 160 | 3 / 11 | 9 + 0 | 2 |
+| StructInheritance | 242 | 2,694 | 391 | 8 / 13 | 21 + 0 | 15 |
+| AbstractTypes | 209 | 2,246 | 219 | 11 / 16 | 16 + 9 | 3 |
+| InheritedDefault | 39 | 2,152 | 83 | 4 / 9 | 8 + 2 | 0 |
+
+### Why the hand-offs changed
+
+* **Stages 1 and 2.** A writer and a receiver can differ. The original
+  declaration still identifies the analysis plan. A request also carries
+  the receiver and the table where the body was written or the default
+  was first taken. This lets `ExtendedContainer<int>` close the inherited
+  body with `Container<int>`'s substitution while using its own storage.
+  A plain generic base still requires only its reached bodies. Here its
+  constructor is needed on the base and `DescribeContainer` on the derived
+  type. Abstract slots have signatures even when no body runs on the
+  abstract itself. A get-only auto-property can need an initializer body.
+* **Stages 2 and 3.** The model selects a declaration. The table binds
+  slots to concrete copies once for each writer. The same operation
+  resolves calls and getters. An extra probe exposed a duplicate slot
+  when an abstract receiver inherited `Read`. Keeping its declaring
+  abstract as the owner makes both pipelines print
+  `inherited 41, own -1, through child 41`. A base chain needs a single
+  construction followed by explicit reads and stores. A selected base
+  operator needs the same argument conversions as an ordinary call.
+* **Stage 5.** Flat structs need a conversion to every ancestor because
+  a value can skip a level. Each conversion copies only that ancestor's
+  fields. Abstracts use interfaces. Explicit implementations carry the
+  bound target even for renamed `with` mappings. Distinct names preserve
+  methods sharing a source name on a flat struct.
+* **Stages 7 and 9.** Tree nodes carry declaration kinds, interface lists,
+  signatures without bodies, explicit implementations and conversion
+  operators. A typed storage default avoids calling a constructor again
+  during a field copy. The printer only spells those choices. Stages 4,
+  6 and 8 are unchanged.
+
+### Four stopping results
+
+1. **Position, side channel or target limit in lowering — none observed.**
+   Both `Label()` and `this.Label()` use the same receiver identity and
+   writer. The receiver becomes an explicit operand when passed to
+   `Taking`. The chain stores, argument conversions and temporary reads
+   precede tree construction. Temporary folding stays in stage 8.
+2. **Indistinguishable calls — none observed.** The trace showed
+   `Leaf`'s copy of `Root.Go` calling `Leaf`'s copy of `IHold.Label`,
+   which calls its copy of `IHold.Taking`. Both bodies use `Root`'s table.
+   The separate `Leaf.Label` returning -1 uses `Leaf`'s table. The default
+   on `Person` calls `Person.Name`. A call on an abstract value names
+   the declared slot and the concrete type already has its binding.
+3. **Later member selection — none observed.** Stage 5 assigns signatures
+   to keys and pairs the two ends of each binding. The tree builder uses
+   those signatures for direct calls and forwarders, including
+   `ITaggable.DisplayTag` to `TaggedWidget.GetWidgetDisplay`. No backend
+   pass searches for a filler.
+4. **Disproportionate growth — none observed on these programs.** The
+   242-line sample has four inherited method copies among 21 bodies,
+   with 2, 3 and 4 fields along the point chain. The 39-line probe has
+   one body on `Program`, three on `Root`, four on `Leaf` and two slot
+   signatures. The 209-line abstract sample has one default copy and
+   11 bindings. These short chains give no bound for deep hierarchies.
+
+### Limits and ClosingRoutedCalls
+
+The subset excludes class inheritance, ref structs, generic abstracts,
+static or generic slots, setters, inherited field initializers and base
+conversions involving private, readonly or automatic property storage.
+No standard emitter, sample or baseline source changed.
+
+I read `samples/RuntimeDependentValues/ClosingRoutedCalls.mist` without
+running it separately. The array carries a length known only at run time.
+`Write`, `Change`, `ReadLocation`, `Refer` and `Load` need a hidden value
+parameter for `N` and a corresponding argument taken from the evaluated
+carrier. The closed signature, call and forwarding steps must agree on
+that value. A new closed type per possible length cannot supply it.
+
+`Select` and `Earlier` run before `Later` changes the index across an
+await. Save the array and selected index, preserve earlier values and
+reconstruct the same receiver or ref location after resumption. The
+unit-producing `Mark` still runs in order. `ForwardResult` must preserve
+the returned location through a later write. Method groups capture the
+chosen reader before `SwitchReader`. The dependent default captures the
+size before `Touch`. Contextually typed arguments, stack spans, loop
+headers and lambda bodies also need these ordered operands. This task
+does not implement runtime routing, functions or waits.
+
+### Verification for MIST-4584
+
+Checks used macOS arm64, SDK `10.0.113`, `taskpolicy -a` and a
+worktree-local SDK pin. The explicit sample comparisons and full ledger
+used `DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* Both explicit selectors exited 0 with empty stderr under `mist run`
+  with `--quiet`. Byte comparisons against each other and the starting
+  standard outputs passed for `StructInheritance` (40 lines, 1,086 bytes),
+  `AbstractTypes` (23, 634), `InheritedDefault` (2, 46), `HelloMist`
+  (31, 459) and `GenericOptionals` (11, 209). The staged C# matched the
+  traced files in all five runs.
+* `StructInheritance` printed `Point(4, 5)` on the two-level inherited
+  call, `Container(42)` from the closed base and `sum.Value = 7` via
+  the base operator. `AbstractTypes` printed `Hello, I am Alice` both
+  directly and through the abstract. The mapped default printed `<Widget>`.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines
+  and 112,314 bytes. This sample was checked only on standard.
+* The original ref-struct version of L22/b exited 1 under staged with one
+  `MIST0736` naming `ref struct on Leaf`, empty stdout and no output
+  directory. Both stage folders were free of the old namespaces and
+  `ThreadStatic`. Lowering contained no backend references or C# wording.
+  The only static fields were the two existing immutable name sets.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0 with no output.
+* `LEDGER_NO_BUILD=1 tools/test-ledger/run.sh Mist.slnx` ran the full
+  solution with `dotnet test` against that build. All 39,367 cases passed
+  across four assemblies in 133 seconds. The failure log in
+  `TestResults/ledger/20261226-140929-2-bppcPH/` is empty. The TRX
+  confirms all nine new Tier 1 cases in `InheritedMemberTests` and the
+  existing Tier 6 baseline test. The new cases use hand-built inputs for
+  fields, signatures, the member table, writer selection and call targets.
+  None compiles a program.

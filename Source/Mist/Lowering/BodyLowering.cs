@@ -30,11 +30,13 @@ internal sealed partial class BodyLowering
 
     private int temporaries;
 
-    private BodyLowering(BodyRequest facts)
+    private BodyLowering(BodyRequest facts, BodyRefusals? refusals)
     {
         method = facts.Method;
         plan = facts.Plan;
         this.facts = facts;
+        this.refusals = refusals;
+        visited = refusals is null ? null : new(ReferenceEqualityComparer.Instance);
         delivered = Close(method.ReturnType);
         if(method.Modifiers.IsAsync)
         {
@@ -43,29 +45,36 @@ internal sealed partial class BodyLowering
 
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
         {
-            self = new LoweredLocal("this", Holder(owner), LoweredLocalKind.Self, owner);
+            self = new LoweredLocal("this", facts.Receiver ?? Holder(owner), LoweredLocalKind.Self, owner);
         }
     }
 
     public static LoweredBody Lower(BodyRequest request)
     {
-        var lowering = new BodyLowering(request);
+        return Lower(request, null);
+    }
+
+    private static LoweredBody Lower(BodyRequest request, BodyRefusals? refusals)
+    {
+        var lowering = new BodyLowering(request, refusals);
         var method = request.Method;
         var body = request.Body;
-        lowering.CheckMember();
+        lowering.Check(lowering.CheckMember);
         var parameters = new List<LoweredLocal>();
         foreach(var parameter in method.ParametersList)
         {
-            lowering.CheckParameter(parameter);
-            var local = new LoweredLocal(parameter.Name, lowering.Close(parameter.Type), LoweredLocalKind.Parameter, parameter);
+            lowering.Check(() => lowering.CheckParameter(parameter));
+            var type = parameter.Type;
+            lowering.Check(() => type = lowering.Close(parameter.Type));
+            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter);
             lowering.locals[parameter] = local;
             parameters.Add(local);
         }
 
         var block = lowering.Scope(body, () =>
         {
-            lowering.LowerChain();
-            lowering.HoldMember();
+            lowering.Check(lowering.LowerChain);
+            lowering.Check(lowering.HoldMember);
             lowering.LowerStatements(body.Statements);
             if(method is MemberBody { Origin: MemberType })
             {
@@ -82,35 +91,35 @@ internal sealed partial class BodyLowering
     {
         if(method is Constructor { Modifiers.IsStatic: true })
         {
-            throw new UnsupportedConstructException("member: static constructor");
+            Refuse("member: static constructor");
         }
 
         if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))
         {
-            throw new UnsupportedConstructException("member: open generic method");
+            Refuse("member: open generic method");
         }
 
         if(method.ContextBindingsList.Count > 0)
         {
-            throw new UnsupportedConstructException("member: context clause");
+            Refuse("member: context clause");
         }
 
         if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
         {
-            throw new UnsupportedConstructException("member: extension block member");
+            Refuse("member: extension block member");
         }
 
         if(method.DeclaringType is null)
         {
-            throw new UnsupportedConstructException("member: local function");
+            Refuse("member: local function");
         }
-        else if(method.DeclaringType is not (ClassType or StructType))
+        else if(method.DeclaringType is AbstractType && facts.Writer is null)
         {
-            throw new UnsupportedConstructException("member: declared on an abstract");
+            Refuse("member: declared on an abstract");
         }
         else if(Enclosing(method.DeclaringType).Exists(Open))
         {
-            throw new UnsupportedConstructException("member: declared in an open generic type");
+            Refuse("member: declared in an open generic type");
         }
         else if(self is not null)
         {
@@ -124,7 +133,7 @@ internal sealed partial class BodyLowering
 
         if(method.Modifiers.IsRef || method.Modifiers.ReturnsReadonlyRef)
         {
-            throw new UnsupportedConstructException("member: returns a reference");
+            Refuse("member: returns a reference");
         }
     }
 
@@ -132,12 +141,12 @@ internal sealed partial class BodyLowering
     {
         if(parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None)
         {
-            throw new UnsupportedConstructException("parameter: by reference");
+            Refuse("parameter: by reference");
         }
 
         if(parameter.IsFlattened)
         {
-            throw new UnsupportedConstructException("parameter: variadic");
+            Refuse("parameter: variadic");
         }
 
         _ = Supported(Close(parameter.Type), "parameter");
@@ -180,7 +189,7 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
-        return Close(expression.Type);
+        return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)
@@ -199,11 +208,11 @@ internal sealed partial class BodyLowering
         var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds);
         if(refusal is not null)
         {
-            throw new UnsupportedConstructException($"{refusal} ({role})");
+            Refuse($"{refusal} ({role})");
         }
         else if(found == TypeClass.Unit && role != "result")
         {
-            throw new UnsupportedConstructException($"type: unit value ({role})");
+            Refuse($"type: unit value ({role})");
         }
 
         return found;

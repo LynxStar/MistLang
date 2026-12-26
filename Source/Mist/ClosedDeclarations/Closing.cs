@@ -97,6 +97,8 @@ internal sealed class Closing(NodeCopies nodes, Family family, IReadOnlyList<IMi
                     return source;
                 case LocalFunctionStatement or LambdaExpression or ContextBinding or SlotCapture:
                     throw new NotSupportedException("local function, capture or context");
+                case SwitchExpression { Scrutinee.Type: TypeParameter } or IsPatternExpression { Scrutinee.Type: TypeParameter }:
+                    throw new NotSupportedException("pattern on parameter");
                 case NewExpression { Type: TypeParameter }:
                     throw new NotSupportedException("construction through parameter");
                 case InvocationExpression { Method.TypeParametersList.Count: > 0 }:

@@ -32,6 +32,40 @@ public sealed class NestedRefinementStorageDefaultTests
         Assert.InRange(leaf.Reads, 1, depth + 3);
     }
 
+    [Fact]
+    public void SharedGenericStructDefaultsBoundLeafReadsByDepth()
+    {
+        const int depth = 8;
+        var shapes = new GenericDefaultShapes();
+        var leaf = new CountingTuple([shapes.Integer, shapes.Integer]);
+        var current = shapes.Box(isStruct: true, name: "P0");
+        _ = Slot(current, "Counted", leaf);
+        for(var i = 1; i <= depth; i++)
+        {
+            var parent = HandBuiltModel.Struct($"P{i}");
+            var parameter = Parameter(parent);
+            _ = Slot(parent, "A", Construct(current, parameter));
+            _ = Slot(parent, "B", Construct(current, parameter));
+            current = parent;
+        }
+
+        Assert.True(StorageDefaults.HasDefault(Construct(current, shapes.Integer)));
+        Assert.InRange(leaf.Reads, 1, depth + 3);
+    }
+
+    [Fact]
+    public void ASecondClosingMustAdmitItsOwnZero()
+    {
+        var shapes = new GenericDefaultShapes();
+        var box = shapes.Box(isStruct: true);
+        var positive = new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var pair = HandBuiltModel.Struct("Pair");
+        _ = Slot(pair, "First", Construct(box, shapes.Integer));
+        _ = Slot(pair, "Second", Construct(box, positive));
+
+        Assert.False(StorageDefaults.HasDefault(pair));
+    }
+
     private sealed class CountingTuple(IReadOnlyList<IMistType> elements) : MistType("Leaf", new Scope(null), null), ITupleType
     {
         public int Reads { get; private set; }

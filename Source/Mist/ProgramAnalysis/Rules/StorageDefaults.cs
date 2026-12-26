@@ -114,7 +114,7 @@ internal static class StorageDefaults
     /// </summary>
     public static bool ZeroAdmitted(IMistType type)
     {
-        return ZeroAdmitted(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return ZeroAdmitted(type, new HashSet<IMistType>(Defaultability.ClosingComparer));
     }
 
     private static bool ZeroAdmitted(IMistType type, HashSet<IMistType> admitted)

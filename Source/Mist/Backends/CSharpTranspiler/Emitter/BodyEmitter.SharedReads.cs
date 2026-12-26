@@ -59,6 +59,8 @@ internal static partial class BodyEmitter
 
         private bool filled;
 
+        private bool named;
+
         public bool HoldsRefStructs { get; private set; }
 
         public bool ForwardsArms => forwarded is not null;
@@ -102,21 +104,27 @@ internal static partial class BodyEmitter
             }
 
             reads.Displace(patterns, inPlace);
-            if(!reads.Shared.Any())
+            return reads.Shared.Any() ? reads : null;
+        }
+
+        private void NameCells()
+        {
+            if(named)
             {
-                return null;
+                return;
             }
 
-            foreach(var cell in reads.Shared)
+            foreach(var cell in Shared)
             {
                 (cell.Seen, cell.Value) = (TemporaryName(), TemporaryName());
             }
 
-            return reads;
+            named = true;
         }
 
         public IDisposable Enter()
         {
+            NameCells();
             return new Scope(this);
         }
 
@@ -127,6 +135,7 @@ internal static partial class BodyEmitter
 
         public void Declare(string? tested, CSharpWriter writer)
         {
+            NameCells();
             foreach(var cell in Shared)
             {
                 writer.WriteLine($"bool {cell.Seen} = false;");
@@ -269,7 +278,7 @@ internal static partial class BodyEmitter
             }
 
             displaced.UnionWith(refused.Where(path => cells.Values.Where(cell => cell.Struct == path).Sum(cell => cell.Reads) > 1));
-            using var sharing = Enter();
+            using var sharing = new Scope(this);
             int before;
             do
             {
@@ -469,12 +478,12 @@ internal static partial class BodyEmitter
 
             public string Hold(string read)
             {
-                return $"({Seen} || (({Value} = {read}) is var _ && ({Seen} = true)))";
+                return ReadOnce(Seen, Value, read, inPlace: true);
             }
 
             public string Read(string read)
             {
-                return Forwarded && sharedReads?.filled == true ? Value : $"({Seen} ? {Value} : ({Seen} = true) ? {Value} = {read} : {Value})";
+                return Forwarded && sharedReads?.filled == true ? Value : ReadOnce(Seen, Value, read, inPlace: false);
             }
         }
 

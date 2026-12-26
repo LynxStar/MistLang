@@ -56,6 +56,27 @@ public sealed class OrderedReadEmissionTests
     }
 
     [Fact]
+    public void ARepeatedGetterStaysInOneNativeSwitchWithoutAnOrderingConstraint()
+    {
+        var first = First(box);
+
+        var text = Text(Switch(Tests(box, Part(first, Equal(2))), Tests(box, Part(first, Equal(1))), Tests(box, Part(first, Equal(3)))));
+
+        Assert.Equal("b switch { { First: 2 } => 1, { First: 1 } => 1, { First: 3 } => 1, var _ => 0 }", text);
+    }
+
+    [Fact]
+    public void AnUnplannableLaterArmLeavesTheFirstTemporaryForTheNativePattern()
+    {
+        var slot = new Property("Slot", integer, new MemberModifiers { IsRef = true }) { DeclaringType = box };
+        var ordered = Tests(box, Part(Ratio(box), Above(2.5)), Part(First(box), Equal(5)));
+
+        var text = Text(Switch(ordered, Tests(box, Part(slot, Equal(4)))));
+
+        Assert.Matches(@"^b switch \{ \{ Ratio: var __e1\b", text);
+    }
+
+    [Fact]
     public void TheArmsOfASwitchReadTheGetterOnceAndAfterTheTestBeforeIt()
     {
         var first = First(box);
@@ -73,7 +94,7 @@ public sealed class OrderedReadEmissionTests
     {
         var text = Text(Switch(Tests(box, Part(Ratio(box), Above(2.5)), Part(First(box), Equal(5)))));
 
-        Assert.Equal("b switch { { Ratio: var __e2 } __e3 when (__e2 > 2.5) && (__e3 is { First: 5 }) => 1, var _ => 0 }", text);
+        Assert.Equal("b switch { { Ratio: var __e1 } __e2 when (__e1 > 2.5) && (__e2 is { First: 5 }) => 1, var _ => 0 }", text);
     }
 
     [Theory]

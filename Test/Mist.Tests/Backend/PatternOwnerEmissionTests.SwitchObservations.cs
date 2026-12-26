@@ -19,6 +19,57 @@ namespace Mist.Tests.Backend;
 
 public sealed partial class PatternOwnerEmissionTests
 {
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ARepeatedGetterSharesOneCellAcrossMissesAndRejectedGuards(bool held, bool propagates)
+    {
+        var node = HandBuiltModel.Node();
+        var type = held ? f.Token : f.Box;
+        var next = new Property("Next", f.Int32, default) { DeclaringType = type, Getter = new PropertyAccessor() };
+        Expression subject = held ? f.Call(f.Make) : Ref(f.Local("source", type));
+        var result = new ResultModel();
+        var allowed = result.Result(f.Boolean, result.Text);
+        var guard = propagates ? result.Propagate(Ref(f.Local("allowed", allowed)), result.Result(f.Int32, result.Text)) : null;
+        var fallback = new SwitchArm(node, new CatchAllPattern(node, type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var last = propagates ? 1 : 3;
+        var choice = new SwitchExpression(node, subject, [test(2), test(1, guard), test(last), fallback], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        if(held)
+        {
+            plan.HoldSwitch(choice);
+        }
+
+        using var active = LifetimeLowering.Enter(plan);
+        var code = Emitted(HandBuiltModel.Block(Return(choice)));
+        var demands = Regex.Matches(code, @"(?<seen>__e\d+) \|\| \(\((?<value>__e\d+) = __e\d+\.Next\) is var _ && \(\k<seen> = true\)");
+        Assert.Equal(3, demands.Count);
+        Assert.All(demands, demand => Assert.Equal(demands[0].Value, demand.Value));
+        var first = demands[0];
+        var value = first.Groups["value"].Value;
+        var seen = first.Groups["seen"].Value;
+        var declaration = $"bool {seen} = false;";
+        _ = Assert.Single(Regex.Matches(code, Regex.Escape(declaration)));
+        InOrder(code, declaration, first.Value, $"{value} is 2", first.Value, $"{value} is 1", first.Value, $"{value} is {last}");
+        if(propagates)
+        {
+            InOrder(code, $"{value} is 1", ".IsSuccess", ".Failure(", first.Value, $"{value} is 1");
+        }
+
+        if(held)
+        {
+            InOrder(code, "Make()", declaration, first.Value, "finally", ".Drop()");
+        }
+
+        SwitchArm test(int expected, Expression? condition = null)
+        {
+            var number = HandBuiltModel.Literal(f.Int32, expected);
+            var compare = new ComparisonPattern(node, f.Int32, ComparisonKind.Equal, number);
+            var member = new PropertySubpattern(node, next.Name, compare, f.Int32, new PropertyResult(next, type, []));
+            return new SwitchArm(node, new PropertyPattern(node, type, [member]), condition, number);
+        }
+    }
+
     [Fact]
     public void SequentialArmsReuseAnObservationAfterAMiss()
     {

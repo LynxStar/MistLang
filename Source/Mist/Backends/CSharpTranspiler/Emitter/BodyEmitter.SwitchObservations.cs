@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
@@ -14,6 +13,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static string ReadOnce(string seen, string value, string access, bool inPlace)
+    {
+        var capture = $"{value} = {access}";
+        var remember = $"({seen} = true)";
+        return inPlace
+            ? $"({seen} || (({capture}) is var _ && {remember}))"
+            : $"({seen} ? {value} : {remember} ? {capture} : {value})";
+    }
+
     private sealed partial class SwitchObservations(bool allowStackStorage = false, bool observesCasts = false, PatternStorage? storage = null, bool keepsWrites = false)
     {
         private readonly List<Observation> reads = [];
@@ -135,7 +143,7 @@ internal static partial class BodyEmitter
 
         private Observation ObserveTupleElement(Observation? input, IMistType receiver, IMistType slot, int position, bool located = false)
         {
-            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, "." + ValueTupleNesting.Path(position), located);
+            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, () => "." + ValueTupleNesting.Path(position), located);
         }
 
         private Decision? PlanGroup(IReadOnlyList<Pattern> patterns, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input, bool all)
@@ -165,7 +173,7 @@ internal static partial class BodyEmitter
             if(observesCasts && property.NarrowedType is var narrowed && narrowed != receiver &&
                 TypeNameEmitter.IsReferenceKind(narrowed) && IsReferenceValue(receiver))
             {
-                var cast = Observe(input, narrowed, null, [], narrowed, $" as {TypeNameEmitter.EmitInferable(narrowed)}");
+                var cast = Observe(input, narrowed, null, [], narrowed, () => $" as {TypeNameEmitter.EmitInferable(narrowed)}");
                 return Plan(property, narrowed, bindings, cast) is { } test ? new Demand(cast, test) : null;
             }
 
@@ -250,11 +258,11 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access, located);
+            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, () => access, located);
         }
 
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,
-            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access, bool located = false)
+            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, Func<string> access, bool located = false)
         {
             located &= !OpensCopy(receiver);
             var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
@@ -290,14 +298,14 @@ internal static partial class BodyEmitter
                 || (TypeNameEmitter.Closed(type) is UnionType && PropertyClauses(pattern).Any(clause => TypeNameEmitter.IsValueKind(clause.NarrowedType)));
         }
 
-        private static string? Origin(Observation? input)
+        private static ReadCell? Origin(Observation? input)
         {
             while(input is { Member: IMistType })
             {
                 input = input.Receiver;
             }
 
-            return input?.Seen;
+            return input?.Cell;
         }
 
         private static Decision Accept(LocalVariable? binding, IReadOnlySet<LocalVariable> bindings, Observation? input)
@@ -346,7 +354,8 @@ internal static partial class BodyEmitter
             }
 
             var receiver = Value(read.Receiver, subject, unwrapOptional: true);
-            return $"(({read.Seen} || (({read.Value} = {receiver}{read.Access}) is var _ && ({read.Seen} = true))) && {test})";
+            var held = ReadOnce(read.Seen, read.Value, receiver + read.Access, inPlace: true);
+            return $"({held} && {test})";
         }
 
         public static bool StackInput(Observation? input)
@@ -378,14 +387,25 @@ internal static partial class BodyEmitter
                 ? StoredPayload(input!, payload, value) ?? $"{value}.GetValueOrDefault()" : value;
         }
 
-        public sealed record Observation(Observation? Receiver, object Member, IMistType? DeclaringType,
-            IReadOnlyList<ConstructedType> BaseConstructions, IMistType? Type, string Access)
+        public sealed class ReadCell
         {
-            private readonly StrongBox<bool> inline = new();
+            public string Seen => field ??= TemporaryName();
 
-            public string Seen { get; } = TemporaryName();
+            public string Value => field ??= TemporaryName();
 
-            public string Value { get; } = TemporaryName();
+            public bool Inline { get; set; }
+        }
+
+        public sealed record Observation(Observation? Receiver, object Member, IMistType? DeclaringType,
+            IReadOnlyList<ConstructedType> BaseConstructions, IMistType? Type, Func<string> RenderAccess)
+        {
+            public ReadCell Cell { get; } = new();
+
+            public string Access => RenderAccess();
+
+            public string Seen => Cell.Seen;
+
+            public string Value => Cell.Value;
 
             public bool Stored { get; init; }
 
@@ -397,8 +417,8 @@ internal static partial class BodyEmitter
             /// </summary>
             public bool Inline
             {
-                get => inline.Value;
-                set => inline.Value = value;
+                get => Cell.Inline;
+                set => Cell.Inline = value;
             }
         }
 

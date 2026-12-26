@@ -79,14 +79,13 @@ internal static partial class BodyEmitter
             {
                 var sliceMember = (object?)list.Slice?.Indexer ?? list.Slice?.Method;
                 return Observe(input, new ListProjection(ListAccess.Slice, sliceMember, index, suffix), null, [], type,
-                    RenderLocatedSlice(list, "", size.Value, index, suffix));
+                    () => RenderLocatedSlice(list, "", size.Value, index, suffix));
             }
 
             var indexer = list.Indexer ?? list.Reads?.Indexer;
             var fromEnd = slice >= 0 && index > slice;
-            var position = LocatedIndex(list, size.Value, index, fromEnd, suffix + 1);
             var key = new ListProjection(fromEnd ? ListAccess.FromEnd : ListAccess.FromStart, indexer, fromEnd ? suffix + 1 : index, 0);
-            return Observe(input, key, null, [], type, $"[{position}]");
+            return Observe(input, key, null, [], type, () => $"[{LocatedIndex(list, size.Value, index, fromEnd, suffix + 1)}]");
         }
 
         private Observation? ListSize(ListPattern list, Observation? receiver)
@@ -103,7 +102,7 @@ internal static partial class BodyEmitter
 
         private Observation IntrinsicLength(Observation? receiver)
         {
-            return Observe(receiver, nameof(Array.Length), null, [], null, ".Length");
+            return Observe(receiver, nameof(Array.Length), null, [], null, () => ".Length");
         }
 
         private static bool HasIntrinsicListLength(IMistType type)

@@ -7,7 +7,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -101,7 +100,7 @@ internal static partial class BodyEmitter
 
         storage = copies ? storage! with { Copy = subject } : storage;
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
-        var observed = ObserveArmTests(selection, arms, storage, live ? HeldType(selection, storage) : selection.Scrutinee.Type);
+        var observed = PlanSwitchReads(selection, arms, storage, SwitchReadSite.Conditional);
 
         for(var i = 0; i < arms.Length; i++)
         {
@@ -122,8 +121,8 @@ internal static partial class BodyEmitter
             if(observed is not null)
             {
                 BindPatternLocations(arm.Pattern, selection.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(selection));
-                writer.Append(i == 0 ? $"{observed.Value.Reads.Declarations(subject)} && " : "");
-                writer.Append(SwitchObservations.Render(observed.Value.Tests[i], subject, diagnostics));
+                writer.Append(i == 0 ? $"{observed.Reads.Declarations(subject)} && " : "");
+                writer.Append(SwitchObservations.Render(observed.Tests[arm], subject, diagnostics));
                 if(arm.Guard is { } guard)
                 {
                     EmitSwitchGuard(guard, " && ", writer, diagnostics);
@@ -277,33 +276,6 @@ internal static partial class BodyEmitter
     {
         return guard is null ? [] : BodyWalker.DescendantsAndSelf(guard).OfType<IsPatternExpression>()
             .Select(test => (test, LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray())).Where(test => test.Item2.Length > 0);
-    }
-
-    private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveArmTests(
-        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage, IMistType held, bool keepsWrites = false)
-    {
-        var opensWrite = TypeNameEmitter.Closed(held) is UnionType && arms.Any(arm => WritesTestedCopy(arm.Pattern));
-        var located = storage is { Copy: null } && arms.Any(arm => WritesPatternReceiver(arm.Pattern)) ? storage : null;
-        if((arms.Count(arm => ObservesMember(arm.Pattern)) < 2 && (located is null || !RepeatsNarrowedWrite(arms.Select(arm => arm.Pattern), held)))
-            || (opensWrite && located is null) || arms.Any(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, selection.Scrutinee.Type))))
-        {
-            return null;
-        }
-
-        var reads = new SwitchObservations(allowStackStorage: !arms.Any(arm => arm.Guard is { } guard && ContainsAwait(guard)), observesCasts: true, located, keepsWrites || opensWrite);
-        var tests = plan();
-        tests = located is not null && tests.Length < arms.Length ? plan() : tests;
-        return reads.HasReads && tests.Length == arms.Length ? (reads, tests) : null;
-
-        SwitchObservations.Decision[] plan()
-        {
-            return [.. arms.Select(arm =>
-            {
-                var bindings = RequiredArmBindings(arm, LifetimeLowering.Active).Materialized;
-                bindings.ExceptWith(StoredBindings(selection, arm, storage));
-                return reads.Plan(arm, held, bindings, opensCarrier: true);
-            }).OfType<SwitchObservations.Decision>()];
-        }
     }
 
     private static IEnumerable<LocalVariable> StoredBindings(SwitchExpression selection, SwitchArm arm, PatternStorage? storage)

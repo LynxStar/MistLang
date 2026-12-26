@@ -135,8 +135,10 @@ public sealed class QualifiedBoundedReceiverTests
         Assert.Contains(counted, Matched(item, list), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ACopysSwitchReadsTheMemberOfOneClosingOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopysSwitchReadsTheMemberOfOneClosingOnce(bool sequential)
     {
         var shape = new QualifiedFixture();
         var slot = Count(shape);
@@ -149,9 +151,23 @@ public sealed class QualifiedBoundedReceiverTests
             null, HandBuiltModel.Literal(shape.Integer, count))).ToList();
         using var copy = TypeEmitter.Specializing(copied, [shape.Concrete]);
 
-        var emitted = PropertyPatternEmissionTests.Emit(new SwitchExpression(node, Local(item), arms, shape.Integer));
+        var choice = new SwitchExpression(node, Local(item), arms, shape.Integer);
+        if(!sequential)
+        {
+            var emitted = PropertyPatternEmissionTests.Emit(choice);
+            Assert.Equal(2, emitted.Split("(__e1 = true) ? __e2 = ((Refusal.IG<int>)").Length - 1);
+            return;
+        }
 
-        Assert.Equal(2, emitted.Split("(__e1 = true) ? __e2 = ((Refusal.IG<int>)").Length - 1);
+        BodyEmitter.ResetTemporaries();
+        using var patterns = LocalNames.EnterPatterns();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitSequentialArms(choice, (_, _) => writer.WriteLine("_ = 0;"), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Equal(2, code.Split("(__e3 = true) ? __e4 = ((Refusal.IG<int>)").Length - 1);
     }
 
     private static string Matched(IMistType tested, Pattern pattern)

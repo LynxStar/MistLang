@@ -529,16 +529,7 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"var {available} = true;");
             }
 
-            var observed = storage is null && !SwitchNeedsHandoff(choice) &&
-                (HasSwitchGuardBindings(arms) || (TypeNameEmitter.IsReferenceKind(choice.Scrutinee.Type)
-                    && arms.Any(arm => plan.BindingAt(arm) is RelevantPatternLifetime)))
-                ? ObserveSequentialArms(choice, arms, writer) : null;
-            if(storage is not null && !SwitchNeedsHandoff(choice) && ObserveRepeatedReads(choice, storage) is var (repeated, tests))
-            {
-                repeated.Declare(writer);
-                observed = tests;
-            }
-
+            var tested = DeclareSwitchReads(choice, arms, storage, scrutinee, writer);
             var values = splitGuard is not null && storage is null && available is null ? MatchedValues.Scalar(choice.Scrutinee.Type) : null;
             emitFrom(0, null);
 
@@ -556,8 +547,7 @@ internal static partial class BodyEmitter
                     }
 
                     var branching = arm.Guard is { } guard && splitGuard?.Invoke(guard) == true ? emitGuard : null;
-                    var observation = observed?.GetValueOrDefault(arm);
-                    EmitSequentialArm(arm, choice, storage, scrutinee, available, done, pending, result, observation,
+                    EmitSequentialArm(arm, choice, tested, scrutinee, available, done, pending, result,
                         held, branching, () => emitFrom(next, matched ?? possible), writer, diagnostics);
                     if(possible is not null && arm.Guard is null && admitted is not null && values!.Not(admitted) is { } missed)
                     {
@@ -573,28 +563,19 @@ internal static partial class BodyEmitter
 
     private static void EmitSequentialArm(
         SwitchArm arm, SwitchExpression choice, PatternStorage? storage, string scrutinee, string? available, string done,
-        PendingPatternReleases? pending, Action<SwitchArm, Action?> result, SwitchObservations.Decision? observation, List<(string? Flag, string Release)> switchHeld,
+        PendingPatternReleases? pending, Action<SwitchArm, Action?> result, List<(string? Flag, string Release)> switchHeld,
         Action<Expression, Action, Action>? emitGuard, Action remaining, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var lifetime = LifetimeLowering.Active.BindingAt(arm);
         var handoff = lifetime as PatternHandoff;
         var source = handoff is null ? null : LifetimeLowering.FlagOf(handoff.Holder);
         using var live = OpenPatternGate(source, handoff is null ? null : available, writer);
-        var testSubject = observation is not null || arm.Pattern is CatchAllPattern { Binding: null } ? "true" : scrutinee;
+        var testSubject = storage is ObservedStorage || arm.Pattern is CatchAllPattern { Binding: null } ? "true" : scrutinee;
         writer.WriteLine($"switch ({testSubject})");
         using(writer.Block())
         {
             writer.Write("case ");
-            if(observation is not null)
-            {
-                BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage);
-                writer.Append($"var _ when {SwitchObservations.Render(observation, scrutinee, diagnostics)}");
-            }
-            else
-            {
-                EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false, alone: true);
-            }
-
+            EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false, alone: true);
             writer.Append(":");
             writer.AppendLine();
 

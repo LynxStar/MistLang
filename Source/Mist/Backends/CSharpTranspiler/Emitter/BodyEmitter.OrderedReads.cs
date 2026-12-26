@@ -38,28 +38,31 @@ internal static partial class BodyEmitter
         });
     }
 
-    private static ObservedStorage? EmitOrderedSubject(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static ObservedStorage? EmitObservedSubject(SwitchExpression choice, PatternStorage? storage, bool live, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!ReadsAfterTest(choice) || choice.Arms.Any(arm => WritesTestedCopy(arm.Pattern)))
+        var arms = PackTuplePatterns.Reached(choice).ToArray();
+        var needsReads = live
+            ? RepeatsRead(arms) || RepeatsNarrowedWrite(arms.Select(arm => arm.Pattern), HeldType(choice, storage))
+            : arms.Any(arm => ReadsAfterTest(arm.Pattern)) && !choice.Arms.Any(arm => WritesTestedCopy(arm.Pattern));
+        if(!needsReads || PlanSwitchReads(choice, arms, storage, SwitchReadSite.Native) is not { } plan)
         {
             return null;
         }
 
-        var located = storage ?? new PatternStorage(TemporaryName());
-        if(ObserveRepeatedReads(choice, located, ordered: true) is not var (reads, tests))
-        {
-            return null;
-        }
-
+        var subject = storage?.Location ?? TemporaryName();
         writer.Append("(");
         if(storage is null)
         {
             EmitScrutinee(choice.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, tested: choice.Arms.Select(arm => arm.Pattern));
-            writer.Append($" is var {located.Location} && ");
+            writer.Append($" is var {subject} && ");
+        }
+        else if(storage.Selection is { } selection)
+        {
+            writer.Append($"{selection} && ");
         }
 
-        writer.Append($"{reads.Declarations(located.Location)})");
-        return new ObservedStorage(located, tests);
+        writer.Append($"{plan.Reads.Declarations(subject)})");
+        return new ObservedStorage(storage, subject, plan);
     }
 
     private static bool EmitOrderedStruct(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -74,11 +77,6 @@ internal static partial class BodyEmitter
         var condition = RenderLocatedProperties(property, storage.Location, type, diagnostics);
         writer.Append(storage.Selection is null ? condition : $"({storage.Selection} && {condition})");
         return true;
-    }
-
-    private static bool ReadsAfterTest(SwitchExpression choice)
-    {
-        return PackTuplePatterns.Reached(choice).Any(arm => ReadsAfterTest(arm.Pattern));
     }
 
     private static bool ReadsAfterTest(Pattern pattern)

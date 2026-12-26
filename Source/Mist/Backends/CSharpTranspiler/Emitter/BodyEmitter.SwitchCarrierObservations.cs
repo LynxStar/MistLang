@@ -77,7 +77,7 @@ internal static partial class BodyEmitter
 
         private static Observation Within(Observation? receiver, IMistType type, string access)
         {
-            return new Observation(receiver, type, null, [], type, access) { Inline = true };
+            return new Observation(receiver, type, null, [], type, () => access) { Inline = true };
         }
     }
 }

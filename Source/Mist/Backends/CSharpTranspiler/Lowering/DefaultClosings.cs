@@ -13,20 +13,19 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The closings a program gives a declaration's type parameters, where a type parameter names what closes it, read by
 /// <see cref="JointClosings"/> for a type nested in one emitted once per closing. No default is decided here
-/// (<see cref="WrittenStamps"/>). The
-/// arguments of one closing are followed together with those of the declarations around it
-/// (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once per call
-/// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. A
-/// generic that nests itself has no finite list of closings, so the ones reached by nesting are followed shallowest
-/// first up to <see cref="Limit"/> for each declaration, and to <see cref="Nesting"/> levels, or as deep as the source
-/// writes one. Where no generic nests itself the list is finite and is followed however deep it goes. Only its size is
-/// held: to <see cref="Paired"/> pairs and as many nestings before those limits apply, and past <see cref="Nesting"/>
-/// levels to <see cref="Spelled"/> parts in all, because a type's name can double with each level. The model also holds
-/// types that analysis derived from these, and following the written ones reaches those again, which then counts as
-/// reached from them, so only the <see cref="Derived"/> shallowest open ones are read. A type no single declaration
-/// closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The program may never form such a
-/// pair, so one that breaks a constraint between its arguments is dropped: C# refuses to name it. A captured value a C#
-/// name would spell is not followed, since only the capturing body can name it.
+/// (<see cref="WrittenStamps"/>). The arguments of one closing are followed together with those of the declarations
+/// around it (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once
+/// per call and not once per pairing of what either is ever bound to. Every closing the source writes closed is
+/// followed. A generic that nests itself has no finite list of closings, so the ones reached by nesting are followed
+/// shallowest first up to <see cref="Limit"/> for each declaration, and to <see cref="Nesting"/> levels, or as deep as
+/// the source writes one. Where no generic nests itself the list is finite and is followed however deep it goes. Only
+/// its size is held: to <see cref="Paired"/> pairs and as many nestings before those limits apply, and past
+/// <see cref="Nesting"/> levels to <see cref="Spelled"/> parts in all, because a type's name can double with each
+/// level. The model also holds types that analysis derived from these, and following the written ones reaches those
+/// again, which then counts as reached from them, so only the <see cref="Derived"/> shallowest open ones are read. A
+/// type no single declaration closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The
+/// program may never form such a pair, so one that breaks a constraint between its arguments is dropped: C# refuses to
+/// name it. A captured value a C# name would spell is not followed, since only the capturing body can name it.
 /// </summary>
 internal sealed class DefaultClosings
 {

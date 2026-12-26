@@ -21,9 +21,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// holder answers from what the place that writes a type registers for it (<see cref="WrittenStamps"/>): a closed
 /// type the generated registrar can name is listed there, and any other is registered by the body that writes it
 /// (<see cref="StampVisibility"/>), in terms of that body's type parameters, so the CLR closes the registration as
-/// it closes the body. The CLR zero answers for the rest. A struct holding a value-routed one is registered though it declares no default, since the
-/// zero loses the slot, unless it mentions the closing itself: closings that share a C# type share a holder, so
-/// <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
+/// it closes the body. The CLR zero answers for the rest. A struct holding a value-routed one is registered though it
+/// declares no default, since the zero loses the slot, unless it mentions the closing itself: closings that share a
+/// C# type share a holder, so <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
 /// </summary>
 internal static class StorageStamping
 {

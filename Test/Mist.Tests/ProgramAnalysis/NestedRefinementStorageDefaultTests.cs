@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
@@ -11,6 +12,71 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class NestedRefinementStorageDefaultTests
 {
+    [Fact]
+    public void SharedStructDefaultsBoundLeafReadsByDepth()
+    {
+        const int depth = 8;
+        var shapes = new GenericDefaultShapes();
+        var leaf = new CountingTuple([shapes.Integer, shapes.Integer]);
+        var current = HandBuiltModel.Struct("P0");
+        _ = Slot(current, "Value", leaf);
+        for(var i = 1; i <= depth; i++)
+        {
+            var parent = HandBuiltModel.Struct($"P{i}");
+            _ = Slot(parent, "A", current);
+            _ = Slot(parent, "B", current);
+            current = parent;
+        }
+
+        Assert.True(StorageDefaults.HasDefault(current));
+        Assert.InRange(leaf.Reads, 1, depth + 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedGenericStructDefaultsBoundLeafReadsByDepth(bool tupleArgument)
+    {
+        const int depth = 8;
+        var shapes = new GenericDefaultShapes();
+        var leaf = new CountingTuple([shapes.Integer, shapes.Integer]);
+        var current = shapes.Box(isStruct: true, name: "P0");
+        _ = Slot(current, "Counted", leaf);
+        var root = SharedChain(current, depth, shapes.Integer, tupleArgument);
+
+        Assert.True(StorageDefaults.HasDefault(root));
+        Assert.InRange(leaf.Reads, 1, depth + 3);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASecondClosingMustAdmitItsOwnZero(bool tupleArgument)
+    {
+        var shapes = new GenericDefaultShapes();
+        var box = shapes.Box(isStruct: true);
+        var positive = new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
+        var pair = HandBuiltModel.Struct("Pair");
+        _ = Slot(pair, "First", Construct(box, tupleArgument ? new TupleType([shapes.Integer, shapes.Integer]) : shapes.Integer));
+        _ = Slot(pair, "Second", Construct(box, tupleArgument ? new TupleType([shapes.Integer, positive]) : positive));
+
+        Assert.False(StorageDefaults.HasDefault(pair));
+    }
+
+    private sealed class CountingTuple(IReadOnlyList<IMistType> elements) : MistType("Leaf", new Scope(null), null), ITupleType
+    {
+        public int Reads { get; private set; }
+
+        public IReadOnlyList<IMistType> ElementTypes
+        {
+            get
+            {
+                Reads++;
+                return elements;
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(0, false)]

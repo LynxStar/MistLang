@@ -3,8 +3,10 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -65,8 +67,8 @@ internal static partial class BodyEmitter
 
         var valueType = withBlock.Value.Type;
         var releaseInstalled = DropInsertion.ReleasesInstalled(valueType);
-        var dispose = !releaseInstalled && HasDisposableContract(valueType);
-        var releaseSource = EmitContextValue(withBlock, bound, releaseInstalled || dispose, writer, diagnostics);
+        var contract = releaseInstalled ? null : DisposableContract(valueType);
+        var releaseSource = EmitContextValue(withBlock, bound, releaseInstalled || contract is not null, writer, diagnostics);
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
@@ -89,26 +91,103 @@ internal static partial class BodyEmitter
             {
                 EmitScopeRelease(held, release, withBlock, releaseSource, writer);
             }
-            else if((releaseInstalled || dispose)
+            else if((releaseInstalled || contract is not null)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
                 var receiver = releaseSource ?? bound;
-                EmitGuarded(flag, dispose
-                    ? $"(({TypeNames.Of("System.IDisposable")}){receiver})?.Dispose();"
-                    : DropInsertion.Release(receiver, valueType, AwaitsReleases), writer);
+                EmitGuarded(flag, WithRelease(receiver, valueType, contract), writer);
             }
         }
     }
 
-    private static bool HasDisposableContract(IMistType type)
+    private static string WithRelease(string receiver, IMistType valueType, IMistType? contract)
     {
-        static bool isDisposable(IMistType candidate)
+        if(contract is null)
         {
-            return candidate is AbstractType { Assembly.Kind: MistAssemblyKind.Ambient, FullyQualifiedName: "System.IDisposable" };
+            return DropInsertion.Release(receiver, valueType, AwaitsReleases);
         }
 
-        return isDisposable(type) || (type is TypeParameter parameter
-            && parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint bound && isDisposable(bound.ConstraintType)));
+        if(IsDisposableInterface(contract))
+        {
+            return $"(({TypeNames.Of("System.IDisposable")}){receiver})?.Dispose();";
+        }
+
+        var present = TemporaryName();
+        return $"if ({receiver} is {TypeNameEmitter.Emit(contract)} {present}) {{ {DropInsertion.Release(present, contract, AwaitsReleases)} }}";
+    }
+
+    private static bool IsDisposableInterface(IMistType type)
+    {
+        return type is AbstractType { Assembly.Kind: MistAssemblyKind.Ambient, FullyQualifiedName: "System.IDisposable" };
+    }
+
+    private static IMistType? DisposableContract(IMistType type)
+    {
+        type = Unaliased(type);
+        type = Unaliased(OptionalUnion.InnerType(type) ?? type);
+        if(type is not TypeParameter parameter)
+        {
+            return IsDisposableInterface(type) ? type : null;
+        }
+
+        var constraints = new Queue<IMistType>();
+        var visited = new HashSet<TypeParameter>();
+        collect(parameter);
+        if(constraints.FirstOrDefault(IsDisposableInterface) is not { } disposable)
+        {
+            return null;
+        }
+
+        var manual = false;
+        var seen = new HashSet<MemberType>();
+        while(constraints.TryDequeue(out var constraint))
+        {
+            if(Definition(constraint) is not MemberType member || IsDisposableInterface(constraint) || !seen.Add(member))
+            {
+                continue;
+            }
+
+            if(member.MethodsList.Exists(method => method is
+                { Name: "Drop", ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } })
+                && DropInsertion.ExitAction(constraint) == "Drop")
+            {
+                return constraint;
+            }
+
+            manual |= member is ClassType { Assembly.HasMistSource: true }
+                && member.MethodsList.Exists(method => method is { Name: "Dispose", ParametersList.Count: 0, Modifiers.IsStatic: false });
+
+            if(member.Assembly.Kind != MistAssemblyKind.Ambient)
+            {
+                foreach(var parent in ConversionRelation.Bases(constraint))
+                {
+                    constraints.Enqueue(parent);
+                }
+            }
+        }
+
+        return manual ? null : disposable;
+
+        void collect(TypeParameter current)
+        {
+            if(!visited.Add(current))
+            {
+                return;
+            }
+
+            foreach(var bound in current.ConstraintsList.OfType<TypeConstraint>())
+            {
+                var candidate = Unaliased(bound.ConstraintType);
+                if(candidate is TypeParameter next)
+                {
+                    collect(next);
+                }
+                else
+                {
+                    constraints.Enqueue(candidate);
+                }
+            }
+        }
     }
 
     private static string? EmitContextValue(

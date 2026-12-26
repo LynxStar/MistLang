@@ -130,14 +130,80 @@ public sealed class StructuredContextKeyEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WithDisposesTheInstalledInterfaceOrConstrainedValueAfterPop(bool generic)
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public void WithDisposesTheInstalledInterfaceOrConstrainedValueAfterPop(int depth, bool optional)
     {
-        var disposable = new AbstractType("IDisposable", "System", null, null, null) { Assembly = MistAssembly.Ambient };
+        IMistType held = Disposable();
+        for(var i = 0; i < depth; i++)
+        {
+            var parameter = new TypeParameter($"T{i}", i, new Scope(null), null);
+            parameter.ConstraintsList.Add(new TypeConstraint(held));
+            held = parameter;
+        }
+
+        var emitted = EmitWith(optional ? Optional(held) : held);
+
+        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^;]+>\(\);\s*[^;]*resource[^;]*\?\.Dispose\(\);\s*\}", emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void WithPrefersDropFromAnotherConstraint(bool concrete, bool indirect)
+    {
+        MemberType other = concrete ? HandBuiltModel.Class("Resource") : new AbstractType("IHas", "Probe", null, null, null);
+        other.MethodsList.Add(new Method("Drop", model.Type("Void"), [], default) { DeclaringType = other });
+        var outer = new TypeParameter("T", 0, new Scope(null), null);
+        outer.ConstraintsList.Add(new TypeConstraint(Disposable()));
+        IMistType bound = other;
+        if(indirect)
+        {
+            var inner = new TypeParameter("U", 1, new Scope(null), null);
+            if(!concrete)
+            {
+                var derived = new AbstractType("IDerived", "Probe", null, null, null);
+                derived.BaseAbstractTypes.Add(other);
+                bound = derived;
+            }
+
+            inner.ConstraintsList.Add(new TypeConstraint(bound));
+            bound = inner;
+        }
+
+        outer.ConstraintsList.Add(new TypeConstraint(bound));
+        var emitted = EmitWith(outer);
+
+        Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithLeavesAMistClassConstraintWithManualDisposeAlone()
+    {
+        var manual = HandBuiltModel.Class("Manual");
+        manual.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        manual.MethodsList.Add(new Method("Dispose", model.Type("Void"), [], default) { DeclaringType = manual });
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
-        parameter.ConstraintsList.Add(new TypeConstraint(disposable));
-        IMistType held = generic ? parameter : disposable;
+        parameter.ConstraintsList.Add(new TypeConstraint(manual));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        Assert.DoesNotContain(".Dispose()", EmitWith(parameter), StringComparison.Ordinal);
+    }
+
+    private static AbstractType Disposable()
+    {
+        return new AbstractType("IDisposable", "System", null, null, null) { Assembly = MistAssembly.Ambient };
+    }
+
+    private static string EmitWith(IMistType held)
+    {
         var input = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("input", held));
         var scope = new WithBlockStatement(input, HandBuiltModel.Block(), new LocalVariable("resource", held), held);
         var writer = new CSharpWriter();
@@ -146,8 +212,7 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitStatement(scope, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        var emitted = writer.ToString();
-        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^>]+>\(\);\s*[^;]*resource[^;]*\.Dispose\(\);\s*\}", emitted);
+        return writer.ToString();
     }
 
     [Theory]

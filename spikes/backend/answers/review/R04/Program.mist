@@ -1,0 +1,35 @@
+public owned class Item
+{
+    public int N = 5;
+}
+
+public owned class Slot
+{
+    public int Total = 0;
+
+    public void Take(owned Item item)
+    {
+        Total = Total + item.N;
+    }
+}
+
+public owned class Holder
+{
+    public Slot Inner = new Slot();
+
+    public void Put(borrowed Item item)
+    {
+        Inner.Take(item);
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        owned var holder = new Holder();
+        owned var item = new Item();
+        holder.Put(item);
+        Console.WriteLine($"total {holder.Inner.Total}");
+    }
+}

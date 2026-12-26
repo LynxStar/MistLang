@@ -1,0 +1,4 @@
+name = "R11"
+
+[global_usings]
+namespaces = ["Standard"]

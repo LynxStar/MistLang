@@ -1,0 +1,41 @@
+type Range = int > 10 and < 30;
+
+public stampable struct Cell<N:Range>
+{
+    public int Value = N + 1;
+}
+
+public stampable struct Box<T> where T : stampable
+{
+    public T Item;
+    public int Mark = 7;
+}
+
+public class Hold<T> where T : stampable
+{
+    private (T | int) either = 0;
+
+    public int Mention()
+    {
+        return Program.Size<Box<T>>();
+    }
+}
+
+public class Program
+{
+    public static int Size<U>() where U : stampable
+    {
+        return 1;
+    }
+
+    public static void Run(Range n)
+    {
+        var hold = new Hold<Cell<n>>();
+        Console.WriteLine($"mention {hold.Mention()}");
+    }
+
+    public static void Main(string[] args)
+    {
+        Run(15);
+    }
+}

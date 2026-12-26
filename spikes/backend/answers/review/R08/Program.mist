@@ -1,0 +1,31 @@
+public class Item
+{
+    public int Id;
+}
+
+public class Program
+{
+    static Result<bool, Error> Allowed()
+    {
+        return true;
+    }
+
+    static Result<string, Error> Name(Item item)
+    {
+        return item switch
+        {
+            { Id: 1 } when Allowed()! => "one",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        var item = new Item();
+        item.Id = 1;
+        if (Name(item) is string text)
+        {
+            Console.WriteLine(text);
+        }
+    }
+}

@@ -1,0 +1,37 @@
+public owned class Probe
+{
+    public List<int> Items = new List<int>();
+
+    public int Bump
+    {
+        get
+        {
+            Items.Add(1);
+            return 1;
+        }
+    }
+}
+
+public class Program
+{
+    static int Size(borrowed Probe probe)
+    {
+        return probe.Items.Count;
+    }
+
+    static string Read(borrowed Probe probe)
+    {
+        return probe switch
+        {
+            { Items: { Count: 0 }, Bump: 9 } => "nine",
+            { Items: { Count: 0 } } => "empty",
+            Probe rest => $"other {Size(rest)}",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var a = new Probe();
+        Console.WriteLine(Read(a));
+    }
+}

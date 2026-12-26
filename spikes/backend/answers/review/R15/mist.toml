@@ -1,0 +1,4 @@
+name = "R15"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,55 @@
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using Standard;
+
+public struct Counter
+{
+    public int N;
+
+    public readonly int Read<T>()
+    {
+        return N;
+    }
+}
+
+public class Buffer<Size:int>
+{
+}
+
+public class Sizes
+{
+    readonly int size;
+
+    public Sizes(int size)
+    {
+        this.size = size;
+    }
+
+    public int Size
+    {
+        get
+        {
+            Console.WriteLine("size read");
+            return size + 1;
+        }
+    }
+}
+
+public class Program
+{
+    static string Key()
+    {
+        Console.WriteLine("key read");
+        return "a";
+    }
+
+    public static void Main(string[] args)
+    {
+        var source = new Dictionary<string, Counter>();
+        source.Add("a", new Counter());
+        var lookup = source.ToFrozenDictionary();
+        var sizes = new Sizes(3);
+        var n = lookup[Key()].Read<Buffer<sizes.Size>>();
+        Console.WriteLine($"n: {n}");
+    }
+}

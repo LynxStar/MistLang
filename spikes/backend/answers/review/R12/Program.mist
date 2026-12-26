@@ -1,0 +1,43 @@
+using Standard;
+
+public class Log
+{
+    public static int Reads;
+}
+
+public struct Counter
+{
+    public int N;
+
+    public int Peek
+    {
+        get
+        {
+            Log.Reads = Log.Reads + 1;
+            return N;
+        }
+    }
+}
+
+public class Holder
+{
+    public Counter? Slot;
+
+    public void Show()
+    {
+        Console.WriteLine($"peek: {this.Slot?.Peek ?? -1}");
+        Console.WriteLine($"reads: {Log.Reads}");
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var counter = new Counter();
+        counter.N = 7;
+        var holder = new Holder();
+        holder.Slot = counter;
+        holder.Show();
+    }
+}

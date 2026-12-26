@@ -1,0 +1,48 @@
+public class Part
+{
+    public float Ratio = 3.0f;
+    List<int> items;
+
+    public Part(List<int> items)
+    {
+        this.items = items;
+    }
+
+    public int Bump
+    {
+        get
+        {
+            items.Add(1);
+            return 1;
+        }
+    }
+}
+
+public class Probe
+{
+    public Part First;
+    public List<int> Items;
+
+    public Probe(Part first, List<int> items)
+    {
+        this.First = first;
+        this.Items = items;
+    }
+}
+
+public class Program
+{
+    static Probe Make()
+    {
+        var items = new List<int>();
+        return new Probe(new Part(items), items);
+    }
+
+    public static void Main(string[] args)
+    {
+        var a = Make();
+        var b = Make();
+        Console.WriteLine($"count: {a is { First: { Ratio: > 2.5, Bump: 1 }, Items: { Count: 1 } }}");
+        Console.WriteLine($"list:  {b is { First: { Ratio: > 2.5, Bump: 1 }, Items: [_] }}");
+    }
+}

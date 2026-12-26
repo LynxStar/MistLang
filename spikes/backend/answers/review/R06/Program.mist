@@ -1,0 +1,52 @@
+public relevant class Slot
+{
+    Task<int> pending;
+
+    public Slot(Task<int> task)
+    {
+        this.pending = task;
+    }
+
+    public async int Resolve()
+    {
+        return await pending;
+    }
+
+    public void Drop()
+    {
+    }
+}
+
+public class Box
+{
+    static async int Side()
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        Console.WriteLine("  side work done");
+        return 1;
+    }
+
+    public int Value
+    {
+        get
+        {
+            Task<int> held = async Side();
+            return 7;
+        }
+    }
+}
+
+public class Program
+{
+    static async int Run(Box box)
+    {
+        Task<Slot> made = async new Slot(async { return box.Value; });
+        var slot = await made;
+        return await slot.Resolve();
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"result {Run(new Box())}");
+    }
+}

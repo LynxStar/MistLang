@@ -1,0 +1,22 @@
+public struct Cell<T>
+{
+    public int V = 7;
+}
+
+public class Program
+{
+    public static int Count<U>() where U : stampable
+    {
+        return 1;
+    }
+
+    public static int Walk<T>()
+    {
+        return Count<Cell<T>>();
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"count {Walk<int>()}");
+    }
+}

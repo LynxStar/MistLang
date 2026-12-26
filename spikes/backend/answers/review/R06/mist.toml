@@ -1,0 +1,4 @@
+name = "R06"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,51 @@
+public relevant class Token
+{
+    public int Id;
+
+    public Token(int id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+    }
+}
+
+public struct Counter
+{
+    int reads;
+
+    public int Next
+    {
+        get
+        {
+            reads = reads + 1;
+            Console.WriteLine($"  read {reads}");
+            return reads;
+        }
+    }
+}
+
+public class Program
+{
+    static Token Take()
+    {
+        return new Token(1);
+    }
+
+    static string Name(Counter counter)
+    {
+        return counter switch
+        {
+            { Next: 2 } when Take() is Token t && t.Id == 1 => "two",
+            { Next: 1 } => "one",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Name(new Counter()));
+    }
+}

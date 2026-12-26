@@ -1,0 +1,30 @@
+public class Program
+{
+    static async int Work(int i)
+    {
+        await System.Threading.Tasks.Task.Delay(1);
+        Console.WriteLine($"  work {i}");
+        return i;
+    }
+
+    static async int Run()
+    {
+        Task<int> outer = async
+        {
+            int[] data = [1, 2, 3];
+            Span<int> view = new Span<int>(data);
+            for (int i = 0; i < 2; i = i + 1)
+            {
+                Task<int> t;
+                t = async Work(i);
+            }
+            return view[0];
+        };
+        return await outer;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"result {Run()}");
+    }
+}

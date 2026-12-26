@@ -1,0 +1,34 @@
+public class Log
+{
+    public static List<int> Seen = new List<int>();
+}
+
+public owned class Box : IClonable<Box>
+{
+    public int N = 0;
+
+    public owned Box Clone()
+    {
+        Log.Seen.Add(1);
+        return new Box();
+    }
+}
+
+public class Program
+{
+    static string Keep(owned Box copy, int before)
+    {
+        return $"before {before}";
+    }
+
+    static string ByCount(borrowed Box box)
+    {
+        return Keep(box, Log.Seen.Count);
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var a = new Box();
+        Console.WriteLine(ByCount(a));
+    }
+}

@@ -274,7 +274,7 @@ internal static class ExpressionBinder
 
     private static Expression BindObjectCreation(ObjectCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        return BindNamedCreation(node, node.Type, node.TypeArgs, node.Arguments, node.Initializer, ctx, context);
+        return BindNamedCreation(node, node.Type, node.TypeArgs, node.Arguments, node.Initializer, ctx, context, node.Nested);
     }
 
     /// <summary>
@@ -284,7 +284,7 @@ internal static class ExpressionBinder
     private static Expression BindObjectCreationNoArgs(
         ObjectCreationExpressionNoArgsPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        return BindNamedCreation(node, node.Type, node.TypeArgs, null, node.Initializer, ctx, context);
+        return BindNamedCreation(node, node.Type, node.TypeArgs, null, node.Initializer, ctx, context, node.Nested);
     }
 
     private static Expression BindNamedCreation(
@@ -294,11 +294,17 @@ internal static class ExpressionBinder
         ArgumentListNode? argumentList,
         PropertyInitializerBlockNode? initializer,
         BindingContext ctx,
-        BuilderContext context)
+        BuilderContext context,
+        ObjectCreationNestedNode? nested = null)
     {
         IMistType type;
         var values = new SlotValueBinder(ctx, context);
-        if(typeArgList is not null)
+        if(nested is not null && typeArgList is not null)
+        {
+            type = context.Resolver.WithValues(values,
+                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested.Name, nested.TypeArgs, ctx.Scope, node));
+        }
+        else if(typeArgList is not null)
         {
             var typeName = QualifiedNameHelper.Build(typeNode);
             var definition = context.Resolver.WithValues(values,

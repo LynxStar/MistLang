@@ -739,8 +739,8 @@ rule Primary
     | FIELD                                                                        as FieldKeywordExpression
     | NEW type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET            as ArrayCreationExpression
     | STACKALLOC type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET     as StackallocExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
     | NEW LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as TargetTypedNewExpression
     | NEW LEFT_BRACE properties:AnonymousPropertyList RIGHT_BRACE as AnonymousTypeExpression
     | NEW initializer:PropertyInitializerBlock as TargetTypedNewExpressionNoArgs
@@ -759,6 +759,8 @@ rule Primary
     | name:IDENTIFIER                                                              as IdentifierExpression
     | typeRef:TypeReference                                                        as TypeLiteralExpression
     ;
+
+rule ObjectCreationNested = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList?;
 
 rule TupleLiteralElement
     = name:IDENTIFIER COLON value:Expression  as NamedTupleLiteralElement

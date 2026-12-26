@@ -414,6 +414,11 @@ public sealed partial class MistPrettyPrinter
                 {
                     var type = ExtractQualifiedName(objCreation.Type);
                     var typeArgs = EmitTypeArgumentList(objCreation.TypeArgs);
+                    if(objCreation.Nested is { } nested)
+                    {
+                        typeArgs += $".{ExtractQualifiedName(nested.Name)}{EmitTypeArgumentList(nested.TypeArgs)}";
+                    }
+
                     var args = EmitArgumentList(objCreation.Arguments);
                     if(objCreation.Initializer is not null)
                     {
@@ -427,6 +432,11 @@ public sealed partial class MistPrettyPrinter
                 {
                     var type = ExtractQualifiedName(objCreationNoArgs.Type);
                     var typeArgs = EmitTypeArgumentList(objCreationNoArgs.TypeArgs);
+                    if(objCreationNoArgs.Nested is { } nested)
+                    {
+                        typeArgs += $".{ExtractQualifiedName(nested.Name)}{EmitTypeArgumentList(nested.TypeArgs)}";
+                    }
+
                     var assignments = EmitPropertyAssignmentList(objCreationNoArgs.Initializer);
                     return $"new {type}{typeArgs} {{ {assignments} }}";
                 }

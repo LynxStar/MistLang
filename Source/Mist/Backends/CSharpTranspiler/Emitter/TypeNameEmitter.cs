@@ -212,6 +212,13 @@ internal static partial class TypeNameEmitter
             return spelling;
         }
 
+        if(UnionSpecialization.SpecializeAll && type is FunctionType written && closed is FunctionType filled
+            && !OptionalUnion.IsVoid(written.ReturnType) && OptionalUnion.IsVoid(filled.ReturnType))
+        {
+            // A result parameter filled with void is the value Standard.Void in the copy's body, so its delegate still returns one.
+            return SpellDelegate([.. Expand(filled.ParameterTypes).Select(Emit)], Emit(filled.ReturnType));
+        }
+
         type = closed;
         if(opened?.GetValueOrDefault(type.FullyQualifiedName) is { } parameter)
         {

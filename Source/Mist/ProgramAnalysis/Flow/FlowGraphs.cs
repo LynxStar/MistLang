@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -39,6 +40,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private ConstructorSignatures? constructors;
 
+    private TaskElements? taskElements;
+
     private int making;
 
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
@@ -49,10 +52,17 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public IEnumerable<SourceRoot> Bodies => Model is null ? [] : SourceBodies.Of(Model);
 
+    public HandoverJudgments Handovers => Model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
+
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
     public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));
+
+    public bool MayBeTask(Parameter parameter)
+    {
+        return Model is null || LazyInitializer.EnsureInitialized(ref taskElements, () => new TaskElements(Bodies)).MayBeTask(parameter);
+    }
 
     public void PublishConstructors(ProgramModelClass model, IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
     {

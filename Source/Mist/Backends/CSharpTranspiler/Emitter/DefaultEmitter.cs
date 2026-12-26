@@ -72,7 +72,7 @@ internal static class DefaultEmitter
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine($"private {name}({string.Join(", ", constructorParameters.Prepend($"{runtime}.Call {call}"))}){chain}");
+            writer.WriteLine($"internal {name}({string.Join(", ", constructorParameters.Prepend($"{runtime}.Call {call}"))}){chain}");
         }
         else
         {

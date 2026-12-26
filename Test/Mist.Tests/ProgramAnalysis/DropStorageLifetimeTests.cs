@@ -16,6 +16,21 @@ public sealed class DropStorageLifetimeTests
     private readonly LifetimeFragments f = new();
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAWritableReturnedLocationDisplacesAStackOwner(bool byRef)
+    {
+        var owner = f.RelevantStruct("Container");
+        owner.Modifiers = owner.Modifiers with { IsRef = true };
+        var select = new Method("Select", owner, [], new MemberModifiers { IsStatic = true, IsRef = byRef }) { DeclaringType = f.Sink };
+        var write = new AssignmentExpression(HandBuiltModel.Node(), f.Call(select), Fresh(owner), owner);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(write)));
+
+        Assert.Equal(byRef, plan.Replaces(write, out _));
+    }
+
+    [Theory]
     [InlineData(false, "handoff", "Guarded")]
     [InlineData(true, "handoff", "Guarded")]
     [InlineData(false, "replace", "Guarded")]

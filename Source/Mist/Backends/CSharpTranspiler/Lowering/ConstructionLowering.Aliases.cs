@@ -42,7 +42,7 @@ internal static partial class ConstructionLowering
 
     public static bool CarriesArgument(IMistType type)
     {
-        return Carries(type) || PassesAliases(type) || CarriesListCallbackValue(type);
+        return Carries(type) || PassesAliases(type) || CarriesListCallbackValue(type) || TracksStackOwner(type);
     }
 
     private static bool TracksParameter(Parameter parameter)
@@ -80,9 +80,14 @@ internal static partial class ConstructionLowering
         return aliasArguments?.Contains(argument) == true && !IsQueryInput(Operands.Unwrapped(argument));
     }
 
+    public static bool StatesArgument(Expression argument)
+    {
+        return StatesAlias(argument) || IsMarkedElement(Operands.Unwrapped(argument));
+    }
+
     public static bool IsAliasRead(Expression value)
     {
-        return aliasReads?.ContainsKey(value) == true && !IsQueryInput(value);
+        return aliasReads?.ContainsKey(value) == true && (!IsQueryInput(value) || IsMarkedElement(value));
     }
 
     public static string? AliasState(Expression value)
@@ -98,6 +103,7 @@ internal static partial class ConstructionLowering
         aliasArguments = null;
         listCallbackValues = null;
         queriedLambdas = null;
+        markedElements = null;
         WithinQuery = false;
     }
 
@@ -147,6 +153,7 @@ internal static partial class ConstructionLowering
         DiscoverLentIndexes(nodes);
         passed.AddRange(nodes.OfType<IndexExpression>().SelectMany(IndexedByValue));
         RecordAliases(passed, views, closedOnly: false);
+        DiscoverMarkedElements(nodes);
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 

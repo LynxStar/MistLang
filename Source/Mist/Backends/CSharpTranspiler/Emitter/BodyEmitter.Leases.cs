@@ -89,6 +89,18 @@ internal static partial class BodyEmitter
         using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
         var construction = ConstructionLowering.Declare(local, writer);
+        var tracksOwner = !local.IsRef && ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(local.Type));
+        var stackConstruction = tracksOwner && declaration.Initializer is not null ? TemporaryName() : null;
+        using var ownerValue = stackConstruction is null ? null : EnterOwnerValue(declaration.Initializer!, stackConstruction);
+        if(stackConstruction is not null)
+        {
+            writer.WriteLine($"var {stackConstruction} = {ConstructionLowering.Runtime()}.Call.Create();");
+        }
+        else
+        {
+            ConstructionLowering.DeclareOwner(local, writer);
+        }
+
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
         if(local.IsRef && awaitFollows && (lease == StructLease.AsDeclared || (following is not null && HasRebind(following, local))))
@@ -262,13 +274,19 @@ internal static partial class BodyEmitter
 
         if(declaration.Initializer is not null)
         {
+            if(stackConstruction is not null && keyword.Length == 0)
+            {
+                var state = ConstructionLowering.BindLocalState(local);
+                writer.WriteLine($"var {state} = {stackConstruction}.ReturnConstructed;");
+            }
+
             CapturedReceivers.EmitBinding(local, name, writer);
             if(returnedState is not null)
             {
                 ConstructionLowering.Alias(local, $"{returnedState}.ResultReference", writer);
             }
-            else if(local.IsRef && declaration.Initializer is { } aliased
-                && (ConstructionLowering.Carries(TypeNameEmitter.Closed(local.Type)) || ConstructionLowering.TracksProjectedLocal(local)))
+            else if((local.IsRef || (tracksOwner && keyword.Length > 0)) && declaration.Initializer is { } aliased
+                && (ConstructionLowering.Carries(TypeNameEmitter.Closed(local.Type)) || tracksOwner || ConstructionLowering.TracksProjectedLocal(local)))
             {
                 var flag = ConstructionFlag(LocationOperand(aliased), RenderLocation(aliased, diagnostics))
                     ?? $"{ConstructionLowering.Runtime()}.Call.Create().ResultReference";
@@ -286,7 +304,7 @@ internal static partial class BodyEmitter
             using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: keyword.Length > 0, readOnly: readonlyReference), writer, diagnostics);
             var returnedLocation = keyword.Length > 0 ? ConstructionReferenceCall(value) : null;
             var pairedLocation = returnedLocation is null && keyword.Length > 0
-                ? ConstructedAliasLocation(value, readonlyReference, diagnostics) : null;
+                ? AliasTransfer(value, readonlyReference, diagnostics) : null;
             if(returnedLocation is not null || pairedLocation is not null)
             {
                 returnedState = preparedState ?? TemporaryName();
@@ -313,7 +331,7 @@ internal static partial class BodyEmitter
                 }
                 else if(pairedLocation is not null)
                 {
-                    writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({returnedState}, {pairedLocation})");
+                    writer.Append(pairedLocation(returnedState!));
                 }
                 else if(location)
                 {

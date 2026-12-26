@@ -28,6 +28,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(expression.Type)))
+        {
+            LifetimeLowering.Unheld(expression, () => EmitOwnerValue("StoreOwner", expression, expression.Type, $", out {state}", writer, diagnostics, OwnerCall(expression)));
+            return;
+        }
+
         writer.Append($"{ConstructionLowering.Runtime()}.Store(");
         LifetimeLowering.Unheld(expression, () => EmitConstructionValue(expression, expression.Type, writer, diagnostics));
         writer.Append($", out {state})");

@@ -41,11 +41,11 @@ internal static partial class BodyEmitter
 
     private static void EmitAliasRead(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(value is IndexExpression or LocalReferenceExpression { Local.IsIterationVariable: true })
+        if(value is IndexExpression or LocalReferenceExpression { Local.IsIterationVariable: true } || ConstructionLowering.IsMarkedElement(value))
         {
             writer.Append($"{ConstructionLowering.Runtime()}.ReadFromClr<{TypeNameEmitter.Emit(type)}>(");
             EmitEntering(value, type, writer, diagnostics);
-            writer.Append(")");
+            writer.Append(ConstructionLowering.HoldsPayload(type) ? ", static union => union.Payload)" : ")");
         }
         else if(ConstructionLowering.AliasState(value) is { } state)
         {

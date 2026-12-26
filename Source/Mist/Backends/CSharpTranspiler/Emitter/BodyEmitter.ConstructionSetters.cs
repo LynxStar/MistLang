@@ -54,7 +54,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverState = tracksReceiver ? ShareAccessorReceiver(AccessorReceiverState(target, diagnostics)) : null;
+        using var bound = BindReturnedOwner(target, diagnostics, out var returned);
+        var receiverState = tracksReceiver ? ShareAccessorReceiver(returned ?? AccessorReceiverState(target, diagnostics)) : null;
         EmitStagedSetter(target, value, key, receiverState, writer, diagnostics);
     }
 

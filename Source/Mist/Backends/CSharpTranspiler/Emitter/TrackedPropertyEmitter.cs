@@ -22,8 +22,14 @@ internal static class TrackedPropertyEmitter
         using(writer.Block())
         {
             writer.WriteLine($"using var ǀgetter = new {runtime}.GetterReturn({ConstructionLowering.GetterKey(property)});");
-            writer.WriteLine($"return {runtime}.Return(ǀgetter.Call, {runtime}.Read({storage}, {state}));");
+            writer.WriteLine(IsStackOwner(property) ? $"return {runtime}.ReadOwner(ǀgetter.Call, {storage}, {state});"
+                : $"return {runtime}.Return(ǀgetter.Call, {runtime}.Read({storage}, {state}));");
         }
+    }
+
+    private static bool IsStackOwner(Property property)
+    {
+        return ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(property.Type));
     }
 
     public static bool Replaces(Property property)
@@ -48,7 +54,8 @@ internal static class TrackedPropertyEmitter
             var runtime = ConstructionLowering.Runtime();
             var key = ConstructionLowering.SetterKey(property);
             var structure = ConstructionLowering.TracksStructProperty(property);
-            var carries = ConstructionLowering.Carries(TypeNameEmitter.Closed(property.Type));
+            var stackOwner = IsStackOwner(property);
+            var carries = stackOwner || ConstructionLowering.Carries(TypeNameEmitter.Closed(property.Type));
             var store = replaces && !carries ? BodyEmitter.ReplacementStore(storage, "value", property.Type) : $"{storage} = value";
             if(structure)
             {
@@ -71,7 +78,8 @@ internal static class TrackedPropertyEmitter
             if(replaces && carries)
             {
                 var end = BodyEmitter.ConstructionRelease(property.Type);
-                writer.WriteLine($"{runtime}.Assign({runtime}.Locate(ref {storage}, ref {state}), (value, ǀsetter.HasArgument(0)), {end});");
+                writer.WriteLine(stackOwner ? $"{runtime}.AssignOwner(ref {storage}, ref {state}, ǀsetter.Passed(0), value, {end});"
+                    : $"{runtime}.Assign({runtime}.Locate(ref {storage}, ref {state}), (value, ǀsetter.HasArgument(0)), {end});");
                 return;
             }
 
@@ -82,7 +90,7 @@ internal static class TrackedPropertyEmitter
 
     public static void EmitStore(Property property, string propertyName, bool isStatic, bool init, CSharpWriter writer)
     {
-        if(property.Setter is not { IsAuto: true })
+        if(property.Setter is not { IsAuto: true } || IsStackOwner(property))
         {
             return;
         }

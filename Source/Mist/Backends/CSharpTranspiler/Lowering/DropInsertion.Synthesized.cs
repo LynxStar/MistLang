@@ -208,7 +208,7 @@ internal static partial class DropInsertion
         var type = TypeNameEmitter.Closed(field.Type);
         var state = ConstructionLowering.TracksInstance(field, type)
             ? $"{ReceiverSpelling.This}.{ConstructionLowering.FieldName(field)}"
-            : ownerState is not null && ConstructionLowering.Carries(type)
+            : ownerState is not null && (ConstructionLowering.Carries(type) || ConstructionLowering.TracksStackOwner(type))
                 ? $"{ownerState}.Field({ConstructionLowering.FieldKey(field)})" : null;
         var release = SlotDrop(value, field.Type, state, awaits);
         return state is null ? release : $"if ({state}) {{ {release} }}";

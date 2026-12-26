@@ -87,7 +87,7 @@ internal static class FieldEmitter
                 ConstructionLowering.EmitFieldState(field, isStatic: false, writer);
             }
 
-            ConstructorInitializers.EmitFieldSetter(field, type, writer);
+            ConstructorInitializers.EmitFieldSetter(field, type, inReadonlyType, writer);
             return;
         }
 
@@ -116,7 +116,7 @@ internal static class FieldEmitter
             ConstructionLowering.EmitFieldState(field, isStatic: false, writer, $"{runtime}.TakeInitializerState()");
         }
 
-        ConstructorInitializers.EmitFieldSetter(field, type, writer);
+        ConstructorInitializers.EmitFieldSetter(field, type, inReadonlyType, writer);
         StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);
     }
 }

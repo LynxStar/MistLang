@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,8 +21,8 @@ internal static partial class BodyEmitter
 
     private static bool CarriesConstruction(IFunctionType function)
     {
-        return ConstructionLowering.Carries(TaskResult.Of(function.ReturnType) ?? function.ReturnType)
-            || function.ParameterTypes.Any(ConstructionLowering.Carries);
+        return ReturnsConstruction(TaskResult.Of(function.ReturnType) ?? function.ReturnType)
+            || function.ParameterTypes.Any(type => ConstructionLowering.Carries(type) || ConstructionLowering.TracksStackOwner(type));
     }
 
     private static bool RememberConstructionGroup(FunctionReferenceExpression group, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -98,9 +99,15 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        if(function.ParameterTypes.Count > 1 && function.ParameterTypes.Any(RefStructs.Is))
+        {
+            return TryEmitOwnerDispatch(invocation, function, writer, diagnostics, returnsConstruction);
+        }
+
         var runtime = ConstructionLowering.Runtime();
-        var call = TemporaryName();
-        using var entered = EnterCall(call, writer);
+        var existing = OwnerCall(invocation);
+        var call = existing ?? TemporaryName();
+        using var entered = existing is null ? EnterCall(call, writer) : null;
         var task = TaskResult.Of(function.ReturnType);
         var tracksTask = task is not null && ConstructionLowering.Carries(task);
         var finish = tracksTask ? "Track" : returnsConstruction ? "Result" : null;
@@ -118,7 +125,7 @@ internal static partial class BodyEmitter
         };
         var result = OptionalUnion.IsVoid(function.ReturnType) ? "" : $", {TypeNameEmitter.Emit(function.ReturnType)}";
         writer.Append($"{runtime}.Invoke<{TypeNameEmitter.Emit(invocation.Receiver.Type)}, {argumentsType}{result}>(");
-        writer.Append(finish is null ? $"{BeginCall(call)}, " : $"{call}, ");
+        writer.Append(finish is null && existing is null ? $"{BeginCall(call)}, " : $"{call}, ");
         EmitExpression(invocation.Receiver, writer, diagnostics);
         writer.Append(", ");
 
@@ -142,25 +149,7 @@ internal static partial class BodyEmitter
 
                 var argument = invocation.Arguments[index];
                 var parameter = function.ParameterTypes[index];
-                EmitArgumentHandoff(argument, parameter, "", () =>
-                {
-                    if(ConstructionLowering.PassesAliases(parameter))
-                    {
-                        writer.Append($"{call}.Argument({index}, ");
-                        EmitClrArgument(argument, parameter, writer, diagnostics);
-                        writer.Append(")");
-                    }
-                    else if(ConstructionLowering.Carries(parameter) || ConstructionLowering.StatesAlias(argument))
-                    {
-                        writer.Append($"{call}.Argument({index}, ");
-                        EmitConstructionValue(argument, parameter, writer, diagnostics);
-                        writer.Append(")");
-                    }
-                    else
-                    {
-                        EmitEntering(argument, parameter, writer, diagnostics);
-                    }
-                }, writer);
+                EmitDelegateArgument(argument, parameter, call, index, writer, diagnostics);
             }
 
             if(argumentTypes.Length > 1)
@@ -178,5 +167,32 @@ internal static partial class BodyEmitter
         writer.Append($", static (target, args) => target({forwarded})");
         writer.Append(finish is null ? ")" : "))");
         return true;
+    }
+    private static void EmitDelegateArgument(
+        Expression argument, IMistType parameter, string call, int index, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitArgumentHandoff(argument, parameter, "", () =>
+        {
+            if(ConstructionLowering.PassesAliases(parameter))
+            {
+                writer.Append($"{call}.Argument({index}, ");
+                EmitClrArgument(argument, parameter, writer, diagnostics);
+                writer.Append(")");
+            }
+            else if(ConstructionLowering.TracksStackOwner(TypeNameEmitter.Closed(parameter)))
+            {
+                EmitOwnerValue("ArgumentOwner", argument, parameter, $", {call}, {index}", writer, diagnostics);
+            }
+            else if(ConstructionLowering.Carries(parameter) || ConstructionLowering.StatesAlias(argument))
+            {
+                writer.Append($"{call}.Argument({index}, ");
+                EmitConstructionValue(argument, parameter, writer, diagnostics);
+                writer.Append(")");
+            }
+            else
+            {
+                EmitEntering(argument, parameter, writer, diagnostics);
+            }
+        }, writer);
     }
 }

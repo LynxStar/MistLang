@@ -63,7 +63,7 @@ internal static partial class ConstructionLowering
 
         writer.WriteBlankLine();
         EmitConstrainedReceiverCapture(writer);
-        writer.WriteLine($"public static TResult Invoke<T, TArgs, TResult>(Call call, T target, TArgs args, {TypeNames.Of("System.Func")}<T, TArgs, TResult> invoke) where T : {callable}");
+        writer.WriteLine($"public static TResult Invoke<T, TArgs, TResult>(Call call, T target, TArgs args, {TypeNames.Of("System.Func")}<T, TArgs, TResult> invoke) where T : {callable} where TArgs : allows ref struct where TResult : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("var previous = delegateCall;");
@@ -73,7 +73,7 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine($"public static void Invoke<T, TArgs>(Call call, T target, TArgs args, {TypeNames.Of("System.Action")}<T, TArgs> invoke) where T : {callable}");
+        writer.WriteLine($"public static void Invoke<T, TArgs>(Call call, T target, TArgs args, {TypeNames.Of("System.Action")}<T, TArgs> invoke) where T : {callable} where TArgs : allows ref struct");
         using(writer.Block())
         {
             writer.WriteLine("var previous = delegateCall;");

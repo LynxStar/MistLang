@@ -149,6 +149,13 @@ internal static partial class BodyEmitter
                     return;
                 }
 
+                using var bound = BindReturnedOwner(value, diagnostics, out _, ConstructionLowering.GetterKey(member));
+                if(bound is not null)
+                {
+                    EmitNativeGetterResult(value, member, type, writer, diagnostics);
+                    return;
+                }
+
                 EmitWithAccessorValue(receiver, writer, diagnostics,
                     state => EmitNativeGetterResult(value, member, type, writer, diagnostics, state));
                 return;
@@ -350,6 +357,7 @@ internal static partial class BodyEmitter
         }
 
         var structure = ConstructionLowering.TracksStructProperty(property);
+        using var bound = BindReturnedOwner(target, diagnostics, out var returned);
         var access = RenderLocation(target, diagnostics);
         var name = IdentifierSpelling.Of(property.Name);
         if(access != name && !access.EndsWith("." + name, StringComparison.Ordinal))
@@ -374,7 +382,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        var receiverState = structure ? AccessorReceiverState(target, diagnostics) : null;
+        var receiverState = structure ? returned ?? AccessorReceiverState(target, diagnostics) : null;
         if(property.Setter is null)
         {
             if(structure && receiverState is null)

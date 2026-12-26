@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -20,8 +21,18 @@ internal static partial class BodyEmitter
             || !ConstructionLowering.TracksReceiver(method) || !TracksConstructionCall(invocation, method)
             || (!blockingAwaits && invocation.Arguments.Any(ContainsAwait))
             || !IsDirectLocation(receiver) || IsReadonlyReceiverElement(receiver)
-            || ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
-            || ConstructedLocation(receiver, RenderLocation(receiver, diagnostics), diagnostics) is not { } location)
+            || ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null)
+        {
+            return null;
+        }
+
+        if(ReturnedOwnerSlot(receiver, diagnostics) is var (value, flag))
+        {
+            state = flag;
+            return new BoundCallScope(new() { [receiver] = value });
+        }
+
+        if(ConstructedLocation(receiver, RenderLocation(receiver, diagnostics), diagnostics) is not { } location)
         {
             return null;
         }
@@ -30,9 +41,101 @@ internal static partial class BodyEmitter
         return new BoundCallScope(new() { [receiver] = $"{ConstructionLowering.Runtime()}.ReceiverLocation({location}, out var {state})" });
     }
 
+    private static string? ConstructedLocation(
+        Expression place, string storage, DiagnosticBag diagnostics, Expression? savedIndex = null, string? savedRoot = null)
+    {
+        // Location<T> cannot contain a ref struct. Its fields pair directly with the separate owner state.
+        if(ConstructionLowering.IsStackOwner(place.Type))
+        {
+            return null;
+        }
+
+        if(place is MemberAccessExpression { Receiver: var parent } && ConstructionField(place) is { Modifiers.IsReadonly: false } projected
+            && IsStructField(projected) && ReturnedOwnerSlot(parent, diagnostics) is var (value, state))
+        {
+            return $"{ConstructionLowering.Runtime()}.Locate(ref {value}.{StoredField.Name(projected)}, ref {ProjectOwnerState(state, projected)})";
+        }
+
+        if(ConstructionReferenceCall(place) is { Method.Modifiers.ReturnsReadonlyRef: false } call)
+        {
+            return RenderConstructionReferenceResult(call, "ResultLocation", "ref ", diagnostics);
+        }
+
+        if(ConstructedGetterLocation(place, diagnostics) is { } getter)
+        {
+            return getter;
+        }
+
+        if(AbsorbedPropertyLocation(place, diagnostics) is { } absorbed)
+        {
+            return absorbed;
+        }
+
+        if(ReferenceEquals(place, savedIndex))
+        {
+            return $"{ConstructionLowering.Runtime()}.Element({savedRoot}.Array, {savedRoot}.Index)";
+        }
+
+        if(place is MemberAccessExpression { Receiver: var owner } && owner is not ThisExpression
+            && ConstructionField(place) is { Modifiers.IsReadonly: false } field && IsStructField(field)
+            && ConstructedLocation(owner, RenderLocation(owner, diagnostics), diagnostics, savedIndex, savedRoot) is { } enclosing)
+        {
+            var ownerType = TypeNameEmitter.Emit(owner.Type);
+            var fieldType = TypeNameEmitter.Emit(place.Type);
+            var member = StoredField.Name(field);
+            return $"{ConstructionLowering.Runtime()}.Project<{ownerType}, {fieldType}>({enclosing}, {ConstructionLowering.FieldKey(field)}, static (ref {ownerType} value) => ref value.{member})";
+        }
+
+        if(ConstructedArrayElement(place, diagnostics) is { } element)
+        {
+            return element;
+        }
+
+        if(ConstructionFlag(place, storage) is not { } flag)
+        {
+            return null;
+        }
+
+        var runtime = ConstructionLowering.Runtime();
+        return CaptureConstructionReceiver(place, storage, savedRoot) is { } held
+            ? $"({held.Receiver} is var {held.Capture} ? {runtime}.Locate(ref {held.Value}, ref {held.Flag}) : default)"
+            : $"{runtime}.Locate(ref {storage}, ref {flag})";
+    }
+
+    private static string? ConstructedArrayElement(Expression place, DiagnosticBag diagnostics)
+    {
+        if(place is not IndexExpression { Indexer: null, Slice: null } index
+            || Indexability.ArrayElement(Unaliased(TypeNameEmitter.Closed(index.Receiver.Type))) is not { } element
+            || !ConstructionLowering.Carries(element))
+        {
+            return null;
+        }
+
+        return $"{ConstructionLowering.Runtime()}.Element({Render(index.Receiver, diagnostics)}, {Render(index.Index, diagnostics)})";
+    }
+
+    private static Func<string, string>? AliasTransfer(Expression value, bool readOnly, DiagnosticBag diagnostics)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        if(ReturnedOwnerSlot(LocationOperand(value), diagnostics, readOnly) is var (storage, state))
+        {
+            var operation = readOnly ? "ReturnReadonlyReference" : "ReturnReference";
+            var passing = readOnly ? "in" : "ref";
+            return call => $"{runtime}.{operation}({call}, {passing} {storage}, ref {state})";
+        }
+
+        return ConstructedAliasLocation(value, readOnly, diagnostics) is { } location
+            ? call => $"{runtime}.ReturnLocation({call}, {location})" : null;
+    }
+
     private static string? ConstructedAliasLocation(Expression value, bool readOnly, DiagnosticBag diagnostics)
     {
         var source = LocationOperand(value);
+        if(ConstructionLowering.IsStackOwner(source.Type))
+        {
+            return null;
+        }
+
         if(readOnly)
         {
             using var throughBase = LocatingThroughBase(source);
@@ -99,9 +202,9 @@ internal static partial class BodyEmitter
     }
 
     private static string RenderConstructionReferenceResult(
-        InvocationExpression call, string operation, string passing, DiagnosticBag diagnostics, string? trailing = null)
+        InvocationExpression call, string operation, string passing, DiagnosticBag diagnostics, string? trailing = null, string? state = null)
     {
-        var state = TemporaryName();
+        state ??= TemporaryName();
         var writer = new CSharpWriter();
         var runtime = ConstructionLowering.Runtime();
         writer.Append($"{runtime}.{operation}({runtime}.Begin(out var {state}), {passing}");
@@ -121,6 +224,11 @@ internal static partial class BodyEmitter
         }
 
         var runtime = ConstructionLowering.Runtime();
+        if(ReturnedOwnerSlot(source, diagnostics) is var (value, state))
+        {
+            return $"{runtime}.ReferenceArgument(ref {value}, ref {state}, {caller}, {index})";
+        }
+
         if(stateInCall && UsesStackConstructionState(source))
         {
             var storage = RenderLocation(source, diagnostics);
@@ -150,6 +258,11 @@ internal static partial class BodyEmitter
             return RenderConstructionReferenceResult(call, "ReadonlyReferenceArgument", "in ", diagnostics, $", {caller}, {index}");
         }
 
+        if(ReturnedOwnerSlot(source, diagnostics, readOnly: true) is var (value, state))
+        {
+            return $"{runtime}.ReadonlyReferenceArgument(in {value}, ref {state}, {caller}, {index})";
+        }
+
         if(source is FieldReferenceExpression || UsesStackConstructionState(source))
         {
             var storage = RenderLocation(source, diagnostics);
@@ -159,13 +272,18 @@ internal static partial class BodyEmitter
             }
         }
 
-        return ConstructedReadonlyLocation(source, diagnostics) is { } location
+        return !ConstructionLowering.IsStackOwner(source.Type) && ConstructedReadonlyLocation(source, diagnostics) is { } location
             ? $"{runtime}.ReadonlyReferenceArgument({location}, {caller}, {index})"
             : null;
     }
 
     private static string? ConstructedReadonlyLocation(Expression source, DiagnosticBag diagnostics)
     {
+        if(ConstructionLowering.IsStackOwner(source.Type))
+        {
+            return null;
+        }
+
         var runtime = ConstructionLowering.Runtime();
         if(ConstructionReferenceCall(source) is { } call)
         {
@@ -205,7 +323,7 @@ internal static partial class BodyEmitter
     {
         return source switch
         {
-            LocalReferenceExpression or ThisExpression => true,
+            LocalReferenceExpression or ThisExpression or BackingFieldReferenceExpression => true,
             FieldReferenceExpression field => IsStructField(field.Field),
             MemberAccessExpression { Receiver: var owner } when ConstructionField(source) is { } field && IsStructField(field)
                 => UsesStackConstructionState(owner),
@@ -257,9 +375,9 @@ internal static partial class BodyEmitter
         var storage = RenderLocation(source, diagnostics);
         var flag = ConstructionFlag(source, storage);
         var needsPair = flag is null || (source is MemberAccessExpression { Receiver: var owner } && !IsPlainRead(owner) && owner is not ThisExpression);
-        if(needsPair && ConstructedAliasLocation(source, readOnly, diagnostics) is { } location)
+        if(needsPair && AliasTransfer(source, readOnly, diagnostics) is { } transfer)
         {
-            writer.Append($"{runtime}.ReturnLocation({destination}, {location})");
+            writer.Append(transfer(destination));
             return true;
         }
 

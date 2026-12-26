@@ -37,6 +37,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> handedOn = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> reached = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
@@ -200,6 +201,19 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     public HeldTask? TaskOf(object owner)
     {
         return tasks.TryGetValue(owner, out var held) ? held : null;
+    }
+
+    /// <summary>
+    /// Whether a call may have handed on the task <paramref name="owner"/> holds, which only its record says (<see cref="TaskHandovers"/>).
+    /// </summary>
+    public bool MayHandOn(object owner)
+    {
+        return handedOn.Contains(owner);
+    }
+
+    internal void HandOn(object owner)
+    {
+        _ = handedOn.Add(owner);
     }
 
     internal void HoldTask(object owner, HeldTask held)

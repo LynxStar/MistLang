@@ -139,6 +139,7 @@ internal static partial class BodyEmitter
                 : DropInsertion.StorageOwner(method, concrete);
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
+            using var handovers = EnterHandovers(method);
             var absorbed = method is Constructor { DeclaringType: StructType ancestor } && EnclosingType is StructType absorber
                 && !ReferenceEquals(absorber, ancestor) && UnsafeReach.DerivesFrom(absorber, ancestor);
             var slotOwner = method.Modifiers.IsStatic || (method is Constructor && !absorbed) ? null : method.DeclaringType;
@@ -256,7 +257,7 @@ internal static partial class BodyEmitter
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             yield return (flag, LifetimeLowering.Active.TaskOf(parameter) is { } task
-                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases)
+                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases, mayHandOn: LifetimeLowering.Active.MayHandOn(parameter))
                 : ConstructionLowering.Guard(parameter, slot(parameter), parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases));
         }
 
@@ -556,9 +557,9 @@ internal static partial class BodyEmitter
 
     private static string Released(string name, IMistType type, bool awaitsDrop)
     {
-        if(LifetimeLowering.StartedAs(name) is var (held, owesResult))
+        if(LifetimeLowering.StartedAs(name) is var (held, owesResult, mayHandOn))
         {
-            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult);
+            return TaskReleases.Held(name, type, held, blocking: !awaitsDrop, owesResult, mayHandOn: mayHandOn);
         }
 
         var state = LifetimeLowering.ConstructionOf(name);
@@ -1015,7 +1016,7 @@ internal static partial class BodyEmitter
         }
 
         using var patterns = LocalNames.EnterPatterns();
-        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
+        if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics) || EmitOwnerRead(expression, writer, diagnostics))
         {
             return;
         }
@@ -1052,6 +1053,8 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var recorded = RecordsHandover(expression) is { } record ? $"{TaskCombinators.Member(record)}(" : "";
+        writer.Append(recorded);
         var choice = LifetimeLowering.ChoiceAt(expression);
         if(choice is not null)
         {
@@ -1072,6 +1075,8 @@ internal static partial class BodyEmitter
         {
             writer.Append($", ref {selected.Slot}, {selected.Index})");
         }
+
+        writer.Append(recorded.Length == 0 ? "" : ")");
     }
 
     private static string HandedReceiver(Expression callee, string receiver)
@@ -2115,6 +2120,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        referenceConstruction ??= invocation.Method is { } made && TracksConstructionCall(invocation, made) ? OwnerCall(invocation) : null;
         var tracksTask = invocation.Method is { } producer && TracksConstructionCall(invocation, producer)
             && AsyncPromotion.EmitsAsync(producer) && ConstructionLowering.TracksReturn(producer);
         var capturesResult = returnsConstruction || tracksTask;
@@ -2124,7 +2130,7 @@ internal static partial class BodyEmitter
             ? BindConstructionReceiver(invocation, diagnostics, out receiverConstruction) : null;
         var construction = referenceConstruction ?? (invocation.Method is { } called && TracksConstructionCall(invocation, called)
             && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
-                || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
+                || called.ParametersList.Any(parameter => ConstructionLowering.TracksProjectedParameter(parameter) || ConstructionLowering.TracksOwnerArgument(parameter))
                 || (ConstructionLowering.TracksParameters(called)
                 && ConstructionLowering.States(invocation.Arguments)))
             ? TemporaryName() : null);
@@ -2283,6 +2289,7 @@ internal static partial class BodyEmitter
             writer.Append(invocation.Arguments.Count == 0 ? release : $", {release}");
         }
 
+        writer.Append(lentElement is not null && ConstructionLowering.MarksElements(invocation) && ConstructionLowering.HoldsPayload(lentElement) ? ", static union => union.Payload" : "");
         writer.Append(capturesResult ? "))" : ")");
         writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }
@@ -3220,16 +3227,11 @@ internal static partial class BodyEmitter
         writer.Append($"], {stamp})");
     }
 
-    private static bool TrackedConstructor(NewExpression expression)
-    {
-        return expression.Constructor is { } selected && ConstructionLowering.TracksConstructor(selected)
-            && ConstructorWitnesses.ForCreation(expression) is null && UnsafeReach.Construction(expression) is null;
-    }
-
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
         bool initialize = true, string? constructionAccessor = null)
     {
         using var recording = MadeClosings.Recording(newExpression, writer);
+        existingConstruction ??= OwnerCall(newExpression);
 
         if(AsyncConstruction.Applies(newExpression.Constructor))
         {
@@ -3505,7 +3507,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && AbsorbedStorage.Place(memberAccess.Member switch
+        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && !IsBoundCallOperand(memberAccess.Receiver) && AbsorbedStorage.Place(memberAccess.Member switch
         {
             FieldResult own => own.Field,
             PropertyResult own => own.Property,

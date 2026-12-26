@@ -115,6 +115,15 @@ internal static partial class BodyEmitter
         return attribute.AttributeType.FullyQualifiedName == name;
     }
 
+    private static bool TrackedConstructor(NewExpression expression)
+    {
+        var tracked = expression.Constructor is { } selected
+            ? ConstructionLowering.TracksConstructor(selected)
+            : UsesImplicitStructConstructor(expression) && DefaultSynthesis.DeclarationWithDefault(expression.Type) is { } owner
+                && !DefaultSynthesis.UsesSentinel(owner) && ConstructionLowering.TracksStructFields(owner);
+        return tracked && ConstructorWitnesses.ForCreation(expression) is null && UnsafeReach.Construction(expression) is null;
+    }
+
     private static bool UsesImplicitStructConstructor(NewExpression creation)
     {
         return creation.Constructor is null && creation.Arguments.Count == 0
@@ -246,7 +255,12 @@ internal static partial class BodyEmitter
     {
         WithInlineArgumentClones(() =>
         {
-            if(ConstructorInitializers.ComputedSetter(entry) is { } setter)
+            if(ConstructorInitializers.StoresOwner(entry) && (ConstructorInitializers.ComputedSetter(entry) is { } authored
+                ? ConstructionLowering.SetterKey(authored) : ConstructorInitializers.ReceiverKey(entry)) is { } ownerKey)
+            {
+                EmitStagedOwner(entry.Value, entry.TargetType!, ownerKey, construction is null ? null : $"{construction}.ResultReference", writer, diagnostics);
+            }
+            else if(ConstructorInitializers.ComputedSetter(entry) is { } setter)
             {
                 EmitInitializerSetterValue(entry, setter, writer, diagnostics, construction);
             }

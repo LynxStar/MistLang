@@ -8,7 +8,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -62,8 +61,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         foreach(var (pattern, flowing, isNamed) in Flatten(root, input, context.Model.TypeInterner))
         {
-            isSettled |= FlagPatterns.Type(flowing) is not null;
-
             switch(pattern)
             {
                 case TypeTestPattern test:
@@ -87,30 +84,26 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// A type test alone is left to its own judgement, and an empty refinement to its declaration. A conjunction is read
     /// again from each operand that settles the type of the value: a type test, or over <c>unknown</c> the first constant,
     /// since C# matches it only with a value of its own type and converts the later constants to that type. The operands
-    /// before it are left out, as they were asked of the wider type. Member spaces give each declaration one
-    /// value, but separate reads of a getter can yield different values within a single pattern.
+    /// before it are left out, as they were asked of the wider type.
     /// </summary>
     internal static bool MatchesNothing(Pattern pattern, IMistType input)
     {
         return pattern is not TypeTestPattern
-            && !ReadsProperty(pattern)
-            && (MatchedValues.IsEmpty(pattern, input)
-                || (pattern is TuplePattern { MatchesByElement: true } tuple && tuple.Elements.Any(element => MatchesNothing(element, UnknownType.Instance)))
-                || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType))));
+            && (MatchedValues.IsEmpty(pattern, input, refusing: true)
+                || HoldsImpossiblePart(pattern, input)
+                || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType, refusing: true))));
     }
 
-    private static bool ReadsProperty(Pattern pattern)
+    private static bool HoldsImpossiblePart(Pattern pattern, IMistType input)
     {
         return pattern switch
         {
-            PropertyPattern property => property.Subpatterns.Any(part => part.Member is PropertyResult || ReadsProperty(part.Pattern))
-                || (property.TypeTest is { } test && ReadsProperty(test)),
-            TypeTestPattern { Refinement: { } refinement } => ReadsProperty(refinement),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(ReadsProperty),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(ReadsProperty),
-            NegatedPattern negated => ReadsProperty(negated.Operand),
-            TuplePattern tuple => tuple.Elements.Any(ReadsProperty),
-            ListPattern list => list.Elements.Any(element => element.Subpattern is { } part && ReadsProperty(part)),
+            PropertyPattern property => property.Subpatterns.Any(part => MatchesNothing(part.Pattern, part.MemberType)),
+            TuplePattern tuple when ElementInputs(tuple, input) is { } elements && elements.Count == tuple.Elements.Count
+                => tuple.Elements.Where((element, i) => MatchesNothing(element, elements[i])).Any(),
+            ListPattern list => list.Elements.Any(element => element is { Subpattern: { } part, ScrutineeType: { } scrutinee } && MatchesNothing(part, scrutinee)),
+            ConjunctionPattern conjunction => Operands(conjunction).Any(operand => HoldsImpossiblePart(operand, input)),
+            DisjunctionPattern disjunction => disjunction.Operands.All(operand => HoldsImpossiblePart(operand, input)),
             _ => false,
         };
     }

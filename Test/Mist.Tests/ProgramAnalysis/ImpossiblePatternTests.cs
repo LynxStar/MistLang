@@ -1,10 +1,13 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Backend;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -139,39 +142,152 @@ public sealed class ImpossiblePatternTests
         Assert.Equal(canMatch ? [] : ["MIST0735"], Findings(arm, scrutinee, pattern));
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "1")]
-    public void SeparateReadsOfOnePropertyCanSatisfyDisjointRanges()
+    [InlineData("{ X: > 5 and < 3 }", true)]
+    [InlineData("{ Next: { X: > 5 and < 3 } }", true)]
+    [InlineData("{ X: > 5 and < 3 } or { X: < 0 and > 9 }", true)]
+    [InlineData("{ X: > 5 } and { X: > 5 and < 3 }", true)]
+    [InlineData("(> 5 and < 3, { X: 4 })", true)]
+    [InlineData("[{ X: > 5 and < 3 }]", true)]
+    [InlineData("object and { X: > 5 and < 3 }", true)]
+    [InlineData("{ F: > 5, X: 4 } and { F: < 3 }", true)]
+    [InlineData("{ X: > 5 } and { X: < 3 }", false)]
+    [InlineData("{ X: > 5, X: < 3 }", false)]
+    [InlineData("{ X: > 5 } and not { X: > 5 }", false)]
+    [InlineData("{ Next: { X: > 5 } } and { Next: { X: < 3 } }", false)]
+    [InlineData("{ Next: { F: > 5 } } and { Next: { F: < 3 } }", false)]
+    [InlineData("({ X: > 5 } and { X: < 3 }, 4)", false)]
+    [InlineData("[{ X: > 5 } and { X: < 3 }]", false)]
+    [InlineData("{ X: > 5 and < 3 } or { X: 4 }", false)]
+    [InlineData("not { X: > 5 and < 3 }", false)]
+    public void OnlyOneReadOfAPropertyHoldsOneValue(string shape, bool expected)
     {
         var probe = HandBuiltModel.Class("Probe");
+        IMistType open = UnknownType.Instance;
+        IMistType pair = new TupleType([h.Int, probe]);
+        IMistType turned = new TupleType([probe, h.Int]);
+        var many = SizedSequenceTypes.ArrayOf(probe, null);
+        var none = Between(h.Int, 5, 3);
+        var above = Above(h.Int, 5);
+        var below = h.Compare(h.Int, ComparisonKind.LessThan, 3);
+        var four = h.Compare(h.Int, ComparisonKind.Equal, 4);
 
-        Assert.False(PatternAnalyzer.MatchesNothing(SeparateReads(probe), probe));
+        PropertySubpattern part(LookupResult member, string name, Pattern asked, IMistType type)
+        {
+            return new PropertySubpattern(HandBuiltModel.Node(), name, asked, type, member);
+        }
+
+        var x = ReadOf("X", h.Int, probe);
+        var next = ReadOf("Next", probe, probe);
+        var field = new FieldResult(new Field("F", h.Int, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = probe }, probe, []);
+
+        PropertyPattern every(params PropertySubpattern[] parts)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), probe, parts);
+        }
+
+        PropertyPattern onX(Pattern asked)
+        {
+            return every(part(x, "X", asked, h.Int));
+        }
+
+        PropertyPattern onF(Pattern asked)
+        {
+            return every(part(field, "F", asked, h.Int));
+        }
+
+        PropertyPattern onNext(Pattern asked)
+        {
+            return every(part(next, "Next", asked, probe));
+        }
+
+        Pattern either(params Pattern[] operands)
+        {
+            return new DisjunctionPattern(HandBuiltModel.Node(), probe, operands);
+        }
+
+        ListPattern only(Pattern asked)
+        {
+            return new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(asked, false, probe)], many);
+        }
+
+        var apart = Every(probe, onX(above), onX(below));
+
+        var (pattern, input) = shape switch
+        {
+            "{ X: > 5 and < 3 }" => ((Pattern)onX(none), (IMistType)probe),
+            "{ Next: { X: > 5 and < 3 } }" => (onNext(onX(none)), probe),
+            "{ X: > 5 and < 3 } or { X: < 0 and > 9 }" => (either(onX(none), onX(Between(h.Int, 9, 0))), probe),
+            "{ X: > 5 } and { X: > 5 and < 3 }" => (Every(probe, onX(above), onX(none)), probe),
+            "(> 5 and < 3, { X: 4 })" => (new TuplePattern(HandBuiltModel.Node(), [none, onX(four)], pair, null, null), pair),
+            "[{ X: > 5 and < 3 }]" => (only(onX(none)), many),
+            "object and { X: > 5 and < 3 }" => (Every(open, new TypeTestPattern(HandBuiltModel.Node(), probe, null), onX(none)), open),
+            "{ F: > 5, X: 4 } and { F: < 3 }" => (Every(probe, every(part(field, "F", above, h.Int), part(x, "X", four, h.Int)), onF(below)), probe),
+            "{ X: > 5 } and { X: < 3 }" => (apart, probe),
+            "{ X: > 5, X: < 3 }" => (every(part(x, "X", above, h.Int), part(x, "X", below, h.Int)), probe),
+            "{ X: > 5 } and not { X: > 5 }" => (Every(probe, onX(above), new NegatedPattern(HandBuiltModel.Node(), probe, onX(above))), probe),
+            "{ Next: { X: > 5 } } and { Next: { X: < 3 } }" => (Every(probe, onNext(onX(above)), onNext(onX(below))), probe),
+            "{ Next: { F: > 5 } } and { Next: { F: < 3 } }" => (Every(probe, onNext(onF(above)), onNext(onF(below))), probe),
+            "({ X: > 5 } and { X: < 3 }, 4)" => (new TuplePattern(HandBuiltModel.Node(), [apart, four], turned, null, null), turned),
+            "[{ X: > 5 } and { X: < 3 }]" => (only(apart), many),
+            "{ X: > 5 and < 3 } or { X: 4 }" => (either(onX(none), onX(four)), probe),
+            _ => (new NegatedPattern(HandBuiltModel.Node(), probe, onX(none)), probe),
+        };
+
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, input));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void AFlagsPartIsLeftToRunAndHidesNoOtherPart(bool nested, bool impossibleNumber, bool expected)
+    {
+        var fragments = new FlagsFragments();
+        IMistType access = fragments.Access;
+        var name = new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), access), "Read", access,
+            member: new EnumMemberResult(new EnumMember("Read", false, HandBuiltModel.Literal(fragments.Integer, 1L)), access));
+        var read = h.Compare(access, ComparisonKind.Equal, name);
+        var neither = Every(access, read, new NegatedPattern(HandBuiltModel.Node(), access, read));
+        IMistType pair = new TupleType([access, h.Int]);
+        Pattern number = impossibleNumber ? Between(h.Int, 5, 3) : h.Compare(h.Int, ComparisonKind.Equal, 4);
+
+        Assert.True(MatchedValues.IsEmpty(neither, access));
+        Assert.Equal(expected, nested
+            ? PatternAnalyzer.MatchesNothing(new TuplePattern(HandBuiltModel.Node(), [neither, number], pair, null, null), pair)
+            : PatternAnalyzer.MatchesNothing(neither, access));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SeparateReadsAreAdmittedAfterIsAndInAnArm(bool arm)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AnImpossiblePropertyIsReportedAndSeparateReadsAreAdmitted(bool arm, bool separate)
     {
         var probe = HandBuiltModel.Class("Probe");
-
-        Assert.Empty(Findings(arm, HandBuiltRefinements.Local(probe), SeparateReads(probe)));
-    }
-
-    private ConjunctionPattern SeparateReads(ClassType probe)
-    {
         var single = h.Built.Type("Single");
-        var property = new Property("X", single, new MemberModifiers()) { DeclaringType = probe, Getter = new PropertyAccessor() };
+        var member = ReadOf("X", single, probe);
 
-        PropertyPattern read(ComparisonKind kind, double bound)
+        PropertyPattern read(Pattern asked)
         {
-            var member = new PropertyResult(property, probe, []);
-            var part = new PropertySubpattern(HandBuiltModel.Node(), "X", h.Compare(single, kind, bound), single, member);
-            return new PropertyPattern(HandBuiltModel.Node(), probe, [part]);
+            return new PropertyPattern(HandBuiltModel.Node(), probe, [new PropertySubpattern(HandBuiltModel.Node(), "X", asked, single, member)]);
         }
 
-        return Every(probe, read(ComparisonKind.GreaterThan, 5.0), read(ComparisonKind.LessThan, 3.0));
+        Pattern pattern = separate
+            ? Every(probe, read(Above(single, 5.0)), read(h.Compare(single, ComparisonKind.LessThan, 3.0)))
+            : read(Between(single, 5.0, 3.0));
+
+        Assert.Equal(separate ? [] : ["MIST0735"], Findings(arm, HandBuiltRefinements.Local(probe), pattern));
+    }
+
+    private static PropertyResult ReadOf(string name, IMistType type, ClassType owner)
+    {
+        return new PropertyResult(new Property(name, type, new MemberModifiers()) { DeclaringType = owner, Getter = new PropertyAccessor() }, owner, []);
     }
 
     private IEnumerable<string> Findings(bool arm, Expression scrutinee, Pattern pattern)

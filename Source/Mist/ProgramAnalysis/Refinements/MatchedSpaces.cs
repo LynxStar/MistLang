@@ -15,18 +15,20 @@ internal static partial class MatchedSpaces
 {
     private const int BoxLimit = 256;
 
-    public static ValueAlgebra<object>? Of(IMistType input)
+    public static ValueAlgebra<object>? Of(IMistType input, bool refusing = false)
     {
-        return Of(input, nullable: true);
+        return Of(input, nullable: true, refusing);
     }
 
     // Structural arms miss null references, so classes and sequences keep a catch-all/negation slot:
     // Covered must allow everything C# can run. Optional held values omit it because absence is that null.
-    private static ValueAlgebra<object>? Of(IMistType input, bool nullable)
+    // A pattern is refused only for what no run can match, so refusing reads each getter call as its own value,
+    // and leaves out flags, whose tests run as guards C# never judges.
+    private static ValueAlgebra<object>? Of(IMistType input, bool nullable, bool refusing)
     {
         if(FlagSpaces.Of(input) is { } flags)
         {
-            return flags;
+            return refusing ? null : flags;
         }
 
         if(MatchedValues.Scalar(input) is { } scalar)
@@ -38,18 +40,18 @@ internal static partial class MatchedSpaces
 
         return structure switch
         {
-            UnionType union when OptionalUnion.IsOptional(union) => Optional(union),
+            UnionType union when OptionalUnion.IsOptional(union) => Optional(union, refusing),
             UnionType union => Carrier(union),
-            ITupleType tuple => Product(tuple),
+            ITupleType tuple => Product(tuple, refusing),
             _ when structure.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName => Text(structure, nullable),
-            _ when Lengths.IsSized(structure) => Sequence(structure, nullable),
-            _ => Members(structure, nullable),
+            _ when Lengths.IsSized(structure) => Sequence(structure, nullable, refusing),
+            _ => Members(structure, nullable, refusing),
         };
     }
 
-    private static ValueAlgebra<object> Element(IMistType type, bool nullable = true)
+    private static ValueAlgebra<object> Element(IMistType type, bool refusing, bool nullable = true)
     {
-        return Of(type, nullable) ?? Token(pattern => pattern is TypeTestPattern { Refinement: null } test && Same(test.NarrowedType, type));
+        return Of(type, nullable, refusing) ?? Token(pattern => pattern is TypeTestPattern { Refinement: null } test && Same(test.NarrowedType, type));
     }
 
     private static ValueAlgebra<object> WithNull(ValueAlgebra<object> value)
@@ -69,9 +71,9 @@ internal static partial class MatchedSpaces
         return Structure(type) is var structure && structure is ConstructedType constructed ? constructed.Definition : structure;
     }
 
-    private static ValueAlgebra<object> Optional(UnionType union)
+    private static ValueAlgebra<object> Optional(UnionType union, bool refusing)
     {
-        var value = Element(union.Constituents.First(constituent => !OptionalUnion.IsVoid(constituent)), nullable: false);
+        var value = Element(union.Constituents.First(constituent => !OptionalUnion.IsVoid(constituent)), refusing, nullable: false);
         var absent = Token(_ => false);
 
         return Sum([value, absent], pattern => pattern is TypeTestPattern { TestsAbsence: true }
@@ -135,9 +137,9 @@ internal static partial class MatchedSpaces
         return result;
     }
 
-    private static ValueAlgebra<object> Product(ITupleType tuple)
+    private static ValueAlgebra<object> Product(ITupleType tuple, bool refusing)
     {
-        var boxes = new Boxes(tuple.ElementTypes.Select(type => Element(type)));
+        var boxes = new Boxes(tuple.ElementTypes.Select(type => Element(type, refusing)));
         IReadOnlyList<object?[]> everything = [Boxes.Everything];
 
         return new ValueAlgebra<IReadOnlyList<object?[]>>(

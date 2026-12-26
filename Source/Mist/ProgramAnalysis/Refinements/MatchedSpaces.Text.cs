@@ -12,7 +12,7 @@ internal static partial class MatchedSpaces
     private static ValueAlgebra<object> Text(IMistType structure, bool nullable)
     {
         var constants = Constants();
-        var shape = Sequence(structure, nullable: false);
+        var shape = Sequence(structure, nullable: false, refusing: false);
         var boxes = new Boxes([constants, shape]);
         IReadOnlyList<object?[]> everything = [Boxes.Everything];
 

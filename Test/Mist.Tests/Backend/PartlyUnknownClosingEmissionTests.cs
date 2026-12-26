@@ -540,6 +540,7 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         var optional = built.Interner.GetOrCreateUnionType([unknownBase, built.Type("Void")]);
         var bag = HandBuiltModel.Class("Bag");
         bag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        bag.BaseAbstractTypes.Add(new AbstractType("IEnumerable<>", "Standard", new Scope(null), null, null));
         var add = new Method("Add", built.Type("Void"), [new Parameter("item", unknownBase)], default) { DeclaringType = bag };
         var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
         {

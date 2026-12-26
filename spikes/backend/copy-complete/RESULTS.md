@@ -72,7 +72,7 @@ Commit `a2de87a72` (+3 −1) never seeds the clone contract. This is a patch. A 
 
 ### State of the combined build
 
-Checked at the branch head `01393a94b`.
+Checked at `01393a94b`, the last commit that changes `Source/`. "The head" below means that commit. Later commits add only this report and its tables.
 
 | Switch | Exit | Lines | Compared with the baseline |
 | --- | ---: | ---: | --- |
@@ -259,7 +259,7 @@ Limits of the trial:
 
 ## Not reached
 
-- The 119 samples were not each run alone at the head. The eight that failed alone before and `GenericExtensionMethods` were.
+- The 119 samples were not each run alone. The eight that failed alone before and `GenericExtensionMethods` were, at the head.
 - The three unnamed mechanisms of `d_gen_other` are not in the group totals.
 - Branch coverage was not collected. A line that runs only to return "no" counts the same as one that does work.
 - The trial of Part 3 was not measured for coverage.

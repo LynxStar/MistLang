@@ -8,7 +8,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class SpecializationGrowthDecisionTests
 {
     private readonly HandBuiltModel built = new();

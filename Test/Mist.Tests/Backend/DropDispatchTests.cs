@@ -206,7 +206,7 @@ public sealed class DropDispatchTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void AStructDropReleasesTheFieldsItsBasesDeclareItself()
     {
         var parent = HandBuiltModel.Struct("Parent");
@@ -224,7 +224,7 @@ public sealed class DropDispatchTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void AStructDropReleasesThePropertyStorageItsBasesDeclare()
     {
         var parent = HandBuiltModel.Struct("Parent");

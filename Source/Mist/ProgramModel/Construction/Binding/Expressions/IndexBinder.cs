@@ -13,7 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// cannot type it. An element access into a receiver that declares indexers selects one by the index, as
 /// a call selects a method by its arguments, and is refused as a call is when none or several could take
 /// it. A range uses the same selection, with an indexer supplied by CLR projection when the
-/// receiver supports C#'s implicit range protocol.
+/// receiver supports C#'s implicit range protocol. The index is tried in several ways before one is chosen, and an
+/// enum inside it is read as its underlying value only where the whole access fails without that.
 /// </summary>
 internal static class IndexBinder
 {
@@ -25,6 +26,32 @@ internal static class IndexBinder
             return FlagsBinder.BindRead(node, receiver, flags, ctx, context);
         }
 
+        if(ctx.Enums.IsWithheld)
+        {
+            return BindElement(node, receiver, ctx, context);
+        }
+
+        var untouched = ctx.Scope.Remember();
+        var (bound, keepRecords) = (default(Expression)!, default(Action)!);
+        var wantsEnums = false;
+        var reported = context.Diagnostics.Withhold(() => ((bound, wantsEnums), keepRecords) = context.ProgramModel.Attempting(
+            () => ctx.Enums.Withhold(() => BindElement(node, receiver, ctx, context)), keepsTree: true));
+
+        if(wantsEnums && (bound is ErrorExpression || PriorFailure.Of(bound) || reported.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)))
+        {
+            reported.Discard();
+            untouched();
+            return BindElement(node, receiver, ctx, context);
+        }
+
+        reported.Commit();
+        keepRecords();
+        return bound;
+    }
+
+    private static Expression BindElement(
+        IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
+    {
         var (index, tried) = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
 
         var isRange = Indexability.IsRange(index.Type);

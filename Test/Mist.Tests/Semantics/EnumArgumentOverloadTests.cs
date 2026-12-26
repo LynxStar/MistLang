@@ -115,6 +115,85 @@ public sealed class EnumArgumentOverloadTests
         Assert.Equal("MIST0376", Assert.Single(fragments.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Fact]
+    public void AnIndexersLambdaThatNeedsNoUnderlyingValueKeepsTheIndexer()
+    {
+        DeclareNumberAndTextPicks();
+        var list = Indexed(Function(mode), Function(fragments.Built.Type("String")));
+
+        var access = Assert.IsType<IndexExpression>(Bind(At("list", Lambda())));
+
+        Assert.Same(list.IndexersList[1], access.Indexer);
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIndexConstructedFromAnEnumTakesTheTypeThatTakesTheEnum(bool positionWantsTheOther)
+    {
+        var exact = Constructed("Exact", mode);
+        var other = Constructed("Other", fragments.Built.Type("Int32"), fragments.Built.Type("String"));
+        var list = Indexed(exact, other);
+
+        IndexExpression access;
+        using(fragments.Binding.PushTargetType(positionWantsTheOther ? other : null))
+        {
+            access = Assert.IsType<IndexExpression>(Bind(At("list", Construction(Name("mode")))));
+        }
+
+        Assert.Same(list.IndexersList[0], access.Indexer);
+        Assert.Same(exact, access.Index.Type);
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnIndexNothingElseAnswersLetsItsLambdaTakeTheUnderlyingValue()
+    {
+        DeclareNumberAndTextPicks();
+        var list = Indexed(Function(mode), Function(fragments.Built.Type("Boolean")));
+
+        var access = Assert.IsType<IndexExpression>(Bind(At("list", Lambda())));
+
+        Assert.Same(list.IndexersList[0], access.Indexer);
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+    }
+
+    private void DeclareNumberAndTextPicks()
+    {
+        _ = Declare("Pick", fragments.Built.Type("Int32"));
+        _ = Declare("Pick", fragments.Built.Type("String"));
+    }
+
+    private ClassType Indexed(params IMistType[] parameters)
+    {
+        var list = HandBuiltModel.Class("List");
+        list.IndexersList.AddRange(parameters.Select(parameter =>
+            new Indexer(fragments.Built.Type("String"), [new Parameter("at", parameter)], DeclarationFragments.Public) { DeclaringType = list }));
+        _ = fragments.Local("list", list);
+        return list;
+    }
+
+    private static ClassType Constructed(string name, params IMistType[] parameters)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.ConstructorsList.AddRange(parameters.Select(parameter =>
+            new Constructor(name, type, [new Parameter("from", parameter)], DeclarationFragments.Public) { DeclaringType = type }));
+        return type;
+    }
+
+    private static ExpressionNode At(string receiver, ExpressionNode index)
+    {
+        return FlagsFragments.Local(receiver, FlagsFragments.Index(index));
+    }
+
+    private static ExpressionNode Construction(ExpressionNode argument)
+    {
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+        creation.Arguments = BindingFragments.Arguments(argument);
+        return BindingFragments.Expression(creation);
+    }
+
     private IMistType TypeOf(string name)
     {
         return name == "Mode" ? mode : fragments.Built.Type(name);

@@ -192,16 +192,27 @@ internal sealed class DeferredTupleReads
 
     private bool Extend(Site site, PackClosings closings, BuilderContext context)
     {
+        var all = closings.Of(site.Declarations);
+        if(site.Variants.FirstOrDefault() is { } first && !first.Reads.StillShared(all))
+        {
+            site.Variants.ForEach(variant => variant.Diagnostics.Discard());
+            site.Variants.Clear();
+            site.NeedsTypes = true;
+        }
+
         var bound = site.Variants.Count;
         var grew = false;
-        foreach(var closing in closings.Of(site.Declarations))
+        foreach(var closing in all)
         {
             if(site.Variants is [var only] && !only.Reads.DependsOnClosing)
             {
                 break;
             }
 
-            var reads = new TupleReadBinding([closing], site.Untyped, site.Owner);
+            var reads = new TupleReadBinding([closing], site.Untyped, site.Owner)
+            {
+                Alternatives = site.Variants.Count == 0 && !site.NeedsTypes ? all : null,
+            };
             if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
             {
                 continue;

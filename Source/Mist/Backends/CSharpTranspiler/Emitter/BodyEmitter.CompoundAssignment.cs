@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -331,9 +332,16 @@ internal static partial class BodyEmitter
             return writer.ToString();
         }
 
-        return compound.Target is LocalReferenceExpression local
-            ? LocalSlot(local.Local)
-            : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
+        if(compound.Target is not LocalReferenceExpression local)
+        {
+            return RenderAt(compound.Target, PostfixPrecedence, diagnostics);
+        }
+
+        var slot = LocalSlot(local.Local);
+        return local.Local.Type is TuplePositionType position && TypeNameEmitter.Emit(position) is var held
+            && TypeNameEmitter.Emit(local.Type) is var element && held != element
+                ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<{held}, {element}>(ref {slot})"
+                : slot;
     }
 
     private static string Operation(CompoundAssignmentExpression compound, string old, DiagnosticBag diagnostics)

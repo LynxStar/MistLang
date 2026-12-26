@@ -19,6 +19,36 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     private readonly List<TuplePositionType> openPositions = [];
 
+    public IEnumerable<TypeSubstitution>? Alternatives { get; init; }
+
+    private readonly List<(TuplePositionType Position, HashSet<IMistType> Elements)> shared = [];
+
+    public bool StillShared(IEnumerable<TypeSubstitution> all)
+    {
+        return shared.Count == 0 || all.All(closing => shared.TrueForAll(choice =>
+            Element(closing, choice.Position) is { } type && choice.Elements.Contains(type)));
+    }
+
+    public bool CanShare(TuplePositionType position, Func<IMistType, bool> agrees)
+    {
+        if(Alternatives is null)
+        {
+            return false;
+        }
+
+        var elements = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        foreach(var closing in Alternatives)
+        {
+            if(ElementIn(closing, position) is not { } type || (elements.Add(type) && !agrees(type)))
+            {
+                return false;
+            }
+        }
+
+        shared.Add((position, elements));
+        return true;
+    }
+
     public bool DependsOnClosing => reads.Count > 0;
 
     public IEnumerable<(TuplePositionType Position, int Size)> Sizes => reads.Select(read => (read.Position, Size(read.Type)));
@@ -99,16 +129,20 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     public static Expression PatternInput(Expression value, IReadOnlyList<PatternNode> patterns)
     {
+        return SourcePosition(value) is not null && patterns.Any(TestsType)
+            ? new CastExpression(value.Node, value, UnknownType.Instance, [], UnknownType.Instance)
+            : value;
+    }
+
+    public static TuplePositionType? SourcePosition(Expression value)
+    {
         var source = value;
         while(source is LocalReferenceExpression { Local: { DeclarationNode: InferredVariableDeclarationVariableDeclarationStatementNode, FailureSource: { } initializer } })
         {
             source = initializer;
         }
 
-        return source is MemberAccessExpression { Member: FieldResult { Field.Type: TuplePositionType } }
-            && patterns.Any(TestsType)
-            ? new CastExpression(value.Node, value, UnknownType.Instance, [], UnknownType.Instance)
-            : value;
+        return source is MemberAccessExpression { Member: FieldResult { Field.Type: TuplePositionType position } } ? position : null;
     }
 
     private static bool TestsType(SyntaxNode pattern)

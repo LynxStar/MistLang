@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -21,6 +22,8 @@ public sealed class PositionArgumentTests
     [Theory]
     [InlineData("element", "Int32", true)]
     [InlineData("element", "String", false)]
+    [InlineData("projected", "Int32", true)]
+    [InlineData("projected", "String", false)]
     [InlineData("tuple", "Int32", true)]
     [InlineData("tuple", "String", false)]
     [InlineData("local", "Int32", true)]
@@ -98,9 +101,102 @@ public sealed class PositionArgumentTests
         Assert.Equal(agrees ? [] : [ProgramModelDiagnostics.PackElementOfUnknownType.Number], f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number));
     }
 
-    private static (object? Chosen, object Narrow) Bound(BindingFragments f, string form, IMistType element)
+    [Theory]
+    [InlineData("left")]
+    [InlineData("right")]
+    [InlineData("negate")]
+    [InlineData("condition")]
+    [InlineData("increment")]
+    [InlineData("invalid condition")]
+    [InlineData("local increment")]
+    public void AnOperatorBindsTheElementAtTheNumberedPosition(string form)
     {
+        var f = new BindingFragments();
+        var value = HandBuiltModel.Class("Value");
+        var element = form switch
+        {
+            "condition" => f.Built.Type("Boolean"),
+            "negate" => value,
+            _ => f.Built.Type("Int32"),
+        };
         var (owner, pack) = Owner(f, element);
+        _ = f.Local("a", Shape(f, pack));
+        _ = f.Local("v", value);
+        foreach(var type in new IMistType[] { UnknownType.Instance, element })
+        {
+            var other = new Parameter("v", value);
+            var x = new Parameter("x", type);
+            value.OperatorsList.Add(new Operator(OperatorKind.Plus, value, form == "left" ? [x, other] : [other, x],
+                new MemberModifiers { IsStatic = true })
+            { DeclaringType = value });
+        }
+
+        value.OperatorsList.Add(new Operator(OperatorKind.Minus, value, [new Parameter("v", value)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = value });
+        var v = BindingFragments.Expression(BindingFragments.Identifier("v"));
+        var reading = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(Item()) };
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, owner, block: null, element, () =>
+        {
+            var binding = new BindingContext(new BodyScope(f.Scope), null);
+            var item = ExpressionBinder.BindExpression(Item(), binding, f.Builder);
+            reading.ExpressionBody = form switch
+            {
+                "condition" or "invalid condition" => StatementBinder.AsCondition(item, binding.Scope, f.Builder),
+                "local increment" => CompoundAssignmentBinder.BindIncrement(item.Node!,
+                    new LocalReferenceExpression(item.Node!, new LocalVariable("held", item.Type)), "++", IncrementForm.Postfix, binding, f.Builder),
+                "increment" => CompoundAssignmentBinder.BindIncrement(item.Node!, item, "++", IncrementForm.Postfix, binding, f.Builder),
+                "negate" => ExpressionBinder.BindExpression(MistAstGenerator.MakeNegate(Item()), binding, f.Builder),
+                _ => ExpressionBinder.BindExpression(form == "left" ? MistAstGenerator.MakeAdditive(Item(), v)
+                    : MistAstGenerator.MakeAdditive(v, Item()), binding, f.Builder),
+            };
+        }));
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        switch(form)
+        {
+            case "invalid condition":
+                Assert.Equal(ProgramModelDiagnostics.PackElementOfUnknownType.Number, Assert.Single(f.Diagnostics.ToImmutableArray()).Number);
+                return;
+            case "local increment":
+                var local = Assert.IsType<LocalReferenceExpression>(Assert.IsType<CompoundAssignmentExpression>(reading.ExpressionBody).Target);
+                Assert.Same(element, local.Type);
+                Assert.False(local.IsNarrowed);
+                break;
+            case "condition":
+                Assert.Same(element, reading.ExpressionBody!.Type);
+                break;
+            case "increment":
+                Assert.Same(element, Assert.IsType<CompoundAssignmentExpression>(reading.ExpressionBody).Target.Type);
+                break;
+            case "negate":
+                Assert.Same(value.OperatorsList[2], Assert.IsType<UnaryExpression>(reading.ExpressionBody).Operator);
+                break;
+            default:
+                Assert.Same(value.OperatorsList[1], Assert.IsType<BinaryExpression>(reading.ExpressionBody).Operator);
+                break;
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void PlainClassesChoosingTheSameProjectedOverloadShareOneBody()
+    {
+        var f = new BindingFragments();
+        var first = new ClassType("First", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode());
+        var second = new ClassType("Second", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode());
+
+        var (chosen, narrow) = Bound(f, "projected", first, second);
+
+        Assert.NotNull(chosen);
+        Assert.NotSame(narrow, chosen);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static (object? Chosen, object Narrow) Bound(BindingFragments f, string form, params IMistType[] elements)
+    {
+        var (owner, pack) = Owner(f, elements);
         var number = f.Built.Type("Int32");
         IMistType narrow = form switch
         {
@@ -112,7 +208,9 @@ public sealed class PositionArgumentTests
         var target = HandBuiltModel.Class("Target");
         foreach(var type in new[] { wide, narrow })
         {
-            _ = BindingFragments.Member(target, "Take", number, type);
+            target.MethodsList.Add(new Method("Take", number, [new Parameter("x", type)],
+                DeclarationFragments.Public with { IsClrProjected = form == "projected" })
+            { DeclaringType = target, Scope = target.Scope });
             target.IndexersList.Add(new Indexer(number, [new Parameter("x", type)], DeclarationFragments.Public)
             {
                 DeclaringType = target,

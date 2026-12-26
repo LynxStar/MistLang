@@ -161,7 +161,7 @@ internal static partial class OperatorBinder
                         return new LiteralExpression(node, boundary, context.Resolver.LookupWellKnown(wellKnown));
                     }
 
-                    var operand = BindUnary(negate.Operand, ctx, context);
+                    var operand = PositionArguments.Operand(BindUnary(negate.Operand, ctx, context), context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.Negate, operand.Type, context.ProgramModel.TypeInterner);
                     var negated = NegatedLiteralType(operand) is { } promoted
                         ? context.Resolver.LookupWellKnown(promoted)
@@ -184,14 +184,15 @@ internal static partial class OperatorBinder
 
             case BitwiseNotUnaryNode bitwiseNot:
                 {
-                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx, context), ctx.TargetType);
+                    var value = PositionArguments.Operand(BindUnary(bitwiseNot.Operand, ctx, context), context);
+                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(value, ctx, context), ctx.TargetType);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.BitwiseNot, operand.Type);
                     return MakeUnary(node, UnaryOperatorKind.BitwiseNot, operand, choice.Type, choice, ctx, context);
                 }
 
             case LogicalNotUnaryNode logicalNot:
                 {
-                    var operand = BindUnary(logicalNot.Operand, ctx, context);
+                    var operand = PositionArguments.Operand(BindUnary(logicalNot.Operand, ctx, context), context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.LogicalNot, operand.Type, context.ProgramModel.TypeInterner);
 
                     return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
@@ -203,7 +204,7 @@ internal static partial class OperatorBinder
             // the offset a type here rather than a spelling the emitter recovers.
             case FromEndExpressionUnaryNode fromEnd:
                 {
-                    var operand = BindUnary(fromEnd.Operand, ctx, context);
+                    var operand = PositionArguments.Operand(BindUnary(fromEnd.Operand, ctx, context), context);
                     return new UnaryExpression(
                         node,
                         UnaryOperatorKind.FromEnd,
@@ -311,6 +312,8 @@ internal static partial class OperatorBinder
         out ArithmeticProof.Verdict? verdict)
     {
         verdict = null;
+        left = PositionArguments.BinaryOperand(left, ctx, context);
+        right = PositionArguments.BinaryOperand(right, ctx, context);
         if(BitwiseOperators.IsBinary(op))
         {
             (left, right) = BitwiseOperands.Contextualize(op, FlagOperand(left, ctx, context), FlagOperand(right, ctx, context));

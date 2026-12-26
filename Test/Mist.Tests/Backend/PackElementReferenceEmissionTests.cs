@@ -40,6 +40,22 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Contains("ref this.Item.Item1", Emit(Exchange(operation, Named(0), other)), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1, "x++")]
+    [InlineData(2, "(ref x)++")]
+    public void AnIncrementWritesThroughTheLocalThatHoldsTheItem(int width, string ending)
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var held = new LocalVariable("x", new TuplePositionType(tuple, 1));
+        var local = new LocalReferenceExpression(HandBuiltModel.Node(), held, element: number);
+        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), local, BinaryOperatorKind.Add,
+            new LiteralExpression(HandBuiltModel.Node(), 1, number), number, null, IncrementForm.Postfix);
+
+        using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
+        Assert.EndsWith(ending, BodyEmitter.Render(update, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AReadTypedByOneClosingStaysAtItsPlaceAndAWrittenElementIsLeftAlone()
     {

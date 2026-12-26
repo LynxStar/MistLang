@@ -3,10 +3,14 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -61,7 +65,10 @@ internal static partial class BodyEmitter
         EvaluateAhead(withBlock.Captures, writer, diagnostics);
         using var apart = EvaluateApart(withBlock.Value, writer, diagnostics);
 
-        var releaseSource = EmitContextValue(withBlock, bound, writer, diagnostics);
+        var valueType = withBlock.Value.Type;
+        var releaseInstalled = DropInsertion.ReleasesInWith(valueType);
+        var contract = releaseInstalled ? null : DisposableContract(valueType);
+        var releaseSource = EmitContextValue(withBlock, bound, releaseInstalled || contract is not null, writer, diagnostics);
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
@@ -84,16 +91,119 @@ internal static partial class BodyEmitter
             {
                 EmitScopeRelease(held, release, withBlock, releaseSource, writer);
             }
-            else if(DropInsertion.ReleasesInWith(withBlock.Value.Type)
+            else if((releaseInstalled || contract is not null)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
-                EmitGuarded(flag, DropInsertion.ReleaseInstalled(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
+                var receiver = releaseSource ?? bound;
+                EmitGuarded(flag, WithRelease(receiver, valueType, contract), writer);
+            }
+        }
+    }
+
+    private static string WithRelease(string receiver, IMistType valueType, IMistType? contract)
+    {
+        if(contract is null)
+        {
+            return DropInsertion.ReleaseInstalled(receiver, valueType, AwaitsReleases);
+        }
+
+        if(IsDisposableInterface(contract))
+        {
+            return $"(({TypeNames.Of("System.IDisposable")}){receiver})?.Dispose();";
+        }
+
+        var present = TemporaryName();
+        return $"if ({receiver} is {TypeNameEmitter.Emit(contract)} {present}) {{ {DropInsertion.Release(present, contract, AwaitsReleases)} }}";
+    }
+
+    private static bool IsDisposableInterface(IMistType type)
+    {
+        return type is AbstractType { Assembly.Kind: MistAssemblyKind.Ambient, FullyQualifiedName: "System.IDisposable" };
+    }
+
+    private static IMistType? DisposableContract(IMistType type)
+    {
+        type = Unaliased(type);
+        type = Unaliased(OptionalUnion.InnerType(type) ?? type);
+        if(type is not TypeParameter parameter)
+        {
+            return IsDisposableInterface(type) ? type : null;
+        }
+
+        var constraints = new Queue<(IMistType Type, IMistType Receiver)>();
+        var visited = new HashSet<TypeParameter>();
+        collect(parameter);
+        if(constraints.FirstOrDefault(item => IsDisposableInterface(item.Type)).Type is not { } disposable)
+        {
+            return null;
+        }
+
+        var manual = false;
+        var enclosing = EnclosingType ?? FieldReceiver.Emitting;
+        var owner = enclosing is null ? null : Definition(enclosing) as MistType;
+        var seen = new HashSet<MemberType>();
+        while(constraints.TryDequeue(out var item))
+        {
+            var (constraint, receiver) = item;
+            if(Definition(constraint) is not MemberType member || IsDisposableInterface(constraint) || !seen.Add(member))
+            {
+                continue;
+            }
+
+            if(member.MethodsList.Find(method => method is
+                { Name: "Drop", ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers.IsStatic: false }) is { } drop
+                && DropInsertion.ExitAction(constraint) == "Drop")
+            {
+                if(MemberAccess.Admits(owner, owner?.Assembly, drop.Modifiers.Accessibility, member, receiver))
+                {
+                    return drop.Modifiers.Accessibility == Accessibility.Protected ? receiver : constraint;
+                }
+
+                manual |= member.Assembly.HasMistSource;
+            }
+
+            manual |= member is ClassType { Assembly.HasMistSource: true }
+                && member.MethodsList.Exists(method => method is
+                {
+                    Name: "Dispose", ParametersList.Count: 0, TypeParametersList.Count: 0,
+                    Modifiers: { IsStatic: false, Accessibility: Accessibility.Public }
+                } && OptionalUnion.IsVoid(method.ReturnType));
+
+            if(member.Assembly.Kind != MistAssemblyKind.Ambient)
+            {
+                foreach(var parent in ConversionRelation.Bases(constraint))
+                {
+                    constraints.Enqueue((parent, receiver));
+                }
+            }
+        }
+
+        return manual ? null : disposable;
+
+        void collect(TypeParameter current)
+        {
+            if(!visited.Add(current))
+            {
+                return;
+            }
+
+            foreach(var bound in current.ConstraintsList.OfType<TypeConstraint>())
+            {
+                var candidate = Unaliased(bound.ConstraintType);
+                if(candidate is TypeParameter next)
+                {
+                    collect(next);
+                }
+                else
+                {
+                    constraints.Enqueue((candidate, candidate));
+                }
             }
         }
     }
 
     private static string? EmitContextValue(
-        WithBlockStatement scope, string bound, CSharpWriter writer, DiagnosticBag diagnostics)
+        WithBlockStatement scope, string bound, bool releases, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var value = scope.Value;
         var key = scope.KeyType;
@@ -105,7 +215,7 @@ internal static partial class BodyEmitter
         }
 
         var declaration = $"{TypeNameEmitter.Emit(key)} {bound} = ";
-        if(!DropInsertion.ReleasesInWith(value.Type))
+        if(!releases)
         {
             EmitPatternSequenced(scope, value, declaration, writer, diagnostics, slot: key);
             return null;

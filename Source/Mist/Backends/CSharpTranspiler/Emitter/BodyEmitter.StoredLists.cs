@@ -58,6 +58,19 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
+    private static string? ElementMark(LambdaExpression lambda, DiagnosticBag diagnostics)
+    {
+        if(ConstructionLowering.MarkedBy(lambda) is not { } marked)
+        {
+            return null;
+        }
+
+        var element = lambda.Parameters[0];
+        var source = marked.Source is null ? "null" : Render(marked.Source, diagnostics);
+        var payload = ConstructionLowering.HoldsPayload(marked.Element) ? ", static union => union.Payload" : "";
+        return $"{ConstructionLowering.Runtime()}.{ConstructionLowering.Mark}<{TypeNameEmitter.Emit(element.Type)}>({source}, {LocalNames.Identifier(element)}{payload})";
+    }
+
     private static void EmitListStore(AssignmentExpression assignment, IndexExpression target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitListReceiver(StoredLists.Storage(target.Receiver.Type)!, target.Receiver, conditional: false, writer, diagnostics);

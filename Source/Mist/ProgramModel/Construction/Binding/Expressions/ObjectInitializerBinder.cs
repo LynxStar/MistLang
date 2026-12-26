@@ -105,8 +105,8 @@ internal static class ObjectInitializerBinder
             return;
         }
 
-        var choice = OverloadResolution.Select(
-            group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths);
+        var choice = ctx.Enums.Choose([value], context, () => OverloadResolution.Select(
+            group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
 
         if(choice.Selected is null)
         {

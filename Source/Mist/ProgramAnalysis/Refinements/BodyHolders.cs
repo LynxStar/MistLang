@@ -48,6 +48,12 @@ internal sealed class BodyHolders
 
     public IReadOnlySet<object> Unseen { get; }
 
+    public bool OwnsStruct(LocalVariable local)
+    {
+        return local is { IsReceiver: false, IsRef: false, Parameter: null or { Modifier: { IsRef: false, Direction: ByRefDirection.None } } }
+            && Requirement.Unrefined(local.Type) is StructType && owned.Contains(local) && !aliases.ContainsKey(local) && !Unseen.Contains(local);
+    }
+
     public ObjectReach Objects => objects.Value;
 
     public IReadOnlySet<object> UnseenOptional { get; private init; }

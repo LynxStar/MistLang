@@ -281,7 +281,7 @@ If a type has both an explicit `Drop()` method and implements `IDisposable`, the
 
 ### Mist Classes That Inherit IDisposable
 
-A `with` calls `IDisposable.Dispose()` on a Mist class that inherits its implementation from a .NET base class. This works through multiple levels of Mist inheritance, such as a subclass of a Mist class derived from `System.IO.MemoryStream`. An explicit `Drop()` takes precedence, and any synthesized cleanup for the class's own fields still runs. Inherited disposal applies at the end of `with`. A field of this type alone never causes its container to get a synthesized `Drop()`.
+A `with` calls `IDisposable.Dispose()` on a Mist class that inherits its implementation from a .NET base class. This works through multiple levels of Mist inheritance, such as a subclass of a Mist class derived from `System.IO.MemoryStream`. Present optional values and active union members follow the same rule. An explicit `Drop()` takes precedence even when the object is held as its Mist base class. Any synthesized cleanup for the class's own fields still runs. Inherited disposal applies at the end of `with`. A field of this type alone never causes its container to get a synthesized `Drop()`.
 
 A Mist type that supplies its own `Dispose()` still needs an explicit `Drop()` for `with` to call it. Call `Dispose()` from within `Drop()` to use the same cleanup in both patterns.
 

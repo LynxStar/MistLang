@@ -88,7 +88,7 @@ This feature enables seamless interop between .NET's `System.IDisposable` patter
 1. WHEN a Mist type implements `System.IDisposable` by declaring a `Dispose()` method, THE Semantic_Model SHALL NOT automatically set `HasDrop = true` based on the `IDisposable` implementation.
 2. WHEN a Mist type implements `System.IDisposable` AND declares an explicit `Drop()` method, THE Semantic_Model SHALL set `HasDrop = true` based on the explicit `Drop()` method, and `IsDisposableDrop = false`.
 3. WHEN a Mist type supplies its own `Dispose()` and has no applicable `Drop()`, THE Emitter SHALL leave disposal to the author.
-4. WHEN a `with` installs a Mist class that inherits its `IDisposable` implementation from a CLR base class, directly or through other Mist classes, THE Emitter SHALL call `IDisposable.Dispose()` at the end of the `with`. An applicable declared `Drop()` takes precedence. Cleanup already generated for the class's own fields still runs.
+4. WHEN a `with` installs a Mist class that inherits its `IDisposable` implementation from a CLR base class, directly or through other Mist classes, THE Emitter SHALL call `IDisposable.Dispose()` at the end of the `with`. This applies to present optionals and active union members. An applicable declared `Drop()` takes precedence, including for an instance held as its Mist base class. Cleanup already generated for the class's own fields still runs.
 5. Inherited CLR disposal alone SHALL NOT cause the value to be disposed at ordinary scope exit or cause a containing type to synthesize `Drop()` for a field of that type.
 
 ### Requirement 8: Sample Application

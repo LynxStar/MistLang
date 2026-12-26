@@ -1,3 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -32,8 +35,8 @@ public sealed class InheritedDisposalWithCleanupTests
 
         var emitted = Emitted(body);
 
-        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^>]+>\(\);\s*\(\(System\.IDisposable\?\)\w+\)\?\.Dispose\(\);", emitted);
-        _ = Assert.Single(emitted.Split('\n'), line => line.Contains(".Dispose()", StringComparison.Ordinal));
+        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^>]+>\(\);\s*\w+\?\.ǀDisposeInWith\(\);", emitted);
+        _ = Assert.Single(emitted.Split('\n'), line => line.Contains(".ǀDisposeInWith()", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -42,27 +45,71 @@ public sealed class InheritedDisposalWithCleanupTests
     public void ADeclaredCleanupMethodKeepsItsExistingWithBehavior(string method)
     {
         var type = Derived();
-        type.MethodsList.Add(new Method(method, f.Void, [], new MemberModifiers { Accessibility = Accessibility.Public })
-        {
-            DeclaringType = type,
-        });
+        DeclareCleanup(type, method);
 
         var emitted = Emitted(HandBuiltModel.Block(With(Made(type), HandBuiltModel.Block())));
 
-        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".ǀDisposeInWith()", emitted, StringComparison.Ordinal);
         Assert.Equal(method == "Drop", emitted.Contains(".Drop()", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void AnExistingSynthesizedDropRunsBeforeInheritedDisposal()
+    [Theory]
+    [InlineData("Drop")]
+    [InlineData("Dispose")]
+    public void ManualCleanupInASubclassOverridesTheBaseInstallationMember(string method)
     {
         var type = Derived();
-        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
-        type.FieldsList.Add(new Field("Held", f.Shared, OwnershipKind.Unrestricted, default) { DeclaringType = type });
+        type.DropsInSubclass = method == "Drop";
+        var leaf = MistClass("Leaf", type);
+        DeclareCleanup(leaf, method);
 
         var emitted = Emitted(HandBuiltModel.Block(With(Made(type), HandBuiltModel.Block())));
 
-        Assert.Matches(@"try\s*\{\s*\w+\.Drop\(\);\s*\}\s*finally\s*\{\s*\(\(System\.IDisposable\?\)\w+\)\?\.Dispose\(\);", emitted);
+        Assert.Contains("internal virtual void ǀDisposeInWith() => ((System.IDisposable)this).Dispose();", EmitType(type), StringComparison.Ordinal);
+        Assert.Contains("internal override void ǀDisposeInWith() { }", EmitType(leaf), StringComparison.Ordinal);
+        Assert.Contains("?.ǀDisposeInWith();", emitted, StringComparison.Ordinal);
+        Assert.Equal(method == "Drop", emitted.Contains(".Drop()", StringComparison.Ordinal));
+        if(method == "Drop")
+        {
+            Assert.Matches(@"try\s*\{\s*\w+\.Drop\(\);\s*\}\s*finally\s*\{\s*\w+\?\.ǀDisposeInWith\(\);", emitted);
+        }
+    }
+
+    [Fact]
+    public void OptionalInstallationOnlyDisposesAPresentValue()
+    {
+        var local = f.Local("optional", f.Optional(Derived()));
+        var emitted = Emitted(HandBuiltModel.Block(With(Ref(local), HandBuiltModel.Block())));
+
+        Assert.Matches(@"\w+\?\.ǀDisposeInWith\(\);", emitted);
+    }
+
+    [Fact]
+    public void UnionInstallationDisposesOnlyTheMatchingTagAndKeepsExistingRelease()
+    {
+        var type = Derived();
+        var union = new UnionType([type, f.Shared]);
+        var local = f.Local("choice", union);
+
+        var emitted = Emitted(HandBuiltModel.Block(With(Ref(local), HandBuiltModel.Block())));
+
+        Assert.Matches(@"try\s*\{\s*\w+\.Drop\(\);\s*\}\s*finally\s*\{\s*if \((\w+)\.IsResource\) \{ \1\.AsResource\?\.ǀDisposeInWith\(\);", emitted);
+    }
+
+    private void DeclareCleanup(ClassType type, string name)
+    {
+        type.MethodsList.Add(new Method(name, f.Void, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(),
+        });
+    }
+
+    private static string EmitType(ClassType type)
+    {
+        var writer = new CSharpWriter();
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+        return writer.ToString();
     }
 
     private ClassType Derived()

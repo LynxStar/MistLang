@@ -1,0 +1,27 @@
+using Standard;
+
+namespace RuntimeConstruction;
+
+public class Ring<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Factory<T> where T : new()
+{
+    public T Make() { return new T(); }
+}
+
+public class Program
+{
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        var factory = new Factory<Ring<n>>();
+        Console.WriteLine(factory.Make().Size());
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(7);
+    }
+}

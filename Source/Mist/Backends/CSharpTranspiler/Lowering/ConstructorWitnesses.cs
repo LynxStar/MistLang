@@ -72,7 +72,7 @@ internal static partial class ConstructorWitnesses
     {
         return declaration.Assembly.Kind == MistAssemblyKind.Ambient ? []
             : (declaration.DeclaringType is ConcreteType enclosing ? Stored(enclosing) : [])
-                .Concat(Of(declaration.TypeParametersList)).ToList();
+                .Concat(Of(declaration.TypeParametersList).Where(factory => !UnionSpecialization.HasKnownCopies(factory.Parameter))).ToList();
     }
 
     public static IReadOnlyList<ConstructorFactoryWitness> StaticParameters(Method method)

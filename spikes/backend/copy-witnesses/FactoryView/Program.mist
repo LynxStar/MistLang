@@ -1,0 +1,24 @@
+using Standard;
+
+namespace FactoryView;
+
+public class Item
+{
+    public int Value = 7;
+}
+
+public class Factory<T, Tag> where T : new()
+{
+    public T Make() { return new T(); }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var factory = new Factory<Item, int>();
+        Factory<Item, unknown> view = factory;
+        Console.WriteLine(factory.Make().Value);
+        Console.WriteLine(view.Make().Value);
+    }
+}

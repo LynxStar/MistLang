@@ -310,24 +310,39 @@ public sealed class ConstructorStorageAssignmentTests
     [InlineData("read", "MIST0222")]
     [InlineData("compound", "MIST0222")]
     [InlineData("swap", "MIST0222")]
-    public void OnlyAPlainWriteNavigatesANestedTupleOfThisUnread(string use, string? expected)
+    [InlineData("self", "MIST0222", false)]
+    [InlineData("compound", "MIST0222", false)]
+    [InlineData("swap", "MIST0222", false)]
+    [InlineData("self", null, false, true)]
+    [InlineData("compound", null, false, true)]
+    [InlineData("swap", null, false, true)]
+    public void OnlyAPlainWriteNavigatesANestedTupleOfThisUnread(string use, string? expected, bool throughThis = true, bool initialized = false)
     {
         var owner = HandBuiltModel.Class("Holder");
         var need = NonDefaultable();
-        var inner = new TupleType([need, Number()]);
+        var inner = new TupleType([need, NonDefaultable()]);
         var outer = new TupleType([Number(), inner]);
         var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
         owner.FieldsList.Add(field);
-        var target = Element(Element(ThroughThis(owner, field), outer, 1), inner, 0);
+        Expression targetElement()
+        {
+            Expression whole = throughThis ? ThroughThis(owner, field) : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+            return Element(Element(whole, outer, 1), inner, 0);
+        }
+
+        var target = targetElement();
         var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", need));
         var used = use switch
         {
             "write" => Write(target).Expression,
             "read" => target,
+            "self" => new AssignmentExpression(HandBuiltModel.Node(), target, targetElement(), need),
             "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, need, null, IncrementForm.None),
             _ => new SwapExpression(HandBuiltModel.Node(), target, value, need),
         };
-        var body = HandBuiltModel.Block(new ExpressionStatement(used), Write(ThroughThis(owner, field)));
+        var body = initialized
+            ? HandBuiltModel.Block(Write(targetElement()), new ExpressionStatement(used), Write(ThroughThis(owner, field)))
+            : HandBuiltModel.Block(new ExpressionStatement(used), Write(ThroughThis(owner, field)));
         var findings = model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, Declare(owner, body));
 
         Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));

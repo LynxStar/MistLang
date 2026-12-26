@@ -180,6 +180,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 JudgeLentFields(state, (Expression)step.Node);
             }
 
+            if(storage.Count > 0 && step is { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression operation })
+            {
+                JudgeTupleRead(state, operation.Target);
+            }
+
             if(step.Kind != FlowStepKind.Evaluate)
             {
                 return;
@@ -188,6 +193,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             foreach(var exchanged in Exchanges.Written(step.Node))
             {
                 JudgeExchanged(state, exchanged);
+            }
+
+            if(storage.Count > 0 && step.Node is Expression readAccess)
+            {
+                JudgeTupleRead(state, readAccess);
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -258,6 +268,18 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeTupleRead(ImmutableHashSet<object> state, Expression access)
+        {
+            var whole = constructor?.Modifiers.IsStatic != true && access is FieldReferenceExpression or PropertyReferenceExpression
+                && access.Type is ITupleType tuple && tuple.ElementTypes.Any(type => type is ITupleType);
+            if((whole || FlowGraphBuilder.IsNestedTupleElement(access)) && StoragePart(access, out var member) is { } part
+                && member is not null && storage.Contains(member) && !elements.Whole(part).All(state.Contains))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
+                    new NameValue(NameOf(member)), new NameValue(constructor!.Name));
+            }
+        }
+
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
         {
             if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
@@ -267,6 +289,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             else if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
             {
                 context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor!.Name));
+            }
+            else if(storage.Count > 0)
+            {
+                JudgeTupleRead(state, exchanged);
             }
         }
 
@@ -297,7 +323,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return storage.SelectMany(elements.Whole);
             }
 
-            return StoragePart(target) is { } part ? elements.Whole(part) : [];
+            return StoragePart(target, out _) is { } part ? elements.Whole(part) : [];
         }
 
         private IEnumerable<object> Named(Expression target)
@@ -306,9 +332,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 : StorageLocations.NotAssignable(Operands.Unwrapped(target)) is null ? Written(target) : [];
         }
 
-        private object? StoragePart(Expression target)
+        private object? StoragePart(Expression target, out object? member)
         {
-            if(DirectStorage(target) is { } member)
+            member = DirectStorage(target);
+            if(member is not null)
             {
                 return member switch
                 {
@@ -319,7 +346,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
 
             return target is MemberAccessExpression { Member: FieldResult { Field: var element }, Receiver: { Type: ITupleType tuple } receiver }
-                && StoragePart(receiver) is { } holder && IndexOf(tuple, element) is { } index
+                && StoragePart(receiver, out member) is { } holder && IndexOf(tuple, element) is { } index
                     ? elements.Part(holder, index)
                     : null;
         }

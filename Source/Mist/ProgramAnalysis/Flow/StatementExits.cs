@@ -46,23 +46,11 @@ internal static class StatementExits
             UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot or UnaryOperatorKind.Negate, Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },
             ImplicitConversionExpression { Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },
             CastExpression { Operator: null, LookupParameterType: null, AmbiguousOperators.Count: 0 } or CastExpression { Operator.Modifiers.IsIntrinsic: true } => true,
-            IsPatternExpression test => !RunsCode(test.Pattern),
-            SwitchExpression choice => !choice.Arms.Any(arm => RunsCode(arm.Pattern)),
+            IsPatternExpression or SwitchExpression => !Evaluations.RunsCode(evaluated),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or EnumMemberResult } => true,
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or ElementReadExpression => true,
             _ => false,
         };
-    }
-
-    private static bool RunsCode(Pattern pattern)
-    {
-        return PurityJudge.ScopeNodes(pattern).Any(part => part switch
-        {
-            PropertySubpattern subpattern => PatternCalls.GetterOf(subpattern) is not null,
-            ListPattern list => PatternCalls.Of(list).Any(),
-            TypeTestPattern { Refinement: { } refinement } => RunsCode(refinement),
-            _ => false,
-        });
     }
 
     private static IEnumerable<object> BoundsOf(IndexExpression index)
@@ -104,7 +92,7 @@ internal static class StatementExits
         };
     }
 
-    private static bool DefaultLeaves(IMistType type)
+    internal static bool DefaultLeaves(IMistType type)
     {
         return type switch
         {

@@ -57,7 +57,7 @@ internal static class StableMembers
         return property.Getter is null || IsStable(property, reading, purity);
     }
 
-    private static bool OwnsItsStorage(Property property)
+    internal static bool OwnsItsStorage(Property property)
     {
         return property is { Getter.IsAuto: true, Modifiers: { IsClrProjected: false, IsIntrinsic: false } }
             && property.DeclaringType is ConcreteType { IsIntrinsic: false, Modifiers.IsClrProjected: false };

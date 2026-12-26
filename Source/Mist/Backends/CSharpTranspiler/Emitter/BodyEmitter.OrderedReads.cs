@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -33,7 +34,7 @@ internal static partial class BodyEmitter
         return SlotBases.WithRefinements(pattern).Any(node => node switch
         {
             PropertyPattern property => property.Subpatterns.Any(member => PatternCalls.TestsOrBinds(member.Pattern) && RunsGetter(member)),
-            ListPattern list => PatternCalls.CountOf(list) is not null,
+            ListPattern list => Evaluations.RunsCode(list),
             _ => false,
         });
     }
@@ -102,7 +103,7 @@ internal static partial class BodyEmitter
                     return false;
 
                 case ConjunctionPattern or TuplePattern or ListPattern:
-                    return (tested && part is ListPattern list && PatternCalls.CountOf(list) is not null) || Parts(part).Any(visit);
+                    return (tested && part is ListPattern && Evaluations.RunsCode(part)) || Parts(part).Any(visit);
 
                 default:
                     var late = (tested && RunsGetterWithin(part)) || Parts(part).Any(ReadsAfterTest);

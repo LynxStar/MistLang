@@ -1,11 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -79,15 +78,8 @@ internal static partial class UnitHoisting
 
         var later = following.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         return later.Exists(node => Writes(node, local)) || StructWrites.To(local, following)
-            || (later.Exists(node => RunsCode(node) || UnseenWrites.Stores(node).Any())
+            || (later.Exists(node => Evaluations.RunsCode(node) || UnseenWrites.Stores(node).Any())
                 && (local.IsRef || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter)) || MayBeWrittenElsewhere(local)));
-    }
-
-    private static bool RunsCode(object node)
-    {
-        return node is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer: not null }
-            or MemberAccessExpression { Member: PropertyResult } or BinaryExpression { Operator.IsSupplied: false }
-            or UnaryExpression { Operator.IsSupplied: false } or PropertySubpattern { Member: PropertyResult { Property.Getter.IsAuto: false } };
     }
 
     private static bool MayBeWrittenElsewhere(LocalVariable local)

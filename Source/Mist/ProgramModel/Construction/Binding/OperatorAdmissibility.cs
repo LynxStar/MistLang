@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -20,9 +21,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 internal static class OperatorAdmissibility
 {
     public static IMistType? ResultType(
-        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
+        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null,
+        IReadOnlyList<Int128?>? constants = null)
     {
-        return Binary(op, left, right, wellKnown, constants: null, interner).Type;
+        return Binary(op, left, right, wellKnown, constants, interner).Type;
     }
 
     public static OperatorChoice Binary(
@@ -45,7 +47,9 @@ internal static class OperatorAdmissibility
 
             var preservesLeft = BitwiseOperators.IsShift(op)
                 || (first.FullyQualifiedName == second.FullyQualifiedName && !Is(first, WellKnownTypes.Char));
-            return OperatorChoice.Typed(preservesLeft ? first : Binary(BinaryOperatorKind.Add, first, second, wellKnown, constants, interner).Type);
+            return OperatorChoice.Typed(preservesLeft ? first
+                : PairsWithSigned(first, second) ? wellKnown(WellKnownTypes.UInt64)
+                : Binary(BinaryOperatorKind.Add, first, second, wellKnown, constants, interner).Type);
         }
 
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
@@ -87,7 +91,65 @@ internal static class OperatorAdmissibility
             return OperatorChoice.Typed(op == BinaryOperatorKind.Add && Is(Underlying(right), WellKnownTypes.String) ? wellKnown(WellKnownTypes.String) : left);
         }
 
-        return OperatorChoice.Typed(Builtin(op, left, right, wellKnown, interner));
+        return PairsWithSigned(left, right) && !FitsUInt64(left, constants?[0]) && !FitsUInt64(right, constants?[1])
+            && op is not (BinaryOperatorKind.Concatenate or BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr)
+            ? OperatorChoice.None
+            : OperatorChoice.Typed(Builtin(op, left, right, wellKnown, interner));
+    }
+
+    /// <summary>
+    /// Beside a ulong only the sign of the signed constant matters. Zero also stands for a switch whose
+    /// arms all convert independently and for an enum member still awaiting binding. The operator rule
+    /// checks the latter again once all members are bound.
+    /// </summary>
+    public static IReadOnlyList<Int128?> ConstantsOf(Expression left, Expression right)
+    {
+        var pairs = PairsWithSigned(left.Type, right.Type);
+        return [constantOf(left), constantOf(right)];
+
+        Int128? constantOf(Expression operand)
+        {
+            if(!pairs || Is(Underlying(operand.Type), WellKnownTypes.UInt64))
+            {
+                return ConstantConversion.IntegerConstant(operand);
+            }
+
+            while(operand is AsExpression { Kind: AsConversionKind.Identity } identity)
+            {
+                operand = identity.Operand;
+            }
+
+            if(operand is SwitchExpression choice)
+            {
+                return choice.Arms.All(arm => converts(arm.Result)) ? Int128.Zero : null;
+            }
+
+            var read = new Dictionary<EnumMember, object?>();
+            return DefaultConstant.Evaluate(operand, read, operatorOperand: true) as Int128?
+                ?? (read.Keys.Any(member => member.Value is null or UnresolvedExpression) ? Int128.Zero : null);
+        }
+
+        bool converts(Expression result)
+        {
+            var type = Underlying(result.Type);
+            return Array.Exists(Unnegatable, candidate => Is(type, candidate)) || FitsUInt64(type, constantOf(result));
+        }
+    }
+
+    private static bool PairsWithSigned(IMistType left, IMistType right)
+    {
+        var (first, second) = (Underlying(left), Underlying(right));
+        return (Is(first, WellKnownTypes.UInt64) && signed(second)) || (Is(second, WellKnownTypes.UInt64) && signed(first));
+
+        static bool signed(IMistType type)
+        {
+            return IsSigned(type) || Is(type, WellKnownTypes.Int64);
+        }
+    }
+
+    private static bool FitsUInt64(IMistType type, Int128? constant)
+    {
+        return constant >= 0 && (Is(Underlying(type), WellKnownTypes.Int32) || Is(Underlying(type), WellKnownTypes.Int64));
     }
 
     private static IMistType? Builtin(

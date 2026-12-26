@@ -58,7 +58,12 @@ internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), refinements, OwnedReceivers.Of(method)?.Owner,
             new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)),
             Scoped<IMistType>(DropSynthesis.Droppable), Required(WellKnownTypes.Void),
-            Synthesizes: Scoped<ConcreteType>(type => FlowGraphs.Shared.SynthesizesDrop(type)));
+            Synthesizes: Scoped<ConcreteType>(Synthesizes));
+    }
+
+    private static bool Synthesizes(ConcreteType type)
+    {
+        return FlowGraphs.Shared.SynthesizesDrop(type);
     }
 
     private Func<T, bool> Scoped<T>(Func<T, bool> query)

@@ -63,6 +63,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.FieldNotDefinitelyAssigned, constructor.DeclarationNode!, [],
                     new NameValue(NameOf(member)), new NameValue(constructor.Name), DiagnosticSnapshot.Type(type));
             }
+
+            flow.ReportEarlyReads(solution.AtExit);
         }
     }
 
@@ -117,6 +119,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
     {
         public static readonly ImmutableHashSet<object> Nothing = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
+        private EarlyReads? early;
+
         public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
         {
             return left.Intersect(right);
@@ -128,6 +132,18 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         }
 
         public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
+        {
+            if(early is null)
+            {
+                return Assigned(state, step);
+            }
+
+            var reached = early.Reached(state, step);
+            var assigned = Assigned(reached, step);
+            return ReferenceEquals(assigned, reached) ? reached : early.Stored(assigned);
+        }
+
+        private ImmutableHashSet<object> Assigned(ImmutableHashSet<object> state, FlowStep step)
         {
             return step switch
             {
@@ -161,9 +177,35 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         public FlowSolution<ImmutableHashSet<object>> Judge(FlowGraph graph, ImmutableHashSet<object> entry)
         {
+            if(constructor is not null && elements.Nested.Any())
+            {
+                early = new EarlyReads(context, elements, constructor, graph, access => (StoragePart(access, out var member), member));
+                entry = entry.Union(early.Excused);
+            }
+
             var solution = FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entry);
             solution.Replay((state, step) => Judge(graph, state, step));
             return solution;
+        }
+
+        public void ReportEarlyReads(ImmutableHashSet<object> atExit)
+        {
+            foreach(var (site, member) in early?.Refused(atExit) ?? [])
+            {
+                if(context.HasReported(site.Node))
+                {
+                    continue;
+                }
+
+                if(LocalFunctionReads.Entered(site) is { } function)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, site.Node, [site], new NameValue(function.Name), new NameValue(NameOf(member)));
+                }
+                else
+                {
+                    context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, site.Node, [site], new NameValue(NameOf(member)), new NameValue(constructor!.Name));
+                }
+            }
         }
 
         private void Judge(FlowGraph graph, ImmutableHashSet<object> state, FlowStep step)
@@ -320,10 +362,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
             if(Operands.Unwrapped(target) is ThisExpression)
             {
-                return storage.SelectMany(elements.Whole);
+                return storage.SelectMany(elements.Stored);
             }
 
-            return StoragePart(target, out _) is { } part ? elements.Whole(part) : [];
+            return StoragePart(target, out _) is { } part ? elements.Stored(part) : [];
         }
 
         private IEnumerable<object> Named(Expression target)

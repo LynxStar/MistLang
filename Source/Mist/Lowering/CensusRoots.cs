@@ -63,7 +63,7 @@ internal static class CensusRoots
             yield return "open generic type";
         }
 
-        if(declaration is ClassType { BaseType: { Assembly.Kind: not MistAssemblyKind.Ambient } })
+        if(declaration is ClassType { BaseType.Assembly.Kind: not MistAssemblyKind.Ambient })
         {
             yield return "class inheritance";
         }

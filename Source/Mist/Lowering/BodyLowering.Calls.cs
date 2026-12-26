@@ -239,7 +239,7 @@ internal sealed partial class BodyLowering
     {
         var copy = argument as CloneExpression;
         var operation = Entering(copy?.Source ?? argument, slot);
-        Operand value = byLocation && ClassOf(slot) == TypeClass.Reference
+        var value = byLocation && ClassOf(slot) == TypeClass.Reference
             ? new LocalPlace(argument, Capture(operation).Local)
             : Snapshot(Hold(operation));
         if(copy is null)

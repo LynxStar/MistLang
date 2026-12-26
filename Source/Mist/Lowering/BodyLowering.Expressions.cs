@@ -24,12 +24,12 @@ internal sealed partial class BodyLowering
             return operation;
         }
 
-        if(Conversion(type, slot) is not { } kind)
+        if(Route(type, slot) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
         }
 
-        return new Convert(expression, kind, Hold(operation), slot);
+        return new Convert(expression, route[^1].Kind, Along(route[..^1], Hold(operation), expression), slot);
     }
 
     private Operand Converted(Operand value, IMistType from, IMistType to, object? origin)
@@ -39,12 +39,12 @@ internal sealed partial class BodyLowering
             return value;
         }
 
-        if(Conversion(from, to) is not { } kind)
+        if(Route(from, to) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
         }
 
-        return Hold(new Convert(origin, kind, value, to));
+        return Along(route, value, origin);
     }
 
     private ConvertKind? Conversion(IMistType from, IMistType to)
@@ -118,13 +118,29 @@ internal sealed partial class BodyLowering
             case LiteralExpression { Value: not null } literal:
                 return new Copy(literal, new Constant(literal, literal.Value, type));
 
-            case LocalReferenceExpression local:
-                if(local.IsNarrowed)
-                {
-                    throw new UnsupportedConstructException("local: narrowed read");
-                }
+            case LocalReferenceExpression { IsNarrowed: true } narrowed:
+                return LowerNarrowed(narrowed);
 
+            case LocalReferenceExpression local:
                 return new Copy(local, new LocalValue(local, LocalOf(local.Local)));
+
+            case VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional:
+                return new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent));
+
+            case VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type):
+                return new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit));
+
+            case VoidLiteralExpression { Reading: VoidReading.Absence }:
+                throw new UnsupportedConstructException("absence: in a union wider than an optional");
+
+            case CoalesceExpression coalesce:
+                return LowerCoalesce(coalesce);
+
+            case MemberAccessExpression { IsConditional: true } conditional:
+                return LowerConditionalRead(conditional);
+
+            case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional:
+                return LowerConditionalCall(conditional);
 
             case ThisExpression when self is not null:
                 return new Copy(expression, new LocalValue(expression, self));
@@ -288,6 +304,11 @@ internal sealed partial class BodyLowering
 
     private Operand Text(Operand value, Expression origin, IMistType text)
     {
+        if(Opens(value) is { } payload)
+        {
+            return TextOfOptional(value, payload, origin, text);
+        }
+
         return TypeClasses.Is(TypeOf(origin), WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }
             ? value
             : Hold(new Convert(origin, ConvertKind.Text, value, text));

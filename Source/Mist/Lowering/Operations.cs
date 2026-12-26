@@ -104,6 +104,12 @@ internal enum ConvertKind
 
     Unwrap,
 
+    Enter,
+
+    Take,
+
+    Spread,
+
     Retype,
 
     Number,
@@ -130,6 +136,8 @@ internal enum TestKind
     IsPresent,
 
     IsAbsent,
+
+    Holds,
 }
 
 internal sealed class Test(object? origin, TestKind kind, Operand value, IMistType? tested, IMistType boolean) : Operation(origin, boolean)

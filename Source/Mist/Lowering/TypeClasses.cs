@@ -16,9 +16,11 @@ internal enum TypeClass
     Primitive,
     Reference,
     Value,
+    Optional,
+    Union,
 }
 
-internal static class TypeClasses
+internal static partial class TypeClasses
 {
     private static readonly ImmutableHashSet<string> Primitives =
     [
@@ -69,6 +71,11 @@ internal static class TypeClasses
         if(OptionalUnion.IsVoid(unaliased))
         {
             return (TypeClass.Unit, null);
+        }
+
+        if(unaliased is UnionType union)
+        {
+            return Composite(union, clones);
         }
 
         if(Kind(unaliased) is { } refusal)

@@ -108,7 +108,7 @@ internal sealed partial class BodyLowering
             var value = Capture(operation);
             Emit(new Release(expression, new LocalPlace(expression, value.Local)));
         }
-        else if(operation is not Copy)
+        else if(operation is not (Copy or Convert { Kind: ConvertKind.Unwrap }))
         {
             Emit(new Evaluate(expression, operation));
         }

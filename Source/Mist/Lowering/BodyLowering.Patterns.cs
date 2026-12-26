@@ -163,6 +163,9 @@ internal sealed partial class BodyLowering
 
                 return Answer(pattern, true);
 
+            case ComparisonPattern comparison when Opens(subject) is { } payload:
+                return WhenPresent(pattern, subject, payload, opened => Compared(comparison, opened));
+
             case ComparisonPattern comparison:
                 return Compared(comparison, subject);
 
@@ -175,7 +178,7 @@ internal sealed partial class BodyLowering
                     ? Answer(pattern, !known)
                     : Hold(new UnaryOperation(pattern, UnaryOperatorKind.LogicalNot, inner, Truth));
 
-            case ConjunctionPattern { UnionInput: null } conjunction:
+            case ConjunctionPattern conjunction when conjunction.UnionInput is null || ClassOf(subject.Type) == TypeClass.Union:
                 return Conjoined(conjunction, subject);
 
             case DisjunctionPattern disjunction:
@@ -212,11 +215,7 @@ internal sealed partial class BodyLowering
 
     private static bool Plain(TypeTestPattern typed)
     {
-        return typed is
-        {
-            Refinement: null, Constituent: null, UnionInput: null, TestsAbsence: false, Captures.Count: 0,
-            TupleSlotConstituents.Count: 0, MovesScrutinee: false,
-        };
+        return typed is { Refinement: null, Captures.Count: 0, TupleSlotConstituents.Count: 0, MovesScrutinee: false };
     }
 
     private void Bind(LocalVariable binding, Operand value, object origin)
@@ -264,9 +263,24 @@ internal sealed partial class BodyLowering
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));
     }
 
-    private (Operand Test, IMistType? Narrows) Tested(TypeTestPattern typed, Operand subject)
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
     {
         var target = Close(typed.NarrowedType);
+        switch(ClassOf(subject.Type))
+        {
+            case TypeClass.Optional:
+                return TestedOptional(typed, subject, target);
+
+            case TypeClass.Union:
+                return TestedUnion(typed, subject, target);
+
+            case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
+                throw new UnsupportedConstructException($"pattern: unsupported {Describe(subject.Type)}");
+
+            case var _ when !opened && (typed.TestsAbsence || (typed.UnionInput is { } written && TypeParameterOccurrences.In(written).Count == 0)):
+                throw new UnsupportedConstructException($"pattern: type test through an optional or a union the value is not, {Describe(subject.Type)}");
+        }
+
         var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
         if(Conversion(subject.Type, target) is ConvertKind.Retype or ConvertKind.Upcast)
         {
@@ -301,13 +315,13 @@ internal sealed partial class BodyLowering
             Emit(new Branch(typed, test, Scope(typed, () => Bind(binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
         }
 
-        return (test, target);
+        return (test, [(ConvertKind.Narrow, target)]);
     }
 
     private Operand Conjoined(ConjunctionPattern conjunction, Operand subject)
     {
         var held = subject;
-        IMistType? proved = null;
+        List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
         foreach(var operand in conjunction.Operands)
         {
@@ -327,14 +341,14 @@ internal sealed partial class BodyLowering
         return All(conjunction, steps, null);
     }
 
-    private Operand Narrowed(Operand held, ref IMistType? proved, object origin)
+    private Operand Narrowed(Operand held, ref List<(ConvertKind Kind, IMistType To)>? proved, object origin)
     {
         if(proved is null)
         {
             return held;
         }
 
-        var narrowed = Hold(new Convert(origin, ConvertKind.Narrow, held, proved));
+        var narrowed = Along(proved, held, origin);
         proved = null;
         return narrowed;
     }
@@ -342,7 +356,7 @@ internal sealed partial class BodyLowering
     private Operand Membered(PropertyPattern property, Operand subject)
     {
         var held = subject;
-        IMistType? proved = null;
+        List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
         if(property.TypeTest is { } typed)
         {
@@ -350,6 +364,14 @@ internal sealed partial class BodyLowering
             {
                 (var test, proved) = Tested(typed, held);
                 return test;
+            });
+        }
+        else if(Opens(subject) is { } payload)
+        {
+            steps.Add(() =>
+            {
+                proved = [(ConvertKind.Unwrap, payload)];
+                return Hold(new Test(property, TestKind.IsPresent, held, null, Truth));
             });
         }
 

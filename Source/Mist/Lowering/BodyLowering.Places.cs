@@ -8,12 +8,16 @@ namespace Mist.Lowering;
 
 internal sealed partial class BodyLowering
 {
-    private Place? PlaceOf(Expression expression)
+    private Place? PlaceOf(Expression expression, Operand? opened = null)
     {
         switch(expression)
         {
             case LocalReferenceExpression { IsNarrowed: false } local:
                 return new LocalPlace(local, LocalOf(local.Local));
+
+            case LocalReferenceExpression narrowed:
+                var whole = new LocalPlace(narrowed, LocalOf(narrowed.Local));
+                return Opens(whole) is { } held && Same(held, TypeOf(narrowed)) ? new PayloadPlace(narrowed, whole, TypeOf(narrowed)) : null;
 
             case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } index
                 when TypeClasses.ArrayElement(TypeOf(index.Receiver)) is { } element:
@@ -35,7 +39,7 @@ internal sealed partial class BodyLowering
                     : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
                     : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
 
-            case MemberAccessExpression { IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false } access:
+            case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
                 var member = access.Member switch
                 {
                     FieldResult { BaseConstructions.Count: 0 } found when Stored(found.Field) => (object)found.Field,
@@ -53,8 +57,8 @@ internal sealed partial class BodyLowering
                     return Static(member) ? new StaticPlace(access, member, TypeOf(access), StaticHolder(DeclaringOf(member), access.Receiver, "access")) : null;
                 }
 
-                return Static(member) || !Declares(TypeOf(access.Receiver), DeclaringOf(member)) ? null
-                    : new MemberPlace(access, Holder(access.Receiver), member, TypeOf(access));
+                return Static(member) || !Declares(opened?.Type ?? TypeOf(access.Receiver), DeclaringOf(member)) ? null
+                    : new MemberPlace(access, opened ?? Holder(access.Receiver), member, opened is null ? TypeOf(access) : Present(access));
 
             default:
                 return null;
@@ -102,15 +106,15 @@ internal sealed partial class BodyLowering
         return holder;
     }
 
-    private static (Property Property, Expression? Receiver)? Getter(Expression expression)
+    private static (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
     {
         var (property, receiver) = expression switch
         {
             PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } bare => (bare.Property, null),
             MemberAccessExpression
             {
-                IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
-            } access => (found.Property, access.Receiver),
+                IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
+            } access when access.IsConditional == conditional => (found.Property, access.Receiver),
             _ => (null, null),
         };
 
@@ -122,9 +126,9 @@ internal sealed partial class BodyLowering
         return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType };
     }
 
-    private Operation LowerGetter(Expression read, Property property, Expression? receiver)
+    private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
     {
-        var type = TypeOf(read);
+        var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
             return new GetProperty(read, property, null, type) { Holder = StaticHolder(property.DeclaringType!, receiver, "access") };
@@ -135,12 +139,12 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: instance member without a receiver");
         }
 
-        if(!Declares(receiver is null ? self!.Type : TypeOf(receiver), property.DeclaringType))
+        if(!Declares(opened?.Type ?? (receiver is null ? self!.Type : TypeOf(receiver)), property.DeclaringType))
         {
             throw new UnsupportedConstructException("access: member of a generic type reached through a base");
         }
 
-        var holder = receiver is null ? SelfHolder(read) : Holder(receiver);
+        var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
         Wrote(holder);
         return new GetProperty(read, property, holder, type);
     }
@@ -197,7 +201,7 @@ internal sealed partial class BodyLowering
     {
         if(assignment.IsCoalescing)
         {
-            throw new UnsupportedConstructException("assignment: coalescing");
+            return LowerCoalescingAssignment(assignment);
         }
 
         var taken = assignment.Value is ReplaceExpression { IsTake: true } ? Value(assignment.Value) : null;

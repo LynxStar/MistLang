@@ -1,0 +1,4 @@
+name = "qrelistqual"
+
+[global_usings]
+namespaces = ["Standard"]

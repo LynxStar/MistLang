@@ -31,15 +31,13 @@ internal static class WrittenAnswers
         }
 
         var found = slot is Indexer ? null : QualifiedAnswers.At(seen, reached.Closing, slot);
-        if(found is { Qualified: true } || (writer is null && found is { Mapping: not null }))
+        if(writer is not null && found is { Mapping: not null } && slot is Method named && (named.SourceDeclaration ?? named) is { Body: not null } kept)
+        {
+            found = new QualifiedAnswers.ClosingAnswer(reached.Closing, kept, Qualified: false);
+        }
+        else if(found is { Qualified: true } or { Mapping: not null })
         {
             return found;
-        }
-
-        if(found is { Mapping: not null })
-        {
-            found = slot is Method { } named && (named.SourceDeclaration ?? named) is { Body: not null } kept
-                ? new QualifiedAnswers.ClosingAnswer(reached.Closing, kept, Qualified: false) : null;
         }
 
         var fillers = ConformanceAnalyzer.Fillers(seen).ToList();

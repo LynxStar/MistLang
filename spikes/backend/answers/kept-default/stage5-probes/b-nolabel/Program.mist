@@ -1,0 +1,35 @@
+public abstract IHold
+{
+    int Taking(IHold who)
+    {
+        return 101;
+    }
+
+    int Label()
+    {
+        return Taking(this);
+    }
+}
+
+public struct Root : IHold
+{
+    public int Go()
+    {
+        return Label();
+    }
+}
+
+public ref struct Leaf : Root
+{
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var root = new Root();
+        Console.WriteLine($"Go on the base:    {root.Go()}");
+        var leaf = new Leaf();
+        Console.WriteLine($"Go on the derived: {leaf.Go()}");
+    }
+}

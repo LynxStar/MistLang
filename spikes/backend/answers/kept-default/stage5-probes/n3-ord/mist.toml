@@ -1,0 +1,4 @@
+name = "n3ord"
+
+[global_usings]
+namespaces = ["Standard"]

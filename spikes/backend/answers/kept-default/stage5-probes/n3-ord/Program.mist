@@ -1,0 +1,39 @@
+public abstract IHold
+{
+    int Taking()
+    {
+        return 101;
+    }
+
+    int Label()
+    {
+        return Taking();
+    }
+}
+
+public struct Root : IHold
+{
+    public int Go()
+    {
+        return Label();
+    }
+}
+
+public struct Leaf : Root
+{
+    public int Label()
+    {
+        return -1;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var root = new Root();
+        Console.WriteLine($"Go on the base:    {root.Go()}");
+        var leaf = new Leaf();
+        Console.WriteLine($"Go on the derived: {leaf.Go()}");
+    }
+}

@@ -1,0 +1,4 @@
+name = "qwith"
+
+[global_usings]
+namespaces = ["Standard"]

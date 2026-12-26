@@ -1,0 +1,4 @@
+name = "n2ref"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -79,6 +79,17 @@ public sealed class WrittenAnswersTests
     }
 
     [Fact]
+    public void AMappingOfASlotWithoutADefault_AnswersTheBodiesOfTheStructThatMapsIt()
+    {
+        var slot = DeclarationFragments.Method(contract, "Step", Integer);
+        var own = DeclarationFragments.Method(middle, "Own", Integer);
+        middle.ConformancesList.Add(new ConformanceDeclaration(middle, contract, "Probe", [new MethodMapping(own, slot, contract)], [], HandBuiltModel.Node()));
+
+        Assert.Same(own, WrittenAnswers.At(leaf, middle, contract, slot)!.Member);
+        Assert.Null(WrittenAnswers.At(leaf, root, contract, slot));
+    }
+
+    [Fact]
     public void AGenericBase_IsSeenAsTheDerivedStructClosesIt()
     {
         var generic = fragment.Struct("Box");

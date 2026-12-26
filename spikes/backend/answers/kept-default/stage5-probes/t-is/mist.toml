@@ -1,0 +1,4 @@
+name = "tis"
+
+[global_usings]
+namespaces = ["Standard"]

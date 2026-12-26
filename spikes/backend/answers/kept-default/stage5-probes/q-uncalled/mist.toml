@@ -1,0 +1,4 @@
+name = "quncalled"
+
+[global_usings]
+namespaces = ["Standard"]

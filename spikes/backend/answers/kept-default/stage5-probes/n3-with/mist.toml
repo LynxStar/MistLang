@@ -1,0 +1,4 @@
+name = "n3with"
+
+[global_usings]
+namespaces = ["Standard"]

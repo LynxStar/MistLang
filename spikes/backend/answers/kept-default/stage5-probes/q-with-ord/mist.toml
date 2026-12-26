@@ -1,0 +1,4 @@
+name = "qwithord"
+
+[global_usings]
+namespaces = ["Standard"]

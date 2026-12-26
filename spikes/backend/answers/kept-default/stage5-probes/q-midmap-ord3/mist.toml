@@ -1,0 +1,4 @@
+name = "qmidmapord3"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -24,15 +24,10 @@ internal sealed partial class ScopeResolver
         Storm.Runtime.SyntaxNode node,
         ObjectCreationNestedNode? continuation = null)
     {
-        var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var arity = GetTypeArgumentArity(outerArgs);
-        var current = TryResolveDottedType(stem, outerArgs, arity, scope, node, isQualifier: true, written: outer)
-            ?? ResolveGenericQualifier(stem, outerArgs, scope, node, NamePartSpan(outer, outer.IDENTIFIERs.Length));
-
+        var current = ResolveOuterGeneric(outer, outerArgs, scope, node);
         while(current is not ErrorType)
         {
-            current = ResolveNestedPath(current, [nested.IDENTIFIER.Lexeme, .. nested.IDENTIFIERs.Select(segment => segment.Lexeme)],
-                typeArgs, scope, node, isQualifier: continuation is not null, written: nested);
+            current = ResolveNestedSegment(current, nested, typeArgs, scope, node, isQualifier: continuation is not null);
             if(continuation is null)
             {
                 break;
@@ -48,6 +43,36 @@ internal sealed partial class ScopeResolver
         QualifiedIdentifierNode outer, TypeArgumentListNode outerArgs, ObjectCreationNestedNode nested, Scope scope, Storm.Runtime.SyntaxNode node)
     {
         return ResolveNestedGeneric(outer, outerArgs, nested.Name, nested.TypeArgs, scope, node, nested.Continuation);
+    }
+
+    internal IMistType ResolveConstructedReceiver(
+        QualifiedIdentifierNode outer, TypeArgumentListNode outerArgs, IReadOnlyList<ConstructedTypeQualifierNode> nested,
+        Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var current = ResolveOuterGeneric(outer, outerArgs, scope, node);
+        for(var i = 0; i < nested.Count && current is not ErrorType; i++)
+        {
+            var part = nested[i];
+            current = ResolveNestedSegment(current, part.Name, part.TypeArgs, scope, node, isQualifier: i < nested.Count - 1);
+        }
+
+        return current;
+    }
+
+    private IMistType ResolveOuterGeneric(
+        QualifiedIdentifierNode outer, TypeArgumentListNode outerArgs, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
+        var arity = GetTypeArgumentArity(outerArgs);
+        return TryResolveDottedType(stem, outerArgs, arity, scope, node, isQualifier: true, written: outer)
+            ?? ResolveGenericQualifier(stem, outerArgs, scope, node, outer);
+    }
+
+    private IMistType ResolveNestedSegment(
+        IMistType current, QualifiedIdentifierNode part, TypeArgumentListNode? args, Scope scope, Storm.Runtime.SyntaxNode node, bool isQualifier)
+    {
+        return ResolveNestedPath(current, [part.IDENTIFIER.Lexeme, .. part.IDENTIFIERs.Select(segment => segment.Lexeme)],
+            args, scope, node, isQualifier, written: part);
     }
 
     private static Storm.Runtime.SourceSpan NamePartSpan(QualifiedIdentifierNode name, int index)
@@ -91,9 +116,9 @@ internal sealed partial class ScopeResolver
     }
 
     private IMistType ResolveGenericQualifier(
-        string stem, TypeArgumentListNode typeArgs, Scope scope, Storm.Runtime.SyntaxNode node, Storm.Runtime.SourceSpan unresolvedSpan)
+        string stem, TypeArgumentListNode typeArgs, Scope scope, Storm.Runtime.SyntaxNode node, QualifiedIdentifierNode written)
     {
-        var definition = ResolveGenericDefinition(stem, typeArgs, scope, node, unresolvedSpan: unresolvedSpan);
+        var definition = ResolveGenericDefinition(stem, typeArgs, scope, node, unresolvedName: written);
 
         if(definition is ErrorType)
         {

@@ -41,7 +41,7 @@ internal sealed partial class ScopeResolver
 
     private IMistType ResolveNamedType(
         string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments,
-        (TypeParameter Receiver, string Slot)? missingSlot = null, Storm.Runtime.SourceSpan? unresolvedSpan = null)
+        (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
         // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
         // unknown, which the backend lowers to object, and a program naming the C# spelling means the
@@ -87,9 +87,33 @@ internal sealed partial class ScopeResolver
                 return ErrorType.Instance;
 
             default:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, unresolvedSpan ?? locationNode.Span, null, new NameValue(name));
+                var span = unresolvedName is null ? locationNode.Span : UnresolvedQualifierSpan(unresolvedName, scope);
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, span, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    private Storm.Runtime.SourceSpan UnresolvedQualifierSpan(QualifiedIdentifierNode written, Scope scope)
+    {
+        if(written.IDENTIFIERs.Length == 0
+            || scope.Lookup(new LookupRequest(written.IDENTIFIER.Lexeme, MemberVisibility.None, null) { ResolveBase = ResolveBase })
+                is not NamespaceResult known)
+        {
+            return written.IDENTIFIER.Span;
+        }
+
+        for(var i = 0; i < written.IDENTIFIERs.Length - 1; i++)
+        {
+            var part = written.IDENTIFIERs[i];
+            if(LookupQualified(known.NamespaceName, part.Lexeme) is not NamespaceResult next)
+            {
+                return part.Span;
+            }
+
+            known = next;
+        }
+
+        return written.IDENTIFIERs[^1].Span;
     }
 
     public static bool IsDependentValue(TypeResult? found)

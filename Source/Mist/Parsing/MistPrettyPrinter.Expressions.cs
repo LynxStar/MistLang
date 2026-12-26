@@ -512,10 +512,11 @@ public sealed partial class MistPrettyPrinter
                     return $"{name}{typeArgs}({args})";
                 }
             case GenericTypeMethodCallExpressionPrimaryNode constructedCall:
-                return $"{ExtractQualifiedName(constructedCall.Type)}{EmitTypeArgumentList(constructedCall.TypeArgs)}"
+                return EmitConstructedReceiver(constructedCall.Type, constructedCall.TypeArgs, constructedCall.Nested)
                     + $".{constructedCall.Member.Lexeme}{EmitTypeArgumentList(constructedCall.MethodTypeArgs)}({EmitArgumentList(constructedCall.Arguments)})";
             case GenericTypeMemberAccessExpressionPrimaryNode constructedAccess:
-                return $"{ExtractQualifiedName(constructedAccess.Type)}{EmitTypeArgumentList(constructedAccess.TypeArgs)}.{constructedAccess.Member.Lexeme}";
+                return EmitConstructedReceiver(constructedAccess.Type, constructedAccess.TypeArgs, constructedAccess.Nested)
+                    + $".{constructedAccess.Member.Lexeme}";
             case GenericNameExpressionPrimaryNode genericName:
                 return $"{genericName.Name.Lexeme}{EmitTypeArgumentList(genericName.TypeArgs)}";
             case IdentifierExpressionPrimaryNode ident:
@@ -541,6 +542,12 @@ public sealed partial class MistPrettyPrinter
             default:
                 return "";
         }
+    }
+
+    private string EmitConstructedReceiver(QualifiedIdentifierNode outer, TypeArgumentListNode arguments, ImmutableArray<ConstructedTypeQualifierNode> nested)
+    {
+        return $"{ExtractQualifiedName(outer)}{EmitTypeArgumentList(arguments)}"
+            + string.Concat(nested.Select(part => $".{ExtractQualifiedName(part.Name)}{EmitTypeArgumentList(part.TypeArgs)}"));
     }
 
     private string EmitInterpolatedString(InterpolatedStringNode interpolated)

@@ -51,6 +51,27 @@ public sealed class NestedGenericCreationParsingTests
         Assert.Contains("new O<int>.Deep<string>.Leaf[3]", CreationParsing.Print(node), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("O < int > . Deep", "O<int>.Deep")]
+    [InlineData("O < int > . Deep < string > . Leaf", "O<int>.Deep<string>.Leaf")]
+    [InlineData("ns . O < int > . Wrapper . Deep < string > . Leaf < bool > . Last", "ns.O<int>.Wrapper.Deep<string>.Leaf<bool>.Last")]
+    public void AConstructedTypeLiteralRetainsEveryEnclosingSegment(string text, string expected)
+    {
+        var node = Assert.IsType<GenericTypeMemberAccessExpressionPrimaryNode>(CreationParsing.Parse(text));
+
+        Assert.Contains(expected, CreationParsing.Print(node), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("O < int > . Read < bool > ( )", "O<int>.Read<bool>()")]
+    [InlineData("O < int > . Deep < string > . Read < bool > ( )", "O<int>.Deep<string>.Read<bool>()")]
+    public void AGenericCallKeepsItsReceiverAndMethodArguments(string text, string expected)
+    {
+        var node = Assert.IsType<GenericTypeMethodCallExpressionPrimaryNode>(CreationParsing.Parse(text));
+
+        Assert.Contains(expected, CreationParsing.Print(node), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ConstructorArgumentsKeepComparisonsAndTheirParentheses()
     {
@@ -60,6 +81,17 @@ public sealed class NestedGenericCreationParsingTests
         var comparisons = CreationParsing.Descendants(node).OfType<RelationalComparisonRelationalNode>().Where(part => part.Group0.Length > 0).ToArray();
         Assert.Equal(new[] { "<", ">" }, comparisons.Select(part => Assert.Single(part.Group0).Operator.Lexeme));
         Assert.Equal(2, CreationParsing.Descendants(node).OfType<ParenthesizedExpressionPrimaryNode>().Count());
+    }
+
+    [Fact]
+    public void AConstructedReceiverCanStillBeTheLeftOperandOfAComparison()
+    {
+        var node = Assert.IsType<ObjectCreationExpressionPrimaryNode>(CreationParsing.Parse("new Box ( O < int > . Value < a , b > c )"));
+
+        Assert.Equal(2, node.Arguments!.GetAllExpressions().Length);
+        var comparisons = CreationParsing.Descendants(node).OfType<RelationalComparisonRelationalNode>()
+            .Where(part => part.Group0.Length > 0);
+        Assert.Equal(new[] { "<", ">" }, comparisons.Select(part => Assert.Single(part.Group0).Operator.Lexeme));
     }
 }
 

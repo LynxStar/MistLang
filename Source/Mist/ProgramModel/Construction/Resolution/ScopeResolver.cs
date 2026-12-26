@@ -432,7 +432,7 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveGenericDefinition(
         string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode,
-        (TypeParameter Receiver, string Slot)? missingSlot = null, Storm.Runtime.SourceSpan? unresolvedSpan = null)
+        (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
         var arity = GetTypeArgumentArity(typeArguments);
         var writtenStem = stem;
@@ -445,7 +445,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot, unresolvedSpan);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot, unresolvedName);
     }
 
     /// <summary>

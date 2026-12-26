@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.CloneFragments;
@@ -101,6 +103,52 @@ public sealed class LiftedBodyTests
         var head = promoted ? "async () => await " : "() => ";
         AssertOrdered(writer.ToString(), $"var {receiver} = this;", $"Task.Run({head}{receiver}.Compute())");
         Assert.DoesNotContain("this = ", writer.ToString());
+    }
+
+    [Fact]
+    public void ADirectlyInvokedLocalLambdaStillUsesTheStructLocation()
+    {
+        var f = new LifetimeFragments();
+        var contract = new AbstractType("IWorker", "Probe", null, null, null);
+        var worker = Struct("Worker");
+        worker.BaseAbstractTypes.Add(contract);
+        var slot = Method(contract, "Compute", f.Int32, null);
+        var local = new LocalVariable("read", new FunctionType([], f.Int32));
+        var lambda = new LambdaExpression(Node(), [], Call(slot, null, 10), null, false, local.Type);
+        var invoke = new InvocationExpression(Node(), Ref(local), [], f.Int32, null, []);
+        var run = Method(contract, "Run", f.Int32, Block(new LocalDeclarationStatement(local, lambda), Return(invoke)));
+
+        Assert.False(ReceiverDefaults.NeedsReceiverLocal(run));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWriterInEitherScheduledBodyUpdatesTheReceiverOnExit(bool block)
+    {
+        var f = new LifetimeFragments();
+        var contract = new AbstractType("IWorker", "Probe", null, null, null);
+        var worker = Struct("Worker");
+        worker.BaseAbstractTypes.Add(contract);
+        var field = new Field("count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = worker };
+        worker.FieldsList.Add(field);
+        var slot = Method(contract, "Compute", f.Int32, null);
+        _ = Method(worker, "Compute", f.Int32, Block(Return(LifetimeFragments.Store(field, Literal(f.Int32, 7)))));
+        var call = Call(slot, new ThisExpression(Node(), contract), 10);
+        Expression scheduled = block
+            ? new AsyncBlockExpression(Node(), Block(Return(call)), f.Task, isValueTask: false)
+            : new AsyncExpression(Node(), call, f.Task, isLift: true);
+        var pending = f.Local("pending", f.Task);
+        var run = Method(contract, "Run", f.Int32, Block(new LocalDeclarationStatement(pending, scheduled), Return(LifetimeFragments.Drop(pending))));
+
+        using var restating = QualifiedCall.Restating(worker, run, []);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        TypeEmitter.EmitRestatedDefault(run, writer, diagnostics, owner: worker);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var receiver = IdentifierSpelling.Generated("__mistReceiver", "");
+        AssertOrdered(writer.ToString(), $"var {receiver} = this;", "try", "Task.Run(", $"{receiver}.Compute()", "finally", $"this = (Worker){receiver};");
     }
 
     private static void AssertOrdered(string emitted, params string[] parts)

@@ -38,9 +38,11 @@ internal static class ReceiverDefaults
         return !uses.HandsOutReceiver && NamesTheSame(structure, uses, closing) && uses.Defaults.TrueForAll(admits);
     }
 
-    public static bool CapturesReceiver(Method method)
+    public static bool NeedsReceiverLocal(Method method)
     {
-        return Known.GetValue(method, Survey).CapturesReceiver;
+        var captures = Known.GetValue(method, Survey).Captures;
+        return captures.Count > 0 && (captures.Exists(node => node is not LambdaExpression)
+            || captures.Except(LocalReceiverLambdas.DirectBindings(method.Body!).Select(binding => binding.Initializer)).Any());
     }
 
     public static bool Reaches(Method method)
@@ -56,7 +58,7 @@ internal static class ReceiverDefaults
         }
 
         var uses = Known.GetValue(method, Survey);
-        return !AsyncPromotion.EmitsAsync(method) && !uses.HandsOutReceiver && !uses.CapturesReceiver
+        return !AsyncPromotion.EmitsAsync(method) && !uses.HandsOutReceiver && uses.Captures.Count == 0
             && uses.Defaults.TrueForAll(called => KeepsMeaning(structure, called, closing, visited))
             && NamesTheSame(structure, uses, closing);
     }
@@ -81,7 +83,7 @@ internal static class ReceiverDefaults
             ThisReach.Reaches(method.Body!),
             nodes.Exists(node => (node is ThisExpression && !receivers.Contains(node))
                 || (node is FunctionReferenceExpression && ThisReach.Reaches(node))),
-            nodes.Exists(node => AsyncCallGraph.IsClosure(node) && ThisReach.Reaches(node)),
+            [.. nodes.OfType<Expression>().Where(node => AsyncCallGraph.IsClosure(node) && ThisReach.Reaches(node))],
             [.. nodes.SelectMany(NestedUnionDependencies.NamedTypes).Concat(members.Select(member => member.Owner)).OfType<IMistType>().Distinct()],
             [.. members.Where(member => member.Access is Accessibility.Private or Accessibility.Protected).Distinct()],
             [.. calls.Select(call => call.Method!.SourceDeclaration ?? call.Method!).Where(called => called is { Body: not null, DeclaringType: AbstractType }).Distinct()],
@@ -145,6 +147,6 @@ internal static class ReceiverDefaults
     }
 
     private sealed record Uses(
-        bool ReachesReceiver, bool HandsOutReceiver, bool CapturesReceiver, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults,
+        bool ReachesReceiver, bool HandsOutReceiver, List<Expression> Captures, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults,
         List<InvocationExpression> Calls, List<IndexExpression> Indexes);
 }

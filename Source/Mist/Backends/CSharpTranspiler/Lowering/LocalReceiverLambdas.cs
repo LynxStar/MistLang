@@ -42,22 +42,7 @@ internal sealed class LocalReceiverLambdas(
             return null;
         }
 
-        var nodes = PurityJudge.ScopeNodes(body).ToList();
-        var candidates = nodes.OfType<Block>().SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>())
-            .Concat(nodes.OfType<ForStatement>().Select(loop => loop.Initializer).OfType<LocalDeclarationStatement>())
-            .Where(CapturesReceiver).Select(declaration => declaration.Local).ToList();
-        if(candidates.Count == 0)
-        {
-            return null;
-        }
-
-        var calls = nodes.OfType<InvocationExpression>()
-            .Where(call => call is { Method: null, Receiver: LocalReferenceExpression })
-            .ToLookup(call => ((LocalReferenceExpression)call.Receiver).Local);
-        var references = BodyWalker.DescendantsAndSelf(body).OfType<LocalReferenceExpression>().ToLookup(reference => reference.Local);
-
-        // A direct call accounts for one reference. Any other use can observe the delegate or carry it into another body.
-        var localCalls = candidates.Where(local => calls[local].Any() && calls[local].Count() == references[local].Count()).ToHashSet();
+        var localCalls = DirectBindings(body).Select(binding => binding.Local).ToHashSet();
         if(localCalls.Count == 0)
         {
             return null;
@@ -66,6 +51,26 @@ internal sealed class LocalReceiverLambdas(
         var passing = owner.IsReadonly || method.Modifiers.IsReadonly || ReceiverSpelling.IsReadonly ? "in" : "ref";
         current = new LocalReceiverLambdas(owner, passing, localCalls, current);
         return current;
+    }
+
+    internal static IEnumerable<LocalDeclarationStatement> DirectBindings(Block body)
+    {
+        var nodes = PurityJudge.ScopeNodes(body).ToList();
+        var candidates = nodes.OfType<Block>().SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>())
+            .Concat(nodes.OfType<ForStatement>().Select(loop => loop.Initializer).OfType<LocalDeclarationStatement>())
+            .Where(CapturesReceiver).ToList();
+        if(candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var calls = nodes.OfType<InvocationExpression>()
+            .Where(call => call is { Method: null, Receiver: LocalReferenceExpression })
+            .ToLookup(call => ((LocalReferenceExpression)call.Receiver).Local);
+        var references = BodyWalker.DescendantsAndSelf(body).OfType<LocalReferenceExpression>().ToLookup(reference => reference.Local);
+
+        // A direct call accounts for one reference. Any other use can observe the delegate or carry it into another body.
+        return candidates.Where(binding => calls[binding.Local].Any() && calls[binding.Local].Count() == references[binding.Local].Count());
     }
 
     private static bool CapturesReceiver(LocalDeclarationStatement declaration)
@@ -78,7 +83,7 @@ internal sealed class LocalReceiverLambdas(
         }
             && TaskResult.Of(function.ReturnType) is null
             && (lambda.Body ?? (object?)lambda.Result) is { } body && ThisReach.Reaches(body)
-            && !PurityJudge.ScopeNodes(body).Any(node => (node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression) && ThisReach.Reaches(node));
+            && !PurityJudge.ScopeNodes(body).Any(node => (node is LocalFunctionStatement || AsyncCallGraph.IsClosure(node)) && ThisReach.Reaches(node));
     }
 
     public void Dispose()

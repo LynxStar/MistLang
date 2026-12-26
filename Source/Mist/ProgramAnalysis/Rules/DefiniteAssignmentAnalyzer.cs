@@ -275,9 +275,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private IEnumerable<object> Written(Expression target)
         {
-            if(target is TupleLiteralExpression tuple && storage.Count > 0 && context.HasFailure(tuple))
+            if(target is TupleLiteralExpression tuple && context.HasFailure(tuple))
             {
-                return tuple.Elements.Select(StoragePart).OfType<object>().SelectMany(elements.Whole);
+                return Named(tuple);
             }
 
             if(target is SpreadExpression spread)
@@ -296,6 +296,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
 
             return StoragePart(target) is { } part ? elements.Whole(part) : [];
+        }
+
+        private IEnumerable<object> Named(Expression target)
+        {
+            return target is TupleLiteralExpression tuple ? tuple.Elements.SelectMany(Named) : Written(target);
         }
 
         private object? StoragePart(Expression target)

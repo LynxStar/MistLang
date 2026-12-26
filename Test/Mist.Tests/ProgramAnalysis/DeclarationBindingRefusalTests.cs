@@ -7,6 +7,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -27,6 +28,33 @@ public sealed class DeclarationBindingRefusalTests
         });
 
         Assert.True(PriorFailure.Of(f.Bind(BindingFragments.Identifier("Broken"))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedAliasRemainsFailedWhenQualified(bool nested)
+    {
+        var f = new BindingFragments();
+        var owner = new ClassType("Holder", "Probe", f.Types, null, null);
+        var alias = new TypeAlias("Broken", "Probe", nested ? owner.Scope : f.Types, nested ? owner : null, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = ErrorType.Instance,
+            IsFailed = true,
+        };
+        if(nested)
+        {
+            owner.NestedTypes.Add(alias);
+        }
+        else
+        {
+            f.Register(alias);
+        }
+
+        var node = BindingFragments.Identifier("Broken");
+        Expression qualifier = nested ? new TypeReferenceExpression(node, owner) : new NamespaceReferenceExpression(node, "Probe");
+
+        Assert.True(PriorFailure.Of(PostfixBinder.BindMemberAccess(node, qualifier, "Broken", f.Binding, f.Builder)));
     }
 
     [Fact]

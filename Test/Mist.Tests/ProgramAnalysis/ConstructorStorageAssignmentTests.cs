@@ -22,8 +22,10 @@ public sealed class ConstructorStorageAssignmentTests
 
     private readonly HandBuiltModel model = new();
 
-    [Fact]
-    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed(bool nested)
     {
         var owner = HandBuiltModel.Class("Holder");
         var need = NonDefaultable();
@@ -34,9 +36,46 @@ public sealed class ConstructorStorageAssignmentTests
             return new FieldReferenceExpression(HandBuiltModel.Node(), field);
         }
 
-        var target = new TupleLiteralExpression(HandBuiltModel.Node(), [fieldTarget("A"), fieldTarget("B")], [null, null], new TupleType([need, need]));
+        Expression target = Tuple(fieldTarget("A"), fieldTarget("B"));
+        if(nested)
+        {
+            target = Tuple(target, fieldTarget("D"));
+        }
+
         _ = fieldTarget("C");
         var body = HandBuiltModel.Block(Write(target));
+
+        Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, body));
+    }
+
+    [Fact]
+    public void RefusedTupleTargetLeavesOnlyAnUnrelatedLocalUnassigned()
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        LocalVariable[] locals = [new("x", need), new("y", need), new("z", need)];
+        Expression read(int index)
+        {
+            return new LocalReferenceExpression(HandBuiltModel.Node(), locals[index]);
+        }
+
+        var body = HandBuiltModel.Block(
+        [
+            .. locals.Select(local => new LocalDeclarationStatement(local, null)),
+            Write(Tuple(read(0), read(1))),
+            .. locals.Select((_, index) => new ExpressionStatement(read(index))),
+        ]);
+
+        Assert.Equal(["MIST0210", "MIST0220"], PositionsThenAssignments(owner, body));
+    }
+
+    private static TupleLiteralExpression Tuple(params Expression[] elements)
+    {
+        return new(HandBuiltModel.Node(), elements, new string?[elements.Length], new TupleType([.. elements.Select(element => element.Type)]));
+    }
+
+    private IEnumerable<string> PositionsThenAssignments(ConcreteType owner, Block body)
+    {
         var constructor = Declare(owner, body);
         var diagnostics = new DiagnosticBag();
         var failures = new ExpressionFailures();
@@ -45,7 +84,7 @@ public sealed class ConstructorStorageAssignmentTests
             rule.Analyze(model.Context(rule, diagnostics, body, [owner], owner, constructor, failures: failures));
         }
 
-        Assert.Equal(["MIST0210", "MIST0223"], diagnostics.ToImmutableArray().Select(finding => finding.Number.Value));
+        return diagnostics.ToImmutableArray().Select(finding => finding.Number.Value);
     }
 
     [Theory]

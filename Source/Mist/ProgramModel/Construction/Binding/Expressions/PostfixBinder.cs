@@ -541,6 +541,11 @@ internal static partial class PostfixBinder
         if(found is TypeResult { Type: DeclaredType nested } typeResult)
         {
             context.ProgramModel.TypeNamings.Record(nested, ctx.Scope, node);
+            if(nested is TypeAlias { IsFailed: true })
+            {
+                return new ErrorExpression(node);
+            }
+
             var carried = receiver is TypeReferenceExpression
                 ? TypeSubstitution
                     .ForPath(constructed, typeResult.BaseConstructions, context.ProgramModel.TypeInterner)
@@ -593,6 +598,7 @@ internal static partial class PostfixBinder
 
         return result switch
         {
+            TypeResult { Type: TypeAlias { IsFailed: true } } => new ErrorExpression(node),
             TypeResult type => new TypeReferenceExpression(node, type.Type),
             NamespaceResult ns => new NamespaceReferenceExpression(node, ns.NamespaceName),
             _ => ReportUnresolvedQualification(node, $"{namespaceRef.NamespaceName}.{memberName}", context),

@@ -109,6 +109,7 @@ internal sealed partial class CSharpEmitterV2
     internal Startup? Transpile()
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var viewedBodies = ViewedBodies.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticDefaults = StaticDefaults.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var graphs = FlowGraphs.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(Startup.Of(programModel, options) is not { } startup)

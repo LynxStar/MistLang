@@ -25,7 +25,7 @@ internal sealed class AsyncCallGraph
 
     public AsyncCallGraph(Model model)
     {
-        foreach(var dropping in model.TaskDrops.Dropping)
+        foreach(var dropping in model.TaskDrops.Dropping.Concat(model.TaskDrops.Dropping.Select(ViewedBodies.CopyOf).OfType<Method>()))
         {
             if(AsyncPromotion.CanPromote(dropping) && !IsSpecial(dropping))
             {

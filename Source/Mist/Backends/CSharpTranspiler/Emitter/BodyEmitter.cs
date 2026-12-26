@@ -2281,6 +2281,7 @@ internal static partial class BodyEmitter
             writer.Append(invocation.Arguments.Count == 0 ? release : $", {release}");
         }
 
+        writer.Append(lentElement is not null && ConstructionLowering.MarksElements(invocation) && ConstructionLowering.HoldsPayload(lentElement) ? ", static union => union.Payload" : "");
         writer.Append(capturesResult ? "))" : ")");
         writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }

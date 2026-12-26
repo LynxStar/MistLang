@@ -639,6 +639,9 @@ public class Program
         var query = Queryable.AsQueryable<SharedResource>(native).Where((r) => r.GetId() == "held-1");
         Console.WriteLine($"  query: {query.ToString().Contains("Where(r => (r.GetId() == ")} {query.Count()}");
 
+        var nested = Queryable.AsQueryable<SharedResource>(native).Where((r) => native.Any((s) => isSecond(s)));
+        Console.WriteLine($"  nested query: {nested.ToString().Contains("Where(r => ")} {nested.Count()}, released {first.IsReleased()} {second.IsReleased()}");
+
         var holder = new SealHolder();
         var holders = new System.Collections.Generic.List<SealHolder>();
         holders.Add(holder);
@@ -757,6 +760,7 @@ public class Program
   SharedResource(made-2).Drop() called
   made on demand: True
   query: True 1
+  nested query: True 2, released False False
   query passing a field: True 1, broken False
   leaving
   Seal.Drop() called

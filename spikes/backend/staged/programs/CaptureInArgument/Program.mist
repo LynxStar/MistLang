@@ -1,0 +1,20 @@
+using System;
+
+public class Program
+{
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    public static void Main(string[] args)
+    {
+        var x = 1;
+        func<int> change = () => { x = 2; return 4; };
+        Console.WriteLine(Combine(x, change(), x));
+        x = 1;
+        var saved = 0;
+        Console.WriteLine(Combine(x, saved = change(), x));
+        Console.WriteLine(saved);
+    }
+}

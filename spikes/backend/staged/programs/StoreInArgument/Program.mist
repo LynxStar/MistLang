@@ -1,0 +1,15 @@
+using System;
+
+public class Program
+{
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    public static void Main(string[] args)
+    {
+        var x = 1;
+        Console.WriteLine(Combine(x, x = 2, x));
+    }
+}

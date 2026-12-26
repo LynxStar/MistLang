@@ -1,0 +1,25 @@
+using System;
+
+public class Program
+{
+    static int Change(ref int value)
+    {
+        value = 2;
+        return 3;
+    }
+
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    public static void Main(string[] args)
+    {
+        var x = 1;
+        Console.WriteLine(Combine(x, Change(ref x), x));
+        x = 1;
+        var saved = 0;
+        Console.WriteLine(Combine(x, saved = Change(ref x), x));
+        Console.WriteLine(saved);
+    }
+}

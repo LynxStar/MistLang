@@ -18,9 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// it passes on through a nested lambda, since a tree admits no <c>out</c> variable.
 /// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
 /// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
-/// A lambda nested in a tree cannot declare the state of an element it passes on, so <c>Any</c> states it on the reference.
-/// EF Core can simplify a gated predicate before translation, but cannot translate the marking helper. A transparent wrapper
-/// can hide both EF types but preserves the entity root. An unknown root can still delegate to LINQ to Objects.
+/// A lambda nested in a tree cannot declare the state of an element it passes on, so its predicate first states it on the reference.
+/// No property of a wrapped query tells whether EF Core or LINQ to Objects runs it, so that statement is <c>mark || true</c>: EF Core
+/// drops it unread before translating, while a compiled tree runs it. <c>Any</c> itself marks where reading the source again could be seen.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -28,13 +28,15 @@ internal static partial class ConstructionLowering
 
     public const string MarkingAny = "ǀAnyHeld";
 
+    public const string Mark = "ǀMark";
+
     public const string UsesEfCore = "ǀUsesEfCore";
 
     [ThreadStatic]
     private static HashSet<LambdaExpression>? queriedLambdas;
 
     [ThreadStatic]
-    private static HashSet<LocalVariable>? markedElements;
+    private static Dictionary<LocalVariable, InvocationExpression>? markedElements;
 
     [ThreadStatic]
     private static (InvocationExpression? Query, bool ForProvider) written;
@@ -69,7 +71,7 @@ internal static partial class ConstructionLowering
     public static bool IsWrittenTwice(InvocationExpression query)
     {
         return !WithinQuery && !ReferenceEquals(written.Query, query) && markedElements is { Count: > 0 }
-            && QueriedLambdas.Of(query).Any(lambda => lambda.Parameters is [var element] && markedElements.Contains(element));
+            && QueriedLambdas.Of(query).Any(lambda => lambda.Parameters is [var element] && markedElements.ContainsKey(element));
     }
 
     public static IDisposable Write(InvocationExpression query, bool forProvider)
@@ -104,7 +106,7 @@ internal static partial class ConstructionLowering
 
     public static bool MarksElements(InvocationExpression call)
     {
-        return WithinQuery && !written.ForProvider && call.Arguments is [.., LambdaExpression { Parameters: [var element] }] && markedElements!.Contains(element);
+        return WithinQuery && !written.ForProvider && call.Arguments is [.., LambdaExpression { Parameters: [var element] }] && markedElements!.ContainsKey(element) && !MarksInPredicate(call);
     }
 
     private static IMistType? Lent(Method? method, IMistType predicate)
@@ -144,12 +146,11 @@ internal static partial class ConstructionLowering
 
     private static void DiscoverMarkedElements(IReadOnlyList<object> nodes)
     {
-        markedElements = new HashSet<LocalVariable>(nodes.OfType<InvocationExpression>()
+        markedElements = nodes.OfType<InvocationExpression>()
             .Where(call => call is { Arguments: [.., LambdaExpression lambda], ParameterTypes: [.., var predicate] }
                 && queriedLambdas!.Contains(lambda) && !QueriedLambdas.Of(call).Any() && AnyPredicate(call.Method, predicate) is not null)
-            .Select(call => (LambdaExpression)call.Arguments[^1])
-            .Where(lambda => lambda.Parameters is [var element] && BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
-            .Select(lambda => lambda.Parameters[0]), ReferenceEqualityComparer.Instance);
+            .Where(call => call.Arguments[^1] is LambdaExpression { Parameters: [var element] } lambda && BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
+            .ToDictionary<InvocationExpression, LocalVariable>(call => ((LambdaExpression)call.Arguments[^1]).Parameters[0], ReferenceEqualityComparer.Instance);
     }
 
     private static IReadOnlyList<Expression> MistArguments(object node)
@@ -196,6 +197,21 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
+        writer.WriteLine($"public static bool {Mark}<T>({sequence}<T>? source, T item) => {Mark}(source, item, static value => value);");
+        writer.WriteLine($"public static bool {Mark}<T>({sequence}<T>? source, T item, {function}<T, object?> payload)");
+        using(writer.Block())
+        {
+            writer.WriteLine("if (source is null || HoldsElements(source))");
+            using(writer.Block())
+            {
+                writer.WriteLine("_ = PassToClr(Read(item, false), payload);");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("return true;");
+        }
+
+        writer.WriteBlankLine();
         var queryable = TypeNames.Of("System.Linq.IQueryable");
         writer.WriteLine($"public static bool {UsesEfCore}<T>(T source, out T read)");
         using(writer.Block())
@@ -209,18 +225,9 @@ internal static partial class ConstructionLowering
 
             writer.WriteBlankLine();
             writer.WriteLine("var assembly = query.GetType().Assembly;");
-            writer.WriteLine("if (assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"");
+            writer.WriteLine("return assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"");
             writer.WriteLine("    && query.Provider.GetType() is { Assembly: var owner, FullName: \"Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider\" }");
-            writer.WriteLine("    && owner == assembly)");
-            using(writer.Block())
-            {
-                writer.WriteLine("return true;");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("var root = query.Expression.GetType();");
-            writer.WriteLine("return root.FullName == \"Microsoft.EntityFrameworkCore.Query.EntityQueryRootExpression\"");
-            writer.WriteLine("    && root.Assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\";");
+            writer.WriteLine("    && owner == assembly;");
         }
 
         writer.WriteBlankLine();
@@ -238,7 +245,7 @@ internal static partial class ConstructionLowering
 
     public static bool IsMarkedElement(Expression value)
     {
-        return IsQueryInput(value) && markedElements!.Contains(aliasReads![value]!);
+        return IsQueryInput(value) && markedElements!.ContainsKey(aliasReads![value]!);
     }
 
     private static void DiscoverQueries(IReadOnlyList<object> nodes)

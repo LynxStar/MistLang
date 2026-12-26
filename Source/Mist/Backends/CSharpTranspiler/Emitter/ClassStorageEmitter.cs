@@ -41,6 +41,7 @@ internal static class ClassStorageEmitter
 
     public static bool HasStaticInitializer(Property property)
     {
-        return property.Modifiers.IsStatic && StaticDefaults.Initializer(property) is not null;
+        return property.Modifiers.IsStatic && (StaticDefaults.Initializer(property) is not null
+            || (property.HasBackingStorage && StaticEnumFields.Needs(property.Type)));
     }
 }

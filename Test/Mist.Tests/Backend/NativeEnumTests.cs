@@ -45,6 +45,32 @@ public sealed class NativeEnumTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StaticStructWithAConstructorKeepsTheEnumDefaultBesideAReference(bool text)
+    {
+        var shapes = new GenericDefaultShapes();
+        var made = (StructType)shapes.Type("Made", isStruct: true);
+        _ = GenericDefaultShapes.Slot(made, "Mode", Code("Int32", 1));
+        _ = GenericDefaultShapes.Slot(made, "Other", text ? shapes.String : shapes.Type("Other"));
+        _ = GenericDefaultShapes.Constructor(made, shapes.Integer);
+
+        var owner = HandBuiltModel.Class("Owner");
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var first = new Field("First", shapes.Integer, OwnershipKind.Unrestricted, modifiers) { Initializer = HandBuiltModel.Literal(shapes.Integer, 1) };
+        var storage = new Field("Storage", made, OwnershipKind.Unrestricted, modifiers);
+        owner.FieldsList.AddRange([first, storage]);
+
+        var writer = new CSharpWriter();
+        StaticEnumFields.Emit(made, writer);
+
+        Assert.Contains("value.Mode = Probe.Code.Value;", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("value.Other", writer.ToString(), StringComparison.Ordinal);
+        Assert.NotNull(StructStamp.ForStaticStorage(made, new DiagnosticBag()));
+        Assert.Equal([storage, first], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
     [InlineData("computed")]
     [InlineData("duplicate")]
     [InlineData("reserved")]

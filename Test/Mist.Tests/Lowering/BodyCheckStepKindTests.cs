@@ -286,9 +286,10 @@ public sealed class BodyCheckStepKindTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALocalFilledBesideALentTemporaryIsOwnedFromTheStoreThatFillsIt(bool heldFirst)
+    [InlineData("held first")]
+    [InlineData("held after")]
+    [InlineData("flagged after")]
+    public void ALocalFilledBesideALentTemporaryIsOwnedFromTheStoreThatFillsIt(string order)
     {
         var lent = f.New(2);
         var from = new Method("From", f.Token, [new Parameter("t", f.Token)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
@@ -306,21 +307,28 @@ public sealed class BodyCheckStepKindTests
             new Store(lent, new LocalPlace(lent, ownsLoan), new Constant(lent, true, f.Boolean)),
             new Declare(filled, value, new Call(filled, MethodKey.Plain(from), null, [new LoweredArgument(new LocalValue(lent, loan), ArgumentPassing.Value, null)], f.Token)),
             new Store(filled, new LocalPlace(filled, made), new LocalValue(filled, value)),
-            new Store(filled, new LocalPlace(filled, ownsMade), new Constant(filled, true, f.Boolean)),
         };
+        if(order != "flagged after")
+        {
+            fills.Add(new Store(filled, new LocalPlace(filled, ownsMade), new Constant(filled, true, f.Boolean)));
+        }
+
         fills.Insert(0, new Declare(lent, ((LocalValue)((Store)fills[0]).Value).Local, new Construct(lent, f.Token, f.Token.ConstructorsList[0], [one])));
         var endsLoan = new Release(lent, new LocalPlace(lent, loan), Steps(new Evaluate(lent, Risky())));
         var lending = Steps(new Declare(lent, loan, null), new Declare(lent, ownsLoan, new Copy(lent, new Constant(lent, false, f.Boolean))),
             new OnExit(lent, Steps([.. fills]), Steps(new Branch(lent, new LocalValue(lent, ownsLoan), Steps(endsLoan), null))));
-        var flag = new Declare(filled.Local, ownsMade, new Copy(filled.Local, new Constant(filled.Local, false, f.Boolean)));
+        var flag = new Declare(filled.Local, ownsMade, new Copy(filled.Local, new Constant(filled.Local, order == "flagged after", f.Boolean)));
         var endsMade = new Branch(filled, new LocalValue(filled, ownsMade), Steps(new Release(filled, new LocalPlace(filled, made))), null);
-        var body = heldFirst
-            ? Steps(new Declare(filled, made, null), flag, new OnExit(filled, Steps(lending), Steps(endsMade)))
-            : Steps(new Declare(filled, made, null), flag, lending, new OnExit(filled, Steps(), Steps(endsMade)));
+        var body = order switch
+        {
+            "held first" => Steps(new Declare(filled, made, null), flag, new OnExit(filled, Steps(lending), Steps(endsMade))),
+            "held after" => Steps(new Declare(filled, made, null), flag, lending, new OnExit(filled, Steps(), Steps(endsMade))),
+            _ => Steps(new Declare(filled, made, null), lending, flag, new OnExit(filled, Steps(), Steps(endsMade))),
+        };
 
         var findings = Findings(body, Request(Owing(filled), f.Function("Fill", Block(filled)), owners));
 
-        if(heldFirst)
+        if(order == "held first")
         {
             Assert.Empty(findings);
         }

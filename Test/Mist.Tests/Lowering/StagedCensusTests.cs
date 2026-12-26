@@ -52,6 +52,27 @@ public sealed class StagedCensusTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void ABodyTheCheckRejectsIsRecordedWithItsFindings()
+    {
+        var project = HandBuiltModel.Class("Project");
+        project.Assembly = new MistAssembly("Project", MistAssemblyKind.Self);
+        var rejected = new Method("Rejected", project, [], default) { DeclaringType = project, Body = HandBuiltModel.Block() };
+        project.MethodsList.Add(rejected);
+        var census = new StagedCensus();
+        var finding = new BodyFinding(BodyRule.ReleasedExactlyOnce, "a is never released");
+        var closure = new CloseDeclarations(_ => throw new BodyCheckException("Project.Rejected()", [finding]), census);
+
+        var closed = closure.From(rejected, [project]);
+
+        Assert.Empty(closed.Declarations.SelectMany(type => type.Members));
+        var row = Assert.Single(census.Rows, row => row.Kind == "body");
+        Assert.Equal("rejected", row.Outcome);
+        Assert.Equal(["rule 3 (released exactly once): a is never released"], row.Details);
+        Assert.DoesNotContain(census.Rows, row => row.Kind == "crash");
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void InspectionFindsBothOperandsAndTheFollowingStatement()
     {

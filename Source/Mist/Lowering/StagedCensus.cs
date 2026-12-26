@@ -46,6 +46,10 @@ internal sealed class StagedCensus
 
             rows.Add(new CensusRow("body", owner, member, origin, statements, "refused", [.. refusals.Reasons.Order(StringComparer.Ordinal)]));
         }
+        catch(BodyCheckException rejection)
+        {
+            rows.Add(new CensusRow("body", owner, member, origin, statements, "rejected", [.. rejection.Findings.Select(finding => finding.ToString())]));
+        }
         catch(Exception crash) when(IsRecoverable(crash))
         {
             Crash(owner, member, origin, crash, "body");

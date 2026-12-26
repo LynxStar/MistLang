@@ -5,6 +5,9 @@ from collections import Counter
 from pathlib import Path
 
 
+OUTCOMES = ("lowered", "refused", "rejected", "crashed")
+
+
 def table(headers, rows):
     def line(cells):
         return "| " + " | ".join(str(cell).replace("|", r"\|") for cell in cells) + " |"
@@ -36,8 +39,8 @@ def totals(bodies):
     for _, _, size, outcome, _ in bodies:
         outcomes[outcome] += 1
         statements[outcome] += size
-    return [len(bodies), *(outcomes[k] for k in ("lowered", "refused", "crashed")),
-            sum(statements.values()), *(statements[k] for k in ("lowered", "refused", "crashed"))]
+    return [len(bodies), *(outcomes[k] for k in OUTCOMES),
+            sum(statements.values()), *(statements[k] for k in OUTCOMES)]
 
 
 def main():
@@ -75,8 +78,8 @@ def main():
         group = [body for body in bodies if body[1] == origin]
         if group or origin != "Ambient":
             groups.append((origin, group))
-    headers = ("Scope", "Bodies reached", "Lowered", "Refused", "Crashed",
-               "Statements reached", "Lowered", "Refused", "Crashed")
+    headers = ("Scope", "Bodies reached", "Lowered", "Refused", "Rejected", "Crashed",
+               "Statements reached", "Lowered", "Refused", "Rejected", "Crashed")
     for label, minimum in (("All sizes", 0), ("20 or more statements", 20)):
         print(f"**{label}**\n")
         table(headers, [(name, *totals([body for body in group if body[2] >= minimum]))
@@ -112,6 +115,13 @@ def main():
     print(f"Recorded **{len(declarations)}** distinct declaration refusals.\n")
     table(("Construct", "Declarations"),
           sorted(counts.items(), key=lambda entry: (-entry[1], entry[0]))[:args.top])
+
+    print("### Bodies the check rejected\n")
+    rejected = [(owner, size, reasons) for owner, _, size, outcome, reasons in bodies if outcome == "rejected"]
+    if rejected:
+        table(("Type", "Statements", "Findings"), [(owner, size, "; ".join(sorted(reasons))) for owner, size, reasons in rejected])
+    else:
+        print("The check accepted every lowered body.\n")
 
     print("### Crashes\n")
     if crashes:

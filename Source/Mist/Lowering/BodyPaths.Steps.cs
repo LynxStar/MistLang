@@ -228,7 +228,7 @@ internal sealed partial class BodyPaths
 
     private char Owing(Duty duty, char[] cells)
     {
-        return duty.Flag is null || cells[slots[duty.Flag]] == Yes ? Owed : Idle;
+        return duty.Flag is null || cells[slots[duty.Flag]] is Yes or Undeclared ? Owed : Idle;
     }
 
     private bool Forked(LoweredLocal? source, char[] cells, Action<char[]> again)

@@ -30,18 +30,18 @@ internal static class LoweredSteps
                     break;
 
                 case Branch branch:
-                    text.Append(indent).Append("branch ").Append(Operand(branch.Condition)).Append('\n');
+                    _ = text.Append(indent).Append("branch ").Append(Operand(branch.Condition)).Append('\n');
                     Write(branch.Then, text, depth + 1);
                     if(branch.Otherwise is { } otherwise)
                     {
-                        text.Append(indent).Append("otherwise\n");
+                        _ = text.Append(indent).Append("otherwise\n");
                         Write(otherwise, text, depth + 1);
                     }
 
                     break;
 
                 default:
-                    text.Append(indent).Append(Step(statement)).Append('\n');
+                    _ = text.Append(indent).Append(Step(statement)).Append('\n');
                     break;
             }
         }

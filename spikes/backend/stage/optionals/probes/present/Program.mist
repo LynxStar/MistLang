@@ -1,0 +1,156 @@
+using Standard;
+
+namespace Opt1;
+
+public class Inner
+{
+    public int value;
+    public Inner? next;
+    public int? count;
+    public Inner(int v)
+    {
+        this.value = v;
+        this.next = void;
+        this.count = void;
+    }
+    public int GetValue()
+    {
+        return this.value;
+    }
+    public Inner? Next()
+    {
+        return this.next;
+    }
+}
+
+public struct Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
+    {
+        X = x;
+        Y = y;
+    }
+}
+
+public class Program
+{
+    public static int? MakeAbsent()
+    {
+        return void;
+    }
+    public static int? MakePresent(int x)
+    {
+        return x;
+    }
+    public static Inner? MakeInner(int x)
+    {
+        return new Inner(x);
+    }
+    public static Point? MakePoint(int x)
+    {
+        return new Point(x, x);
+    }
+    public static int OrZero(int? x)
+    {
+        return x ?? 0;
+    }
+    public static int ValueOr(Inner? x)
+    {
+        return x?.GetValue() ?? -1;
+    }
+    public static int? FieldOf(Inner? x)
+    {
+        return x?.value;
+    }
+    public static string Describe(int? x)
+    {
+        if (x is int n)
+        {
+            return $"some {n}";
+        }
+        return "none";
+    }
+    public static string DescribeInner(Inner? x)
+    {
+        if (x is Inner n)
+        {
+            return $"inner {n.value}";
+        }
+        return "none";
+    }
+    public static string Sw(int? x)
+    {
+        return x switch {
+            int n => $"int {n}",
+            void => "void",
+        };
+    }
+    public static string SwPoint(Point? x)
+    {
+        return x switch {
+            Point p => $"point {p.X}",
+            void => "void",
+        };
+    }
+    public static bool IsVoid(int? x)
+    {
+        return x is void;
+    }
+    public static int | string MakeUnion(bool f)
+    {
+        if (f)
+        {
+            return 1;
+        }
+        return "one";
+    }
+    public static string SwUnion(int | string u)
+    {
+        return u switch {
+            int n => $"int {n}",
+            string s => $"string {s}",
+        };
+    }
+    public static bool IsInt(int | string u)
+    {
+        return u is int;
+    }
+    public static string Tri(int | string | Inner u)
+    {
+        if (u is Inner i)
+        {
+            return $"inner {i.value}";
+        }
+        return "other";
+    }
+    public static string Show(int? x)
+    {
+        int? held = x;
+        Inner? none = void;
+        return $"{held} {none?.value}";
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(OrZero(MakeAbsent()));
+        Console.WriteLine(OrZero(MakePresent(4)));
+        Console.WriteLine(ValueOr(MakeInner(3)));
+        Console.WriteLine(ValueOr(void));
+        Console.WriteLine(FieldOf(MakeInner(3)) ?? 9);
+        Console.WriteLine(Describe(5));
+        Console.WriteLine(Describe(void));
+        Console.WriteLine(DescribeInner(MakeInner(8)));
+        Console.WriteLine(Sw(5));
+        Console.WriteLine(Sw(void));
+        Console.WriteLine(SwPoint(MakePoint(2)));
+        Console.WriteLine(IsVoid(void));
+        Console.WriteLine(SwUnion(MakeUnion(true)));
+        Console.WriteLine(SwUnion(MakeUnion(false)));
+        Console.WriteLine(IsInt(MakeUnion(false)));
+        Console.WriteLine(Tri(new Inner(4)));
+        Console.WriteLine(Tri(4));
+        Console.WriteLine(Show(4));
+    }
+}

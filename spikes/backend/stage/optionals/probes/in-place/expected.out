@@ -1,0 +1,10 @@
+bound copy 2
+after bind local 1
+conditional result 2
+after conditional 2
+narrowed 6
+after narrowed 6
+field conditional 11
+field after 11
+switched 2 then 1
+coalesced 2 then 1

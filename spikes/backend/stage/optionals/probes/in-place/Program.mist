@@ -1,0 +1,101 @@
+using Standard;
+
+namespace Opt2;
+
+public struct Gauge
+{
+    public int Level;
+    public Gauge(int level)
+    {
+        Level = level;
+    }
+    public int Bump()
+    {
+        Level = Level + 1;
+        return Level;
+    }
+}
+
+public class Holder
+{
+    public Gauge? Slot;
+    public Gauge Plain;
+    public Holder()
+    {
+        Slot = new Gauge(10);
+        Plain = new Gauge(20);
+    }
+}
+
+public class Program
+{
+    public static void BindLocal()
+    {
+        Gauge? p = new Gauge(1);
+        if (p is Gauge q)
+        {
+            q.Bump();
+            Console.WriteLine($"bound copy {q.Level}");
+        }
+        if (p is Gauge r)
+        {
+            Console.WriteLine($"after bind local {r.Level}");
+        }
+    }
+    public static void Conditional()
+    {
+        Gauge? p = new Gauge(1);
+        int? bumped = p?.Bump();
+        Console.WriteLine($"conditional result {bumped}");
+        int? again = p?.Level;
+        Console.WriteLine($"after conditional {again}");
+    }
+    public static void Narrowed()
+    {
+        Gauge? p = void;
+        p ??= new Gauge(5);
+        p.Bump();
+        Console.WriteLine($"narrowed {p.Level}");
+        int seen = p.Level;
+        Console.WriteLine($"after narrowed {seen}");
+    }
+    public static void Field()
+    {
+        Holder h = new Holder();
+        if (h.Slot is Gauge q)
+        {
+            q.Bump();
+        }
+        int? bumped = h.Slot?.Bump();
+        Console.WriteLine($"field conditional {bumped}");
+        int? seen = h.Slot?.Level;
+        Console.WriteLine($"field after {seen}");
+    }
+    public static void Switched()
+    {
+        Gauge? p = new Gauge(1);
+        int got = p switch {
+            Gauge g => g.Bump(),
+            void => 0,
+        };
+        int? seen = p?.Level;
+        Console.WriteLine($"switched {got} then {seen}");
+    }
+    public static void Coalesced()
+    {
+        Gauge? p = new Gauge(1);
+        Gauge q = p ?? new Gauge(9);
+        q.Bump();
+        int? seen = p?.Level;
+        Console.WriteLine($"coalesced {q.Level} then {seen}");
+    }
+    public static void Main(string[] args)
+    {
+        BindLocal();
+        Conditional();
+        Narrowed();
+        Field();
+        Switched();
+        Coalesced();
+    }
+}

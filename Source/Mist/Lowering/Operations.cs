@@ -18,6 +18,8 @@ internal abstract class Operation(object? origin, IMistType type)
     public IMistType Type { get; } = type;
 }
 
+internal sealed class StorageDefault(object origin, IMistType type) : Operation(origin, type);
+
 /// <summary>
 /// The operand's value, unchanged.
 /// </summary>

@@ -83,6 +83,8 @@ internal sealed class LocalPlace(object? origin, LoweredLocal local) : Place(ori
 /// </summary>
 internal sealed class MemberPlace(object? origin, Operand holder, object member, IMistType type) : Place(origin, type)
 {
+    public bool Storage { get; init; }
+
     public Operand Holder { get; } = holder;
 
     /// <summary>

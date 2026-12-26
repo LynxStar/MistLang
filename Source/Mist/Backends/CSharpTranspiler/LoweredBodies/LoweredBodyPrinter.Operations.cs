@@ -88,7 +88,8 @@ internal sealed partial class LoweredBodyPrinter
 
             case MemberPlace { Property: { } property } member:
                 CheckProperty(property, member.Holder.Type);
-                return $"{Atom(member.Holder)}.{IdentifierSpelling.Of(property.Name)}";
+                var name = member.Storage ? BackingStorage.Slot(property) : IdentifierSpelling.Of(property.Name);
+                return $"{Atom(member.Holder)}.{name}";
 
             case StaticPlace { Field: { } field } place:
                 CheckField(field, writes);
@@ -135,6 +136,9 @@ internal sealed partial class LoweredBodyPrinter
     {
         switch(operation)
         {
+            case StorageDefault fill:
+                return DefaultSynthesis.StorageZero(fill.Type) ?? Unspelled("printer: no storage default");
+
             case Copy copy:
                 return Operand(copy.Value);
 
@@ -237,10 +241,13 @@ internal sealed partial class LoweredBodyPrinter
             var text = Operand(argument.Value);
             if(argument.Parameter is { } parameter)
             {
-                if(ArgumentKeywords.Prefix(parameter, callee, argument.Value.Type).Length > 0)
+                var prefix = argument.Passing == ArgumentPassing.Reference ? "ref " : "";
+                if(ArgumentKeywords.Prefix(parameter, callee, argument.Value.Type) != prefix)
                 {
                     Refuse("printer: argument passed by location or with a borrow marker");
                 }
+
+                text = prefix + text;
 
                 if(ConstructionLowering.PassesAliases(parameter.Type) || ConstructionLowering.PassesAliases(argument.Slot))
                 {

@@ -476,7 +476,7 @@ internal sealed partial class BodyLowering
         return operand switch
         {
             _ when ReferenceEquals(operand, read) => captured,
-            MemberPlace member => new MemberPlace(member.Origin, Rebased(member.Holder, read, captured), member.Member, member.Type),
+            MemberPlace member => new MemberPlace(member.Origin, Rebased(member.Holder, read, captured), member.Member, member.Type) { Storage = member.Storage },
             ElementPlace element => new ElementPlace(element.Origin, Rebased(element.Holder, read, captured), Rebased(element.Index, read, captured), element.Type),
             _ => operand,
         };

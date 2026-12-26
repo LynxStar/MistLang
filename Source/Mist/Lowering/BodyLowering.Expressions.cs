@@ -156,6 +156,9 @@ internal sealed partial class BodyLowering
             case BinaryExpression binary:
                 return LowerBinary(binary);
 
+            case ReplaceExpression replace:
+                return LowerReplace(replace);
+
             case AssignmentExpression assignment:
                 return LowerAssignment(assignment);
 

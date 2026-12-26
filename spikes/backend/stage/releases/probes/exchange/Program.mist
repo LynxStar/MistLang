@@ -1,0 +1,73 @@
+using Standard;
+
+namespace Exchange;
+
+public linear class Page
+{
+    public int Id;
+    public Page(int id) { Id = id; }
+    public void Drop() { Console.WriteLine($"drop {Id}"); }
+}
+
+public linear class Pair
+{
+    Page first;
+    Page second;
+
+    public Pair()
+    {
+        first = new Page(1);
+        second = new Page(2);
+    }
+
+    public void Rotate()
+    {
+        first :=: second;
+        Console.WriteLine($"swapped {first.Id} {second.Id}");
+        var held = first =: new Page(3);
+        Console.WriteLine($"held {held.Id}");
+        second =: new Page(4);
+        Console.WriteLine($"installed {first.Id} {second.Id}");
+    }
+
+    public void Drop() { Console.WriteLine("pair"); }
+}
+
+public relevant class Receipt
+{
+    public int Id;
+    public Receipt(int id) { Id = id; }
+    public void Drop() { Console.WriteLine($"receipt {Id}"); }
+}
+
+public affine class Ticket
+{
+    public Ticket(int id) { Console.WriteLine($"ticket {id}"); }
+    public void Drop() { Console.WriteLine("ticket dropped"); }
+}
+
+public class Program
+{
+    static void Read(Receipt receipt) { Console.WriteLine($"read {receipt.Id}"); }
+
+    static void Observe()
+    {
+        var copy = new Receipt(5);
+        Read(copy);
+        Console.WriteLine("leaving");
+    }
+
+    static void Forward<T>(owned T item) where T : affine
+    {
+        owned var held = item;
+        Console.WriteLine("forward");
+    }
+
+    public static void Main()
+    {
+        { var pair = new Pair(); pair.Rotate(); }
+        Observe();
+        Forward<Ticket>(new Ticket(6));
+        Forward<Page>(new Page(7));
+    }
+}

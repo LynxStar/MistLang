@@ -91,7 +91,7 @@ internal sealed partial class BodyLowering
             }
 
             _ = Supported(closed, "released storage");
-            var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed);
+            var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
             HoldUntilExit(slot.Member, slot.Member, place, release, true);
         }
     }

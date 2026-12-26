@@ -221,13 +221,14 @@ internal sealed partial class BodyLowering
             return new Copy(assignment, Refused("assignment: coalescing", TypeOf(assignment), assignment));
         }
 
+        var taken = assignment.Value is ReplaceExpression { IsTake: true } ? Value(assignment.Value) : null;
         if(PlaceOf(assignment.Target) is not { } target)
         {
             return new Copy(assignment, Refused($"assignment: target {assignment.Target.GetType().Name}", TypeOf(assignment), assignment));
         }
 
         _ = Supported(target.Type, "assigned place");
-        var evaluated = new List<Evaluated> { Mark(target), Mark(Hold(Entering(assignment.Value, target.Type))) };
+        var evaluated = new List<Evaluated> { Mark(target), Mark(taken is null ? Hold(Entering(assignment.Value, target.Type)) : Converted(taken, taken.Type, target.Type, assignment.Value)) };
         var operands = Settle(evaluated);
         Assign(assignment, (Place)operands[0], operands[1]);
         return new Copy(assignment, operands[1]);

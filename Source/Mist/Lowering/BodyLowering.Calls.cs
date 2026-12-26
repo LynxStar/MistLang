@@ -195,7 +195,17 @@ internal sealed partial class BodyLowering
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            evaluated.Add(Mark(Hold(Entering(arguments[i], slot))));
+            var argument = Entering(arguments[i], slot);
+            if(LendingConvention.ByLocation(parameters[i]) && ClassOf(slot) == TypeClass.Reference)
+            {
+                var loan = Capture(argument);
+                evaluated.Add(Mark(new LocalPlace(arguments[i], loan.Local)));
+            }
+            else
+            {
+                evaluated.Add(Mark(Hold(argument)));
+            }
+
             MarkOwnership(arguments[i], atArgument: true);
         }
 
@@ -208,7 +218,8 @@ internal sealed partial class BodyLowering
         var passed = new List<LoweredArgument>();
         for(var i = from; i < operands.Length; i++)
         {
-            passed.Add(new LoweredArgument(operands[i], ArgumentPassing.Value, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
+            var passing = operands[i] is Place ? ArgumentPassing.Reference : ArgumentPassing.Value;
+            passed.Add(new LoweredArgument(operands[i], passing, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
         }
 
         return passed;

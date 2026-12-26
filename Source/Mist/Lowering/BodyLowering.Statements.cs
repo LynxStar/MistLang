@@ -103,6 +103,12 @@ internal sealed partial class BodyLowering
     /// </summary>
     private void Discard(Expression expression)
     {
+        if(expression is SwapExpression swap)
+        {
+            LowerSwap(swap);
+            return;
+        }
+
         var operation = Lower(expression);
         if(plan?.EndsAtStatement(expression) == true && TypeClasses.OwesRelease(operation.Type))
         {

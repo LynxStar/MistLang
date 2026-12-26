@@ -838,7 +838,8 @@ internal sealed partial class UnionSpecialization
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
         var sharing = new SharedCopies(interner);
         var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
-        var growth = new SpecializationGrowth(model, diagnostics);
+        var conditions = new MemberConditions();
+        var growth = new SpecializationGrowth(model, diagnostics, conditions);
         var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried.Of, _ => false);
         var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carriedBy,
             constructed => constructed.Enclosing is null && constructed.Definition is MemberType { DeclaringType: not null } nested && types.ContainsKey(nested));
@@ -976,26 +977,26 @@ internal sealed partial class UnionSpecialization
             var unit = units.Dequeue();
             var (substitution, owner, methodOwner) = unit;
             var ownerParameters = blocks.ParametersOf(owner);
-            var ownerWidths = SpecializationGrowth.Widths(owner, ownerParameters, substitution);
-            var sourceWidths = ownerParameters.ToDictionary(parameter => parameter, _ => ownerWidths);
+            var ownerState = growth.State(owner, ownerParameters, substitution);
+            var sourceStates = ownerParameters.ToDictionary(parameter => parameter, _ => ownerState);
             if(methodOwner is not null)
             {
-                var methodWidths = SpecializationGrowth.Widths(methodOwner.TypeParametersList, substitution);
+                var methodState = growth.State(methodOwner, methodOwner.TypeParametersList, substitution);
                 foreach(var parameter in methodOwner.TypeParametersList)
                 {
-                    sourceWidths.Add(parameter, methodWidths);
+                    sourceStates.Add(parameter, methodState);
                 }
             }
 
-            foreach(var union in unions.Of(sourceWidths.Keys))
+            foreach(var union in unions.Of(sourceStates.Keys).Where(union => conditions.Admit(union, substitution)))
             {
                 _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in constructions.Of(sourceWidths.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed)))
+            foreach(var constructed in constructions.Of(sourceStates.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed) && conditions.Admit(constructed, substitution)))
             {
-                var isOpen = carried.Of(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter)));
-                if(!isOpen && carriedBy(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter))))
+                var isOpen = carried.Of(constructed).Any(parameter => sourceStates.ContainsKey(TypeParameterReach.Source(parameter)));
+                if(!isOpen && carriedBy(constructed).Any(parameter => sourceStates.ContainsKey(TypeParameterReach.Source(parameter))))
                 {
                     isOpen = isWritten(constructed);
                     if(!isOpen)
@@ -1011,9 +1012,14 @@ internal sealed partial class UnionSpecialization
                 if((isOpen || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
                     if(isOpen && closed.Definition is MemberType definition && types.ContainsKey(definition)
-                        && IsClosedInstance(closed, carried.Of) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
+                        && IsClosedInstance(closed, carried.Of))
                     {
-                        break;
+                        var parameters = definition.TypeParametersList;
+                        var closing = TypeSubstitution.ForReceiver(closed.Enclosing).Extend(TypeSubstitution.ForParameters(parameters, Normalized(parameters, closed.TypeArguments)));
+                        if(growth.Reaches(definition, constructed.TypeArguments, closing, substitution, sourceStates))
+                        {
+                            break;
+                        }
                     }
 
                     admitType(closed);
@@ -1028,7 +1034,7 @@ internal sealed partial class UnionSpecialization
             foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(parameters.Overlaps(sourceWidths.Keys) && !blocks.IsOnlyInAnother(owner, call))
+                if(parameters.Overlaps(sourceStates.Keys) && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 
@@ -1037,7 +1043,8 @@ internal sealed partial class UnionSpecialization
                         continue;
                     }
 
-                    if(IsClosed(closed) && growth.Reaches(method, arguments, closed, substitution, sourceWidths, blocks.ParametersOf(method)))
+                    var parametersOfMethod = blocks.ParametersOf(method);
+                    if(IsClosed(closed) && growth.Reaches(method, arguments, TypeSubstitution.ForParameters(parametersOfMethod, closed), substitution, sourceStates, parametersOfMethod))
                     {
                         break;
                     }

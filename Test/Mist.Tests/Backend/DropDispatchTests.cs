@@ -38,7 +38,10 @@ public sealed class DropDispatchTests
         {
             Assert.Equal("virtual ", DropInsertion.DropModifier(parent));
             Assert.Equal("override ", DropInsertion.DropModifier(child));
-            Assert.Matches(@"public override void Drop\(\)\s*\{\s*this\.Child_Held\.Drop\(\);\s*base\.Drop\(\);\s*\}", Synthesized(child));
+            Assert.Matches(
+                @"^public override void Drop\(\)\s*\{\s*try\s*\{\s*this\.Child_Held\.Drop\(\);\s*\}"
+                    + @"\s*finally\s*\{\s*base\.Drop\(\);\s*\}\s*\}$",
+                Synthesized(child));
         }
     }
 
@@ -136,7 +139,10 @@ public sealed class DropDispatchTests
             Assert.True(DropInsertion.AwaitsDrop(child));
             if(declaredOnTheBase)
             {
-                Assert.Matches(@"^public override async \S*Task Drop\(\)\s*\{\s*this\.Child_Held\.Drop\(\);\s*await base\.Drop\(\);\s*\}$", Synthesized(child));
+                Assert.Matches(
+                    @"^public override async \S*Task Drop\(\)\s*\{\s*try\s*\{\s*this\.Child_Held\.Drop\(\);\s*\}"
+                        + @"\s*finally\s*\{\s*await base\.Drop\(\);\s*\}\s*\}$",
+                    Synthesized(child));
                 return;
             }
 
@@ -200,7 +206,7 @@ public sealed class DropDispatchTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void AStructDropReleasesTheFieldsItsBasesDeclareItself()
     {
         var parent = HandBuiltModel.Struct("Parent");
@@ -211,11 +217,14 @@ public sealed class DropDispatchTests
         child.BaseType = parent;
         child.FieldsList.Add(new Field("Child_Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = child });
 
-        Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Parent_Held\.Drop\(\);\s*this\.Child_Held\.Drop\(\);\s*\}$", Synthesized(child));
+        Assert.Matches(
+            @"^public void Drop\(\)\s*\{\s*try\s*\{\s*this\.Parent_Held\.Drop\(\);\s*\}"
+                + @"\s*finally\s*\{\s*this\.Child_Held\.Drop\(\);\s*\}\s*\}$",
+            Synthesized(child));
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void AStructDropReleasesThePropertyStorageItsBasesDeclare()
     {
         var parent = HandBuiltModel.Struct("Parent");
@@ -231,7 +240,10 @@ public sealed class DropDispatchTests
         child.BaseType = parent;
         child.FieldsList.Add(new Field("Own", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = child });
 
-        Assert.Matches(@"^public void Drop\(\)\s*\{\s*this\.Held\.Drop\(\);\s*this\.Own\.Drop\(\);\s*\}$", Synthesized(child));
+        Assert.Matches(
+            @"^public void Drop\(\)\s*\{\s*try\s*\{\s*this\.Held\.Drop\(\);\s*\}"
+                + @"\s*finally\s*\{\s*this\.Own\.Drop\(\);\s*\}\s*\}$",
+            Synthesized(child));
     }
 
     /// <summary>

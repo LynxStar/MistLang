@@ -56,6 +56,102 @@ public sealed class SpecializedTypeEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallWithAnEnclosingConstraintHasItsHelperInTheSameCopy(bool constrained)
+    {
+        var box = Type("Box<>");
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        _ = AddField(box, "item", Optional(item), Private);
+        var integer = new StructType("Int32", "Standard", null, null, null);
+        var instance = built.Interner.GetOrCreateConstructedType(box, [integer]);
+
+        var helper = new Method("Read", integer, [], Private with { IsStatic = true })
+        {
+            DeclaringType = box,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1)),
+        };
+        var element = new TypeParameter("E", 0, box.Scope, null) { DeclaringMethod = helper };
+        helper.TypeParametersList.Add(element);
+        helper.ParametersList.Add(new Parameter("value", Optional(element)));
+        box.MethodsList.Add(helper);
+
+        var argument = item;
+        if(constrained)
+        {
+            argument = new TypeParameter("T", 0, box.Scope, box) { EnclosingParameter = item };
+            argument.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        }
+
+        var reference = new MethodReferenceExpression(node, helper, [argument]);
+        var value = new DefaultExpression(node, Optional(argument));
+        var check = new Method("Check", integer, [], Public)
+        {
+            DeclaringType = box,
+            Body = DeclarationFragments.Returning(new InvocationExpression(node, reference, [value], integer, helper, [value.Type])),
+        };
+        if(constrained)
+        {
+            check.EnclosingConditions.Add(argument);
+        }
+
+        box.MethodsList.Add(check);
+        built.Model.GenericCalls.Record(helper, [argument]);
+
+        var emitted = Emit(box, instance);
+
+        Assert.Contains("return Read__Standard_Int32(", emitted, StringComparison.Ordinal);
+        Assert.Contains("private static int Read__Standard_Int32(int? value)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosingThatBreaksAMembersConditionGetsNoCopyOfWhatOnlyThatMemberReaches(bool constructs)
+    {
+        var text = built.Type("String");
+        var number = built.Type("Int32");
+        var box = Type("Box<>");
+        var item = DeclarationFragments.Parameter(box, box.Scope, "T");
+        _ = AddField(box, "item", Optional(item), Private);
+        var condition = new TypeParameter("T", 0, box.Scope, box) { EnclosingParameter = item };
+        condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        var cell = Type("Cell<>");
+        _ = AddField(cell, "Held", Optional(DeclarationFragments.Parameter(cell, cell.Scope, "K")), Public);
+        var helper = new Method("Read", number, [], Private with { IsStatic = true })
+        {
+            DeclaringType = box,
+            DeclarationNode = node,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(number, 1)),
+        };
+        var element = new TypeParameter("E", 0, box.Scope, null) { DeclaringMethod = helper };
+        helper.TypeParametersList.Add(element);
+        helper.ParametersList.Add(new Parameter("value", Optional(element)));
+        box.MethodsList.Add(helper);
+        IMistType argument = constructs ? built.Interner.GetOrCreateConstructedType(cell, [condition]) : condition;
+        var value = new DefaultExpression(node, Optional(argument));
+        var check = new Method("Check", number, [], Public)
+        {
+            DeclaringType = box,
+            DeclarationNode = node,
+            Body = DeclarationFragments.Returning(new InvocationExpression(node, new MethodReferenceExpression(node, helper, [argument]), [value], number, helper, [value.Type])),
+        };
+        check.EnclosingConditions.Add(condition);
+        box.MethodsList.Add(check);
+        built.Model.GenericCalls.Record(helper, [argument]);
+        var integer = new StructType("Int32", "Standard", null, null, null);
+        var met = built.Interner.GetOrCreateConstructedType(box, [integer]);
+        var broken = built.Interner.GetOrCreateConstructedType(box, [text]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal([constructs ? "Cell<int>" : "int"], UnionSpecialization.InstancesOf(helper).Select(arguments => TypeDisplay.Mist(arguments[0])));
+        Assert.DoesNotContain(built.Interner.ConstructedTypes, type => ReferenceEquals(type.Definition, cell) && ReferenceEquals(type.TypeArguments[0], text));
+        Assert.Contains("Check()", Emit(box, met), StringComparison.Ordinal);
+        Assert.DoesNotContain("Check()", Emit(box, broken), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, "private static extern ref int? __Probe_KeepInt32_item(Probe.Keep__Standard_Int32 target);")]
     [InlineData(true, "private static extern ref string? __Probe_KeptString_item(Probe.Kept__Standard_String target);")]
     [InlineData(true, "private static extern ref string? __Probe_KeepString_item(Probe.Keep__Standard_String target);")]

@@ -100,7 +100,7 @@ internal static class SlotSignatures
         // A slot of an abstract the class conforms to only where it can copy its element asks for nothing the conformance has not proven.
         var proven = slot.DeclaringType is AbstractType { TypeParametersList: var closed } && filler.DeclaringType is ClassType { CopiedSlot: { } copied }
             && closed.Exists(parameter => TypeParameterOccurrences.Mentions(slotSubstitution.Apply(parameter, types), copied)) ? copied : null;
-        return filler.EnclosingConditions.All(condition => ReferenceEquals(condition, proven) || OverloadResolution.AdmitsCondition(filler, condition, evidence, types));
+        return filler.EnclosingConditions.All(condition => ReferenceEquals(condition, proven) || OverloadResolution.AdmitsCondition(condition, evidence, types));
     }
 
     public static bool Answers(

@@ -8,7 +8,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class SpecializationGrowthDecisionTests
 {
     private readonly HandBuiltModel built = new();
@@ -21,7 +21,7 @@ public sealed class SpecializationGrowthDecisionTests
     {
         wrapper.TypeParametersList.Add(new TypeParameter("T", 0, wrapper.Scope, wrapper));
         inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
-        growth = new SpecializationGrowth(built.Model, diagnostics);
+        growth = new SpecializationGrowth(built.Model, diagnostics, new());
     }
 
     [Fact]
@@ -117,9 +117,9 @@ public sealed class SpecializationGrowthDecisionTests
     private bool Reach(
         ClassType owner, TypeSubstitution unit, ClassType declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed)
     {
-        var widths = SpecializationGrowth.Widths(owner.TypeParametersList, unit);
-        var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => widths);
-        return growth.Reaches(declaration, arguments, closed, unit, sourceWidths);
+        var state = growth.State(owner, owner.TypeParametersList, unit);
+        var sourceStates = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => state);
+        return growth.Reaches(declaration, arguments, TypeSubstitution.ForParameters(declaration.TypeParametersList, closed), unit, sourceStates);
     }
 
     private static TypeSubstitution Unit(ClassType owner, params IMistType[] arguments)

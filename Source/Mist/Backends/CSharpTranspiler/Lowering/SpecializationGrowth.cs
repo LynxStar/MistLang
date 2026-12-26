@@ -8,19 +8,19 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBag diagnostics)
+internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBag diagnostics, MemberConditions conditions)
 {
     // A spread can route the same element to different positions at different widths.
-    private readonly SpecializationCycles<(TypeParameter Parameter, string Widths), SpecializationUse> cycles = new();
+    private readonly SpecializationCycles<(TypeParameter Parameter, string State), SpecializationUse> cycles = new();
 
     public bool Unbounded { get; private set; }
 
     public bool Reaches(
-        IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
-        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths, IReadOnlyList<TypeParameter>? parameters = null)
+        IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, TypeSubstitution closing,
+        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceStates, IReadOnlyList<TypeParameter>? parameters = null)
     {
         parameters ??= declaration.TypeParametersList;
-        var targetWidths = Widths(declaration, parameters, TypeSubstitution.ForParameters(parameters, closed));
+        var targetState = State(declaration, parameters, closing);
 
         foreach(var (parameter, argument) in parameters.Zip(arguments))
         {
@@ -28,14 +28,15 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             {
                 foreach(var (source, strict) in Occurrences(part, substitution, strict: false))
                 {
-                    var declared = source is PackElementType element ? element.Pack : source;
-                    if(source.IsPack || source.IsDependent || !sourceWidths.TryGetValue(declared, out var widths))
+                    var origin = source.EnclosingParameter ?? source;
+                    var declared = origin is PackElementType element ? element.Pack : origin;
+                    if(source.IsPack || source.IsDependent || !sourceStates.TryGetValue(declared, out var state))
                     {
                         continue;
                     }
 
                     var use = new SpecializationUse(declaration, arguments, parameter, argument);
-                    if(cycles.Add((source, widths), (target, targetWidths), strict, use) is { } cycle)
+                    if(cycles.Add((origin, state), (target, targetState), strict, use) is { } cycle)
                     {
                         cycle.Report(model, diagnostics, BackendDiagnostics.UnboundedSpecialization);
                         Unbounded = true;
@@ -49,14 +50,19 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
     }
 
     // The members of one extension block share its parameters, and a call of one is no step towards another.
-    public static string Widths(IHasTypeParameters declaration, IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
+    public string State(IHasTypeParameters declaration, IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
     {
         var widths = Widths(parameters, substitution);
+        if(declaration is MemberType type)
+        {
+            return widths + conditions.State(type, substitution);
+        }
+
         return declaration is Method { DeclaringBlock: { } block } member && !ReferenceEquals(parameters, declaration.TypeParametersList)
             ? $"{(member is ExtensionGetter ? member.Name : block.MethodsList.IndexOf(member))}:{widths}" : widths;
     }
 
-    public static string Widths(IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
+    private static string Widths(IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
     {
         return string.Join(",", parameters.Where(parameter => parameter is { IsPack: true, PackLength: null })
             .Select(parameter => PackWidth(parameter, substitution)));

@@ -975,3 +975,168 @@ is installed here.
   `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`
   and has no C# wording. The static fields are three immutable sets and
   arrays in the lowering and one immutable type name in stage 5.
+
+## MIST-4587 — Values known only at run time
+
+The [project](programs/ClosingRoutedCalls) keeps all 242 lines of
+`samples/RuntimeDependentValues/ClosingRoutedCalls.mist` byte for byte.
+`Program.mist` supplies the sample's `Range`, `GridCell`, the three members
+of `CaptureSource` used here and its trace field. Main makes the same three
+calls with 15 as the sample. On the starting compiler at `6aa37229a`
+standard printed 16 lines and staged stopped at one MIST0736 naming
+`declaration TypeAlias RoutedIndex`. Both now print the same 974 bytes.
+
+| Section | State | Observations in order |
+| --- | --- | --- |
+| `Locations` | All seven lines match | Selected receiver (17, 17, 0), writable reference (19, 19, 8), readonly reference (34, 1), both references before unit and wait (20, 9) and (35, 1), field (17, 0), static field (17). Both unit cases print `select mark await carry`. |
+| `Result` | All three lines match | Forwarded reference `earlier carry (17, 20)`, reference argument `place carry (35)`, contextual arguments `earlier earlier carry (28)`. |
+| `Evaluation` | All six lines match | Both groups print `pick carry load 0/15`. The first yields 15. The default prints `slot carry touch (30)`, the earlier operand `earlier mark carry (17, 1)`, the span `18 carry`, the loop and lambda `carry start/15 body carry step/15 carry lambda/15`. |
+
+### Why the hand-offs changed
+
+A capture identifies one evaluation. Using that identity in the queue
+would make a new member for each call site. Stage 2 gives those arguments
+a common unknown value type by domain within this program. A lifted
+literal still distinguishes a key. The same decision adds the domain
+to a method's parameter list or an instance field to a type. This is the
+[contract change](STAGES.md#mist-4587--values-known-only-at-run-time).
+
+Stage 3 can now read the bound slot from an evaluated argument. In the
+first line of `Locations` the steps bind the selected index, bind the
+earlier argument, wait for the array, bind its length, then call `Write`
+on the element using the saved index. The array temporary supplies both
+the length and the data. Even when another argument follows, the read
+happens at the carrier, as in `DefaultThenTouch`. Here the first argument
+reads `Size` and stores it in the cell, the second calls `Carry` and reads
+the length, and only then does `Touch` run. Requirement 8 of
+`specs/runtime-dependent-values/requirements.md` distinguishes the
+earlier evaluation of stated arguments from inference through a carrier.
+
+Reference locals and returns preserve the identity of a place when a
+call selects it. Array and field places across waits reuse their parts.
+The check now expects a place for a reference return. No new step,
+operation or operand kind was needed. Stage 5 and later only see ordinary
+fields and parameters for the values. Other work there gives the sample
+its reference spelling, stored unit, tuples, small integer arithmetic
+and stack allocation.
+
+### Size
+
+Additions and deletions from `git diff --numstat 6aa37229a` under
+`Source`, with the check separate as in MIST-4586.
+
+| Stage | Added | Deleted |
+| --- | ---: | ---: |
+| 1. Analysis hand-off | 2 | 0 |
+| 2. Closed declarations | 122 | 11 |
+| 3. Body steps | 367 | 45 |
+| Check | 1 | 1 |
+| 4. Wait propagation | 0 | 0 |
+| 5. Representation | 18 | 1 |
+| 6. Wait safety | 6 | 1 |
+| 7. Tree, builder and walk | 24 | 6 |
+| 8. Tree cleanup | 0 | 0 |
+| 9. Names and printing | 18 | 5 |
+| **Total** | **558** | **70** |
+
+I counted every `.cs` file in a separate fresh output directory per
+pipeline and also counted just the program declarations. Hidden counts
+are fields and formal parameters added to carry a dependent value,
+including generated construction helpers. They exclude temporary locals,
+computed properties, ordinary source parameters and construction markers.
+
+| Pipeline | Files | All C# lines | Program C# lines | Hidden fields | Hidden parameters |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 19 | 3,563 | 444 | 1 | 14 |
+| Staged | 7 | 589 | 589 | 1 | 10 |
+
+The ten source methods are `Write`, `Refer`, `Change`, `ReadLocation`,
+`Contextual`, `Load`, `DefaultThenTouch`, `KeepEarlier`, `ReadSpan` and
+`Note`. Each takes one extra integer in both outputs. Standard also
+passes it through two `GridCell` constructors, `__FromParts` and
+`__CreateDefault`. Its one field stores an offset. Staged stores the
+value itself in `GridCell.__value_N`.
+
+### Four stopping results
+
+1. **No dependence on expression position, side channel or target limit observed.**
+   The same call lowering handles statements, values, loop headers and
+   the lambda. Stage 3 binds operands and selects places. Stage 6 judges
+   survival and stage 7 supplies the cast for the small integer sum.
+2. **No later lookup of a run-time value observed.** The generated
+   `GridCell.Size` returns its field. A closed `Load` invokes its function
+   and returns its integer parameter. No later pass has a dependent
+   argument lookup or a separate value table.
+3. **No key with competing signatures observed.** Each of the ten
+   methods has one body. Two method groups use the same `Load` copy and
+   all three `Note` calls use one copy. A separate scratch probe passed
+   12 and 22 through inferred array lengths, a stated argument,
+   forwarding and a cell. Both pipelines printed `12 12 12 4 12 12`
+   then `22 22 22 4 22 22`. The literal copy returned 4 with no parameter.
+4. **No disproportionate growth observed on this project.** The census
+   reports 25 type rows, 35 member keys, 11 fields, 33 lowered bodies
+   and three waiting members. Canonicalizing the array inside a function
+   signature reduced two `Array<Int32, unknown>` rows to one.
+   The program declarations grow by 145 lines (33%) with explicit
+   temporaries, while total output falls by 2,974 lines. This measures
+   one project and says little about many combinations of known values.
+
+### Remaining sample needs, from reading only
+
+* `Program`, `ClosingContracts` and `ClosingWrittenContracts` use fields
+  initialized from slots, tests against values and refinements, return
+  lengths tied to regular parameters, stampable domains and static
+  storage per value. A shared run-time copy alone gives no such static
+  separation.
+* `ClosingValues`, `ClosingArrays` and `ClosingPatterns` need dependent
+  elements initialized throughout arrays, collection and factory calls,
+  projections through generic abstracts and patterns on held closings.
+* `ClosingAncestorNames`, `ClosingComposition`, `ClosingDefaults` and
+  `ClosingEntries` need the right inherited slots across multiple
+  closings, conversions, extensions, default implementations, class
+  inheritance, nested allocations and deconstruction.
+* `ClosingInferredCalls`, `ClosingEvaluation` and `ClosingAsync` add
+  object initializers, conditional carriers, captures in more constructs,
+  and mutation of narrowed optionals from async lambdas.
+* `ClosingConversions`, `ClosingOperations`, `ClosingOverloads` and
+  `ClosingUnions` add user conversions, ownership transfers, nested
+  and static storage, overloads distinguished by closings, local
+  functions, union storage and run-time tests of nested type arguments.
+
+This slice handles simple dependent construction and struct defaults.
+It leaves user constructors that consume a run-time slot, dependent
+initializers and the general cases above outside its scope. I found no
+defect in standard in these comparisons.
+
+### Verification for MIST-4587
+
+At `066b0f9b6`, macOS arm64, SDK 10.0.113, `taskpolicy -a` with
+`DOTNET_ROLL_FORWARD=Major` and `DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* Both selectors exited 0 with empty stderr and matching stdout for
+  `ClosingRoutedCalls`, `HelloMist`, `GenericOptionals`, `AsyncDropChaining`,
+  `StructInheritance`, `AbstractTypes`, `InheritedDefault`,
+  `ChosenPlaceAcrossWait`, `PlacesAcrossWaits` and `CleanupThatWaits`.
+  The check ran through `BodyCheck.Lower` throughout. The new project's
+  census had no refusal, rejection or crash.
+* Staged exited 1 with empty stdout, no output directory and one
+  MIST0736 each for `StructMemberThatWaits` (struct storage in `AddSlow`),
+  `WaitInGetter` (getter `Current`) and `WaitingFunctionToSuppliedCode`
+  (waiting function passed to `For`). Standard ran all three.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines
+  and 112,314 bytes. No sample, baseline or standard emitter file changed.
+* Both stage folders are free of the two old namespace imports and
+  `ThreadStatic`. No static fields were added. The compiler folder
+  contains no backend references or C# wording.
+* Six hand-built Tier 1 cases in `RuntimeValueTests` cover signatures,
+  constant and parameter reads, carrier evaluation and operand identity,
+  key sharing and field selection. An early focused run exposed a changed
+  refusal for `default(int)` in the Tier 2 census test. Restricting the
+  new default cases preserved that refusal without changing the test.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+* The full solution ledger passed 39,450 tests in four assemblies with
+  zero failures. The six new cases, the census regression and the Tier 6
+  baseline test all passed. Only this report and the stage contracts
+  changed after the verified code revision.

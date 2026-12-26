@@ -79,7 +79,10 @@ internal static class Comparability
     {
         return ConversionClassifier.Classify(bound.Type, input, interner) is not ConversionKind.None
             || ConversionClassifier.Classify(input, bound.Type, interner) is not ConversionKind.None
-            || (bound.Type.FullyQualifiedName == WellKnownTypes.Int32.FullyQualifiedName && Supports(input));
+            || (bound.Type.FullyQualifiedName == WellKnownTypes.Int32.FullyQualifiedName && Supports(input))
+            || (bound.Type.FullyQualifiedName == WellKnownTypes.Int64.FullyQualifiedName
+                && Requirement.Unrefined(input).FullyQualifiedName == WellKnownTypes.UInt64.FullyQualifiedName
+                && IntegralConstant.Fold(bound) is { } value && IntegralConstant.Fits(value, Requirement.Unrefined(input)));
     }
 
     /// <summary>

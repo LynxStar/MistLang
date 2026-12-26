@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Lowering;
 
 namespace Mist.Backends.CSharpTranspiler.Staged;
@@ -19,7 +20,7 @@ internal static class TreeCleanup
     {
         var uses = TreeWalk.Expressions(method.Body).OfType<CsVariable>().CountBy(variable => variable.Local).ToDictionary();
         var lambdas = TreeWalk.Expressions(method.Body).OfType<CsLambda>().Select(lambda => lambda.Body);
-        var body = Fold(Started(method.Body, [.. lambdas.Prepend(method.Body).SelectMany(ReadInCleanup)]), uses);
+        var body = Hosted(Fold(Started(method.Body, [.. lambdas.Prepend(method.Body).SelectMany(ReadInCleanup)]), uses), method.Parameters, uses);
         if(body.Statements is [CsDelegation initializer, .. var rest])
         {
             return method with { Initializer = initializer, Body = new CsBlock(rest) };
@@ -31,6 +32,32 @@ internal static class TreeCleanup
         }
 
         return method with { Body = body };
+    }
+
+    /// <summary>
+    /// A delegation runs before the body and can hold only expressions. Inputs read into temporaries directly before it
+    /// are named in it when each is a parameter or a literal read once: nothing runs between those reads and the
+    /// delegation, so the delegation reads the same values in the same order.
+    /// </summary>
+    private static CsBlock Hosted(CsBlock body, ImmutableArray<CsLocal> parameters, Dictionary<CsLocal, int> uses)
+    {
+        var reads = body.Statements.TakeWhile(step => step is CsDeclarationStatement).Cast<CsDeclarationStatement>().ToList();
+        if(reads.Count == 0 || body.Statements.ElementAtOrDefault(reads.Count) is not CsDelegation chain)
+        {
+            return body;
+        }
+
+        var read = reads.ToDictionary(declaration => declaration.Local, declaration => declaration.Initial);
+        var named = chain.Arguments.OfType<CsVariable>().Select(argument => argument.Local).ToHashSet();
+        var movable = reads.All(declaration => declaration.Local.Temporary && uses.GetValueOrDefault(declaration.Local) == 1 && named.Contains(declaration.Local)
+            && (declaration.Initial is CsLiteral || (declaration.Initial is CsVariable source && parameters.Contains(source.Local))));
+        if(!movable)
+        {
+            return body;
+        }
+
+        var arguments = chain.Arguments.Select(argument => argument is CsVariable variable && read.TryGetValue(variable.Local, out var value) ? value! : argument);
+        return new CsBlock([chain with { Arguments = [.. arguments] }, .. body.Statements.Skip(reads.Count + 1)]);
     }
 
     private static bool Delegates(CsStatement? statement)

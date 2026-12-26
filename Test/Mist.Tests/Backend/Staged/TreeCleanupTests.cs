@@ -40,6 +40,28 @@ public sealed class TreeCleanupTests
     }
 
     [Fact]
+    public void ParameterReadsDirectlyBeforeADelegationAreNamedInIt()
+    {
+        var signature = new CsSignature(new CsNamed("Example", "Point"), "Point", null, false, [integer, integer]);
+        var only = new CsLocal("only", integer, false);
+        var first = new CsLocal("t", integer, true);
+        var second = new CsLocal("t", integer, true);
+        var zero = new CsLiteral(0, integer);
+        var chain = new CsDelegation(signature, [new CsVariable(first), zero]);
+        var method = Method(new CsDeclarationStatement(first, new CsVariable(only)), chain) with { Parameters = [only] };
+
+        var cleaned = TreeCleanup.Clean(method);
+
+        Assert.Equal([new CsVariable(only), zero], cleaned.Initializer!.Arguments);
+        Assert.Empty(cleaned.Body.Statements);
+
+        var computed = new CsDeclarationStatement(second, new CsCall(new CsMember(new CsTypeName(new CsNamed("Example", "Point")), "Make"), []));
+        var late = Method(computed, new CsDelegation(signature, [new CsVariable(second), zero])) with { Parameters = [only] };
+        var refusal = Assert.Throws<Mist.Lowering.UnsupportedConstructException>(() => TreeCleanup.Clean(late));
+        Assert.Equal("constructor delegation after other steps or inside a guarded region", refusal.Message);
+    }
+
+    [Fact]
     public void ALocalReadInCleanupStartsFromTheDefaultOfItsStorage()
     {
         var held = new CsLocal("held", integer, false);

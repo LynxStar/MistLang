@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -136,6 +137,41 @@ public sealed class ImpossiblePatternTests
         var pattern = Every(open, Above(h.Built.Type("Int64"), 0L), canMatch ? Above(h.Int, int.MaxValue) : h.Compare(h.Int, ComparisonKind.LessThan, 0));
 
         Assert.Equal(canMatch ? [] : ["MIST0735"], Findings(arm, scrutinee, pattern));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void SeparateReadsOfOnePropertyCanSatisfyDisjointRanges()
+    {
+        var probe = HandBuiltModel.Class("Probe");
+
+        Assert.False(PatternAnalyzer.MatchesNothing(SeparateReads(probe), probe));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SeparateReadsAreAdmittedAfterIsAndInAnArm(bool arm)
+    {
+        var probe = HandBuiltModel.Class("Probe");
+
+        Assert.Empty(Findings(arm, HandBuiltRefinements.Local(probe), SeparateReads(probe)));
+    }
+
+    private ConjunctionPattern SeparateReads(ClassType probe)
+    {
+        var single = h.Built.Type("Single");
+        var property = new Property("X", single, new MemberModifiers()) { DeclaringType = probe, Getter = new PropertyAccessor() };
+
+        PropertyPattern read(ComparisonKind kind, double bound)
+        {
+            var member = new PropertyResult(property, probe, []);
+            var part = new PropertySubpattern(HandBuiltModel.Node(), "X", h.Compare(single, kind, bound), single, member);
+            return new PropertyPattern(HandBuiltModel.Node(), probe, [part]);
+        }
+
+        return Every(probe, read(ComparisonKind.GreaterThan, 5.0), read(ComparisonKind.LessThan, 3.0));
     }
 
     private IEnumerable<string> Findings(bool arm, Expression scrutinee, Pattern pattern)

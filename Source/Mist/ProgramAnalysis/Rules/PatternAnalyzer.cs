@@ -8,6 +8,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -86,14 +87,32 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// A type test alone is left to its own judgement, and an empty refinement to its declaration. A conjunction is read
     /// again from each operand that settles the type of the value: a type test, or over <c>unknown</c> the first constant,
     /// since C# matches it only with a value of its own type and converts the later constants to that type. The operands
-    /// before it are left out, as they were asked of the wider type.
+    /// before it are left out, as they were asked of the wider type. Member spaces give each declaration one
+    /// value, but separate reads of a getter can yield different values within a single pattern.
     /// </summary>
     internal static bool MatchesNothing(Pattern pattern, IMistType input)
     {
         return pattern is not TypeTestPattern
+            && !ReadsProperty(pattern)
             && (MatchedValues.IsEmpty(pattern, input)
                 || (pattern is TuplePattern { MatchesByElement: true } tuple && tuple.Elements.Any(element => MatchesNothing(element, UnknownType.Instance)))
                 || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType))));
+    }
+
+    private static bool ReadsProperty(Pattern pattern)
+    {
+        return pattern switch
+        {
+            PropertyPattern property => property.Subpatterns.Any(part => part.Member is PropertyResult || ReadsProperty(part.Pattern))
+                || (property.TypeTest is { } test && ReadsProperty(test)),
+            TypeTestPattern { Refinement: { } refinement } => ReadsProperty(refinement),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(ReadsProperty),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ReadsProperty),
+            NegatedPattern negated => ReadsProperty(negated.Operand),
+            TuplePattern tuple => tuple.Elements.Any(ReadsProperty),
+            ListPattern list => list.Elements.Any(element => element.Subpattern is { } part && ReadsProperty(part)),
+            _ => false,
+        };
     }
 
     private static IEnumerable<ConjunctionPattern> Settled(ConjunctionPattern conjunction, IMistType input)

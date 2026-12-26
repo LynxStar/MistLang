@@ -56,211 +56,83 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
-    [InlineData("any", "same", false)]
-    [InlineData("other", "same", true)]
-    [InlineData("any, wrong second", "same", true)]
-    [InlineData("any", "another", true)]
-    public void AShiftedArgumentNeedsAnOverloadThatAnswersTheWholeCall(string rival, string result, bool refused)
+    [InlineData("hole")]
+    [InlineData("local")]
+    [InlineData("return")]
+    [InlineData("assignment")]
+    [InlineData("argument")]
+    [InlineData("constructor argument")]
+    public void AShiftedPositionIsTakenByAHoleOrADeclaredTypeThatTakesIt(string use)
     {
         var (packParameter, access) = CountedRead();
-        var second = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("second", number));
-        List<Parameter> taken = [new Parameter("x", number), new Parameter("y", number)];
-        List<Parameter> rivals = [new Parameter("x", rival == "other" ? bag : Anything()), new Parameter("y", rival == "any, wrong second" ? bag : number)];
-        var owner = HandBuiltModel.Class("C");
-        var method = new Method("F", number, taken, default) { DeclaringType = owner };
-        owner.MethodsList.AddRange([method, new Method("F", result == "same" ? number : bag, rivals, default) { DeclaringType = owner }]);
-        var constructor = new Constructor("C", owner, taken, default) { DeclaringType = owner };
-        owner.ConstructorsList.AddRange([constructor, new Constructor("C", owner, rivals, default) { DeclaringType = owner }]);
 
-        Assert.Equal(refused, Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
-            new MethodReferenceExpression(HandBuiltModel.Node(), method), [access, second], number, method, [number, number])));
-        Assert.Equal(refused && result == "same", Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), owner, [access, second], constructor, [], [number, number])));
-    }
-
-    [Fact]
-    public void ACallThatStatesItsTypeArgumentsKeepsTheTypesItWasBoundWith()
-    {
-        var (packParameter, access) = CountedRead();
-        var owner = HandBuiltModel.Class("C");
-        var element = new TypeParameter("T", 0, owner.Scope, null);
-        var method = new Method("F", number, [new Parameter("x", element)], default) { DeclaringType = owner };
-        method.TypeParametersList.Add(element);
-        owner.MethodsList.AddRange([method, new Method("F", number, [new Parameter("x", bag)], default) { DeclaringType = owner }]);
-
-        Assert.True(Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
-            new MethodReferenceExpression(HandBuiltModel.Node(), method, [number]), [access], number, method, [number])));
+        Assert.False(Refuses(packParameter, Handed(use, access, Anything())));
+        Assert.Equal(use != "hole", Refuses(packParameter, Handed(use, access, number)));
     }
 
     [Theory]
-    [InlineData("open", false)]
-    [InlineData("private", true)]
-    [InlineData("static", true)]
-    public void AShiftedArgumentNeedsAnOverloadTheCallCanReach(string rival, bool refused)
-    {
-        var (packParameter, access) = CountedRead();
-        var modifiers = new MemberModifiers { Accessibility = rival == "private" ? Accessibility.Private : Accessibility.Public, IsStatic = rival == "static" };
-        var owner = HandBuiltModel.Class("C");
-        var method = new Method("F", number, [new Parameter("x", number)], default) { DeclaringType = owner };
-        owner.MethodsList.AddRange([method, new Method("F", number, [new Parameter("x", Anything())], modifiers) { DeclaringType = owner }]);
-        var constructor = new Constructor("C", owner, [new Parameter("x", number)], default) { DeclaringType = owner };
-        owner.ConstructorsList.AddRange([constructor, new Constructor("C", owner, [new Parameter("x", Anything())], modifiers with { IsStatic = false }) { DeclaringType = owner }]);
-
-        Assert.Equal(refused, Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
-            new MethodReferenceExpression(HandBuiltModel.Node(), method), [access], number, method, [number])));
-        Assert.Equal(rival == "private", Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), owner, [access], constructor, [], [number])));
-    }
-
-    [Theory]
-    [InlineData("catch-all", false)]
-    [InlineData("guarded catch-all", true)]
-    [InlineData("type test", true)]
-    public void ASwitchOverAShiftedElementNeedsAnArmThatTakesEveryValue(string last, bool refused)
-    {
-        var (packParameter, access) = CountedRead();
-        var answer = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        Pattern pattern = last == "type test" ? new TypeTestPattern(HandBuiltModel.Node(), number, null) : new CatchAllPattern(HandBuiltModel.Node(), number, null);
-        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, last == "guarded catch-all" ? answer : null, answer);
-
-        Assert.Equal(refused, Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), access, [arm], number)));
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AShiftedElementInAnArmOrAnInitializerNeedsTheTypeItEnters(bool takesAny)
-    {
-        var (packParameter, access) = CountedRead();
-        var target = takesAny ? Anything() : (MistType)number;
-        var scrutinee = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), number, null), null, access);
-
-        Assert.Equal(!takesAny, Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), scrutinee, [arm], target)));
-        Assert.Equal(!takesAny, Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), bag, [], null,
-            [new ObjectInitializerAssignment(HandBuiltModel.Node(), "X", access, target)], null)));
-    }
-
-    [Fact]
-    public void AGuardNeedsTheWrittenTypeOfAShiftedElement()
-    {
-        var (packParameter, access) = CountedRead();
-        var answer = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        SwitchArm arm(Expression? guard)
-        {
-            return new(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), number, null), guard, answer);
-        }
-
-        Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), answer, [arm(access), arm(null)], number)));
-        Assert.False(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), answer, [arm(answer), arm(null)], number)));
-    }
-
-    [Theory]
+    [InlineData("switch")]
     [InlineData("is")]
-    [InlineData("arm")]
-    [InlineData("tuple element")]
-    [InlineData("tuple property")]
-    [InlineData("property")]
-    [InlineData("beside its use")]
-    [InlineData("second name")]
-    public void ANameBoundToAShiftedElementIsRefusedOnlyWhereItsTypeMatters(string binding)
+    [InlineData("property pattern")]
+    [InlineData("guard")]
+    [InlineData("overloaded call")]
+    [InlineData("generic call")]
+    [InlineData("tuple")]
+    [InlineData("anonymous object")]
+    [InlineData("initializer")]
+    [InlineData("inside a statement")]
+    public void EveryOtherUseOfAShiftedPositionIsRefused(string use)
     {
         var (packParameter, access) = CountedRead();
-        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        var bound = new LocalVariable("q", number) { IsPatternBound = true };
-        var read = new LocalReferenceExpression(HandBuiltModel.Node(), bound);
-        var capture = new CatchAllPattern(HandBuiltModel.Node(), number, bound);
+        var any = Anything();
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", any));
         var whole = (TupleType)access.Receiver.Type;
-        var pair = new TupleType([number, number]);
-        Expression test(Expression scrutinee, Pattern pattern)
+        var all = new CatchAllPattern(HandBuiltModel.Node(), any, null);
+        var call = (InvocationExpression)Handed("argument", access, any);
+        if(use == "overloaded call")
         {
-            return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, number);
+            call.Method!.DeclaringType!.MethodsList.Add(new Method("F", any, [new Parameter("x", bag)], default) { DeclaringType = call.Method.DeclaringType });
+        }
+        else if(use == "generic call")
+        {
+            call.Method!.TypeParametersList.Add(new TypeParameter("T", 0, call.Method.DeclaringType!.Scope, null));
         }
 
-        Expression compared()
+        object made = use switch
         {
-            return new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.Equal, other, number);
-        }
-
-        var first = new LocalVariable("p", number) { IsPatternBound = true };
-        object made = binding switch
-        {
-            "is" or "beside its use" => test(access, capture),
-            "arm" => new SwitchExpression(HandBuiltModel.Node(), access, [new SwitchArm(HandBuiltModel.Node(), capture, null, other)], number),
-            "tuple element" => test(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair),
-                new TuplePattern(HandBuiltModel.Node(), [capture, new CatchAllPattern(HandBuiltModel.Node(), number, null)], pair, null, null)),
-            "tuple property" => test(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair),
-                new PropertyPattern(HandBuiltModel.Node(), pair,
-                    [new PropertySubpattern(HandBuiltModel.Node(), "Item1", capture, number, new FieldResult(pair.PositionalFields[0], pair, []))])),
-            "property" => test(access.Receiver, new PropertyPattern(HandBuiltModel.Node(), whole,
-                [new PropertySubpattern(HandBuiltModel.Node(), "Item2", capture, number, access.Member!)])),
-            _ => new BinaryExpression(HandBuiltModel.Node(), test(access, new CatchAllPattern(HandBuiltModel.Node(), number, first)), BinaryOperatorKind.Equal,
-                test(new LocalReferenceExpression(HandBuiltModel.Node(), first), capture), number),
+            "switch" => new SwitchExpression(HandBuiltModel.Node(), access, [new SwitchArm(HandBuiltModel.Node(), all, null, other)], any),
+            "is" => new IsPatternExpression(HandBuiltModel.Node(), access, all, any),
+            "property pattern" => new IsPatternExpression(HandBuiltModel.Node(), access.Receiver, new PropertyPattern(HandBuiltModel.Node(), whole,
+                [new PropertySubpattern(HandBuiltModel.Node(), "Item2", all, number, access.Member!)]), any),
+            "guard" => new SwitchExpression(HandBuiltModel.Node(), other, [new SwitchArm(HandBuiltModel.Node(), all, access, other)], any),
+            "tuple" => new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], new TupleType([any, any])),
+            "anonymous object" => new AnonymousObjectExpression(HandBuiltModel.Node(), [access], new AnonymousType(["Flag"], [any])),
+            "initializer" => new NewExpression(HandBuiltModel.Node(), bag, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "X", access, any)], null),
+            "inside a statement" => new ExpressionStatement(new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], new TupleType([any, any]))),
+            _ => call,
         };
 
-        if(binding == "beside its use")
-        {
-            Assert.True(Refuses(packParameter, new BinaryExpression(HandBuiltModel.Node(), (Expression)made, BinaryOperatorKind.Equal, read, number)));
-            return;
-        }
-
-        Assert.False(Refuses(packParameter, made));
-        Assert.True(Refuses(packParameter, compared()));
-        Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), read, [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), number, null), null, other)], number)));
-        Assert.False(Refuses(packParameter, new ExpressionStatement(read)));
+        Assert.True(Refuses(packParameter, made));
     }
 
-    [Theory]
-    [InlineData("tuple")]
-    [InlineData("anonymous")]
-    [InlineData("bound anonymous")]
-    public void OnlyTheProjectedShiftedFieldNeedsATypeIndependentUse(string projection)
+    private static object Handed(string use, MemberAccessExpression access, MistType target)
     {
-        var (packParameter, access) = CountedRead();
-        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        var pair = new TupleType([number, number]);
-        var shape = new AnonymousType(["Flag", "Other"], [number, number]);
-        Expression receiver = new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair);
-        var anonymous = projection != "tuple";
-        if(anonymous)
+        var owner = HandBuiltModel.Class("C");
+        var method = new Method("F", target, [new Parameter("x", target)], default) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        var constructor = new Constructor("C", owner, [new Parameter("x", target)], default) { DeclaringType = owner };
+        owner.ConstructorsList.Add(constructor);
+        var local = new LocalVariable("taken", target);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("c", owner));
+        return use switch
         {
-            var initializer = new AnonymousObjectExpression(HandBuiltModel.Node(), [access, other], shape);
-            var local = new LocalVariable("obj", shape) { FailureSource = initializer };
-            receiver = new LocalReferenceExpression(HandBuiltModel.Node(), local);
-        }
-
-        if(projection == "bound anonymous")
-        {
-            var binding = new LocalVariable("copy", shape) { IsPatternBound = true };
-            var capture = new CatchAllPattern(HandBuiltModel.Node(), shape, binding);
-            Assert.False(Refuses(packParameter, new IsPatternExpression(HandBuiltModel.Node(), receiver, capture, number)));
-            receiver = new LocalReferenceExpression(HandBuiltModel.Node(), binding);
-        }
-
-        var fields = anonymous ? shape.Fields : pair.PositionalFields;
-        var shifted = Access(receiver, fields[0]);
-        var unaffected = Access(receiver, fields[1]);
-        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), number, null), null, other);
-        Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), shifted, [arm], number)));
-        Assert.True(Refuses(packParameter, new BinaryExpression(HandBuiltModel.Node(), shifted, BinaryOperatorKind.Equal, other, number)));
-        Assert.False(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), unaffected, [arm], number)));
-        Assert.False(Refuses(packParameter, new ExpressionStatement(shifted)));
-    }
-
-    [Fact]
-    public void ANameForATupleThatHoldsAShiftedElementIsRefused()
-    {
-        var (packParameter, access) = CountedRead();
-        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
-        var pair = new TupleType([number, number]);
-        var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [access, other], [null, null], pair);
-        Pattern whole(bool named)
-        {
-            return new CatchAllPattern(HandBuiltModel.Node(), pair, named ? new LocalVariable("t", pair) { IsPatternBound = true } : null);
-        }
-
-        Assert.True(Refuses(packParameter, new IsPatternExpression(HandBuiltModel.Node(), literal, whole(true), number)));
-        Assert.False(Refuses(packParameter, new IsPatternExpression(HandBuiltModel.Node(), literal, whole(false), number)));
-        Assert.True(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), literal, [new SwitchArm(HandBuiltModel.Node(), whole(true), null, other)], number)));
-        Assert.False(Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), literal, [new SwitchArm(HandBuiltModel.Node(), whole(false), null, other)], number)));
+            "hole" => new InterpolatedStringHole(access),
+            "local" => new LocalDeclarationStatement(local, access),
+            "return" => new ReturnStatement(access, target),
+            "assignment" => new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), local), access, target),
+            "argument" => new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "F", target), [access], target, method, [target]),
+            _ => new NewExpression(HandBuiltModel.Node(), owner, [access], constructor, [], [target]),
+        };
     }
 
     private static ClassType Anything()

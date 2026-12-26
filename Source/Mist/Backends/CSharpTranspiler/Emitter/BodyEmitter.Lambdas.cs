@@ -228,8 +228,10 @@ internal static partial class BodyEmitter
                 || LifetimeLowering.Active.ReleaseOf(parameter) is not LifetimeRelease.None)
                 && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && !LifetimeLowering.Lends(result) && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
-                writer.Append(" ");
+                var mark = ElementMark(lambda, diagnostics);
+                writer.Append(mark is null ? " " : $" ({mark} || true) && (");
                 EmitEntering(result, slot, writer, diagnostics);
+                writer.Append(mark is null ? "" : ")");
                 return;
             }
 

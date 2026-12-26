@@ -22,6 +22,47 @@ public sealed class DeclaredZeroTests
 
     private readonly StructType real = Intrinsic("Double");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedGenericStorageBoundsArgumentReadsByDepth(bool tupleArgument)
+    {
+        const int depth = 8;
+        var current = HandBuiltModel.Struct("P0");
+        var arguments = new CountingArguments(Parameter(current));
+        _ = Slot(current, "Leaf", new ConstructedType(shapes.Box(isStruct: true), arguments));
+        var root = SharedChain(current, depth, integer, tupleArgument);
+
+        Assert.True(DeclaredZero.Holds(root));
+        Assert.InRange(arguments.Reads, 1, depth);
+    }
+
+    private sealed class CountingArguments(IMistType argument) : IReadOnlyList<IMistType>
+    {
+        public int Reads { get; private set; }
+
+        public int Count => 1;
+
+        public IMistType this[int index]
+        {
+            get
+            {
+                Reads++;
+                return argument;
+            }
+        }
+
+        public IEnumerator<IMistType> GetEnumerator()
+        {
+            yield return this[0];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
+    }
+
     [Fact]
     public void StructWithNoInitializerOrBlock_Holds()
     {

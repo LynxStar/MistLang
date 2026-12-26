@@ -34,7 +34,7 @@ internal sealed partial class UnionSpecialization
 
         foreach(var (method, arguments) in plan.methods.SelectMany(entry => entry.Value.Select(arguments => (entry.Key, arguments))))
         {
-            if(!CopyNameLength.Fits(Name(method, arguments)))
+            if(IsWritten(plan, method) && !CopyNameLength.Fits(Name(method, arguments)))
             {
                 limit.Report(method, ParametersOf(method), arguments, TypeSubstitution.Empty);
                 return true;
@@ -42,6 +42,12 @@ internal sealed partial class UnionSpecialization
         }
 
         return false;
+    }
+
+    // A method of a copied type is written once in each copy of that type, so with no copy it is not written at all.
+    private static bool IsWritten(UnionSpecialization plan, Method method)
+    {
+        return method.DeclaringType is not MemberType declaring || !plan.types.TryGetValue(declaring, out var instances) || instances.Count > 0;
     }
 
     private static string Prefix(MemberType definition)

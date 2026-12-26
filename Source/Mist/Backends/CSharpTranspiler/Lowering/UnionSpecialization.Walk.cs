@@ -48,6 +48,13 @@ internal sealed partial class UnionSpecialization
             _ => null,
         }, node => BlockMethods.UseIn(node) is { } use ? use.NameOver(blocks.Arguments(use)) : null);
         var unwritten = new List<(ConstructedType Construction, Unit Unit)>();
+        var unmeasured = new Dictionary<Method, List<IReadOnlyList<IMistType>>>();
+
+        // A method of a copied type is written once in each copy of that type, so before the first copy it has no name to measure.
+        bool isEmitted(Method method)
+        {
+            return method.DeclaringType is not MemberType declaring || !types.TryGetValue(declaring, out var instances) || instances.Count > 0;
+        }
 
         bool isWritten(ConstructedType constructed)
         {
@@ -94,6 +101,14 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
+            foreach(var method in definition.MethodsList)
+            {
+                if(unmeasured.Remove(method, out var closings) && closings.Exists(arguments => limit.Refuses(method, blocks.ParametersOf(method), arguments)))
+                {
+                    return unit;
+                }
+            }
+
             foreach(var unnamed in sharing.Admitted(candidate, list))
             {
                 _ = admitType(unnamed);
@@ -105,7 +120,7 @@ internal sealed partial class UnionSpecialization
         Unit? admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             var parameters = blocks.ParametersOf(method);
-            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any() || limit.Refuses(method, parameters, closing))
+            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any() || (isEmitted(method) && limit.Refuses(method, parameters, closing)))
             {
                 return null;
             }
@@ -118,6 +133,16 @@ internal sealed partial class UnionSpecialization
             }
 
             list.Add(arguments);
+            if(!isEmitted(method))
+            {
+                if(!unmeasured.TryGetValue(method, out var waiting))
+                {
+                    unmeasured.Add(method, waiting = []);
+                }
+
+                waiting.Add(closing);
+            }
+
             var own = TypeSubstitution.ForParameters(parameters, arguments);
             Unit? first = null;
             if(method.DeclaringType is MemberType declaring && types.TryGetValue(declaring, out var instances))
@@ -295,7 +320,7 @@ internal sealed partial class UnionSpecialization
                     && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution))
                     && !isExcluded(call.NameOver(arguments)))
                 {
-                    if(limit.Refuses(method, blocks.ParametersOf(method), arguments, substitution, call.Slot is null && isSettled(openIn(method, arguments)),
+                    if(isEmitted(method) && limit.Refuses(method, blocks.ParametersOf(method), arguments, substitution, call.Slot is null && isSettled(openIn(method, arguments)),
                         copied => call.Admits(copied) && !openIn(method, copied).Any()))
                     {
                         break;

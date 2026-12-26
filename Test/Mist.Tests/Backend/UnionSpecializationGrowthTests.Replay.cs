@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -212,5 +213,35 @@ public sealed partial class UnionSpecializationGrowthTests
         var afterDiscovery = UnionSpecialization.InstancesOf(grow).Count(copy => UnionSpecialization.Name(copy).Length > LongestName / 2);
         var rounds = LongestName / ("Wrap<>".Length + "Other<>".Length);
         Assert.InRange(afterDiscovery, 1, rounds * p.Count);
+    }
+
+    [Theory]
+    [InlineData("never", false)]
+    [InlineData("before the walk", true)]
+    [InlineData("during the walk", true)]
+    public void AMethodOfACopiedType_HasItsNameMeasuredOnlyOnceTheTypeHasACopy(string copied, bool refused)
+    {
+        var grow = Generic("Grow", 1);
+        var empty = new Method("Empty", built.Type("Int32"), [], new MemberModifiers()) { DeclaringType = grow, Scope = new Scope(grow.Scope) };
+        empty.TypeParametersList.Add(new TypeParameter("K", 0, empty.Scope, null) { DeclaringMethod = empty });
+        grow.MethodsList.Add(empty);
+        _ = Union(empty.TypeParametersList[0], built.Type("String"));
+        Call(empty, HandBuiltModel.Class(new string('A', LongestName + 1)));
+        if(copied == "before the walk")
+        {
+            _ = built.Interner.GetOrCreateConstructedType(grow, [built.Type("Int32")]);
+        }
+        else if(copied == "during the walk")
+        {
+            var maker = Generic("Maker", 1);
+            _ = built.Interner.GetOrCreateConstructedType(maker, [built.Type("Int32")]);
+            _ = built.Interner.GetOrCreateConstructedType(grow, [maker.TypeParametersList[0]]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(refused, UnionSpecialization.InstancesOf(grow).Count > 0);
+        Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
+        Assert.True(refused || !UnionSpecialization.RefusesNames(built.Model, diagnostics));
     }
 }

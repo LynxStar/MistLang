@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -9,16 +10,21 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// A plain read of a relevant reference slot passed by value is an alias, which gives the receiving parameter nothing to
 /// release (drop-semantics Requirement 6.5). The callee cannot tell it from a value handed over, so the call states it as
-/// the argument's construction state. Only parameters of a type some call passes such a read to take that state.
+/// the argument's construction state. Only parameters of a type some call passes such a read to take that state. The
+/// parameters declared <c>T : relevant</c> count as one type, because a method and the implementation or override that
+/// answers for it each declare their own.
 /// </summary>
 internal static partial class ConstructionLowering
 {
+    private static readonly object OpenParameter = new();
+
     [ThreadStatic]
     private static HashSet<object>? aliasedTypes;
 
@@ -97,7 +103,9 @@ internal static partial class ConstructionLowering
         aliasArguments = null;
         listCallbackValues = null;
         queriedLambdas = null;
-        queryElements = null;
+        markedElements = null;
+        renamedElements = null;
+        elementReads = null;
         WithinQuery = false;
     }
 
@@ -133,7 +141,7 @@ internal static partial class ConstructionLowering
             }
         }
 
-        foreach(var chained in EmittedSources.Types(model).OfType<ProgramModel.Model.Types.ConcreteType>().SelectMany(type => type.ConstructorsList).Select(ChainCalls.Of).OfType<NewExpression>())
+        foreach(var chained in EmittedSources.Types(model).OfType<ConcreteType>().SelectMany(type => type.ConstructorsList).Select(ChainCalls.Of).OfType<NewExpression>())
         {
             passed.AddRange(PassedByValue(chained));
         }
@@ -141,29 +149,53 @@ internal static partial class ConstructionLowering
         lentTypes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         aliasReads = new Dictionary<Expression, LocalVariable?>(ReferenceEqualityComparer.Instance);
         aliasArguments = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        RecordAliases(passed, views);
+        RecordAliases(passed, views, closedOnly: true);
         DiscoverQueries(nodes);
         DiscoverLentElements(nodes);
-        RecordAliases(passed, views);
-        DiscoverQueryElements(nodes);
+        DiscoverLentIndexes(nodes);
+        passed.AddRange(nodes.OfType<IndexExpression>().SelectMany(IndexedByValue));
+        RecordAliases(passed, views, closedOnly: false);
+        DiscoverQueryElements(model, nodes);
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 
-    private static void RecordAliases(List<(Expression Argument, IMistType Declared, IMistType Closed)> passed, Dictionary<LocalVariable, LocalVariable?> views)
+    /// <summary>
+    /// The first pass, over calls that close every parameter, decides which queries C# may still bind as expression trees.
+    /// What an open parameter or an index adds afterwards must not take a tree away.
+    /// </summary>
+    private static void RecordAliases(
+        List<(Expression Argument, IMistType Declared, IMistType Closed)> passed, Dictionary<LocalVariable, LocalVariable?> views, bool closedOnly)
     {
         int previous;
         do
         {
-            previous = aliasArguments!.Count;
+            previous = aliasArguments!.Count + aliasedTypes!.Count;
             foreach(var (argument, declared, closed) in passed)
             {
-                if(!StatesAlias(argument) && RecordAlias(argument, views))
+                if(StatesAlias(argument) || RecordAlias(argument, views))
                 {
-                    aliasedTypes!.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)));
+                    aliasedTypes.UnionWith(AliasKeys(declared).Concat(AliasKeys(closed)).Where(key => !closedOnly || !ReferenceEquals(key, OpenParameter)));
                 }
             }
         }
-        while(aliasArguments.Count != previous);
+        while(aliasArguments.Count + aliasedTypes.Count != previous);
+    }
+
+    private static void DiscoverLentIndexes(IReadOnlyList<object> nodes)
+    {
+        var queried = queriedLambdas!.SelectMany(BodyWalker.DescendantsAndSelf).OfType<IndexExpression>().Where(LendsQueryInput);
+        foreach(var lent in nodes.Select(IndexHandoffs.Repeated).OfType<IndexExpression>().Concat(queried))
+        {
+            aliasedTypes!.UnionWith(IndexedByValue(lent).SelectMany(index => AliasKeys(index.Declared).Concat(AliasKeys(index.Closed))));
+        }
+    }
+
+    private static IEnumerable<(Expression Argument, IMistType Declared, IMistType Closed)> IndexedByValue(IndexExpression index)
+    {
+        if(IndexHandoffs.ParameterOf(index) is { } taken && (index.ParameterType ?? taken.Type) is var closed && (HoldsReference(taken.Type) || HoldsReference(closed)))
+        {
+            yield return (index.Index, taken.Type, closed);
+        }
     }
 
     private static bool RecordAlias(Expression argument, Dictionary<LocalVariable, LocalVariable?> views)
@@ -205,7 +237,7 @@ internal static partial class ConstructionLowering
 
     private static bool IsAutomatic(Property property)
     {
-        return property is { Getter.IsAuto: true, Modifiers.IsRef: false, DeclaringType: ProgramModel.Model.Types.ConcreteType };
+        return property is { Getter.IsAuto: true, Modifiers.IsRef: false, DeclaringType: ConcreteType };
     }
 
     public static bool TracksExtension(Method method)
@@ -220,6 +252,20 @@ internal static partial class ConstructionLowering
         return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Count(member => !OptionalUnion.IsVoid(member)) > 1;
     }
 
+    public static string PayloadOf(IMistType type, string value)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        return HoldsPayload(closed) ? $"{value}.Payload"
+            : HeldUnions.IsFilled(OptionalUnion.InnerType(closed) ?? closed) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({value})"
+            : value;
+    }
+
+    public static bool MayHoldValue(IMistType type)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        return HasValueArm(closed) || (UnionMembers.Of(closed) is null && !TypeNameEmitter.IsReferenceKind(closed));
+    }
+
     public static bool HasValueArm(IMistType type)
     {
         return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Any(member => !OptionalUnion.IsVoid(member) && !TypeNameEmitter.IsReferenceKind(member)) == true;
@@ -228,13 +274,15 @@ internal static partial class ConstructionLowering
     private static bool HoldsReference(IMistType type)
     {
         var closed = TypeNameEmitter.Closed(type);
-        return LocalLifetimes.IsRelevant(closed) && AliasKeys(closed).Any();
+        return LocalLifetimes.EntersRelevant(closed) && AliasKeys(closed).Any();
     }
 
     private static IEnumerable<object> AliasKeys(IMistType type)
     {
-        return (UnionMembers.Of(type) ?? [type]).Where(member => !OptionalUnion.IsVoid(member) && TypeNameEmitter.IsReferenceKind(member))
-            .Select(member => (object?)PurityJudge.DefinitionOf(member) ?? OwnedTypes.Unwrapped(member));
+        return (UnionMembers.Of(type) ?? [type]).Where(member => !OptionalUnion.IsVoid(member)
+                && (TypeNameEmitter.IsReferenceKind(member) || LocalLifetimes.EntersOpen(member)))
+            .Select(member => LocalLifetimes.EntersOpen(member) ? OpenParameter
+                : (object?)PurityJudge.DefinitionOf(member) ?? OwnedTypes.Unwrapped(member));
     }
 
     private static void Viewed(object node, Dictionary<LocalVariable, LocalVariable?> views)

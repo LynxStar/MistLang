@@ -187,7 +187,7 @@ internal static partial class BodyEmitter
         if(place is IndexExpression element)
         {
             writer.Append("[");
-            EmitCoerced(element.Index, element.ParameterType, writer, diagnostics);
+            EmitIndexArgument(element, writer, diagnostics, () => EmitCoerced(element.Index, element.ParameterType, writer, diagnostics));
             writer.Append("]");
         }
         else
@@ -221,7 +221,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($".{relay.Name}({(relay.IsExact ? $"({TypeNameEmitter.Emit(element.ParameterType!)})(" : "")}");
-        EmitCoerced(element.Index, element.ParameterType, writer, diagnostics);
+        EmitIndexArgument(element, writer, diagnostics, () => EmitCoerced(element.Index, element.ParameterType, writer, diagnostics));
         writer.Append(relay.IsExact ? ")" : "");
     }
 

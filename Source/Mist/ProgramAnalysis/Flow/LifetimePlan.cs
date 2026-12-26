@@ -49,6 +49,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> repeatedIndexes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> repeatedOperands = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
 
@@ -71,6 +73,25 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
 
         return leaves.All(selectedEnds.Contains) ? SelectedRelease.Always : SelectedRelease.Conditional;
+    }
+
+    public bool IsRepeated(IndexExpression index)
+    {
+        return repeatedIndexes.Contains(index);
+    }
+
+    internal void RepeatAt(object node)
+    {
+        if(IndexHandoffs.Repeated(node) is { } index)
+        {
+            _ = repeatedIndexes.Add(index);
+            repeatedOperands.UnionWith(HeldOperands.Of(node));
+        }
+    }
+
+    public bool HoldsForAccessors(Expression operand)
+    {
+        return repeatedOperands.Contains(operand);
     }
 
     internal void DiscardAt(object site)
@@ -206,7 +227,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public bool HoldsOperand(Expression operand)
     {
-        return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
+        return heldOperands.Contains(operand) && ReleaseOf(operand) is not LifetimeRelease.None;
     }
 
     internal void HoldOperand(Expression operand)

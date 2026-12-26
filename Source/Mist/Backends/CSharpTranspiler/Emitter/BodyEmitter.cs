@@ -122,7 +122,7 @@ internal static partial class BodyEmitter
             }
             else if(ConstructionLowering.ReceivesFromClr(method))
             {
-                ConstructionLowering.DeclareReceived(method, writer);
+                ConstructionLowering.DeclareReceived(method.ParametersList, ConstructionLowering.CallParameter, writer);
             }
 
             using var defaults = capturesContext ? null : DefaultWitnesses.UsingStored(method, EnclosingType);
@@ -236,13 +236,7 @@ internal static partial class BodyEmitter
         }
 
         held.AddRange(DeclareReplacedParameters(method, body, writer));
-        foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
-        {
-            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
-            held.Add((flag, LifetimeLowering.Active.TaskOf(parameter) is { } task
-                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases, mayHandOn: LifetimeLowering.Active.MayHandOn(parameter))
-                : ConstructionLowering.Guard(parameter, slot(parameter), parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
-        }
+        held.AddRange(HeldParameters(method.ParametersList, body, spell, writer));
 
         if(owner is not null)
         {
@@ -254,6 +248,18 @@ internal static partial class BodyEmitter
         }
 
         return held;
+    }
+
+    private static IEnumerable<(string? Flag, string Release)> HeldParameters(
+        IEnumerable<Parameter> parameters, object body, Func<Parameter, string>? spell, CSharpWriter writer)
+    {
+        foreach(var (parameter, release) in DropInsertion.ReleasedParameters(parameters, body, LifetimeLowering.Active))
+        {
+            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
+            yield return (flag, LifetimeLowering.Active.TaskOf(parameter) is { } task
+                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases, mayHandOn: LifetimeLowering.Active.MayHandOn(parameter))
+                : ConstructionLowering.Guard(parameter, slot(parameter), parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases));
+        }
 
         string slot(Parameter parameter)
         {
@@ -1034,9 +1040,11 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
-            writer.Append($"{TypeNames.Of("MistOwnership")}.Taken({temp} = ");
+            var payload = LifetimeLowering.Active.HoldsForAccessors(expression) && ConstructionLowering.MayHoldValue(expression.Type)
+                ? ConstructionLowering.PayloadOf(expression.Type, temp) : null;
+            writer.Append($"{TypeNames.Of("MistOwnership")}.{(payload is null ? "Taken" : "TakenReference")}({temp} = ");
             EmitHeldValue(expression, temp, writer, diagnostics);
-            writer.Append($", ref {flag})");
+            writer.Append(payload is null ? $", ref {flag})" : $", {payload}, ref {flag})");
             return;
         }
 
@@ -1968,6 +1976,11 @@ internal static partial class BodyEmitter
                 diagnostics.ReportAtNodeTyped(
                     BackendDiagnostics.MethodGroupReachedEmission, methodGroup.Node, null, new NameValue(methodGroup.MemberName));
                 writer.Append($"/* unresolved method group: {methodGroup.MemberName} */");
+                break;
+
+            case LocalReferenceExpression localRef when ConstructionLowering.IsElementRead(localRef, out var source):
+                writer.Append($"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingElement}({LocalRead(localRef)}");
+                writer.Append(source is null ? ")" : $", {Render(source, diagnostics)})");
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):

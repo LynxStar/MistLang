@@ -117,14 +117,15 @@ internal static class AsyncAccessorEmitter
 
             if(accessor.Body is { } body)
             {
-                BodyEmitter.EmitAwaitingBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics);
+                BodyEmitter.WithCleanupAwaits(true, body, () => BodyEmitter.EmitIndexReceipt(owner, body, writer, received =>
+                    BodyEmitter.EmitAwaitingBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), received, diagnostics)));
             }
             else if(accessor.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, owner);
                 using var stamps = BodyEmitter.RegisterStamps(expression, writer);
-                BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics,
-                    constructionReturn: setter ? null : construction);
+                BodyEmitter.EmitIndexReceipt(owner, expression, writer, received => BodyEmitter.EmitOwnedSequenced(
+                    expression, setter ? null : "return ", setter ? null : result, received, diagnostics, constructionReturn: setter ? null : construction));
             }
         }
     }
@@ -260,7 +261,7 @@ internal static class AsyncAccessorEmitter
 
         if(index is not null)
         {
-            BodyEmitter.EmitEntering(index.Index, index.ParameterType, writer, diagnostics);
+            BodyEmitter.EmitIndexEntry(index, index.ParameterType, writer, diagnostics);
             writer.Append(asynchronous ? (assignment is null ? "" : ", ") : "]");
         }
 

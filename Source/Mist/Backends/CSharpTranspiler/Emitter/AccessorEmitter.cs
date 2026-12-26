@@ -57,7 +57,8 @@ internal static class AccessorEmitter
                 using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
                 using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
                 using var defaultCaptures = BodyEmitter.CaptureDefaults(BodyEmitter.StructDefaultCaptures(body, receiving), writer);
-                BodyEmitter.EmitAccessorBlock(body, structure, declaring as StructType, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
+                BodyEmitter.EmitIndexReceipt(owner, body, writer, received => BodyEmitter.EmitAccessorBlock(
+                    body, structure, declaring as StructType, isReadonly || memberReadonly, isSetter ? ["value"] : [], received, diagnostics));
             }
 
             return;
@@ -75,7 +76,7 @@ internal static class AccessorEmitter
             var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
             var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
-            if(returnsRef || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
+            if(returnsRef || BodyEmitter.ReceivesIndex(owner) || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
                 || BodyEmitter.StampRegistrations(expression).Count > 0
                 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LifetimeLowering.Lends(expression))
             {
@@ -90,9 +91,9 @@ internal static class AccessorEmitter
                     using var defaultCaptures = BodyEmitter.CaptureDefaults(defaultsToCapture, writer);
                     using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                     var lead = isSetter ? null : returnsRef ? "return ref " : "return ";
-                    BodyEmitter.EmitOwnedSequenced(expression, lead, result, writer, diagnostics,
+                    BodyEmitter.EmitIndexReceipt(owner, expression, writer, received => BodyEmitter.EmitOwnedSequenced(expression, lead, result, received, diagnostics,
                         constructionReturn: constructedGetter is not null && !returnsRef ? ConstructionLowering.CallParameter : null,
-                        lendsResult: returnsRef);
+                        lendsResult: returnsRef));
                 }
 
                 return;

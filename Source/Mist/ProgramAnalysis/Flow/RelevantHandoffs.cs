@@ -1,3 +1,4 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -17,7 +18,7 @@ internal static class RelevantHandoffs
     public static bool Follows(Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
-            && LocalLifetimes.IsRelevant(parameter.Type)
+            && LocalLifetimes.EntersRelevant(parameter.Type)
             && PurityJudge.ScopeNodes(body).SelectMany(Of).Any(handoff => ReferenceEquals(ParameterAt(handoff.Operands[handoff.Index]), parameter));
     }
 
@@ -55,6 +56,10 @@ internal static class RelevantHandoffs
                 }
 
                 break;
+
+            case IndexExpression or AssignmentExpression when IndexHandoffs.OperandsOf(node) is [var index, ..] operands && !TaskResult.Awaits(index.Type):
+                yield return (operands, 0);
+                break;
         }
     }
 
@@ -67,7 +72,7 @@ internal static class RelevantHandoffs
         return node switch
         {
             InvocationExpression call => ReferenceEquals(call.Arguments, operands),
-            NewExpression => true,
+            NewExpression or IndexExpression or AssignmentExpression => true,
             _ => false,
         };
     }

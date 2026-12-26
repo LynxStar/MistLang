@@ -101,6 +101,24 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return IsRelevant(type, EndsRelevant);
     }
 
+    internal static bool EntersRelevant(IMistType type)
+    {
+        return !IsTracked(type) && (IsRelevant(type) || EntersOpen(type));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="type"/> is a parameter declared <c>T : relevant</c>, whose release its closing decides at run
+    /// time. A <c>@discipline</c> slot carries the same constraint once projected, but there the declaring container takes
+    /// the value over, so a member that receives one ends nothing.
+    /// </summary>
+    internal static bool EntersOpen(IMistType type)
+    {
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(EntersOpen)
+            : type is TypeParameter { ProjectedOwnership: null } parameter
+                && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Relevant);
+    }
+
     internal static bool IsRelevantSlot(IMistType type)
     {
         return !IsTracked(type) && (IsRelevant(type) || TaskResult.Awaits(type)
@@ -174,7 +192,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         bool handsOn = false, bool lends = false, Holdings? entering = null)
     {
         var held = tiers ?? LocalTiers.Current;
-        var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
+        var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm), member as Indexer);
 
         if(handsOn && root is Expression handed)
         {
@@ -188,6 +206,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(node);
+            plan.RepeatAt(node);
             if(node is SwitchExpression choice)
             {
                 if(owners.Bindings.HoldsScrutinee(choice))
@@ -589,6 +608,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                     yield return new(stored, false, assignment.Value);
                 }
 
+                foreach(var held in IndexHandoffs.OperandsOf(assignment) is { Count: > 0 } indexed ? HeldOperands.At(indexed, 0).Where(state.ContainsKey) : [])
+                {
+                    yield return new(held, false, assignment.Value);
+                }
+
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
@@ -664,14 +688,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     private IEnumerable<Change> AliasableChanges(object node, Holdings state)
     {
-        foreach(var (operands, index) in RelevantHandoffs.Of(node))
+        foreach(var (operands, index) in node is IndexExpression access && plan.IsRepeated(access) ? [] : RelevantHandoffs.Of(node))
         {
             if((owners.AliasableAt(operands[index]) ?? owners.LambdaParameterAt(operands[index])) is { } handed && state.ContainsKey(handed)
                 && !(handed is Field or Property && RelevantHandoffs.PassesArgument(node, operands)))
             {
                 var settled = Settled(operands, index);
                 yield return new(handed, false, operands[settled],
-                    AtArgument: settled != index || (node is NewExpression creation && InitializerExits.FollowArguments(creation)));
+                    AtArgument: (settled != index && node is not AssignmentExpression) || (node is NewExpression creation && InitializerExits.FollowArguments(creation)));
             }
         }
 

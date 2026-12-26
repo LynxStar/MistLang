@@ -113,16 +113,23 @@ internal static partial class BodyEmitter
             else if(construction is not null && parameter is { Modifier.IsRef: false }
                 && (ConstructionLowering.Carries(parameter.Type) || ConstructionLowering.StatesArgument(argument)))
             {
-                writer.Append($"{construction}.Argument({i}, ");
-                EmitConstructionValue(argument, closedTarget ?? parameter.Type, writer, diagnostics);
-                writer.Append(")");
+                var position = i;
+                EmitArgumentHandoff(argument, closedTarget ?? parameter.Type, "", () =>
+                {
+                    writer.Append($"{construction}.Argument({position}, ");
+                    EmitConstructionValue(argument, closedTarget ?? parameter.Type, writer, diagnostics);
+                    writer.Append(")");
+                }, writer);
             }
             else if(parameter is { Modifier.IsRef: false } && ConstructionLowering.PassesAliases(closedTarget ?? parameter.Type)
                 && (!ConstructionLowering.WithinQuery || ConstructionLowering.StatesAlias(argument))
                 && (ConstructionLowering.EntersClr(callee) || (construction is null && parameter.Type is TypeParameter)))
             {
-                EmitClrArgument(argument, closedTarget ?? parameter.Type, writer, diagnostics);
-                writer.Append(".Value");
+                EmitArgumentHandoff(argument, closedTarget ?? parameter.Type, "", () =>
+                {
+                    EmitClrArgument(argument, closedTarget ?? parameter.Type, writer, diagnostics);
+                    writer.Append(".Value");
+                }, writer);
             }
             else
             {

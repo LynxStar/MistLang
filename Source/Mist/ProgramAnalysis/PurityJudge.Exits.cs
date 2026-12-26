@@ -316,18 +316,19 @@ internal static partial class PurityJudge
 
         foreach(var (name, type, byRef, identity) in parameters)
         {
+            var open = !LocalLifetimes.IsTracked(type) && LocalLifetimes.EntersOpen(type);
             var task = LocalLifetimes.IsTracked(type) ? null : planned().TaskOf(identity);
             var released = task is not null ? planned().ReleaseOf(identity) != LifetimeRelease.None : LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
-                : !byRef && DropsAtScopeExit(type) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
+                : !byRef && (open || DropsAtScopeExit(type)) && !ReferenceEquals((expressed as LocalReferenceExpression)?.Local.Parameter, identity) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
                     && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
-                    || (LocalLifetimes.IsRelevant(type) && planned().Follows(identity)
+                    || (LocalLifetimes.EntersRelevant(type) && planned().Follows(identity)
                         && planned().Narrowed(identity, LifetimeRelease.AtExit) != LifetimeRelease.None));
 
             var isReached = !LocalLifetimes.IsTracked(type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
             if(released)
             {
-                foreach(var (drop, isAwait) in Ending(type, awaitable: task is not null))
+                foreach(var (drop, isAwait) in open ? [(UnknownDrop, false)] : Ending(type, awaitable: task is not null))
                 {
                     yield return new ExitDrop(name, drop, at, isAwait, IsReached: isReached);
                 }
@@ -404,16 +405,17 @@ internal static partial class PurityJudge
         return (root, member) switch
         {
             (LambdaExpression lambda, _) => (lambda.Parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.IsRef, (object)parameter)), lambda.Node),
-            (LocalFunctionStatement function, _) => (Declared(function.Function), function.Function.DeclarationNode),
+            (LocalFunctionStatement function, _) => (Declared(function.Function.ParametersList), function.Function.DeclarationNode),
             (_, Method method) when ReferenceEquals(method.Body, root) => (
-                OwnedReceivers.Of(method) is var (self, type) ? Declared(method).Prepend(("this", type, false, self)) : Declared(method), method.DeclarationNode),
+                OwnedReceivers.Of(method) is var (self, type) ? Declared(method.ParametersList).Prepend(("this", type, false, self)) : Declared(method.ParametersList), method.DeclarationNode),
+            (_, Indexer indexer) => (Declared(indexer.ParametersList.Where(IndexHandoffs.Receives)), indexer.DeclarationNode),
             _ => ([], null),
         };
     }
 
-    private static IEnumerable<(string Name, IMistType Type, bool ByRef, object Declared)> Declared(Method method)
+    private static IEnumerable<(string Name, IMistType Type, bool ByRef, object Declared)> Declared(IEnumerable<Parameter> parameters)
     {
-        return method.ParametersList.Select(parameter => (parameter.Name, parameter.Type, parameter.Modifier.IsRef, (object)parameter));
+        return parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.Modifier.IsRef, (object)parameter));
     }
 
     private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)

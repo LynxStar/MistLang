@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -97,33 +98,71 @@ public sealed class SequenceLendingEmissionTests
     }
 
     [Theory]
-    [InlineData(false, true, @"source\.ǀAnyHeld\(\(Probe\.Shared held\) => test\(held\)\)")]
-    [InlineData(true, true, @"MistConstruction\.ǀAnyHeld\(source, \(Probe\.Shared held\) => test\(held\)\)")]
-    [InlineData(false, false, @"source\.ǀAnyHeld\(\(Probe\.Shared held\) => MistConstruction\.Within\((?<call>\w+) => \S*Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.ReadFromClr<Probe\.Shared>\(held\)\)\)\)\)")]
+    [InlineData(false, true, @"new \S+\(\)\.ǀAnyHeld\(\(Probe\.Shared held\) => test\(held\)\)")]
+    [InlineData(true, true, @"MistConstruction\.ǀAnyHeld\(new \S+\(\), \(Probe\.Shared held\) => test\(held\)\)")]
+    [InlineData(false, false, @"new \S+\(\)\.ǀAnyHeld\(\(Probe\.Shared held\) => MistConstruction\.Within\((?<call>\w+) => \S*Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.ReadFromClr<Probe\.Shared>\(held\)\)\)\)\)")]
     public void AnAnyWithinAQueryMarksTheElementItsLambdaPassesOn(bool isStatic, bool isDelegate, string nested)
     {
         var held = f.Local("held", f.Shared);
-        var inner = Call(Any(f.Shared, isStatic: isStatic), sequence, Lambda(held, Passing(isDelegate, Ref(held))));
+        var inner = Call(Any(f.Shared, isStatic: isStatic), sequence, Lambda(held, Passing(isDelegate, Ref(held))), Made(sequence));
 
         Assert.Matches($@"^source\.Any\(\(Probe\.Shared item\) => {nested}\)$", Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), inner))));
     }
 
     [Theory]
-    [InlineData(false, true, "source.Any(")]
-    [InlineData(true, false, "System.Linq.Enumerable.Any(source, ")]
-    public void AListInAQueryLendsOnlyInsideTheGatedCall(bool isStatic, bool isDelegate, string any)
+    [InlineData("List", false, true)]
+    [InlineData("List", true, false)]
+    [InlineData("ICollection", false, true)]
+    [InlineData("IReadOnlyCollection", true, false)]
+    public void ACollectionInAQueryLendsOnlyTheElementAGatedCallReceives(string name, bool isStatic, bool isDelegate)
     {
-        var list = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
-        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var any = isStatic ? "System.Linq.Enumerable.Any(source, " : "source.Any(";
+        var passed = isDelegate ? @"test\(MistConstruction\.ǀHeld\(held\)\)"
+            : @"MistConstruction\.Within\((?<call>\w+) => \S*Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.ReadFromClr<Probe\.Shared>\(MistConstruction\.ǀHeld\(held\)\)\)\)\)";
+
+        Assert.Matches($@"^source\.Any\(\(Plain item\) => {Regex.Escape(any)}\(Probe\.Shared held\) => skip \|\| {passed}\)\)$",
+            Gated(Collection(name, f.Shared), isStatic, isDelegate));
+    }
+
+    [Theory]
+    [InlineData(true, @"source\.Any\(\(Probe\.Shared held\) => skip \|\| test\(MistConstruction\.ǀHeld\(held, source\)\)\)")]
+    [InlineData(false, @"new \S+\(\)\.ǀAnyHeld\(\(Probe\.Shared held\) => skip \|\| test\(held\)\)")]
+    public void AnUnknownSequenceInAQueryIsAskedAgainOnlyWhereReadingItRunsNoCode(bool isRepeatable, string nested)
+    {
+        Assert.Matches($@"^source\.Any\(\(Plain item\) => {nested}\)$", Gated(sequence, isStatic: false, isDelegate: true, isRepeatable ? null : Made(sequence)));
+    }
+
+    [Theory]
+    [InlineData(true, "source.Any((Probe.Shared held) => skip || test(MistConstruction.ǀHeld(held, source)))")]
+    [InlineData(false, "source.ǀAnyHeld((Probe.Shared held) => skip || test(held))")]
+    public void AnUnknownSequenceInAQueryIsAskedAgainOnlyWhereEveryWriteStoresACollection(bool isCollection, string nested)
+    {
+        var source = Source(sequence);
+        var write = new AssignmentExpression(HandBuiltModel.Node(), source, Source(isCollection ? Collection("List", f.Shared) : sequence), sequence);
+
+        Assert.Equal($"source.Any((Plain item) => {nested})", Gated(sequence, isStatic: false, isDelegate: true, source, write));
+    }
+
+    [Theory]
+    [InlineData(false, "source.Any((Probe.Shared held) => source.Contains(held) && test(MistConstruction.ǀHeld(held)))")]
+    [InlineData(true, "source.ǀAnyHeld((Probe.Shared held) => source.Contains(held) && test(held))")]
+    public void AClrCallBesideTheGatedCallKeepsThePlainElementUnlessItMayHandItBack(bool isCompared, string nested)
+    {
+        if(isCompared)
+        {
+            var comparable = new AbstractType("IEquatable", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+            comparable.MethodsList.Add(new Method("Equals", f.Boolean, [new Parameter("other", f.Shared)], default));
+            f.Shared.BaseAbstractTypes.Add(comparable);
+            f.Shared.MethodsList.Add(new Method("Equals", f.Boolean, [new Parameter("other", f.Shared)], default) { DeclaringType = f.Shared });
+        }
+
         var held = f.Local("held", f.Shared);
-        var gate = new BinaryExpression(HandBuiltModel.Node(), Ref(f.Local("skip", f.Boolean)), BinaryOperatorKind.LogicalOr,
-            Passing(isDelegate, Ref(held)), f.Boolean);
-        var inner = Call(Any(f.Shared, isStatic: isStatic), new ConstructedType(list, [f.Shared]), Lambda(held, gate));
+        var found = new BinaryExpression(HandBuiltModel.Node(), Call(Any(f.Shared, "Contains"), sequence, Ref(held)), BinaryOperatorKind.LogicalAnd,
+            Passing(isDelegate: true, Ref(held)), f.Boolean);
 
-        var emitted = Emit(Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), inner)));
+        var emitted = Emit(Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), Call(Any(f.Shared), Collection("List", f.Shared), Lambda(held, found)))));
 
-        Assert.StartsWith($"source.Any((Plain item) => {any}(Probe.Shared held) => skip || MistConstruction.Within(", emitted, StringComparison.Ordinal);
-        Assert.Contains("MistConstruction.Read<Probe.Shared>(held, false)", emitted, StringComparison.Ordinal);
+        Assert.Equal($"source.Any((Plain item) => {nested})", emitted);
     }
 
     [Fact]
@@ -170,6 +209,22 @@ public sealed class SequenceLendingEmissionTests
         Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAliasPassedAsAnIndexOrToAnOpenParameterLeavesAQueryATree(bool open)
+    {
+        var opened = Opened();
+        var element = open ? opened.ParametersList[0].Type : f.Shared;
+        var item = f.Local("item", element);
+        var lambda = Lambda(item, f.Call(open ? opened : Matches(), Ref(item)));
+
+        var emitted = Emit(Call(Any(element), query, lambda), open ? f.Call(opened, Held()) : Indexed(Held()));
+
+        Assert.StartsWith("source.Any((", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistConstruction", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AQueryReleasingAFreshValueStaysADelegateWhereTheProgramPassesAliases()
     {
@@ -189,6 +244,29 @@ public sealed class SequenceLendingEmissionTests
         Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
     }
 
+    private string Gated(IMistType source, bool isStatic, bool isDelegate, Expression? made = null, params Expression[] others)
+    {
+        var held = f.Local("held", f.Shared);
+        var gate = new BinaryExpression(HandBuiltModel.Node(), Ref(f.Local("skip", f.Boolean)), BinaryOperatorKind.LogicalOr, Passing(isDelegate, Ref(held)), f.Boolean);
+        return Emit(Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), Call(Any(f.Shared, isStatic: isStatic), source, Lambda(held, gate), made))), others);
+    }
+
+    private static ConstructedType Collection(string name, IMistType element)
+    {
+        var isInterface = name != "List";
+        var declared = new AbstractType($"{(isInterface ? name : "ICollection")}<>", "System.Collections.Generic", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        declared.TypeParametersList.Add(new TypeParameter("T", 0, declared.Scope, declared));
+        if(isInterface)
+        {
+            return new ConstructedType(declared, [element]);
+        }
+
+        var list = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        list.BaseAbstractTypes.Add(new ConstructedType(declared, [list.TypeParametersList[0]]));
+        return new ConstructedType(list, [element]);
+    }
+
     private FieldReferenceExpression Held()
     {
         return Ref(new Field("Held", f.Shared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
@@ -199,6 +277,27 @@ public sealed class SequenceLendingEmissionTests
         return isDelegate
             ? new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("test", new FunctionType([f.Shared], f.Boolean))), [argument], f.Boolean, null, null)
             : f.Call(Matches(), argument);
+    }
+
+    private Method Opened()
+    {
+        var type = new TypeParameter("T", 0, new Scope(f.Sink.Scope), null);
+        type.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        var opened = new Method("Opened", f.Boolean, [new Parameter("value", type)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        opened.TypeParametersList.Add(type);
+        f.Sink.MethodsList.Add(opened);
+        return opened;
+    }
+
+    private IndexExpression Indexed(Expression index)
+    {
+        var indexer = new Indexer(f.Boolean, [new Parameter("key", f.Shared)], default) { DeclaringType = f.Sink };
+        return new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("sink", f.Sink)), index, f.Boolean) { Indexer = indexer, ParameterType = f.Shared };
     }
 
     private Method Matches()
@@ -238,10 +337,11 @@ public sealed class SequenceLendingEmissionTests
             };
     }
 
-    private InvocationExpression Call(Method any, IMistType source, Expression predicate)
+    private InvocationExpression Call(Method any, IMistType source, Expression predicate, Expression? made = null)
     {
-        var receiver = any.DeclaringType is { } carrier ? new TypeReferenceExpression(HandBuiltModel.Node(), carrier) : (Expression)Source(source);
-        Expression[] arguments = any.DeclaringType is null ? [predicate] : [Source(source), predicate];
+        var sourced = made ?? Source(source);
+        var receiver = any.DeclaringType is { } carrier ? new TypeReferenceExpression(HandBuiltModel.Node(), carrier) : sourced;
+        Expression[] arguments = any.DeclaringType is null ? [predicate] : [sourced, predicate];
         return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, any.Name, f.Boolean),
             arguments, f.Boolean, any, [.. any.ParametersList.Select(parameter => parameter.Type)]);
     }

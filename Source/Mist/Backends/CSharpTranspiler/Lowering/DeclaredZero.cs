@@ -19,20 +19,20 @@ internal static class DeclaredZero
 {
     public static bool Holds(IMistType type)
     {
-        return Holds(TypeNameEmitter.Closed(type), new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return Holds(TypeNameEmitter.Closed(type), new Dictionary<IMistType, bool>(Defaultability.ClosingComparer));
     }
 
-    private static bool Holds(IMistType type, HashSet<IMistType> visiting)
+    private static bool Holds(IMistType type, Dictionary<IMistType, bool> storage)
     {
         return type switch
         {
-            TypeAlias { AliasedType: { } aliased } => Holds(aliased, visiting),
+            TypeAlias { AliasedType: { } aliased } => Holds(aliased, storage),
             ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } constructed
-                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), visiting),
-            RefinedType refined => Holds(refined.BaseType, visiting),
-            Newtype { SourceType: { } source } => Holds(source, visiting),
+                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), storage),
+            RefinedType refined => Holds(refined.BaseType, storage),
+            Newtype { SourceType: { } source } => Holds(source, storage),
             ConstructedType { Definition: Newtype { SourceType: { } source } } constructed
-                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
+                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), storage),
             _ when EnumClosings.Declared(type) is { IsFlags: true } flags => flags.Packing is null
                 || flags.MembersList.Find(member => member.IsDefault)?.FlagBits is null or { IsZero: true },
             _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Find(member => member.IsDefault) is { } chosen
@@ -41,9 +41,9 @@ internal static class DeclaredZero
             UnionType union => OptionalUnion.IsOptional(union),
             StructType { IsSupplied: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
-            ITupleType => StorageHolds(type, visiting),
-            StructType declaration => !DeclaredStart.On(declaration) && StorageHolds(type, visiting),
-            ConstructedType { Definition: StructType declaration } => !DeclaredStart.On(declaration) && StorageHolds(type, visiting),
+            ITupleType => StorageHolds(type, storage),
+            StructType declaration => !DeclaredStart.On(declaration) && StorageHolds(type, storage),
+            ConstructedType { Definition: StructType declaration } => !DeclaredStart.On(declaration) && StorageHolds(type, storage),
             _ => false,
         };
     }
@@ -53,23 +53,20 @@ internal static class DeclaredZero
         return DeclaredStart.Within(TypeNameEmitter.Closed(type), TypeNameEmitter.Expand);
     }
 
-    private static bool StorageHolds(IMistType type, HashSet<IMistType> visiting)
+    private static bool StorageHolds(IMistType type, Dictionary<IMistType, bool> storage)
     {
-        if(!visiting.Add(type))
+        if(storage.TryGetValue(type, out var holds))
         {
-            return false;
+            return holds;
         }
 
-        try
-        {
-            var layout = ValueStorage.Describe(type);
-            return layout.IsComplete
-                && (layout.BaseType is not { } baseType || Holds(baseType, visiting))
-                && layout.Fields.All(field => Holds(field.Type, visiting));
-        }
-        finally
-        {
-            _ = visiting.Remove(type);
-        }
+        // Recursive storage fails until every part has proved its declared default is zero.
+        storage[type] = false;
+        var layout = ValueStorage.Describe(type);
+        holds = layout.IsComplete
+            && (layout.BaseType is not { } baseType || Holds(baseType, storage))
+            && layout.Fields.All(field => Holds(field.Type, storage));
+        storage[type] = holds;
+        return holds;
     }
 }

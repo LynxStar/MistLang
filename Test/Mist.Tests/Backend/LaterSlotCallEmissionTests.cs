@@ -67,7 +67,7 @@ public sealed partial class LaterSlotCallEmissionTests
     }
 
     [Fact]
-    public void OptionalDefaultKeepsItsTypeBeforeTheCarrier()
+    public void OptionalDefaultKeepsItsTargetInTheCall()
     {
         var model = slots.Refinements.Built;
         var optional = model.Interner.GetOrCreateUnionType([model.Type("String"), model.Type("Void")]);
@@ -75,8 +75,8 @@ public sealed partial class LaterSlotCallEmissionTests
             wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier));
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.StartsWith("string? __e1 = null;\nint[] __e2 = Carry(new int[m]);\n", Statement(CallStatement(call, valued: false)), StringComparison.Ordinal);
-        Assert.StartsWith("int result = (((string?)(null)) switch { var __e1 => (((int[])(Carry(new int[m]))) switch", Statement(CallStatement(call, valued: true)), StringComparison.Ordinal);
+        Assert.Equal("int[] __e1 = Carry(new int[m]);\nUse(__e1.Length, null, __e1);", Statement(CallStatement(call, valued: false)));
+        Assert.Equal("int result = (((int[])(Carry(new int[m]))) switch { var __e1 => Use(__e1.Length, null, __e1) });", Statement(CallStatement(call, valued: true)));
     }
 
     [Theory]

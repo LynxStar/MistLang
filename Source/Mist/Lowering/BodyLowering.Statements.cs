@@ -13,7 +13,27 @@ internal sealed partial class BodyLowering
         }
     }
 
+    /// <summary>
+    /// Lowers one statement. The locals its patterns bind are declared just before it, so every branch of the statement
+    /// that reads one sees the same local.
+    /// </summary>
     private void LowerStatement(Statement statement)
+    {
+        var enclosing = bound;
+        bound = [];
+        var start = current.Count;
+        LowerOne(statement);
+
+        // Every operand of the statement has settled by now, so nothing still counts positions in this block.
+        foreach(var binding in bound)
+        {
+            current.Insert(start++, new Declare(binding.Origin, binding, null));
+        }
+
+        bound = enclosing;
+    }
+
+    private void LowerOne(Statement statement)
     {
         switch(statement)
         {

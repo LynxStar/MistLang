@@ -69,6 +69,11 @@ internal sealed class Break(object? origin) : LoweredStatement(origin);
 /// </summary>
 internal sealed class Continue(object? origin) : LoweredStatement(origin);
 
+/// <summary>
+/// Control never arrives here: the analysis proved the branches before it cover every case.
+/// </summary>
+internal sealed class Unreachable(object? origin) : LoweredStatement(origin);
+
 internal sealed class Return(object? origin, Operand? value) : LoweredStatement(origin)
 {
     public Operand? Value { get; } = value;

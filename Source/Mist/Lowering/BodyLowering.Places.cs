@@ -80,8 +80,16 @@ internal sealed partial class BodyLowering
             _ => (null, null),
         };
 
+        return property is not null && Runs(property) ? (property, receiver) : null;
+    }
+
+    /// <summary>
+    /// Whether reading the property is a plain run of a getter declared on an ordinary class or struct.
+    /// </summary>
+    private static bool Runs(Property property)
+    {
         return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType }
-            && !Generic(property.DeclaringType) ? (property, receiver) : null;
+            && !Generic(property.DeclaringType);
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver)

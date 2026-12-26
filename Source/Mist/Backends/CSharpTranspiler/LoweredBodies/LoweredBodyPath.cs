@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -50,7 +51,8 @@ internal static class LoweredBodyPath
         var reasons = new List<string>();
         CheckBackend(method, owner, plain, reasons);
         var lowered = BodyLowering.Lower(method, body, new LoweringFacts(
-            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, owner is ConcreteType holder ? DropInsertion.StorageOwner(method, holder) : null), Milestone));
+            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, owner is ConcreteType holder ? DropInsertion.StorageOwner(method, holder) : null),
+            FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone));
         reasons.AddRange(lowered.Refusals);
         string? text = null;
         if(reasons.Count == 0)

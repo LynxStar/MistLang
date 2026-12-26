@@ -217,7 +217,7 @@ internal sealed partial class LoweredBodyPrinter
         return convert.Kind switch
         {
             ConvertKind.Retype or ConvertKind.Upcast => value,
-            ConvertKind.Widen or ConvertKind.Number => $"(({TypeNameEmitter.Emit(convert.Type)})({value}))",
+            ConvertKind.Widen or ConvertKind.Number or ConvertKind.Narrow => $"(({TypeNameEmitter.Emit(convert.Type)})({value}))",
 
             // The same three spellings the existing emitter uses in a hole: as is, by the invariant culture, or through
             // the runtime helper for composites.
@@ -341,7 +341,9 @@ internal sealed partial class LoweredBodyPrinter
 
     private string Test(Test test)
     {
-        return Unspelled($"printer: test {test.Kind}");
+        return test is { Kind: TestKind.IsType, Tested: { } tested }
+            ? $"({Atom(test.Value)} is {TypeNameEmitter.Emit(tested)})"
+            : Unspelled($"printer: test {test.Kind}");
     }
 
     private void PrintRelease(Release released)

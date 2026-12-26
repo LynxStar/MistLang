@@ -13,7 +13,7 @@ namespace Mist.Lowering;
 /// What the lowering reads from earlier stages besides the bound tree. Each is handed over once per body, so the
 /// lowering asks no ambient scope for anything.
 /// </summary>
-internal sealed class LoweringFacts(CloneDerivation clones, Func<LifetimePlan>? plan = null, int milestone = 3)
+internal sealed class LoweringFacts(CloneDerivation clones, Func<LifetimePlan>? plan = null, IMistType? truth = null, int milestone = 3)
 {
     /// <summary>
     /// The frontend's judgment of which types copy freely, read to tell an owned value from an ordinary one.
@@ -24,6 +24,11 @@ internal sealed class LoweringFacts(CloneDerivation clones, Func<LifetimePlan>? 
     /// Stage 5's lifetime plan for this body, asked for only when the body holds an owned value.
     /// </summary>
     public Func<LifetimePlan>? Plan { get; } = plan;
+
+    /// <summary>
+    /// The boolean type, for the answers of tests the lowering writes itself. No bound node carries one for it to borrow.
+    /// </summary>
+    public IMistType? Truth { get; } = truth;
 
     /// <summary>
     /// The last milestone of the spike to apply: 1 stops before patterns, 2 before owned locals.

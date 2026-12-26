@@ -154,6 +154,10 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
                 PrintRelease(released);
                 break;
 
+            case Unreachable:
+                writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
+                break;
+
             default:
                 Refuse($"printer: statement {statement.GetType().Name}");
                 break;
@@ -167,7 +171,7 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
     {
         return statement switch
         {
-            Return => false,
+            Return or Unreachable => false,
             Break or Continue => false,
             LoweredBlock block => block.Statements.TrueForAll(Completes),
             Branch branch => Completes(branch.Then) || branch.Otherwise is null || Completes(branch.Otherwise),

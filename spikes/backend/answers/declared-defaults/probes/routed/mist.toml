@@ -1,0 +1,4 @@
+name = "Routed"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -2,9 +2,11 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -16,11 +18,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// default at the allocation where the body can write it, which a struct that only mentions a type parameter
 /// allows; one that holds a type parameter reads <c>MistDefault</c>, a static holder per closed type, rather than a
 /// witness, because a stored witness would make a stampable struct managed and unfit for <c>stackalloc</c>. The
-/// holder answers from registrations of the closed instantiations the whole program reaches
-/// (<see cref="StampInstantiations"/>), made where <see cref="StampVisibility"/> can name them, and from the CLR
-/// zero for the rest. A struct holding a value-routed one is registered though it declares no default, since the
-/// zero loses the slot, unless it mentions the closing itself: closings that share a C# type share a holder, so
-/// <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
+/// holder answers from what the place that writes a type registers for it (<see cref="WrittenStamps"/>): a closed
+/// type the generated registrar can name is listed there, and any other is registered by the body that writes it
+/// (<see cref="StampVisibility"/>), in terms of that body's type parameters, so the CLR closes the registration as
+/// it closes the body. The CLR zero answers for the rest. A struct holding a value-routed one is registered though it
+/// declares no default, since the zero loses the slot, unless it mentions the closing itself: closings that share a
+/// C# type share a holder, so <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
 /// </summary>
 internal static class StorageStamping
 {
@@ -40,7 +43,16 @@ internal static class StorageStamping
     private static bool used;
 
     [ThreadStatic]
-    private static IReadOnlyList<IMistType>? hidden;
+    private static Dictionary<IMistType, HashSet<TypeParameter>>? written;
+
+    [ThreadStatic]
+    private static IReadOnlyList<IMistType>? placed;
+
+    [ThreadStatic]
+    private static WrittenStamps? stamps;
+
+    [ThreadStatic]
+    private static Dictionary<object, IReadOnlyList<IMistType>>? bodies;
 
     [ThreadStatic]
     private static JointClosings? reach;
@@ -52,7 +64,10 @@ internal static class StorageStamping
         witnessed = null;
         statics = null;
         used = false;
-        hidden = null;
+        written = null;
+        placed = null;
+        stamps = null;
+        bodies = null;
         reach = null;
         return new Scope();
     }
@@ -166,14 +181,125 @@ internal static class StorageStamping
 
     public static IEnumerable<IMistType> Registered(object body, IMistType? enclosing)
     {
-        if(program is null || (hidden ??= Stamped(StampInstantiations.Candidates(program), nameable: false)).Count == 0)
+        if(program is null || Written(program).Count == 0)
         {
             return [];
         }
 
         var mentioned = StampVisibility.Mentioned(body);
         reach ??= new JointClosings(program);
-        return hidden.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type) && reach.Has(type));
+        placed ??= [.. Written(program).Keys.Where(IsPlaced).Where(Stamps)];
+        return placed.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type) || (SpellsMethod(type) && StampVisibility.Places(body, enclosing, type)))
+            .Union(WrittenIn(body).Where(type => IsPlaced(type) && StampVisibility.Places(body, enclosing, type) && Stamps(type)), (IEqualityComparer<IMistType>)ReferenceEqualityComparer.Instance)
+            .Where(reach.Has);
+    }
+
+    private static Dictionary<IMistType, HashSet<TypeParameter>> Written(ProgramModelClass model)
+    {
+        if(written is null)
+        {
+            stamps = new WrittenStamps();
+            written = new Dictionary<IMistType, HashSet<TypeParameter>>(ReferenceEqualityComparer.Instance);
+            var given = StampInstantiations.Edges(model).ToList();
+
+            if(given.Count > 0)
+            {
+                given.AddRange(model.TypeInterner.ConstructedTypes.SelectMany(stamps.ClosedBy));
+                given.AddRange(model.GenericCalls.All().SelectMany(call => call.TypeArguments).SelectMany(stamps.ClosedBy));
+            }
+
+            foreach(var (parameter, argument) in given)
+            {
+                foreach(var type in BodyEmitter.Unaliased(argument) is TypeParameter forwarded ? [forwarded] : stamps.Held(argument))
+                {
+                    if(!written.TryGetValue(type, out var closes))
+                    {
+                        closes = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+                        written[type] = closes;
+                    }
+
+                    _ = closes.Add(parameter);
+                }
+            }
+        }
+
+        return written;
+    }
+
+    private static IReadOnlyList<IMistType> WrittenIn(object body)
+    {
+        if((bodies ??= new Dictionary<object, IReadOnlyList<IMistType>>(ReferenceEqualityComparer.Instance)).TryGetValue(body, out var known))
+        {
+            return known;
+        }
+
+        var found = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
+        {
+            var given = Closed(node).ToList();
+            var closed = given.Select(pair => pair.Argument).Concat(node is Expression expression ? [expression.Type] : []).SelectMany(stamps!.ClosedBy)
+                .Select(pair => pair.Argument)
+                .Concat(given.Where(pair => pair.Parameter is null || StampInstantiations.IsStamped(pair.Parameter)).Select(pair => pair.Argument));
+            found.UnionWith(closed.SelectMany(stamps.Held));
+        }
+
+        known = [.. found];
+        bodies[body] = known;
+        return known;
+    }
+
+    private static IEnumerable<(TypeParameter? Parameter, IMistType Argument)> Closed(object node)
+    {
+        var through = SlotRoutes.ClosedThroughReceiver(node) is var (block, given) ? block.TypeParametersList.Zip(given) : [];
+
+        return node switch
+        {
+            ArrayCreationExpression creation => [(null, creation.ElementType)],
+            StackallocExpression allocation => [(null, allocation.ElementType)],
+            InvocationExpression invocation when BodyEmitter.CallTypeArguments(invocation) is var (arguments, parameters, _) => [.. parameters.Zip(arguments), .. through],
+            FunctionReferenceExpression reference => [.. reference.Method.TypeParametersList.Zip(reference.TypeArguments), .. through],
+            _ => [.. through],
+        };
+    }
+
+    private static bool IsPlaced(IMistType type)
+    {
+        return type is not TypeParameter && !IsListed(type);
+    }
+
+    private static bool IsListed(IMistType type)
+    {
+        return StampVisibility.Registrable(type) && TypeParameterReach.Collect(type).Count == 0 && TypeParameterReach.Spelled(type).Count == 0;
+    }
+
+    /// <summary>
+    /// A closing that carries a value known only at run time shares its holder with every other value, so the
+    /// registrar answers for it only where a holder is read for the parameter it closes: the refusal that follows
+    /// is then owed. Any other closed type is listed wherever it is written, read or not.
+    /// </summary>
+    private static IEnumerable<IMistType> Listed(ProgramModelClass model)
+    {
+        var read = new HashSet<TypeParameter>((open ?? []).OfType<TypeParameter>(), ReferenceEqualityComparer.Instance);
+        var forwarded = Written(model).Where(given => given.Key is TypeParameter).ToList();
+
+        for(var grew = true; grew;)
+        {
+            grew = false;
+
+            foreach(var (argument, closes) in forwarded)
+            {
+                grew |= closes.Overlaps(read) && read.Add((TypeParameter)argument);
+            }
+        }
+
+        return Written(model).Where(given => IsListed(given.Key) && Stamps(given.Key) && (!SlotSensitivity.MentionsRouted(given.Key) || given.Value.Overlaps(read)))
+            .Select(given => given.Key);
+    }
+
+    private static bool SpellsMethod(IMistType type)
+    {
+        return TypeParameterReach.Spelled(type).Any(parameter => parameter.DeclaringMethod is not null);
     }
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
@@ -271,14 +397,12 @@ internal static class StorageStamping
 
     private static void EmitRegistrar(CSharpWriter writer)
     {
-        EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
-            .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
-                .Where(type => !SlotSensitivity.MentionsRouted(type))));
+        EmitLookup(writer, "Default", program is null || (open is null && witnessed is null) ? [] : Listed(program).OrderBy(TypeNameEmitter.Emit, StringComparer.Ordinal));
 
         if(StampsStatics())
         {
             writer.WriteBlankLine();
-            EmitLookup(writer, "Static", Stamped(StampInstantiations.Closings(program!, statics!), nameable: true).Where(HoldsRouted));
+            EmitLookup(writer, "Static", StampInstantiations.Closings(program!, statics!).Where(type => StampVisibility.Registrable(type) && Stamps(type)).Where(HoldsRouted));
         }
     }
 
@@ -302,11 +426,11 @@ internal static class StorageStamping
         }
     }
 
-    private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
+    private static bool Stamps(IMistType type)
     {
-        return [.. instances.Where(type => !RefStructs.Is(type) && StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
+        return !RefStructs.Is(type) && !TypeParameterOccurrences.BearsUnknown(type) && !AnonymousTypeArguments.HasNoName(type)
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.Supplies(type)) || HoldsRouted(type))
-            && Value(type) is not null)];
+            && Value(type) is not null;
     }
 
     private static string? Factory(IMistType type, IMistType? enclosing)
@@ -359,7 +483,10 @@ internal static class StorageStamping
             open = null;
             witnessed = null;
             statics = null;
-            hidden = null;
+            written = null;
+            placed = null;
+            stamps = null;
+            bodies = null;
             reach = null;
         }
     }

@@ -348,7 +348,7 @@ internal static class StructStamp
 
         return Needed(closed) || (use == Use.Zero && HoldsParameter(closed)) || (use is not (Use.Static or Use.Zero) && closed is ITupleType) || (use == Use.Registration && StampRepresentation.Supplies(closed)) || (use == Use.Held && HoldsRefused(closed))
             ? Build(closed, diagnostics, use)
-            : (use == Use.Zero ? null : DefaultSynthesis.StorageZero(closed)) ?? (StorageStamping.IsHeld(closed) && Starts(use) ? StorageStamping.Held(closed) : null)
+            : (use == Use.Zero ? null : DefaultSynthesis.StorageZero(closed)) ?? (StorageStamping.IsHeld(closed) && (use == Use.Registration || Starts(use)) ? StorageStamping.Held(closed) : null)
                 ?? (use switch { Use.Element or Use.Registration => OfFields(closed), Use.Static => StaticEnumFields.Held(closed), _ => null }) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }
 

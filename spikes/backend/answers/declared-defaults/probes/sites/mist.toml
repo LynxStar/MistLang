@@ -1,0 +1,4 @@
+name = "Sites"
+
+[global_usings]
+namespaces = ["Standard"]

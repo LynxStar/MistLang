@@ -1,0 +1,102 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct Cell<T> : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Base<U> where U : stampable, IRead
+{
+    public int First()
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+}
+
+public class Derived<T> : Base<Cell<T>>
+{
+}
+
+public class Owner<T>
+{
+    public Base<Cell<T>> Held;
+}
+
+public class Program
+{
+    private struct Hidden<T> : IRead
+    {
+        public int V = 8;
+
+        public int Get()
+        {
+            return V;
+        }
+    }
+
+    private class HiddenDerived<T> : Base<Hidden<T>>
+    {
+    }
+
+    private class HiddenOwner<T>
+    {
+        public Base<Hidden<T>> Held;
+    }
+
+    static int ThroughBase<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var d = new Derived<T>();
+            return d.First();
+        }
+        return ThroughBase<Cell<T>>(depth - 1);
+    }
+
+    static int ThroughField<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var o = new Owner<T>();
+            return o.Held.First();
+        }
+        return ThroughField<Cell<T>>(depth - 1);
+    }
+
+    static int HiddenBase<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var d = new HiddenDerived<T>();
+            return d.First();
+        }
+        return HiddenBase<Hidden<T>>(depth - 1);
+    }
+
+    static int HiddenField<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var o = new HiddenOwner<T>();
+            return o.Held.First();
+        }
+        return HiddenField<Hidden<T>>(depth - 1);
+    }
+
+    public static void Main(string[] args)
+    {
+        for (int depth = 0; depth < 8; depth = depth + 1)
+        {
+            Console.WriteLine($"{depth}: base {ThroughBase<int>(depth)} field {ThroughField<int>(depth)} hidden base {HiddenBase<int>(depth)} hidden field {HiddenField<int>(depth)}");
+        }
+    }
+}

@@ -1,0 +1,4 @@
+name = "Shapes"
+
+[global_usings]
+namespaces = ["Standard"]

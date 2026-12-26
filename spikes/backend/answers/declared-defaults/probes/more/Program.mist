@@ -1,0 +1,653 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct Cell<T> : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public stampable struct Keep<T> : IRead where T : stampable
+{
+    public T Part;
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Outer<T>
+{
+    public struct Nested : IRead
+    {
+        public int V = 7;
+
+        public int Get()
+        {
+            return V;
+        }
+    }
+
+    public int Read()
+    {
+        return Program.Read<Nested>();
+    }
+
+    public int Deeper(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Read();
+        }
+        var next = new Outer<Cell<T>>();
+        return next.Deeper(depth - 1);
+    }
+}
+
+public abstract IWalk
+{
+    int Start();
+
+    int ByDefault<T>(int depth) where T : stampable
+    {
+        if (depth <= 0)
+        {
+            return Program.Read<Keep<T>>();
+        }
+        return ByDefault<Keep<T>>(depth - 1);
+    }
+}
+
+public class Walker : IWalk
+{
+    public int Start()
+    {
+        return 1;
+    }
+}
+
+public class Holder
+{
+}
+
+extension(Holder self)
+{
+    public int Extended<T>(int depth) where T : stampable
+    {
+        if (depth <= 0)
+        {
+            return Program.Read<Keep<T>>();
+        }
+        return self.Extended<Keep<T>>(depth - 1);
+    }
+}
+
+public class Program
+{
+    private struct H0 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H1 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H2 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H3 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H4 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H5 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H6 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H7 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H8 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H9 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H10 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H11 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H12 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H13 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H14 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H15 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H16 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H17 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H18 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H19 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H20 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H21 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H22 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H23 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H24 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H25 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H26 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H27 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H28 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H29 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H30 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H31 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H32 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H33 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H34 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H35 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H36 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H37 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H38 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H39 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H40 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H41 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H42 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H43 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H44 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H45 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H46 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H47 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H48 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H49 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H50 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H51 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H52 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H53 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H54 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H55 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H56 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H57 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H58 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H59 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H60 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H61 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H62 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H63 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H64 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H65 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H66 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H67 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H68 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H69 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H70 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H71 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H72 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H73 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H74 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H75 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H76 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H77 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H78 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H79 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H80 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H81 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H82 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H83 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H84 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H85 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H86 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H87 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H88 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H89 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H90 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H91 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H92 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H93 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H94 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H95 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H96 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H97 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H98 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H99 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H100 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H101 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H102 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H103 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H104 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H105 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H106 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H107 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H108 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H109 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H110 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H111 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H112 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H113 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H114 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H115 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H116 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H117 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H118 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H119 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H120 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H121 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H122 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H123 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H124 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H125 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H126 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H127 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H128 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H129 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H130 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H131 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H132 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H133 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H134 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H135 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H136 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H137 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H138 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H139 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H140 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H141 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H142 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H143 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H144 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H145 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H146 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H147 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H148 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H149 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H150 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H151 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H152 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H153 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H154 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H155 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H156 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H157 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H158 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H159 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H160 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H161 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H162 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H163 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H164 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H165 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H166 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H167 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H168 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H169 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H170 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H171 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H172 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H173 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H174 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H175 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H176 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H177 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H178 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H179 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H180 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H181 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H182 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H183 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H184 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H185 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H186 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H187 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H188 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H189 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H190 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H191 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H192 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H193 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H194 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H195 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H196 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H197 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H198 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H199 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H200 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H201 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H202 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H203 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H204 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H205 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H206 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H207 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H208 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H209 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H210 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H211 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H212 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H213 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H214 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H215 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H216 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H217 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H218 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H219 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H220 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H221 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H222 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H223 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H224 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H225 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H226 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H227 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H228 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H229 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H230 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H231 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H232 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H233 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H234 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H235 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H236 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H237 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H238 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H239 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H240 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H241 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H242 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H243 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H244 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H245 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H246 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H247 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H248 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H249 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H250 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H251 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H252 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H253 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H254 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H255 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H256 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H257 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H258 : IRead { public int V = 7; public int Get() { return V; } }
+    private struct H259 : IRead { public int V = 7; public int Get() { return V; } }
+
+    public static int Read<U>() where U : stampable, IRead
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+
+    static async int Later<T>() where T : stampable
+    {
+        return Read<Keep<T>>();
+    }
+
+    static int Through<T>(int depth) where T : stampable
+    {
+        if (depth <= 0)
+        {
+            return Later<T>();
+        }
+        return Through<Keep<T>>(depth - 1);
+    }
+
+    static int Hidden()
+    {
+        int missed = 0;
+        if (Read<H0>() != 7) { missed = missed + 1; }
+        if (Read<H1>() != 7) { missed = missed + 1; }
+        if (Read<H2>() != 7) { missed = missed + 1; }
+        if (Read<H3>() != 7) { missed = missed + 1; }
+        if (Read<H4>() != 7) { missed = missed + 1; }
+        if (Read<H5>() != 7) { missed = missed + 1; }
+        if (Read<H6>() != 7) { missed = missed + 1; }
+        if (Read<H7>() != 7) { missed = missed + 1; }
+        if (Read<H8>() != 7) { missed = missed + 1; }
+        if (Read<H9>() != 7) { missed = missed + 1; }
+        if (Read<H10>() != 7) { missed = missed + 1; }
+        if (Read<H11>() != 7) { missed = missed + 1; }
+        if (Read<H12>() != 7) { missed = missed + 1; }
+        if (Read<H13>() != 7) { missed = missed + 1; }
+        if (Read<H14>() != 7) { missed = missed + 1; }
+        if (Read<H15>() != 7) { missed = missed + 1; }
+        if (Read<H16>() != 7) { missed = missed + 1; }
+        if (Read<H17>() != 7) { missed = missed + 1; }
+        if (Read<H18>() != 7) { missed = missed + 1; }
+        if (Read<H19>() != 7) { missed = missed + 1; }
+        if (Read<H20>() != 7) { missed = missed + 1; }
+        if (Read<H21>() != 7) { missed = missed + 1; }
+        if (Read<H22>() != 7) { missed = missed + 1; }
+        if (Read<H23>() != 7) { missed = missed + 1; }
+        if (Read<H24>() != 7) { missed = missed + 1; }
+        if (Read<H25>() != 7) { missed = missed + 1; }
+        if (Read<H26>() != 7) { missed = missed + 1; }
+        if (Read<H27>() != 7) { missed = missed + 1; }
+        if (Read<H28>() != 7) { missed = missed + 1; }
+        if (Read<H29>() != 7) { missed = missed + 1; }
+        if (Read<H30>() != 7) { missed = missed + 1; }
+        if (Read<H31>() != 7) { missed = missed + 1; }
+        if (Read<H32>() != 7) { missed = missed + 1; }
+        if (Read<H33>() != 7) { missed = missed + 1; }
+        if (Read<H34>() != 7) { missed = missed + 1; }
+        if (Read<H35>() != 7) { missed = missed + 1; }
+        if (Read<H36>() != 7) { missed = missed + 1; }
+        if (Read<H37>() != 7) { missed = missed + 1; }
+        if (Read<H38>() != 7) { missed = missed + 1; }
+        if (Read<H39>() != 7) { missed = missed + 1; }
+        if (Read<H40>() != 7) { missed = missed + 1; }
+        if (Read<H41>() != 7) { missed = missed + 1; }
+        if (Read<H42>() != 7) { missed = missed + 1; }
+        if (Read<H43>() != 7) { missed = missed + 1; }
+        if (Read<H44>() != 7) { missed = missed + 1; }
+        if (Read<H45>() != 7) { missed = missed + 1; }
+        if (Read<H46>() != 7) { missed = missed + 1; }
+        if (Read<H47>() != 7) { missed = missed + 1; }
+        if (Read<H48>() != 7) { missed = missed + 1; }
+        if (Read<H49>() != 7) { missed = missed + 1; }
+        if (Read<H50>() != 7) { missed = missed + 1; }
+        if (Read<H51>() != 7) { missed = missed + 1; }
+        if (Read<H52>() != 7) { missed = missed + 1; }
+        if (Read<H53>() != 7) { missed = missed + 1; }
+        if (Read<H54>() != 7) { missed = missed + 1; }
+        if (Read<H55>() != 7) { missed = missed + 1; }
+        if (Read<H56>() != 7) { missed = missed + 1; }
+        if (Read<H57>() != 7) { missed = missed + 1; }
+        if (Read<H58>() != 7) { missed = missed + 1; }
+        if (Read<H59>() != 7) { missed = missed + 1; }
+        if (Read<H60>() != 7) { missed = missed + 1; }
+        if (Read<H61>() != 7) { missed = missed + 1; }
+        if (Read<H62>() != 7) { missed = missed + 1; }
+        if (Read<H63>() != 7) { missed = missed + 1; }
+        if (Read<H64>() != 7) { missed = missed + 1; }
+        if (Read<H65>() != 7) { missed = missed + 1; }
+        if (Read<H66>() != 7) { missed = missed + 1; }
+        if (Read<H67>() != 7) { missed = missed + 1; }
+        if (Read<H68>() != 7) { missed = missed + 1; }
+        if (Read<H69>() != 7) { missed = missed + 1; }
+        if (Read<H70>() != 7) { missed = missed + 1; }
+        if (Read<H71>() != 7) { missed = missed + 1; }
+        if (Read<H72>() != 7) { missed = missed + 1; }
+        if (Read<H73>() != 7) { missed = missed + 1; }
+        if (Read<H74>() != 7) { missed = missed + 1; }
+        if (Read<H75>() != 7) { missed = missed + 1; }
+        if (Read<H76>() != 7) { missed = missed + 1; }
+        if (Read<H77>() != 7) { missed = missed + 1; }
+        if (Read<H78>() != 7) { missed = missed + 1; }
+        if (Read<H79>() != 7) { missed = missed + 1; }
+        if (Read<H80>() != 7) { missed = missed + 1; }
+        if (Read<H81>() != 7) { missed = missed + 1; }
+        if (Read<H82>() != 7) { missed = missed + 1; }
+        if (Read<H83>() != 7) { missed = missed + 1; }
+        if (Read<H84>() != 7) { missed = missed + 1; }
+        if (Read<H85>() != 7) { missed = missed + 1; }
+        if (Read<H86>() != 7) { missed = missed + 1; }
+        if (Read<H87>() != 7) { missed = missed + 1; }
+        if (Read<H88>() != 7) { missed = missed + 1; }
+        if (Read<H89>() != 7) { missed = missed + 1; }
+        if (Read<H90>() != 7) { missed = missed + 1; }
+        if (Read<H91>() != 7) { missed = missed + 1; }
+        if (Read<H92>() != 7) { missed = missed + 1; }
+        if (Read<H93>() != 7) { missed = missed + 1; }
+        if (Read<H94>() != 7) { missed = missed + 1; }
+        if (Read<H95>() != 7) { missed = missed + 1; }
+        if (Read<H96>() != 7) { missed = missed + 1; }
+        if (Read<H97>() != 7) { missed = missed + 1; }
+        if (Read<H98>() != 7) { missed = missed + 1; }
+        if (Read<H99>() != 7) { missed = missed + 1; }
+        if (Read<H100>() != 7) { missed = missed + 1; }
+        if (Read<H101>() != 7) { missed = missed + 1; }
+        if (Read<H102>() != 7) { missed = missed + 1; }
+        if (Read<H103>() != 7) { missed = missed + 1; }
+        if (Read<H104>() != 7) { missed = missed + 1; }
+        if (Read<H105>() != 7) { missed = missed + 1; }
+        if (Read<H106>() != 7) { missed = missed + 1; }
+        if (Read<H107>() != 7) { missed = missed + 1; }
+        if (Read<H108>() != 7) { missed = missed + 1; }
+        if (Read<H109>() != 7) { missed = missed + 1; }
+        if (Read<H110>() != 7) { missed = missed + 1; }
+        if (Read<H111>() != 7) { missed = missed + 1; }
+        if (Read<H112>() != 7) { missed = missed + 1; }
+        if (Read<H113>() != 7) { missed = missed + 1; }
+        if (Read<H114>() != 7) { missed = missed + 1; }
+        if (Read<H115>() != 7) { missed = missed + 1; }
+        if (Read<H116>() != 7) { missed = missed + 1; }
+        if (Read<H117>() != 7) { missed = missed + 1; }
+        if (Read<H118>() != 7) { missed = missed + 1; }
+        if (Read<H119>() != 7) { missed = missed + 1; }
+        if (Read<H120>() != 7) { missed = missed + 1; }
+        if (Read<H121>() != 7) { missed = missed + 1; }
+        if (Read<H122>() != 7) { missed = missed + 1; }
+        if (Read<H123>() != 7) { missed = missed + 1; }
+        if (Read<H124>() != 7) { missed = missed + 1; }
+        if (Read<H125>() != 7) { missed = missed + 1; }
+        if (Read<H126>() != 7) { missed = missed + 1; }
+        if (Read<H127>() != 7) { missed = missed + 1; }
+        if (Read<H128>() != 7) { missed = missed + 1; }
+        if (Read<H129>() != 7) { missed = missed + 1; }
+        if (Read<H130>() != 7) { missed = missed + 1; }
+        if (Read<H131>() != 7) { missed = missed + 1; }
+        if (Read<H132>() != 7) { missed = missed + 1; }
+        if (Read<H133>() != 7) { missed = missed + 1; }
+        if (Read<H134>() != 7) { missed = missed + 1; }
+        if (Read<H135>() != 7) { missed = missed + 1; }
+        if (Read<H136>() != 7) { missed = missed + 1; }
+        if (Read<H137>() != 7) { missed = missed + 1; }
+        if (Read<H138>() != 7) { missed = missed + 1; }
+        if (Read<H139>() != 7) { missed = missed + 1; }
+        if (Read<H140>() != 7) { missed = missed + 1; }
+        if (Read<H141>() != 7) { missed = missed + 1; }
+        if (Read<H142>() != 7) { missed = missed + 1; }
+        if (Read<H143>() != 7) { missed = missed + 1; }
+        if (Read<H144>() != 7) { missed = missed + 1; }
+        if (Read<H145>() != 7) { missed = missed + 1; }
+        if (Read<H146>() != 7) { missed = missed + 1; }
+        if (Read<H147>() != 7) { missed = missed + 1; }
+        if (Read<H148>() != 7) { missed = missed + 1; }
+        if (Read<H149>() != 7) { missed = missed + 1; }
+        if (Read<H150>() != 7) { missed = missed + 1; }
+        if (Read<H151>() != 7) { missed = missed + 1; }
+        if (Read<H152>() != 7) { missed = missed + 1; }
+        if (Read<H153>() != 7) { missed = missed + 1; }
+        if (Read<H154>() != 7) { missed = missed + 1; }
+        if (Read<H155>() != 7) { missed = missed + 1; }
+        if (Read<H156>() != 7) { missed = missed + 1; }
+        if (Read<H157>() != 7) { missed = missed + 1; }
+        if (Read<H158>() != 7) { missed = missed + 1; }
+        if (Read<H159>() != 7) { missed = missed + 1; }
+        if (Read<H160>() != 7) { missed = missed + 1; }
+        if (Read<H161>() != 7) { missed = missed + 1; }
+        if (Read<H162>() != 7) { missed = missed + 1; }
+        if (Read<H163>() != 7) { missed = missed + 1; }
+        if (Read<H164>() != 7) { missed = missed + 1; }
+        if (Read<H165>() != 7) { missed = missed + 1; }
+        if (Read<H166>() != 7) { missed = missed + 1; }
+        if (Read<H167>() != 7) { missed = missed + 1; }
+        if (Read<H168>() != 7) { missed = missed + 1; }
+        if (Read<H169>() != 7) { missed = missed + 1; }
+        if (Read<H170>() != 7) { missed = missed + 1; }
+        if (Read<H171>() != 7) { missed = missed + 1; }
+        if (Read<H172>() != 7) { missed = missed + 1; }
+        if (Read<H173>() != 7) { missed = missed + 1; }
+        if (Read<H174>() != 7) { missed = missed + 1; }
+        if (Read<H175>() != 7) { missed = missed + 1; }
+        if (Read<H176>() != 7) { missed = missed + 1; }
+        if (Read<H177>() != 7) { missed = missed + 1; }
+        if (Read<H178>() != 7) { missed = missed + 1; }
+        if (Read<H179>() != 7) { missed = missed + 1; }
+        if (Read<H180>() != 7) { missed = missed + 1; }
+        if (Read<H181>() != 7) { missed = missed + 1; }
+        if (Read<H182>() != 7) { missed = missed + 1; }
+        if (Read<H183>() != 7) { missed = missed + 1; }
+        if (Read<H184>() != 7) { missed = missed + 1; }
+        if (Read<H185>() != 7) { missed = missed + 1; }
+        if (Read<H186>() != 7) { missed = missed + 1; }
+        if (Read<H187>() != 7) { missed = missed + 1; }
+        if (Read<H188>() != 7) { missed = missed + 1; }
+        if (Read<H189>() != 7) { missed = missed + 1; }
+        if (Read<H190>() != 7) { missed = missed + 1; }
+        if (Read<H191>() != 7) { missed = missed + 1; }
+        if (Read<H192>() != 7) { missed = missed + 1; }
+        if (Read<H193>() != 7) { missed = missed + 1; }
+        if (Read<H194>() != 7) { missed = missed + 1; }
+        if (Read<H195>() != 7) { missed = missed + 1; }
+        if (Read<H196>() != 7) { missed = missed + 1; }
+        if (Read<H197>() != 7) { missed = missed + 1; }
+        if (Read<H198>() != 7) { missed = missed + 1; }
+        if (Read<H199>() != 7) { missed = missed + 1; }
+        if (Read<H200>() != 7) { missed = missed + 1; }
+        if (Read<H201>() != 7) { missed = missed + 1; }
+        if (Read<H202>() != 7) { missed = missed + 1; }
+        if (Read<H203>() != 7) { missed = missed + 1; }
+        if (Read<H204>() != 7) { missed = missed + 1; }
+        if (Read<H205>() != 7) { missed = missed + 1; }
+        if (Read<H206>() != 7) { missed = missed + 1; }
+        if (Read<H207>() != 7) { missed = missed + 1; }
+        if (Read<H208>() != 7) { missed = missed + 1; }
+        if (Read<H209>() != 7) { missed = missed + 1; }
+        if (Read<H210>() != 7) { missed = missed + 1; }
+        if (Read<H211>() != 7) { missed = missed + 1; }
+        if (Read<H212>() != 7) { missed = missed + 1; }
+        if (Read<H213>() != 7) { missed = missed + 1; }
+        if (Read<H214>() != 7) { missed = missed + 1; }
+        if (Read<H215>() != 7) { missed = missed + 1; }
+        if (Read<H216>() != 7) { missed = missed + 1; }
+        if (Read<H217>() != 7) { missed = missed + 1; }
+        if (Read<H218>() != 7) { missed = missed + 1; }
+        if (Read<H219>() != 7) { missed = missed + 1; }
+        if (Read<H220>() != 7) { missed = missed + 1; }
+        if (Read<H221>() != 7) { missed = missed + 1; }
+        if (Read<H222>() != 7) { missed = missed + 1; }
+        if (Read<H223>() != 7) { missed = missed + 1; }
+        if (Read<H224>() != 7) { missed = missed + 1; }
+        if (Read<H225>() != 7) { missed = missed + 1; }
+        if (Read<H226>() != 7) { missed = missed + 1; }
+        if (Read<H227>() != 7) { missed = missed + 1; }
+        if (Read<H228>() != 7) { missed = missed + 1; }
+        if (Read<H229>() != 7) { missed = missed + 1; }
+        if (Read<H230>() != 7) { missed = missed + 1; }
+        if (Read<H231>() != 7) { missed = missed + 1; }
+        if (Read<H232>() != 7) { missed = missed + 1; }
+        if (Read<H233>() != 7) { missed = missed + 1; }
+        if (Read<H234>() != 7) { missed = missed + 1; }
+        if (Read<H235>() != 7) { missed = missed + 1; }
+        if (Read<H236>() != 7) { missed = missed + 1; }
+        if (Read<H237>() != 7) { missed = missed + 1; }
+        if (Read<H238>() != 7) { missed = missed + 1; }
+        if (Read<H239>() != 7) { missed = missed + 1; }
+        if (Read<H240>() != 7) { missed = missed + 1; }
+        if (Read<H241>() != 7) { missed = missed + 1; }
+        if (Read<H242>() != 7) { missed = missed + 1; }
+        if (Read<H243>() != 7) { missed = missed + 1; }
+        if (Read<H244>() != 7) { missed = missed + 1; }
+        if (Read<H245>() != 7) { missed = missed + 1; }
+        if (Read<H246>() != 7) { missed = missed + 1; }
+        if (Read<H247>() != 7) { missed = missed + 1; }
+        if (Read<H248>() != 7) { missed = missed + 1; }
+        if (Read<H249>() != 7) { missed = missed + 1; }
+        if (Read<H250>() != 7) { missed = missed + 1; }
+        if (Read<H251>() != 7) { missed = missed + 1; }
+        if (Read<H252>() != 7) { missed = missed + 1; }
+        if (Read<H253>() != 7) { missed = missed + 1; }
+        if (Read<H254>() != 7) { missed = missed + 1; }
+        if (Read<H255>() != 7) { missed = missed + 1; }
+        if (Read<H256>() != 7) { missed = missed + 1; }
+        if (Read<H257>() != 7) { missed = missed + 1; }
+        if (Read<H258>() != 7) { missed = missed + 1; }
+        if (Read<H259>() != 7) { missed = missed + 1; }
+        return missed;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"hidden structs without the declared default: {Hidden()} of 260");
+        IWalk walk = new Walker();
+        var holder = new Holder();
+        var outer = new Outer<int>();
+        for (int depth = 0; depth < 9; depth = depth + 4)
+        {
+            Console.WriteLine($"{depth}: nested {outer.Deeper(depth)} default {walk.ByDefault<int>(depth)} extension {holder.Extended<int>(depth)} async {Through<int>(depth)}");
+        }
+    }
+}

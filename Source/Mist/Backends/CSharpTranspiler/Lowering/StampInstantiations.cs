@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -15,11 +14,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// constructions and generic calls and carried through forwarding, so a generic body that passes a Box
 /// of its own parameter on binds the callee to a Box of whatever its caller chose, a construction no
 /// source names. A method answering an abstract slot is bound to whatever the slot is, since a call
-/// through the slot runs its body. Stampable parameters are followed, because only a stampable argument
-/// reaches one, and so is what closes a struct that keeps a construction factory: that parameter need not
-/// be stampable, yet the factory has to build what it is bound to. <see cref="DefaultClosings"/> adds the closings of a
-/// struct that declares a default. A body that registers a closing itself can also name its own type parameters, so
-/// <see cref="Candidates"/> adds each type as written, those parameters left open.
+/// through the slot runs its body. Every parameter is followed. The list is cut at <see cref="Limit"/>
+/// closings and <see cref="Rounds"/> rounds, so it serves only questions a missing closing answers safely.
+/// The declared default of an array element is not one of them: <see cref="WrittenStamps"/> answers that
+/// without a list.
 /// </summary>
 internal static class StampInstantiations
 {
@@ -27,47 +25,15 @@ internal static class StampInstantiations
 
     private const int Limit = 256;
 
-    public static IReadOnlyList<IMistType> Close(ProgramModelClass model, IEnumerable<IMistType> elementTypes)
-    {
-        return Instances(model, [.. elementTypes], open: null);
-    }
-
     public static IReadOnlyList<IMistType> Closings(ProgramModelClass model, IReadOnlyList<IMistType> types, bool keepsLengths = false)
     {
-        return Instances(model, types, open: null, follows: _ => true, keepsLengths);
-    }
-
-    public static IReadOnlyList<IMistType> Candidates(ProgramModelClass model)
-    {
-        var parameters = Edges(model).Select(edge => (IMistType)edge.Parameter);
-        var open = model.TypeInterner.ConstructedTypes
-            .Where(constructed => TypeParameterReach.Collect(constructed).Count > 0 && !AnonymousTypeArguments.HasNoName(constructed));
-        var allocated = parameters.Concat(open).ToList();
-
-        // A spelling that only keys an instance reaches no enumerator; a registration that writes one spells it again.
-        using var written = TypeNameEmitter.Unsubstituted();
-        return ArrayEnumeration.Unreached<IReadOnlyList<IMistType>>(() =>
-        [
-            .. Instances(model, allocated, open: null),
-            .. Instances(model, allocated, new Dictionary<TypeParameter, int>(ReferenceEqualityComparer.Instance))
-                .Where(type => TypeParameterReach.Collect(type).Count > 0),
-        ]);
-    }
-
-    private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
-        Func<IMistType, bool>? follows = null, bool keepsLengths = false)
-    {
         var admits = DefaultClosings.Admission(model);
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.Supplies, admits, keepsLengths);
+        var bindings = Bindings(model, types, admits, keepsLengths);
         var instances = new Dictionary<string, (string Name, IMistType Type)>(StringComparer.Ordinal);
 
-        var declared = open is null && follows is null
-            ? DefaultClosings.Of(model, allocated, Edges(model).Select(edge => edge.Argument))
-            : [];
-
-        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null, admits)).Concat(declared))
+        foreach(var instance in types.SelectMany(type => Instantiate(type, bindings, admits)))
         {
-            var name = TypeNameEmitter.Emit(instance) + Owners(instance, open);
+            var name = TypeNameEmitter.Emit(instance);
             _ = instances.TryAdd(keepsLengths ? $"{name}|{instance.FullyQualifiedName}" : name, (name, instance));
         }
 
@@ -76,28 +42,11 @@ internal static class StampInstantiations
         return [.. instances.Values.Where(instance => reach.Has(instance.Type)).OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
     }
 
-    private static string Owners(IMistType type, Dictionary<TypeParameter, int>? open)
-    {
-        if(open is null)
-        {
-            return "";
-        }
-
-        var ordinals = TypeParameterReach.Collect(type).Select(parameter =>
-        {
-            _ = open.TryAdd(parameter, open.Count);
-            return open[parameter];
-        });
-
-        return $"|{string.Join(",", ordinals)}";
-    }
-
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows, Func<IMistType, bool> admits,
-        bool keepsLengths)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Func<IMistType, bool> admits, bool keepsLengths)
     {
         var edges = Edges(model).ToList();
-        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
+        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument))));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
         var read = new Dictionary<(TypeParameter, IMistType), int>();
         var copied = new CopiedArguments(ClosingFills.Of(model));
@@ -119,7 +68,7 @@ internal static class StampInstantiations
 
                 read[(parameter, argument)] = known;
 
-                foreach(var instance in Instantiate(argument, bindings, open is not null, admits, sources.Count == 1 ? before : 0).ToList())
+                foreach(var instance in Instantiate(argument, bindings, admits, sources.Count == 1 ? before : 0).ToList())
                 {
                     if(bound is null)
                     {
@@ -128,7 +77,7 @@ internal static class StampInstantiations
                     }
 
                     grew |= bound.Count < Limit && bound.TryAdd(
-                        (parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths || copied.Reach(parameter) ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
+                        parameter.IsDependent || parameter.IsPack ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths || copied.Reach(parameter) ? $"|{instance.FullyQualifiedName}" : ""), instance);
                 }
             }
 
@@ -141,7 +90,7 @@ internal static class StampInstantiations
         return bindings;
     }
 
-    private static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Edges(ProgramModelClass model)
+    internal static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Edges(ProgramModelClass model)
     {
         foreach(var constructed in model.TypeInterner.ConstructedTypes)
         {
@@ -248,7 +197,7 @@ internal static class StampInstantiations
     }
 
     private static IEnumerable<IMistType> Instantiate(
-        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, bool keepsOpen, Func<IMistType, bool> admits, int read = 0)
+        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, Func<IMistType, bool> admits, int read = 0)
     {
         IEnumerable<TypeSubstitution> substitutions = [TypeSubstitution.Empty];
 
@@ -256,16 +205,10 @@ internal static class StampInstantiations
         {
             if(!bindings.TryGetValue(parameter, out var bound))
             {
-                if(keepsOpen)
-                {
-                    continue;
-                }
-
                 return [];
             }
 
-            substitutions = substitutions.SelectMany(substitution => bound.Values.Select(argument => substitution.With(parameter, argument))
-                .Concat(keepsOpen ? [substitution] : []));
+            substitutions = substitutions.SelectMany(substitution => bound.Values.Select(argument => substitution.With(parameter, argument)));
         }
 
         var instances = substitutions.Take(Limit).Skip(read).Select(substitution => substitution.Apply(type, interner: null));

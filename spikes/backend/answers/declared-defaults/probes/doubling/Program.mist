@@ -1,0 +1,177 @@
+public struct Seven
+{
+    public int V = 7;
+}
+
+public class Cell<U> where U : stampable
+{
+    public int Count()
+    {
+        var items = new U[1];
+        return 1;
+    }
+}
+
+public class L0<T> where T : stampable
+{
+    public Cell<T> Held;
+}
+
+public class L1<T> where T : stampable
+{
+    public L0<(T, T)> Next;
+}
+
+public class L2<T> where T : stampable
+{
+    public L1<(T, T)> Next;
+}
+
+public class L3<T> where T : stampable
+{
+    public L2<(T, T)> Next;
+}
+
+public class L4<T> where T : stampable
+{
+    public L3<(T, T)> Next;
+}
+
+public class L5<T> where T : stampable
+{
+    public L4<(T, T)> Next;
+}
+
+public class L6<T> where T : stampable
+{
+    public L5<(T, T)> Next;
+}
+
+public class L7<T> where T : stampable
+{
+    public L6<(T, T)> Next;
+}
+
+public class L8<T> where T : stampable
+{
+    public L7<(T, T)> Next;
+}
+
+public class L9<T> where T : stampable
+{
+    public L8<(T, T)> Next;
+}
+
+public class L10<T> where T : stampable
+{
+    public L9<(T, T)> Next;
+}
+
+public class L11<T> where T : stampable
+{
+    public L10<(T, T)> Next;
+}
+
+public class L12<T> where T : stampable
+{
+    public L11<(T, T)> Next;
+}
+
+public class L13<T> where T : stampable
+{
+    public L12<(T, T)> Next;
+}
+
+public class L14<T> where T : stampable
+{
+    public L13<(T, T)> Next;
+}
+
+public class L15<T> where T : stampable
+{
+    public L14<(T, T)> Next;
+}
+
+public class L16<T> where T : stampable
+{
+    public L15<(T, T)> Next;
+}
+
+public class L17<T> where T : stampable
+{
+    public L16<(T, T)> Next;
+}
+
+public class L18<T> where T : stampable
+{
+    public L17<(T, T)> Next;
+}
+
+public class L19<T> where T : stampable
+{
+    public L18<(T, T)> Next;
+}
+
+public class L20<T> where T : stampable
+{
+    public L19<(T, T)> Next;
+}
+
+public class L21<T> where T : stampable
+{
+    public L20<(T, T)> Next;
+}
+
+public class L22<T> where T : stampable
+{
+    public L21<(T, T)> Next;
+}
+
+public class L23<T> where T : stampable
+{
+    public L22<(T, T)> Next;
+}
+
+public class L24<T> where T : stampable
+{
+    public L23<(T, T)> Next;
+}
+
+public class L25<T> where T : stampable
+{
+    public L24<(T, T)> Next;
+}
+
+public class L26<T> where T : stampable
+{
+    public L25<(T, T)> Next;
+}
+
+public class L27<T> where T : stampable
+{
+    public L26<(T, T)> Next;
+}
+
+public class L28<T> where T : stampable
+{
+    public L27<(T, T)> Next;
+}
+
+public class L29<T> where T : stampable
+{
+    public L28<(T, T)> Next;
+}
+
+public class L30<T> where T : stampable
+{
+    public L29<(T, T)> Next;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var top = new L30<Seven>();
+        Console.WriteLine("made");
+    }
+}

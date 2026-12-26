@@ -1,0 +1,71 @@
+type Range = int > 10 and < 30;
+
+public stampable struct Cell<N:Range>
+{
+    public int Value = N + 1;
+    public int Size() { return N; }
+}
+
+public stampable struct Box<T> where T : stampable
+{
+    public T Item;
+    public int Mark = 7;
+}
+
+public struct Top<U>
+{
+    public int V = 7;
+}
+
+public class Hold<T> where T : stampable
+{
+    public int Mention()
+    {
+        var items = Program.Blank<Top<T>>();
+        return items[1].V;
+    }
+
+    public int Keep()
+    {
+        var items = Program.Blank<Box<T>>();
+        return items[1].Mark;
+    }
+
+    public int Own()
+    {
+        var items = new Box<T>[2];
+        var tops = new Top<T>[2];
+        return items[1].Mark * 10 + tops[1].V;
+    }
+}
+
+public class Program
+{
+    public static T[2] Blank<T>() where T : stampable { return new T[2]; }
+
+    static int Nest<T>(int depth) where T : stampable
+    {
+        if (depth <= 0)
+        {
+            var items = Blank<Box<T>>();
+            return items[1].Mark;
+        }
+        return Nest<Box<T>>(depth - 1);
+    }
+
+    public static void Run(Range n)
+    {
+        var cells = Blank<Cell<n>>();
+        var boxes = Blank<Box<Cell<n>>>();
+        Console.WriteLine($"cell {cells[1].Value} {cells[1].Size()} box {boxes[1].Mark} {boxes[1].Item.Value}");
+        var hold = new Hold<Cell<n>>();
+        Console.WriteLine($"hold {hold.Mention()} {hold.Keep()} {hold.Own()}");
+        Console.WriteLine($"nest {Nest<Cell<n>>(0)} {Nest<Cell<n>>(3)} {Nest<Cell<n>>(7)}");
+    }
+
+    public static void Main(string[] args)
+    {
+        Run(15);
+        Run(16);
+    }
+}

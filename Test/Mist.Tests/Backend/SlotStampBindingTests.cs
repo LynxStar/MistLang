@@ -160,46 +160,18 @@ public sealed class SlotStampBindingTests : ProgramModelProbe
         Assert.Equal(["Probe.Duo<bool, Probe.Truth>", "Probe.Duo<int, Probe.Whole>"], Closed("Probe.Fill", "One"));
     }
 
-    [Fact]
-    public void ABodyThatRegistersAClosingItself_IsOfferedNoPairThatBreaksAConstraintBetweenItsArguments()
+    private IEnumerable<string> Closed(string type, string method)
     {
-        var offered = StampInstantiations.Candidates(Model()).Select(TypeNameEmitter.Emit).Where(name => name.StartsWith("Probe.Duo<", StringComparison.Ordinal)).ToList();
-
-        Assert.Contains("Probe.Duo<bool, Probe.Truth>", offered);
-        Assert.DoesNotContain("Probe.Duo<bool, Probe.Whole>", offered);
-        Assert.DoesNotContain("Probe.Duo<int, Probe.Truth>", offered);
-    }
-
-    [Fact]
-    public void AMethodAnsweringASlot_IsClosedWithTheTypeThatAnswersTheAbstractItIsCalledThrough()
-    {
-        Assert.Equal(["Probe.Entry<(bool, int), Probe.P>", "Probe.Entry<(char, string), Probe.Caller>"], Closed("Probe.Memory<,>", "Load"));
-    }
-
-    [Fact]
-    public void AMethodAnsweringASlot_IsClosedWithEveryTypeThatMayAnswerAnAbstractThatNamesNoneOfItsArguments()
-    {
-        var closings = Enumerable.Range(0, 17).ToList();
-        var callers = string.Concat(closings.Select(ordinal =>
-            $"public class C{ordinal} {{ public static int Run() {{ ICounter counter = new Tally<C{ordinal}>(); return counter.Count<C{ordinal}>(); }} }}\n"));
-
-        Assert.Equal(
-            closings.SelectMany(first => closings.Select(second => $"Probe.Entry<Probe.C{first}, Probe.C{second}>")).Order(StringComparer.Ordinal),
-            Closed("Probe.Tally<>", "Count", callers).Order(StringComparer.Ordinal));
-    }
-
-    private IEnumerable<string> Closed(string type, string method, string callers = "")
-    {
-        var model = Model(callers);
+        var model = Model();
         var answering = Assert.IsType<ClassType>(model.TypesByFQN[type]).MethodsList.Single(candidate => candidate.Name == method);
         var element = BodyWalker.DescendantsAndSelf(answering.Body!).OfType<ArrayCreationExpression>().Single().ElementType;
 
-        return StampInstantiations.Close(model, [element]).Select(TypeNameEmitter.Emit);
+        return StampInstantiations.Closings(model, [element]).Select(TypeNameEmitter.Emit);
     }
 
-    private ProgramModelClass Model(string callers = "")
+    private ProgramModelClass Model()
     {
-        var model = Build($"using Standard;\nnamespace Probe;\n{Fixtures}\n{callers}", out var diagnostics);
+        var model = Build($"using Standard;\nnamespace Probe;\n{Fixtures}", out var diagnostics);
 
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         return model;

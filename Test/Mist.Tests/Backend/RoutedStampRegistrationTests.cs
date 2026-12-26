@@ -233,10 +233,10 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    public void ADefaultClosedInACopyOverARunTimeClosingIsRegisteredWhereItReadsNoCapturedValue(bool copied, bool reads, bool registers)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ADefaultWrittenOverATypesParameterIsLeftToThatTypesBodiesWhateverRunTimeClosingItTakes(bool copied, bool reads)
     {
         var model = slots.Refinements.Built.Model;
         var hold = Generic("Hold<>");
@@ -258,7 +258,7 @@ public sealed class RoutedStampRegistrationTests
 
         var runtime = Emit(slots.Closed(top, held)).Runtime;
 
-        Assert.Equal(registers, runtime.Contains($"if(type == typeof({TypeNameEmitter.Emit(slots.Closed(top, closing))}))", StringComparison.Ordinal));
+        Assert.DoesNotContain($"if(type == typeof({TypeNameEmitter.Emit(slots.Closed(top, closing))}))", runtime, StringComparison.Ordinal);
         Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0499");
     }
 

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
@@ -11,6 +12,12 @@ internal static partial class BodyEmitter
     private static void EmitTuplePattern(
         TuplePattern tuple, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(tuple.MatchesByElement)
+        {
+            EmitByElement(tuple, hoisted, writer, diagnostics);
+            return;
+        }
+
         if(tuple.TestedType is { } named)
         {
             ReportUnstatedArguments(named, heldSubject, tuple.Node, diagnostics);
@@ -31,6 +38,15 @@ internal static partial class BodyEmitter
         }
 
         EmitTupleElements(tuple, tested, widthMissed, matched, hoisted, writer, diagnostics);
+    }
+
+    // C# matches a bare positional pattern over an object through ITuple, which the reference type System.Tuple implements too.
+    private static void EmitByElement(TuplePattern tuple, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var elements = Subject(null);
+        writer.Append("(");
+        EmitTupleElements(tuple, tested: null, widthMissed: false, MatchedElements(tuple, null), hoisted, writer, diagnostics);
+        writer.Append($" and {TypeNames.Of("System.ValueType")})");
     }
 
     private static void EmitTupleElements(
@@ -92,6 +108,11 @@ internal static partial class BodyEmitter
 
     internal static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple, IMistType? subject)
     {
+        if(tuple.MatchesByElement)
+        {
+            return [.. tuple.Elements.Select(_ => UnknownType.Instance)];
+        }
+
         var types = WrittenSlots(tuple.TestedType ?? tuple.Constituent ?? subject) ?? WrittenSlots(tuple.NarrowedType);
         return types?.Count == tuple.Elements.Count ? types : null;
     }

@@ -25,6 +25,8 @@ public sealed class PatternConstantConversionTests
     [InlineData("UInt32", "Int32", -1)]
     [InlineData("Char", "Int32", 65)]
     [InlineData("Byte", "Char", 'a')]
+    [InlineData("Int32", "Int64", 7L)]
+    [InlineData("UInt64", "Int64", -7L)]
     public void AConstantTheNumberCannotRepresentIsRefused(string held, string constant, object value)
     {
         Assert.All(Findings(held, constant, value), finding => Assert.Equal("MIST0197", finding));
@@ -40,6 +42,7 @@ public sealed class PatternConstantConversionTests
     [InlineData("Double", "Single", 3.5f)]
     [InlineData("Single", "Double", 3.5)]
     [InlineData("Single", "Int32", 3)]
+    [InlineData("UInt64", "Int64", 7L)]
     public void AConstantTheNumberCanRepresentIsAdmitted(string held, string constant, object value)
     {
         Assert.All(Findings(held, constant, value), Assert.Null);

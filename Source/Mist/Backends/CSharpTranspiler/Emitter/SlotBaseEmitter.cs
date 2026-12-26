@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -287,7 +288,9 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var call = MethodCall(type, forward, method, reached);
-                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
+                return reached == "this" && Unfit(type, forward, method) is { } unfit
+                    ? $"{signature} {{ {unfit} {(!AsyncPromotion.IsPromoted(method) && OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}; }}"
+                    : $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
 
             case Indexer indexer:
                 string parameters;
@@ -305,6 +308,12 @@ internal static partial class SlotBaseEmitter
             default:
                 return "";
         }
+    }
+
+    private static string? Unfit(MemberType type, Forwarded forward, Method method)
+    {
+        using var carried = TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path));
+        return method.ParametersList.Exists(parameter => HeldUnions.IsFilled(parameter.Type)) ? null : ViewedBodies.Unfit(method, method.ParametersList);
     }
 
     private static string MethodCall(MemberType type, Forwarded forward, Method method, string reached)

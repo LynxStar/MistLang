@@ -207,10 +207,12 @@ internal static class UnknownClosingRelays
         var lent = entering.ToDictionary(each => each.Parameter);
         var restricted = method.ParametersList.FindAll(parameter => stated is null
             && !lent.ContainsKey(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
+        var unfit = restricted.Count == 0 && construction is null && inferred is null or { Behind: null, ExtendsOwner: false }
+            ? ViewedBodies.Unfit(method, entering.Where(each => UnknownEntries.IsObject(each.Viewed)).Select(each => each.Parameter)) : null;
         var reference = returned == UnknownReturn.Declared ? GenericReadonlyLoan.RefPrefix(method) : "";
         var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, parameter =>
                 lent.TryGetValue(parameter, out var each) && IsTyped(each, method) ? TypeNameEmitter.Emit(each.Viewed) : "object"),
-            Returned: returned != UnknownReturn.Declared || (stated is null && reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null)
+            Returned: returned != UnknownReturn.Declared || (unfit is not null && TypeParameterOccurrences.In(method.ReturnType).Any()) || (stated is null && reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null)
         {
             Hidden = [.. inferred?.Opened.Select(SlotRoutes.Hidden) ?? []],
         };
@@ -242,6 +244,15 @@ internal static class UnknownClosingRelays
         var call = $"{reference}{UnknownReturns.Answer(returned, method.ReturnType, member)};";
         if(located.Count == 0 && copied.Count == 0)
         {
+            if(unfit is not null)
+            {
+                writer.WriteLine(declaration);
+                using var body = writer.Block();
+                writer.WriteLine(unfit);
+                writer.WriteLine($"{(!AsyncPromotion.IsPromoted(method) && OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}");
+                return;
+            }
+
             writer.WriteLine($"{declaration} => {call}");
             return;
         }

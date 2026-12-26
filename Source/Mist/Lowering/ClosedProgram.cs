@@ -11,7 +11,7 @@ namespace Mist.Lowering;
 
 internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body);
 
-internal sealed record ClosedField(Field Declaration, IMistType Type);
+internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer);
 
 internal sealed record ClosedType(IMistType Type, ConcreteType Declaration, ImmutableArray<ClosedField> Fields, ImmutableArray<ClosedMember> Members);
 
@@ -70,6 +70,11 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             }
 
             Reach(type);
+            foreach(var property in type.PropertiesList)
+            {
+                Reach(MemberBody.Getter(property, type));
+            }
+
             foreach(var method in type.ConstructorsList.Cast<Method>().Concat(type.MethodsList))
             {
                 if(method.TypeParametersList.Count == 0)
@@ -175,7 +180,6 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             { BaseType: not null } => "inheritance",
             _ when declaration.BaseAbstractTypes.Any(parent => parent != declaration.DerivedCloneConformance) => "abstract conformance",
             { IsOwned: true } => "owned type",
-            { PropertiesList.Count: > 0 } => "property",
             { IndexersList.Count: > 0 } => "indexer",
             { OperatorsList.Count: > 0 } or { CastOperatorsList.Count: > 0 } => "declared operator",
             { NestedTypes.Count: > 0 } => "nested type",
@@ -187,17 +191,17 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         }
 
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
-        var fields = declaration.FieldsList.Select(field => new ClosedField(field, closing.Apply(field.Type, interner: null)));
+        var fields = declaration.FieldsList.Select(field =>
+            new ClosedField(field, closing.Apply(field.Type, interner: null), MemberBody.Initializer(field, type)));
         var closed = new ClosedType(type, declaration, [.. fields], []);
         declarations.Add(closed);
         foreach(var field in closed.Fields)
         {
-            if(field.Declaration.Initializer is not null)
-            {
-                throw new UnsupportedConstructException($"field initializer {field.Declaration.Name}");
-            }
-
             Reach(field.Type);
+            if(field.Initializer is { } initializer)
+            {
+                Reach(initializer);
+            }
         }
     }
 }

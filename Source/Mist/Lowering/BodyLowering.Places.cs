@@ -131,7 +131,7 @@ internal sealed partial class BodyLowering
         var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
-            return new GetProperty(read, property, null, type) { Holder = StaticHolder(property.DeclaringType!, receiver, "access") };
+            return new GetProperty(read, property, null, type, StaticHolder(property.DeclaringType!, receiver, "access"));
         }
 
         if(receiver is null && self is null)

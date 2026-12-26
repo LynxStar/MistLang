@@ -133,8 +133,9 @@ internal sealed partial class BodyLowering
                 break;
 
             case GetProperty get:
+                _ = calls.Add(get.Target);
                 CheckClosed(get.Receiver);
-                CheckClosed(get.Holder);
+                CheckClosed(get.Target.Owner);
                 break;
 
             case AllocateArray allocation:

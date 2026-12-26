@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Lowering;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Lowering.Convert;
 
@@ -24,7 +25,8 @@ internal sealed class TreeBuilder(Representation representation)
         var declared = type.Declaration;
         var modifiers = declared.Modifiers;
         var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
-            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name));
+            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
+            field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
         var declaration = new CsDeclaration((CsNamed)representation.Types[type.Type], modifiers.Accessibility,
             declared is StructType, modifiers.IsStatic, modifiers.IsSealed, [.. fields], [.. type.Members.Select(MethodOf)]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
@@ -34,7 +36,8 @@ internal sealed class TreeBuilder(Representation representation)
     {
         var method = member.Signature.Key.Declaration;
         var signature = representation.Signatures[member.Signature.Key];
-        return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null, Block(member.Body.Block));
+        return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
+            Block(member.Body.Block), method is MemberBody { Origin: Property });
     }
 
     private CsLocal Local(LoweredLocal local)
@@ -79,7 +82,8 @@ internal sealed class TreeBuilder(Representation representation)
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
-            Call call => Invoke(call),
+            Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
+            GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
@@ -97,7 +101,8 @@ internal sealed class TreeBuilder(Representation representation)
 
     private OptionalStorage Optional(Operand operand)
     {
-        return representation.Optionals[TypeClasses.Unaliased(operand.Type)];
+        return representation.Optionals.TryGetValue(TypeClasses.Unaliased(operand.Type), out var storage)
+            ? storage : throw new UnsupportedConstructException($"presence check on {operand.Type.Name}");
     }
 
     private static CsCall InvariantText(CsExpression value)
@@ -107,11 +112,11 @@ internal sealed class TreeBuilder(Representation representation)
         return new CsCall(new CsMember(convert, "ToString"), [value, new CsMember(culture, "InvariantCulture")]);
     }
 
-    private CsCall Invoke(Call call)
+    private CsMember Target(MethodKey key, Operand? receiver)
     {
-        var method = representation.Signatures[call.Target];
-        var target = call.Receiver is null ? new CsTypeName(method.Owner) : Value(call.Receiver);
-        return new CsCall(new CsMember(target, method.Name), Arguments(call.Arguments));
+        var method = representation.Signatures[key];
+        var target = receiver is null ? new CsTypeName(method.Owner) : Value(receiver);
+        return new CsMember(target, method.Name);
     }
 
     private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)

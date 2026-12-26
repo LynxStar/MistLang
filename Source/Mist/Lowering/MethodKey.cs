@@ -9,6 +9,8 @@ namespace Mist.Lowering;
 
 internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableArray<IMistType> Arguments)
 {
+    private object Identity => Declaration is MemberBody body ? body.Origin : Declaration;
+
     public static MethodKey Plain(Method method)
     {
         return new MethodKey(method, method.DeclaringType ?? throw new UnsupportedConstructException($"local function {method.Name}"), []);
@@ -16,7 +18,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
 
     public bool Equals(MethodKey? other)
     {
-        return other is not null && ReferenceEquals(Declaration, other.Declaration)
+        return other is not null && ReferenceEquals(Identity, other.Identity)
             && Defaultability.ClosingComparer.Equals(Owner, other.Owner)
             && Arguments.SequenceEqual(other.Arguments, Defaultability.ClosingComparer);
     }
@@ -24,7 +26,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
     public override int GetHashCode()
     {
         var hash = new HashCode();
-        hash.Add(Declaration);
+        hash.Add(Identity);
         hash.Add(Owner, Defaultability.ClosingComparer);
         foreach(var argument in Arguments)
         {

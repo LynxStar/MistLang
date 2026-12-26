@@ -52,7 +52,8 @@ internal sealed class SourcePrinter
         foreach(var field in declaration.Fields)
         {
             var storage = (field.Static ? "static " : "") + (field.Readonly ? "readonly " : "");
-            Line($"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)};");
+            var initial = field.Initial is null ? "" : $" = {Expression(field.Initial)}";
+            Line($"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)}{initial};");
         }
 
         foreach(var method in declaration.Methods)
@@ -72,8 +73,19 @@ internal sealed class SourcePrinter
         var signature = method.Signature;
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
         var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {Identifier(signature.Name)}";
+        var declaration = $"{Access(method.Access)} {(signature.Static ? "static " : "")}{head}";
+        if(method.Getter)
+        {
+            Line(declaration);
+            Open();
+            Line("get");
+            Block(method.Body);
+            Close();
+            return;
+        }
+
         var chain = method.Initializer is { } initializer ? $" : this({Arguments(initializer.Arguments)})" : "";
-        Line($"{Access(method.Access)} {(signature.Static ? "static " : "")}{head}({parameters}){chain}");
+        Line($"{declaration}({parameters}){chain}");
         Block(method.Body);
     }
 

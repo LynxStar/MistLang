@@ -41,6 +41,7 @@ internal sealed record Representation(
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             reserved.UnionWith(declaration.MethodsList.Select(method => method.Name));
             reserved.UnionWith(declaration.FieldsList.Select(field => field.Name));
+            reserved.UnionWith(declaration.PropertiesList.Select(property => property.Name));
         }
 
         CsType typeOf(IMistType type)
@@ -78,7 +79,7 @@ internal sealed record Representation(
         {
             var key = signature.Key;
             var method = key.Declaration;
-            var name = key.Arguments.IsEmpty ? method.Name : unique(method.Name);
+            var name = !key.Arguments.IsEmpty || method is MemberBody { Origin: Field } ? unique(method.Name) : method.Name;
             return new CsSignature((CsNamed)typeOf(key.Owner), name, method is Constructor ? null : typeOf(signature.Result),
                 method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)]);
         });

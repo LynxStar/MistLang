@@ -5,9 +5,6 @@ using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Tests.Helpers;
 
-/// <summary>
-/// Writes a lowered body one step a line, so a test states the steps it expects as text.
-/// </summary>
 internal static class LoweredSteps
 {
     public static string Of(LoweredBody result)

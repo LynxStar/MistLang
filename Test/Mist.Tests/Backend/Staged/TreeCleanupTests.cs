@@ -48,6 +48,32 @@ public sealed class TreeCleanupTests
         Assert.True(TreeCleanup.Clean(input).Body.Statements is [CsDeclarationStatement, CsIf]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AdjacentGuardsShareTheBindingOnlyForASingleAssignmentTest(bool temporary)
+    {
+        var test = new CsLocal("present", new CsNamed("System", "Boolean"), temporary);
+        var value = new CsVariable(new CsLocal("value", integer, false));
+        var binding = new CsAssign(value, new CsLiteral(0, integer));
+        var use = new CsReturn(value);
+        var otherwise = new CsBlock([new CsReturn(new CsLiteral(1, integer))]);
+        var result = TreeCleanup.Clean(Method(
+            new CsIf(new CsVariable(test), new CsBlock([binding]), null),
+            new CsIf(new CsVariable(test), new CsBlock([use]), otherwise)));
+
+        if(temporary)
+        {
+            var joined = Assert.IsType<CsIf>(Assert.Single(result.Body.Statements));
+            Assert.Equal<CsStatement>([binding, use], joined.Then.Statements);
+            Assert.Same(otherwise.Statements[0], joined.Else!.Statements[0]);
+        }
+        else
+        {
+            Assert.Equal(2, result.Body.Statements.Length);
+        }
+    }
+
     [Fact]
     public void FirstDelegationBecomesTheInitializer()
     {

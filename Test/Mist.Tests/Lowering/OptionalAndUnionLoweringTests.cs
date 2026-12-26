@@ -192,7 +192,10 @@ public sealed class OptionalAndUnionLoweringTests
     public void CoalescingEvaluatesTheRightSideOnlyWhenTheLeftIsAbsent()
     {
         var held = new Parameter("held", optionalNumber);
-        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), Read(held), HandBuiltModel.Literal(number, 7), number);
+        var fallback = new Method("Fallback", number, [], new MemberModifiers { IsStatic = true }) { DeclaringType = animal };
+        var target = new MethodReferenceExpression(HandBuiltModel.Node(), fallback);
+        var call = new InvocationExpression(HandBuiltModel.Node(), target, [], number, fallback, []);
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), Read(held), call, number);
 
         var lowered = Lower(number, [held], new ReturnStatement(coalesce, number));
 
@@ -204,7 +207,8 @@ public sealed class OptionalAndUnionLoweringTests
               declare t3: Int32 = Unwrap(held) as Int32
               store t1 = t3
             otherwise
-              store t1 = 7
+              declare t4: Int32 = call Fallback()
+              store t1 = t4
             return t1
             """,
             LoweredSteps.Of(lowered));

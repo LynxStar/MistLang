@@ -22,12 +22,12 @@ internal sealed record CsDeclaration(
     CsNamed Type, Accessibility Access, bool Struct, bool Static, bool Sealed,
     ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods);
 
-internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name);
+internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
 
 internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters);
 
 internal sealed record CsMethod(
-    Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body);
+    Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body, bool Getter = false);
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {

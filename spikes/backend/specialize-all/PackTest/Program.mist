@@ -1,0 +1,17 @@
+using Standard;
+
+namespace PackTest;
+
+public class Program
+{
+    public static int Count<params Ts>(params Ts args)
+    {
+        if (args is (string, string) pair) { return 0; }
+        return Ts.Length;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Count(1, 2));
+    }
+}

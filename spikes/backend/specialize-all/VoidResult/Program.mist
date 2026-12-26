@@ -1,0 +1,15 @@
+using Standard;
+
+namespace VoidResult;
+
+public class Program
+{
+    public static void Note() { Console.WriteLine(3); }
+    public static R Invoke<R>(func<R> f) { return f(); }
+
+    public static void Main(string[] args)
+    {
+        var value = Invoke(() => Note());
+        Console.WriteLine($"result={value}");
+    }
+}

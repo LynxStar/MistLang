@@ -1,0 +1,17 @@
+using Standard;
+
+namespace Growth;
+
+public class Nest<T>
+{
+    public Nest<T[]> Next() { return new Nest<T[]>(); }
+    public int Read() { return 7; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(new Nest<int>().Read());
+    }
+}

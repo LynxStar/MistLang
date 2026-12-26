@@ -1,0 +1,22 @@
+using Standard;
+
+namespace DefaultSlot;
+
+public abstract IBound<A, N:ZeroOrPositiveInt>
+{
+    A Copy<T>(T value) where T : A { return value; }
+}
+
+public class Text : IBound<string, 1> { }
+public class Number : IBound<int, 2> { }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        IBound<string, 1> text = new Text();
+        IBound<int, 2> number = new Number();
+        Console.WriteLine(text.Copy<string>("a"));
+        Console.WriteLine(number.Copy<int>(3));
+    }
+}

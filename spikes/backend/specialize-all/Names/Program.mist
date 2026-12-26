@@ -1,0 +1,13 @@
+using Standard;
+
+namespace Names;
+
+public class Box<T> { }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(new Box<int>());
+    }
+}

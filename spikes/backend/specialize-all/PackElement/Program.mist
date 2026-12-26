@@ -1,0 +1,28 @@
+using Standard;
+
+namespace PackElement;
+
+public class Program
+{
+    public static T Same<T>(T value) { return value; }
+
+    public static string Read<params Ts>(params Ts args)
+    {
+        if (Ts is Type[2] narrowed)
+        {
+            if (args is (var first, var second))
+            {
+                narrowed[0] head = first;
+                narrowed[1] tail = Same<narrowed[1]>(second);
+                return head.ToString() + tail.ToString();
+            }
+        }
+
+        return "other";
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(Read(1, "x"));
+    }
+}

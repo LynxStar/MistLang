@@ -1,0 +1,28 @@
+using Standard;
+
+namespace Factories;
+
+public class Box<V>
+{
+    public V Value;
+    public Box(V value) { Value = value; }
+}
+
+public class Sized<T> where T : new(int)
+{
+    public T Make(int arg) { return new T(arg); }
+}
+
+public class Factory<T, A> where T : new(A)
+{
+    public T Make(A arg) { return new T(arg); }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(new Sized<Box<int>>().Make(7).Value);
+        Console.WriteLine(new Factory<Box<string>, string>().Make("x").Value);
+    }
+}

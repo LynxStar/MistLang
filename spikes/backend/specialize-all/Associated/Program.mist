@@ -1,0 +1,23 @@
+using Standard;
+
+namespace Associated;
+
+public abstract IBox<T>
+{
+    type Item;
+    T Read();
+}
+
+public class Box : IBox<int>
+{
+    public class Item { }
+    public int Read() { return 4; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine(new Box().Read());
+    }
+}

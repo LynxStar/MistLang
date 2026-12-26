@@ -1,0 +1,17 @@
+using Standard;
+
+namespace CloneContract;
+
+public owned class Node
+{
+    public int Value = 3;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var node = new Node();
+        Console.WriteLine(node.Clone().Value);
+    }
+}

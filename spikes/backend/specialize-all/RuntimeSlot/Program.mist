@@ -1,0 +1,24 @@
+using Standard;
+
+namespace RuntimeSlot;
+
+public stampable struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Value = N + 1;
+}
+
+public class Program
+{
+    private static T[2] Blank<T>() where T : stampable { return new T[2]; }
+
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        var cells = Blank<Cell<n>>();
+        Console.WriteLine(cells[0].Value);
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(3);
+    }
+}

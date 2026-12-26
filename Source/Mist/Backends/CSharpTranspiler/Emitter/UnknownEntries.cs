@@ -18,6 +18,8 @@ internal static class UnknownEntries
 
     private const string ElementRuntime = "MistElement";
 
+    public static string Fits => $"{TypeNames.Of(Runtime)}.Fits";
+
     [field: ThreadStatic]
     public static bool Used { get; set; }
 
@@ -223,6 +225,8 @@ internal static class UnknownEntries
         {
             writer.WriteLine("return value is TWritten written ? written : value is null ? default! : enter((TViewed)value);");
         }
+
+        writer.WriteLine("public static bool Fits<TWritten>(object? value) => value is TWritten || (value is null && default(TWritten) is null);");
     }
 
     public static string Element(string type, string? read, string? write)

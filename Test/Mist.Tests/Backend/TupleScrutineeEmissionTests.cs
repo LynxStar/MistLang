@@ -91,6 +91,19 @@ public sealed class TupleScrutineeEmissionTests
         Assert.Equal("(b, Set(ref other)) is (1, 1)", Text(Test(Read(b), Set(other))));
     }
 
+    [Theory]
+    [InlineData(false, "o is ((int, object) and System.ValueType)")]
+    [InlineData(true, "o is not ((int, object) and System.ValueType)")]
+    public void AnElementLeftUnknownIsAskedOfTheObjectAndNotOfOneTupleType(bool negated, string expected)
+    {
+        var open = UnknownType.Instance;
+        Pattern pair = new TuplePattern(
+            Node(), [new TypeTestPattern(Node(), integer, null), new TypeTestPattern(Node(), open, null)], open, new TupleType([integer, open]), null);
+
+        Assert.Equal(expected, Text(new IsPatternExpression(
+            Node(), Read(new LocalVariable("o", open)), negated ? new NegatedPattern(Node(), open, pair) : pair, model.Type("Boolean"))));
+    }
+
     private SwitchExpression Choice(Expression first, Expression second, Expression? guard = null)
     {
         var pair = Pair(first, second);

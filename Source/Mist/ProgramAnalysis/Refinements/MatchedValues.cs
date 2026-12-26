@@ -36,9 +36,9 @@ internal static class MatchedValues
         return space.IsSubsetOf(reached, covered);
     }
 
-    public static bool IsEmpty(Pattern pattern, IMistType input)
+    public static bool IsEmpty(Pattern pattern, IMistType input, bool refusing = false)
     {
-        return MatchedSpaces.Of(input) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
+        return MatchedSpaces.Of(input, refusing) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
     }
 
     public static Admitted? Domain(IMistType input)

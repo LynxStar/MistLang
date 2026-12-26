@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
         using var apart = EvaluateApart(withBlock.Value, writer, diagnostics);
 
         var valueType = withBlock.Value.Type;
-        var releaseInstalled = DropInsertion.ReleasesInstalled(valueType);
+        var releaseInstalled = DropInsertion.ReleasesInWith(valueType);
         var contract = releaseInstalled ? null : DisposableContract(valueType);
         var releaseSource = EmitContextValue(withBlock, bound, releaseInstalled || contract is not null, writer, diagnostics);
         var plan = LifetimeLowering.Active;
@@ -104,7 +104,7 @@ internal static partial class BodyEmitter
     {
         if(contract is null)
         {
-            return DropInsertion.Release(receiver, valueType, AwaitsReleases);
+            return DropInsertion.ReleaseInstalled(receiver, valueType, AwaitsReleases);
         }
 
         if(IsDisposableInterface(contract))
@@ -258,12 +258,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
+                writer.WriteLine(DropInsertion.ReleaseInstalled(name, type, AwaitsReleases));
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
+            writer.WriteLine(DropInsertion.ReleaseInstalled(name, type, AwaitsReleases));
         }
     }
 }

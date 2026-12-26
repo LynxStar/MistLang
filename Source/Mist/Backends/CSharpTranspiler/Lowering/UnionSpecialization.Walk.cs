@@ -18,7 +18,7 @@ internal sealed partial class UnionSpecialization
         DispatchedMethods dispatched, CarriedParameters carried, Dictionary<TypeParameter, MemberType> typeOwners)
     {
         var interner = model.TypeInterner;
-        var typeUnits = new Dictionary<(MemberType Declaration, string Name), Unit>();
+        var typeUnits = types.Keys.ToDictionary(type => type, _ => new Dictionary<string, List<Unit>>());
         var methodUnits = new Dictionary<(Method Declaration, string Name), List<Unit>>();
         var sharing = new SharedCopies(interner);
         var units = new Queue<Unit>();
@@ -63,7 +63,16 @@ internal sealed partial class UnionSpecialization
                 && !HoldsUnspelled(closing);
         }
 
-        Unit? admitType(ConstructedType closing, NameCheck check = NameCheck.Admission)
+        void combine(List<Unit> receiver, Method method, TypeSubstitution own, List<Unit> copies)
+        {
+            var type = receiver[0];
+            var combined = new Unit(type.Substitution.Extend(own), type.Owner, method);
+            receiver.Add(combined);
+            copies.Add(combined);
+            units.Enqueue(combined);
+        }
+
+        IReadOnlyList<Unit>? admitType(ConstructedType closing, NameCheck check = NameCheck.Admission)
         {
             if(!isCopy(closing) || closing.Definition is not MemberType definition
                 || limit.Refuses(closing, TypeSubstitution.Empty, isSettled: true, _ => true, check))
@@ -71,8 +80,9 @@ internal sealed partial class UnionSpecialization
                 return null;
             }
 
-            var key = (definition, InstanceKey(closing));
-            if(typeUnits.TryGetValue(key, out var known))
+            var receivers = typeUnits[definition];
+            var key = InstanceKey(closing);
+            if(receivers.TryGetValue(key, out var known))
             {
                 return known;
             }
@@ -87,17 +97,16 @@ internal sealed partial class UnionSpecialization
 
             var substitution = TypeSubstitution.ForReceiver(candidate);
             var unit = new Unit(substitution, definition);
-            typeUnits.Add(key, unit);
+            var receiver = new List<Unit> { unit };
+            receivers.Add(key, receiver);
             units.Enqueue(unit);
 
             foreach(var method in definition.MethodsList)
             {
                 foreach(var arguments in methods.GetValueOrDefault(method) ?? [])
                 {
-                    var combined = new Unit(substitution.Extend(TypeSubstitution.ForMethod(method, arguments)), definition, method);
-                    units.Enqueue(combined);
                     var methodKey = (method, Name(method.Name, arguments));
-                    methodUnits[methodKey].Add(combined);
+                    combine(receiver, method, TypeSubstitution.ForMethod(method, arguments), methodUnits[methodKey]);
                 }
             }
 
@@ -106,7 +115,7 @@ internal sealed partial class UnionSpecialization
                 _ = admitType(unnamed);
             }
 
-            return unit;
+            return receiver;
         }
 
         IReadOnlyList<Unit> admitMethod(Method method, IReadOnlyList<IMistType> closing, NameCheck check = NameCheck.Admission)
@@ -129,13 +138,11 @@ internal sealed partial class UnionSpecialization
 
             var own = TypeSubstitution.ForParameters(parameters, arguments);
             var copies = new List<Unit>();
-            if(method.DeclaringType is MemberType declaring && types.TryGetValue(declaring, out var instances))
+            if(method.DeclaringType is MemberType declaring && typeUnits.TryGetValue(declaring, out var receivers))
             {
-                foreach(var instance in instances)
+                foreach(var receiver in receivers.Values)
                 {
-                    var combined = new Unit(TypeSubstitution.ForReceiver(instance).Extend(own), declaring, method);
-                    units.Enqueue(combined);
-                    copies.Add(combined);
+                    combine(receiver, method, own, copies);
                 }
             }
             else
@@ -218,7 +225,7 @@ internal sealed partial class UnionSpecialization
                     return;
                 }
 
-                // Method copies share the same parameter widths, but each receiver can admit different steps during replay.
+                // The first unit binds the target parameters. Replay also needs every pairing of receiver and method arguments.
                 foreach(var loop in growth.Loops(written, declaration, arguments, next[0].Substitution, substitution, states, blocks.ParametersOf(declaration)))
                 {
                     replay(next, loop);
@@ -291,12 +298,12 @@ internal sealed partial class UnionSpecialization
                     var next = admitType(closed, admission);
                     if(only is not null || limit.IsPassed)
                     {
-                        return next is null ? null : [next];
+                        return next;
                     }
 
                     if(isOpen && next is not null)
                     {
-                        check([next], constructed, next.Owner, constructed.TypeArguments);
+                        check(next, constructed, next[0].Owner, constructed.TypeArguments);
                         if(limit.IsPassed)
                         {
                             return null;

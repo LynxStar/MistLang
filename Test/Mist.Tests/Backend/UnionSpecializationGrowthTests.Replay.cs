@@ -263,6 +263,55 @@ public sealed partial class UnionSpecializationGrowthTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CreatingAReceiver_ReplaysTheNextCallWithItsMethodArguments(bool reorder, bool guarded)
+    {
+        var box = Generic("Box", 1);
+        var t = box.TypeParametersList[0];
+        var seed = HandBuiltModel.Struct("Seed");
+        _ = built.Interner.GetOrCreateConstructedType(box, [seed]);
+        var sibling = Generic("Sibling", 1);
+        _ = built.Interner.GetOrCreateConstructedType(sibling, [t]);
+        var grow = new Method("Grow", built.Type("Void"), [], new MemberModifiers())
+        {
+            DeclaringType = box,
+            Scope = new Scope(box.Scope),
+            DeclarationNode = DeclarationFragments.At<MethodDeclarationNode>(25),
+        };
+        box.MethodsList.Add(grow);
+        var a = new TypeParameter("A", 0, grow.Scope, null) { DeclaringMethod = grow };
+        var b = new TypeParameter("B", 1, grow.Scope, null) { DeclaringMethod = grow };
+        grow.TypeParametersList.AddRange([a, b]);
+        _ = Union(a, built.Type("String"));
+        Call(grow, seed, built.Type("String"));
+        if(reorder)
+        {
+            Call(grow, b, a);
+        }
+
+        var wrap = HandBuiltModel.Class(new string('W', 100) + "<>");
+        wrap.TypeParametersList.Add(new TypeParameter("K", 0, wrap.Scope, wrap));
+        _ = built.Model.RegisterType(wrap);
+        _ = built.Interner.GetOrCreateConstructedType(box, [built.Interner.GetOrCreateConstructedType(wrap, [a])]);
+        Call(grow, guarded ? RequireStructForCheck(box, t) : t, b);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        if(guarded)
+        {
+            Assert.Empty(diagnostics.Admitted);
+            Assert.Equal(3, UnionSpecialization.InstancesOf(box).Count);
+        }
+        else
+        {
+            Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+            _ = Assert.Single(UnionSpecialization.InstancesOf(sibling));
+        }
+    }
+
+    [Theory]
     [InlineData("never", false)]
     [InlineData("before the walk", true)]
     [InlineData("during the walk", true)]

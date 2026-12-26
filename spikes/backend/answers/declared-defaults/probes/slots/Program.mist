@@ -1,0 +1,135 @@
+
+public struct P
+{
+    public int Y = 7;
+}
+
+public struct Box<T> where T : stampable
+{
+    public T Item;
+}
+
+public abstract IMaker
+{
+    T[2] Make<T>() where T : stampable;
+    Box<T>[2] Boxes<T>() where T : stampable;
+}
+
+public class Maker : IMaker
+{
+    public T[2] Make<T>() where T : stampable
+    {
+        return new T[2];
+    }
+
+    public Box<T>[2] Boxes<T>() where T : stampable
+    {
+        return new Box<T>[2];
+    }
+}
+
+public class Caller
+{
+    public static int Run(IMaker maker)
+    {
+        return maker.Make<P>()[0].Y + maker.Boxes<P>()[0].Item.Y;
+    }
+}
+
+public struct Entry<Id, E>
+{
+    public int State = 7;
+}
+
+public abstract IStore<Id>
+{
+    int Load<E>();
+}
+
+public class Memory<Tag, Id> : IStore<Id>
+{
+    public int Load<E>()
+    {
+        var entries = new Entry<(Tag, Id), E>[2];
+        return entries[0].State;
+    }
+}
+
+public class Reader
+{
+    public static int Run()
+    {
+        IStore<int> numbers = new Memory<bool, int>();
+        IStore<string> texts = new Memory<char, string>();
+        return numbers.Load<P>() + texts.Load<Caller>();
+    }
+}
+
+public abstract ICounter
+{
+    int Count<K>();
+}
+
+public class Tally<T> : ICounter
+{
+    public int Count<K>()
+    {
+        var entries = new Entry<T, K>[2];
+        return entries[0].State;
+    }
+}
+
+public abstract IFoo<A>
+{
+    int Foo();
+}
+
+public struct Whole : IFoo<int>
+{
+    public int Foo() { return 1; }
+}
+
+public struct Truth : IFoo<bool>
+{
+    public int Foo() { return 2; }
+}
+
+public struct Duo<A, B> where B : IFoo<A>
+{
+    public int N = 7;
+}
+
+public class Fill
+{
+    public static X One<X>() where X : stampable
+    {
+        var filled = new X[2];
+        return filled[1];
+    }
+}
+
+public class Bank<T> where T : stampable
+{
+    public int Go<W>() where W : IFoo<T>, stampable
+    {
+        return Fill.One<Duo<T, W>>().N;
+    }
+}
+
+public class Teller
+{
+    public static int Run()
+    {
+        return new Bank<int>().Go<Whole>() + new Bank<bool>().Go<Truth>();
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"caller {Caller.Run(new Maker())}");
+        Console.WriteLine($"reader {Reader.Run()}");
+        Console.WriteLine($"teller {Teller.Run()}");
+    }
+}

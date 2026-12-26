@@ -1,0 +1,4 @@
+name = "Probe"
+
+[global_usings]
+namespaces = ["Standard"]

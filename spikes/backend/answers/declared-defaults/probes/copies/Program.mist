@@ -1,0 +1,72 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public struct Seven<T> : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public struct Kept<T> : IRead where T : stampable
+{
+    public T Part;
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Reader<U> where U : stampable, IRead
+{
+    public int First()
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+}
+
+public class Hold<T> where T : stampable
+{
+    private (T | int) either = 0;
+
+    public int Mention()
+    {
+        var r = new Reader<Seven<T>>();
+        return r.First();
+    }
+
+    public int Keep()
+    {
+        var r = new Reader<Kept<T>>();
+        return r.First();
+    }
+}
+
+public class Via<T> where T : stampable
+{
+    public int Both()
+    {
+        var h = new Hold<Kept<T>>();
+        return h.Keep() * 10 + h.Mention();
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var whole = new Hold<int>();
+        var text = new Hold<long>();
+        Console.WriteLine($"mention {whole.Mention()} {text.Mention()} keep {whole.Keep()} {text.Keep()}");
+        var via = new Via<Seven<int>>();
+        Console.WriteLine($"via {via.Both()}");
+    }
+}

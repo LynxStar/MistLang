@@ -1,0 +1,4 @@
+name = "Decl"
+
+[global_usings]
+namespaces = ["Standard"]

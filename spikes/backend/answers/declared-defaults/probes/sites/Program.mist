@@ -1,0 +1,227 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public enum Color
+{
+    Red,
+    default Green,
+    Blue
+}
+
+public struct Cell<T> : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public struct Wrap<T> : IRead
+{
+    public int W;
+
+    public int Get()
+    {
+        return W;
+    }
+}
+
+public struct Pair<T> : IRead where T : stampable, IRead
+{
+    public T First;
+    public int N = 3;
+
+    public int Get()
+    {
+        return First.Get() * 10 + N;
+    }
+}
+
+public static class Reader
+{
+    public static int Read<U>() where U : stampable, IRead
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+
+    public static Color Tint<U>() where U : stampable
+    {
+        var items = new (U, Color)[1];
+        return items[0].Item2;
+    }
+
+    public static int Left<U>() where U : stampable, IRead
+    {
+        var items = new (U, int)[1];
+        return items[0].Item1.Get();
+    }
+}
+
+public class Base<U> where U : stampable, IRead
+{
+    public U[1] Items = new U[1];
+
+    public int Seen()
+    {
+        return Items[0].Get();
+    }
+
+    public int First()
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+}
+
+public class Derived<T> : Base<Cell<T>>
+{
+}
+
+public class Further<T> : Derived<Wrap<T>>
+{
+}
+
+public class Owner<T>
+{
+    public Base<Cell<T>> Held;
+}
+
+public class Box<T>
+{
+    public int Go(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Reader.Read<Cell<T>>();
+        }
+        var next = new Box<Wrap<T>>();
+        return next.Go(depth - 1);
+    }
+
+    public int Field;
+
+    public Box()
+    {
+        Field = Reader.Read<Cell<T>>();
+    }
+
+    public static int Fixed = Reader.Read<Cell<T>>();
+}
+
+public abstract IMake
+{
+    int Make<U>() where U : stampable, IRead;
+}
+
+public class Maker : IMake
+{
+    public int Make<U>() where U : stampable, IRead
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+}
+
+public class Program
+{
+    static int ThroughBase<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var d = new Derived<T>();
+            return d.Seen() * 100 + d.First();
+        }
+        return ThroughBase<Wrap<T>>(depth - 1);
+    }
+
+    static int ThroughFurther<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            var d = new Further<T>();
+            return d.Seen() * 100 + d.First();
+        }
+        return ThroughFurther<Wrap<T>>(depth - 1);
+    }
+
+    static int ThroughField<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Seen(Make<T>());
+        }
+        return ThroughField<Wrap<T>>(depth - 1);
+    }
+
+    static Owner<T> Make<T>()
+    {
+        return new Owner<T>();
+    }
+
+    static int Seen<T>(Owner<T> owner)
+    {
+        return owner.Held.Seen();
+    }
+
+    static int ThroughSlot<T>(IMake maker, int depth)
+    {
+        if (depth <= 0)
+        {
+            return maker.Make<Cell<T>>();
+        }
+        return ThroughSlot<Wrap<T>>(maker, depth - 1);
+    }
+
+    static int ThroughLambda<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            func<int> read = () => Reader.Read<Pair<Cell<T>>>();
+            return read();
+        }
+        return ThroughLambda<Wrap<T>>(depth - 1);
+    }
+
+    static int ThroughTuple<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Reader.Left<Cell<T>>();
+        }
+        return ThroughTuple<Wrap<T>>(depth - 1);
+    }
+
+    static Color ThroughTint<T>(int depth)
+    {
+        if (depth <= 0)
+        {
+            return Reader.Tint<Cell<T>>();
+        }
+        return ThroughTint<Wrap<T>>(depth - 1);
+    }
+
+    static int Grow<T>(int depth) where T : stampable, IRead
+    {
+        if (depth <= 0)
+        {
+            return Reader.Read<Pair<T>>();
+        }
+        return Grow<Pair<T>>(depth - 1);
+    }
+
+    public static void Main(string[] args)
+    {
+        var maker = new Maker();
+        for (int depth = 0; depth < 9; depth = depth + 3)
+        {
+            Console.WriteLine($"{depth}: base {ThroughBase<int>(depth)} further {ThroughFurther<int>(depth)} field {ThroughField<int>(depth)} slot {ThroughSlot<int>(maker, depth)} lambda {ThroughLambda<int>(depth)} tuple {ThroughTuple<int>(depth)} tint {ThroughTint<int>(depth)} grow {Grow<Cell<int>>(depth)}");
+            var box = new Box<int>();
+            Console.WriteLine($"{depth}: box {box.Go(depth)} field {box.Field} fixed {Box<int>.Fixed}");
+        }
+    }
+}

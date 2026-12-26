@@ -1,0 +1,108 @@
+public abstract IRead
+{
+    int Get();
+}
+
+public enum Color
+{
+    Red,
+    default Green,
+    Blue
+}
+
+public struct Item : IRead
+{
+    public int V = 7;
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public struct Pair<T> : IRead where T : stampable, IRead
+{
+    public T First;
+    public int N = 3;
+
+    public int Get()
+    {
+        return First.Get() * 10 + N;
+    }
+}
+
+public struct Wrap : IRead
+{
+    public Item Inner;
+    public Color Tint;
+
+    public int Get()
+    {
+        return Inner.Get() + 100;
+    }
+}
+
+public struct Made : IRead
+{
+    public int V = 5;
+
+    public Made(int v)
+    {
+        V = v;
+    }
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public struct Blocked : IRead
+{
+    public int V;
+
+    default
+    {
+        V = 9
+    }
+
+    public int Get()
+    {
+        return V;
+    }
+}
+
+public class Program
+{
+    static int Read<U>() where U : stampable, IRead
+    {
+        var items = new U[1];
+        return items[0].Get();
+    }
+
+    static Color Tint<U>() where U : stampable
+    {
+        var items = new (U, Color)[1];
+        return items[0].Item2;
+    }
+
+    static U First<U>() where U : stampable
+    {
+        var items = new U[1];
+        return items[0];
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"item {Read<Item>()}");
+        Console.WriteLine($"pair {Read<Pair<Item>>()}");
+        Console.WriteLine($"pair pair {Read<Pair<Pair<Item>>>()}");
+        Console.WriteLine($"wrap {Read<Wrap>()}");
+        Console.WriteLine($"made {Read<Made>()}");
+        Console.WriteLine($"blocked {Read<Blocked>()}");
+        Console.WriteLine($"tint {Tint<Item>()}");
+        Console.WriteLine($"color {First<Color>()}");
+        var t = First<(Item, Color)>();
+        Console.WriteLine($"tuple {t.Item1.V} {t.Item2}");
+    }
+}

@@ -1,0 +1,4 @@
+name = "More"
+
+[global_usings]
+namespaces = ["Standard"]

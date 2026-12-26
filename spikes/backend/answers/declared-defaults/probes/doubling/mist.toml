@@ -1,0 +1,4 @@
+name = "Doubling"
+
+[global_usings]
+namespaces = ["Standard"]

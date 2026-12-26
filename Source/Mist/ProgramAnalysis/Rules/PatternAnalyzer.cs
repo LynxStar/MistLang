@@ -83,21 +83,46 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// A type test alone is left to its own judgement, and an empty refinement to its declaration. A conjunction that
-    /// tests a type is read again at that type, and one of constants over <c>unknown</c> at the constant's type, since
-    /// C# matches a constant there only with a value of its own type.
+    /// A type test alone is left to its own judgement, and an empty refinement to its declaration. A conjunction is read
+    /// again from each operand that settles the type of the value: a type test, or over <c>unknown</c> the first constant,
+    /// since C# matches it only with a value of its own type and converts the later constants to that type. The operands
+    /// before it are left out, as they were asked of the wider type.
     /// </summary>
     internal static bool MatchesNothing(Pattern pattern, IMistType input)
     {
         return pattern is not TypeTestPattern
             && (MatchedValues.IsEmpty(pattern, input)
                 || (pattern is TuplePattern { MatchesByElement: true } tuple && tuple.Elements.Any(element => MatchesNothing(element, UnknownType.Instance)))
-                || (pattern is ConjunctionPattern conjunction && conjunction.Operands.Select(operand => operand switch
-                {
-                    TypeTestPattern { TestsAbsence: false } test => test.NarrowedType,
-                    ComparisonPattern comparison when input is UnknownType => comparison.Bound.Type,
-                    _ => null,
-                }).Any(asked => asked is not null && MatchedValues.IsEmpty(pattern, asked))));
+                || (pattern is ConjunctionPattern conjunction && Settled(conjunction, input).Any(rest => MatchedValues.IsEmpty(rest, rest.NarrowedType))));
+    }
+
+    private static IEnumerable<ConjunctionPattern> Settled(ConjunctionPattern conjunction, IMistType input)
+    {
+        var operands = Operands(conjunction).ToList();
+        var read = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var isOpen = input is UnknownType;
+
+        for(var i = 0; i < operands.Count; i++)
+        {
+            var settled = operands[i] switch
+            {
+                TypeTestPattern { TestsAbsence: false } test => test.NarrowedType,
+                ComparisonPattern comparison when isOpen => comparison.Bound.Type,
+                _ => null,
+            };
+
+            isOpen &= operands[i] is NegatedPattern or CatchAllPattern;
+
+            if(settled is not null && read.Add(settled))
+            {
+                yield return new ConjunctionPattern(conjunction.Node, settled, operands[i..]);
+            }
+        }
+    }
+
+    private static IEnumerable<Pattern> Operands(ConjunctionPattern conjunction)
+    {
+        return conjunction.Operands.SelectMany(operand => operand is ConjunctionPattern nested ? Operands(nested) : [operand]);
     }
 
     private static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Flatten(

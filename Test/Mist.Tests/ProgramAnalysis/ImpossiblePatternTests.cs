@@ -34,6 +34,45 @@ public sealed class ImpossiblePatternTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("> 0L and > 2147483647", false)]
+    [InlineData("> 2147483647L and > 0", false)]
+    [InlineData("> 0L and (> 2147483647 and > 1)", false)]
+    [InlineData("not > 5 and > 10L", false)]
+    [InlineData("not > 5 and long and > 10", false)]
+    [InlineData("(> 0L or > 1L) and > 2147483647", false)]
+    [InlineData("long and > 2147483647", false)]
+    [InlineData("> 5L and < 3", true)]
+    [InlineData("not > 5 and > 10L and < 7", true)]
+    [InlineData("(> 5L and < 3) and > 1", true)]
+    [InlineData("> 2147483647 and > 0L", true)]
+    public void ALaterConstantOverUnknownIsReadAtTheTypeAlreadySettled(string shape, bool expected)
+    {
+        IMistType open = UnknownType.Instance;
+        var wide = h.Built.Type("Int64");
+        var notAboveFive = new NegatedPattern(HandBuiltModel.Node(), open, Above(h.Int, 5));
+        var isLong = new TypeTestPattern(HandBuiltModel.Node(), wide, null);
+
+        var pattern = shape switch
+        {
+            "> 0L and > 2147483647" => Every(open, Above(wide, 0L), Above(h.Int, int.MaxValue)),
+            "> 2147483647L and > 0" => Every(open, Above(wide, 2147483647L), Above(h.Int, 0)),
+            "> 0L and (> 2147483647 and > 1)" => Every(open, Above(wide, 0L), Every(open, Above(h.Int, int.MaxValue), Above(h.Int, 1))),
+            "not > 5 and > 10L" => Every(open, notAboveFive, Above(wide, 10L)),
+            "not > 5 and long and > 10" => Every(open, notAboveFive, isLong, Above(h.Int, 10)),
+            "(> 0L or > 1L) and > 2147483647" => Every(
+                open, new DisjunctionPattern(HandBuiltModel.Node(), open, [Above(wide, 0L), Above(wide, 1L)]), Above(h.Int, int.MaxValue)),
+            "long and > 2147483647" => Every(open, isLong, Above(h.Int, int.MaxValue)),
+            "> 5L and < 3" => Every(open, Above(wide, 5L), h.Compare(h.Int, ComparisonKind.LessThan, 3)),
+            "not > 5 and > 10L and < 7" => Every(open, notAboveFive, Above(wide, 10L), h.Compare(h.Int, ComparisonKind.LessThan, 7)),
+            "(> 5L and < 3) and > 1" => Every(open, Every(open, Above(wide, 5L), h.Compare(h.Int, ComparisonKind.LessThan, 3)), Above(h.Int, 1)),
+            _ => Every(open, Above(h.Int, int.MaxValue), Above(wide, 0L)),
+        };
+
+        Assert.Equal(expected, PatternAnalyzer.MatchesNothing(pattern, open));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("a range past the type", true)]
     [InlineData("the last value of the type", false)]
     [InlineData("an impossible range or a value", false)]
@@ -80,13 +119,39 @@ public sealed class ImpossiblePatternTests
         var small = h.Built.Type("Byte");
         var scrutinee = HandBuiltRefinements.Local(small);
         var pattern = Between(small, above, 100);
-        var rest = new CatchAllPattern(HandBuiltModel.Node(), small, null);
+
+        Assert.Equal(expected, Assert.Single(Findings(arm, scrutinee, pattern)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void AWideRangeOverUnknownIsReportedOnlyWhereNothingLiesInIt(bool arm, bool canMatch)
+    {
+        IMistType open = UnknownType.Instance;
+        var scrutinee = HandBuiltRefinements.Local(open);
+        var pattern = Every(open, Above(h.Built.Type("Int64"), 0L), canMatch ? Above(h.Int, int.MaxValue) : h.Compare(h.Int, ComparisonKind.LessThan, 0));
+
+        Assert.Equal(canMatch ? [] : ["MIST0735"], Findings(arm, scrutinee, pattern));
+    }
+
+    private IEnumerable<string> Findings(bool arm, Expression scrutinee, Pattern pattern)
+    {
+        var rest = new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, null);
         Expression asked = arm
             ? new SwitchExpression(HandBuiltModel.Node(), scrutinee,
                 [new SwitchArm(HandBuiltModel.Node(), pattern, null, h.Literal(1)), new SwitchArm(HandBuiltModel.Node(), rest, null, h.Literal(2))], h.Int)
             : new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, h.Bool);
 
-        Assert.Equal(expected, Assert.Single(h.Built.Analyze(new PatternAnalyzer(), HandBuiltRefinements.Evaluate(asked))).Number.Value);
+        return h.Built.Analyze(new PatternAnalyzer(), HandBuiltRefinements.Evaluate(asked)).Select(finding => finding.Number.Value);
+    }
+
+    private ComparisonPattern Above(IMistType type, object bound)
+    {
+        return h.Compare(type, ComparisonKind.GreaterThan, h.Literal(bound, type));
     }
 
     private IMistType Named(string name)

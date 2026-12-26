@@ -301,3 +301,254 @@ worktree. The two explicit pipeline runs used `mist run` with `--quiet`.
   The final ledger is `TestResults/ledger/20261226-134737-5-eF0KDR/`.
   Its TRX includes all 55 lowering and staged backend cases and the Tier 6
   baseline test. The failure log is empty.
+
+## MIST-4583 — Functions, waits and cleanup
+
+At `835908f57`, the staged run of `samples/AsyncDropChaining` stopped at
+`MIST0736` naming `member: async`. With code revision `538d17efc`, both
+pipelines print the same 43 lines (1,479 bytes). `HelloMist` and
+`GenericOptionals` still match. Five hand-written programs under
+`spikes/backend/staged/programs/` hold the cases the sample does not reach.
+
+### Size and reach
+
+The table counts as before. Additions and deletions come from
+`git diff --numstat 835908f57` for the two stage directories. Stage 3
+includes `Functions.cs`, `StepWalk.cs` and `Operands.Chosen.cs`. Stage 5
+includes `DeferredStorage.cs`. Tests add 527 lines and are separate.
+
+| Stage | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: |
+| 1. Analysis hand-off | 70 | 4 | 2 |
+| 2. Closed declarations | 341 | 29 | 0 |
+| 3. Body steps | 4,191 | 700 | 39 |
+| 4. Wait propagation | 185 | 153 | 17 |
+| 5. Representation | 268 | 102 | 5 |
+| 6. Wait safety | 193 | 180 | 5 |
+| 7. Tree, builder and walk | 361 | 41 | 2 |
+| 8. Tree cleanup | 120 | 25 | 3 |
+| 9. Names and printing | 309 | 30 | 5 |
+| **Total** | **6,038** | **1,264** | **78** |
+
+Lines of C# written per program, with what each pipeline printed:
+
+| Program | Standard | Staged | Output |
+| --- | ---: | ---: | --- |
+| `samples/AsyncDropChaining` | 2,254 in 14 files | **217** in 5 files | Same 43 lines |
+| `samples/HelloMist` | 2,223 in 16 | 252 in 3 | Same 31 lines |
+| `samples/GenericOptionals` | 2,232 in 15 | 160 in 3 | Same 11 lines |
+| `programs/ChosenPlaceAcrossWait` | 2,136 in 14 | 64 in 3 | Same 4 lines |
+| `programs/PlacesAcrossWaits` | 2,111 in 14 | 53 in 3 | Same 4 lines |
+| `programs/CleanupThatWaits` | 2,118 in 14 | 82 in 2 | Same 11 lines |
+| `programs/StructMemberThatWaits` | 2,466 in 16 | refused | Differ, see stage 6 |
+| `programs/WaitInGetter` | 2,074 in 14 | refused | Differ, see stage 6 |
+| `programs/WaitingFunctionToSuppliedCode` | 2,065 in 14 | refused | Differ, see limits |
+
+The five `AsyncDropChaining` files are `Program` (127), `Countdown` (36),
+`Helpers` (19), `DropChainBox` (18) and `ResourceHandle` (17).
+
+### Why the contracts changed
+
+* **Stage 1.** The request carries the model's unit type. The extra release
+  member of stage 3 needs a result type and stage 3 may not invent one.
+* **Stage 2.** A function type reaches its parameter and result types, and
+  a task reaches its result. `MemberBody.Routine` is one more member
+  identity beside getters and initializers, keyed by its declaring type.
+* **Stage 3, functions.** A lambda is a nested body with its own block.
+  Captures name the enclosing local itself, so a write in either body is
+  seen by the other. This made one existing rule wider. A read of a
+  captured local taken before a call or a wait is now settled, because
+  the call may run a function that writes it. `CleanupThatWaits` and a
+  scratch probe show it: `total = total + bump(x)`, where `bump` adds 10
+  to `total` and then waits, prints `total=6` on both pipelines.
+* **Stage 3, waits.** `Suspend` held an operand. It now holds the operation
+  it waits for, because stage 4 turns calls into waits and a call is an
+  operation. Stage 3 itself only emits a wait where a held task is waited
+  for. It no longer refuses `async` members.
+* **Stage 3, releases.** A release used to be a bare step that a later
+  stage had to resolve. It now carries its steps. The chain rule and the
+  presence test sit there, so stage 4 can see waits in cleanup and stage 7
+  needs no rule. The twelve releases of `Countdown` cannot be written
+  out. They are one member that ends the receiver and calls itself on
+  the value that comes back. In C# this is `ReleaseChain__1`, nine lines.
+* **Stage 3, chosen places.** The receiver of a writing member can be a
+  `switch` over places. The place must be nameable again after a wait
+  without running the `switch` twice. `ChosenPlace` holds the index and the
+  evaluated parts of every candidate.
+* **Stage 4.** The waiting set held members only. It now holds members,
+  nested functions and function types, because a call through a value
+  knows only the type. One function type has one answer for all its
+  values. Stage 4 also rewrites, so that stages 5 to 7 find each wait as
+  a step and never ask "does this call wait" again.
+* **Stage 5.** Task and function storage are chosen once per closed type.
+  `Holds` is the only fact about C# storage that stage 6 reads.
+* **Stage 6.** It was a gate that refused every wait. It now decides
+  survival per wait from steps, `Holds` and the `Async` answer.
+* **Stages 7 to 9.** Four nodes were added: `CsTry`, `CsAwait`, `CsLambda`
+  and `CsChoose`. Each step still maps to one node.
+
+### Four stopping results
+
+1. **Position, side table or target limit in the compiler side — none.**
+   A lambda, a wait and a started body are each recognised by their own
+   node. A `switch` becomes a `ChosenPlace` when its consumer asks for a
+   place, by the same route a field or an element already took. Whether
+   a call waits is decided over the closed program in stage 4, not at the
+   call. Two points came close and are worth a second look. First, the
+   slots of the arms not taken hold the storage default. That makes every
+   candidate nameable on every path and is stated in terms of steps, but
+   a target with definite assignment is what makes it necessary. Second,
+   "one function type has one answer" is a rule about the lowered form.
+   A target that could call both shapes through one type would not need
+   it. `Source/Mist/Lowering` still names nothing from `Mist.Backends` and
+   has no C# wording.
+2. **Printer orders work, or a release cannot be a step — none.**
+   Every release is a `Release` step carrying its steps. The chain of
+   twelve is a member that calls itself, built from ordinary steps.
+   Waits in cleanup are `Suspend` steps inside the action. The printer
+   added only spellings. The sample's 43 lines match, including the
+   order of `Drop` calls and of the work they wait for.
+3. **Survival across a wait not decidable from steps and the stage 5
+   table — none.** `WaitSafety` is constructed from two functions, how a
+   type is held and whether a key waits. The seven Tier 1 cases build it
+   from hand-made steps and two lambdas. It reads no bound node.
+4. **Rules about waiting or releasing in the tree builder — none.**
+   `OnExit` maps to `CsTry`, `Release` to the block of its action,
+   `Suspend` to the wait that `TaskStorage` gives, `Start` to the start
+   that `TaskStorage` gives. The builder has no test of what waits.
+   A lambda is `async` because stage 4 set `Waits` on its body.
+
+### Where stage 6 copies, refuses or spells a place again
+
+Every choice below is **provisional**. `AsyncDropChaining` reaches none of
+the refusals, so each choice keeps its output.
+
+* **Copy: never.** Stage 6 inserts no copy. The copies near a wait are
+  stage 3's settled reads, the same as near any call.
+* **Kept, a struct in a local.** `PlacesAcrossWaits`: `mine.Add(Slow(3))`
+  then `mine.Add(Slow(4))`. The local outlives the wait and both writes
+  land. Both pipelines print `mine=7`. A copy would print `mine=0`.
+* **Spelled again, a field place.** `PlacesAcrossWaits`:
+  `ledger.Left.Add(Slow(5))`. The holder `ledger` is kept and the field is
+  named again after the wait. Both print `left=5`. A copy would print
+  `left=0`.
+* **Spelled again, a chosen place.** `ChosenPlaceAcrossWait`:
+  `(side switch { 0 => ledger.Left, _ => ledger.Right }).Add(Slow(amount))`.
+  The index and the holders are kept. After the wait the place is
+  `((t1 == 0) ? ref t4.Left : ref t5.Right)`. Both pipelines print
+  `left=35 right=7`. Copying the struct before the wait would print
+  `left=0 right=0`. Refusing would print nothing. Running the `switch`
+  again after the wait would print the same here, and would differ for a
+  subject with effects.
+* **Refused, a struct member that itself waits.** `StructMemberThatWaits`:
+  `AddSlow` waits and then writes `Count`. It is called on a field, on a
+  `switch` over two fields and on a local. Standard prints
+  `left=5 right=0 mine=3`. Staged refuses with `a struct's own storage used
+  by its member that waits (AddSlow)`. The other choices are: copy the
+  receiver at entry, which prints `left=0 right=0 mine=0`, or carry the
+  place into the member or copy back at return, which prints
+  `left=5 right=7 mine=3`. The last is what a member without a wait
+  prints. Standard agrees with it for two receivers out of three, so its
+  answer is not a rule to copy. This is the question to settle first.
+* **Refused, a place lent to a member that waits.** An argument passed by
+  reference to a waiting member. No program reaches it yet, because
+  stage 3 still refuses by-reference parameters. The Tier 1 case builds
+  it by hand. The choices are copy in and copy back, or refuse.
+* **Refused, a stack-only value alive across a wait.** No such type is in
+  the emitted subset yet. The Tier 1 case builds it by hand. There is no
+  other choice for a value that may not leave the stack.
+* **Refused, a wait where no member can host it.** `WaitInGetter`: a getter
+  whose body waits. Standard prints `current=4`. Staged refuses with
+  `wait in a getter (Current)`. Constructors and field initializers are
+  refused the same way. The other choice is to block on the work there.
+
+### Defects seen in the old emitter
+
+* A struct member that waits loses its write when the receiver is chosen
+  by a `switch` (`StructMemberThatWaits` prints `right=0`, not `right=7`).
+* A lambda that calls a member that waits blocks its thread on the task.
+
+### What a constructor with construction tracking still needs
+
+From reading `samples/DropSemantics/Program.mist` and the lowering only.
+Nothing here was run.
+
+* The sample's `Session` stores two linear handles in its constructor and
+  declares no release member. Stage 3 already plans a flag per replaced
+  field and guards the release of the old value by it. It does not
+  synthesize the release of `Session` itself. `EndSteps` refuses with
+  `release: cleanup synthesized from storage`. The extra-member route of
+  `MemberBody.Routine` fits: one member that ends each owned field in
+  declaration order.
+* An assignment to a location that tracks construction has an analysis
+  answer, `ConstructionBefore`: empty, constructed or path dependent.
+  The plan in the hand-off has it and stage 3 does not read it. A struct
+  that owes a release has no absence to test, so this answer or a flag
+  is the only way to know whether an old value exists.
+* For a static field or an array element the answer must live beside
+  the location. Stage 5 has no storage for such a companion.
+* Reading a field of the receiver before the first store is defined for
+  a class. For a struct constructor stage 8 would have to make the
+  receiver whole first, or stage 3 would have to skip the read where the
+  flag is known false.
+* A constructor that leaves early after storing some fields must end
+  those fields. The flags exist. The exit path that reads them does not.
+* `release: parameter ownership carried from a constructor chain` is
+  still refused, as are initializer blocks (`new PermitSlot() { Kept = ... }`),
+  setters and the backing storage of automatic properties.
+* A constructor cannot wait. Stage 6 refuses it.
+
+### Limits and what was not reached
+
+* A lambda declared `async`, a lambda with a by-reference parameter and a
+  lambda over a wider union are refused.
+* A function type that waits changes shape for all its values. Handing
+  such a value to supplied code is refused
+  (`WaitingFunctionToSuppliedCode`, standard prints five lines). The check
+  sees the type itself and through arrays and optionals, no deeper.
+* A task local that is read, watched or handed on elsewhere is refused.
+  An optional task is refused. The lifetime plan inside a block lambda
+  was exercised by one probe only.
+* Started work is given to the default scheduler. Nothing here decides
+  where it runs.
+* The `Unreachable` step, `PayloadPlace` and by-reference passing are
+  still unmapped in the tree builder.
+* Stage 6 lists survivors and refuses. Stage 7 does not read the list,
+  because neither answer needs a node. A third answer would.
+* The final walk still does not prove definite assignment or exactly-once
+  release. The parallel task on the check branch owns that.
+
+### Verification for MIST-4583
+
+The final checks used SDK `10.0.113` on macOS arm64 with `taskpolicy -a`.
+The SDK pin was local to this worktree and is not committed.
+All runs below are at `538d17efc`, after a full rebuild.
+
+* `mist run --quiet` on both pipelines exited 0 with empty stderr for
+  `AsyncDropChaining` (43 lines, 1,479 bytes), `HelloMist` (31 lines,
+  459 bytes) and `GenericOptionals` (11 lines, 209 bytes). Each pair
+  matched byte for byte.
+* `ChosenPlaceAcrossWait`, `PlacesAcrossWaits` and `CleanupThatWaits`
+  matched the same way. The three refused programs exited 1 on staged
+  with one `MIST0736` each, empty stdout and no C# written. Standard ran
+  each of them and printed what the sections above quote.
+* `mist run samples/AllFeaturesV2 --pipeline standard --quiet` matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines and
+  112,314 bytes, exit 0 and empty stderr.
+* Searches of both stage directories found neither old namespace nor
+  `[ThreadStatic]`. The static fields are two immutable name sets and one
+  immutable type name. `Source/Mist/Lowering` has no match for
+  `Mist.Backends`, `C#` or `CSharp`. No standard emitter, driver, sample or
+  baseline source changed.
+* `dotnet build Mist.slnx --no-incremental` reported zero warnings and
+  zero errors. `dotnet format Mist.slnx --verify-no-changes` exited 0 with
+  empty output.
+* The 19 new Tier 1 cases use hand-built inputs. Five cover wait
+  propagation and the rewrite, three cover release actions and the chain
+  member, seven cover what stage 6 decides and four cover the tree for
+  cleanup, waits and chosen places. No new test runs the compiler. Two
+  existing propagation cases were adapted to the wider node type.
+* `LEDGER_NO_BUILD=1 tools/test-ledger/run.sh Mist.slnx` ran `dotnet test`
+  on that build. All 39,377 cases passed across four assemblies in 131 s.
+  The final ledger is `TestResults/ledger/20261226-144056-3-YO82Xw/`. The
+  failure log is empty.

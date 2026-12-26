@@ -20,9 +20,9 @@ Stages 1–4 live in `Source/Mist/Lowering`. Stages 5–9 live in
 | 1. Analysis hand-off | Analyzed model and slot refinements | `AnalysisHandoff`, yielding a `BodyRequest` per reached method | Packages existing answers. No new language judgment. |
 | 2. Close declarations | Project assembly, entry selection, hand-off | `ClosedProgram` | Which types, fields and methods exist, which need bodies and which are supplied. Requests stage 3 once per closed body. |
 | 3. Lower one body | `BodyRequest` | `LoweredBody` with `BodyReferences` | Read order, places, temporaries, conversions, control flow and lifetime steps. Checks for open types and returns the edges for stage 2. |
-| 4. Find waits | `ClosedProgram` | `AnalyzedProgram` | Marks direct suspensions and propagates to closed callers until the set stops growing. |
+| 4. Find waits | `ClosedProgram` | `AnalyzedProgram` | Marks direct suspensions and propagates to closed callers, functions and function types until the set stops growing. Then turns each call that waits into a `Suspend`. |
 | 5. Choose storage | `AnalyzedProgram` | `Representation` | Chooses a C# type for each reached type and a signature for each method. All supported locals use the representation of their type. |
-| 6. Check wait safety | `Representation` | `WaitSafeProgram` | Only an empty waiting set passes today. Any wait is refused until values live across it can be checked. |
+| 6. Check wait safety | `Representation` | `WaitSafeProgram` | For each `Suspend`, which operands are alive across it and whether each is kept or spelled again. Refuses what can do neither. |
 | 7. Build the tree | `WaitSafeProgram` | `CsProgram` | Maps steps to C# nodes and preserves their order. |
 | 8. Legalize and simplify | `CsProgram` | Rewritten `CsProgram` | Hosts constructor delegation, checks expression statements, joins repeated guards, folds safe temporaries and simplifies loop tests. |
 | 9. Name and print | Rewritten `CsProgram` | `Sources` | Chooses identifiers, imports and file names, then prints in tree order. Current nodes require no support files. |
@@ -104,10 +104,131 @@ structure and writes `Void` on absence. Wider unions have steps for `Enter`,
 and writable optional payloads through `PayloadPlace`.
 
 The vocabulary includes prototype steps beyond the supported program.
-In particular, ownership can be expressed and tested as steps, while C#
-cleanup, general patterns and suspension are unfinished.
+In particular, general patterns are unfinished. Functions, suspension and
+cleanup reach C# as described under the next heading.
 The final walk checks closed types and gathers dependencies. It does not yet
 prove definite assignment or exactly-once release on every path.
+
+## Functions, waits and cleanup (MIST-4583)
+
+This section holds every contract added for function values, waits and
+releases. The table rows for stages 4 and 6 above were updated with it.
+
+### Steps added in stage 3
+
+| Layer | Kinds | Meaning |
+| --- | --- | --- |
+| Nested body | `LoweredFunction` | Parameters, a block, a result type, the captured locals and whether it waits. It is not a step. |
+| Place | `ChosenPlace` | One of several candidate places, picked by an evaluated integer. |
+| Operation | `MakeFunction`, `Start`, `Invoke` | Make a function value from a nested body, start a nested body as work that yields a task, call through a function value. |
+| Suspension | `Suspend` | Now holds the **operation** it waits for and an optional result local. |
+| Lifetime | `Release` | Still ends ownership of one place. Now also carries the resolved steps that do it. |
+
+* **Captures.** A capture names a local of an enclosing body by identity.
+  Both bodies read and write that one local. No capture is copied. A local
+  that any function captures is *shared*. A read of a shared local taken
+  before a call, a getter, a construction or a wait is settled into a
+  temporary there, exactly as if the local had been written.
+* **Waits.** Stage 3 emits `Suspend` where the source waits for a task it
+  holds. The work is then a `Copy` of the task. A call to a member declared
+  `async` yields its task and is an ordinary `Call`. Keeping the task
+  (`async` before a call) lowers to that call alone. `async` before other
+  work lowers to `Start` with the work as a nested body.
+* **Releases.** `Release.Action` holds the steps that end the value. For an
+  optional it tests presence first. For a task it waits. For a type with a
+  release member it calls that member. A yielded value that itself owes a
+  release is ended by a nested `Release`, with no limit on depth. If a type
+  can reach itself through the values its release yields, the steps cannot
+  be written out. Stage 3 then requests one extra member for that type,
+  `MemberBody.Routine`, whose body ends the receiver and calls the same
+  member on what comes back. The action is then one call of that member.
+  The member is keyed, queued and emitted like any other. Its result is
+  the model's unit type, which `BodyRequest` now carries as `Unit`.
+* **Task locals.** A local holding a task is released at scope exit by
+  waiting for it. A task that is read, watched or handed on elsewhere is
+  refused.
+* **Chosen places.** A `switch` whose arms all name places lowers to a
+  `ChosenPlace`. Each arm evaluates the parts of its place into slots and
+  stores its index. Slots of arms not taken hold the storage default. The
+  place can then be named any number of times without evaluating anything.
+* **Walking.** `StepWalk` enumerates the statements, blocks, operands and
+  locals of one body. It does not enter nested functions. `Functions`
+  lists them so a caller walks each as a body of its own.
+
+### What stage 4 decides
+
+A node is a `MethodKey`, a `LoweredFunction` or a function type. A member
+or function waits if it contains a `Suspend`, if the member is declared
+`async`, or if it needs a node that waits. A body needs each member it
+calls, reads through a getter, constructs with or delegates to. A call
+through a function value needs the value's type. A function type needs
+every function made as that type. Making or starting a function does not
+make the maker wait. Release actions are walked like any other steps, so
+cleanup carries waits to its owner.
+
+After the set stops growing, stage 4 rewrites the program. A `Declare` or
+`Evaluate` whose operation is a `Call` to a waiting member that is not
+declared `async`, or an `Invoke` through a waiting function type, becomes a
+`Suspend` of that operation. Each `LoweredFunction` gets its `Waits` answer.
+`AnalyzedProgram` holds the rewritten program, the waiting keys and the
+waiting function types. From here on every wait is a `Suspend` step.
+
+### What stage 5 chooses
+
+* A task has one `TaskStorage` per closed result type. It gives the type,
+  the wait and the start of work.
+* A function type has one `FunctionStorage` per closed type. It gives the
+  type and the call. If the type is in the waiting set, every value of it
+  yields a task and every function made as it is emitted as waiting.
+* A signature is `Async` if its key waits. A waiting member that was not
+  declared `async` gets a task of its declared result.
+* A supplied signature that mentions a waiting function type is refused.
+  Supplied code expects the shape the type has when nothing waits.
+* `Representation.Holds` answers how a type is held: `ByValue`,
+  `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#.
+
+### What stage 6 decides
+
+Stage 6 reads steps, `Holds` and each signature's `Async` answer.
+For each `Suspend` it lists the operands alive across it. A local is
+alive if it was declared before the wait and is used after it. Uses after
+it include enclosing cleanup, the rest of an enclosing loop and its next
+iteration, and captures of functions made later. Each survivor has one of
+two answers.
+
+| Answer | Applies to | Meaning |
+| --- | --- | --- |
+| `Kept` | A local held by value or by reference | The local itself outlives the wait. |
+| `Respelled` | A member, element, payload or chosen place whose parts are all kept | The place is named again from its parts at each use. No reference to storage exists across the wait. |
+
+It refuses, each with one `MIST0736`:
+
+* a local held `OnStackOnly` that is alive across a wait;
+* a member that waits and uses its own receiver, when the receiver is held
+  by value (provisional, see the notes);
+* an argument passed other than by value to a member that waits;
+* a wait in a constructor, a getter or a field initializer.
+
+`WaitSafeProgram.Waits` maps each `Suspend` to its survivors. Stage 7 needs
+no extra node for either answer. Steps name places by their parts already,
+and the tree never binds a reference to storage.
+
+### Tree, cleanup and printing
+
+* **Nodes.** `CsTry` (body and finally), `CsAwait`, `CsLambda` (parameters,
+  block, waiting or not) and `CsChoose` (condition and two places). A
+  signature carries `Async`.
+* **Stage 7** maps one step to one node. `OnExit` becomes `CsTry`. `Release`
+  becomes the block of its action. `Suspend` becomes an evaluation or a
+  declaration of the wait from `TaskStorage`. `MakeFunction` becomes a
+  `CsLambda`, `Start` and `Invoke` come from their storage. A `ChosenPlace`
+  becomes nested `CsChoose` nodes over its candidates.
+* **Stage 8** also folds inside `CsTry` and lambda bodies, keeps a discarded
+  wait, splices a nested block that declares nothing and folds a temporary
+  into the wait or the receiver that immediately consumes it. A receiver
+  fold needs a call or construction as the value and plain arguments.
+* **Stage 9** prints `async`, `try` and `finally`, a lambda with its block,
+  `await` and a `CsChoose` as a conditional over references.
 
 ## Storage and the C# tree
 

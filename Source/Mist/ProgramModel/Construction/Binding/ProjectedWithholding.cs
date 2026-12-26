@@ -90,7 +90,14 @@ internal static class ProjectedWithholding
         DiagnosticBag diagnostics, MistDiagnostic descriptor, SyntaxNode node,
         ImmutableArray<Frame> frames, params ReadOnlySpan<SlotValue> arguments)
     {
-        var origin = DiagnosticHelper.ResolveLocation(node);
+        Report(diagnostics, descriptor, node, node.Span, frames, arguments);
+    }
+
+    public static void Report(
+        DiagnosticBag diagnostics, MistDiagnostic descriptor, SyntaxNode node, SourceSpan span,
+        ImmutableArray<Frame> frames, params ReadOnlySpan<SlotValue> arguments)
+    {
+        var origin = DiagnosticHelper.ResolveLocation(node, span);
         diagnostics.AdmitOwned(node, DiagnosticFactory.Create(
             descriptor, origin with { Frames = [.. origin.Frames, .. frames] }, diagnostics.Stage, arguments));
     }

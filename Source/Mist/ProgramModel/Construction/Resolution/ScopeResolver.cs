@@ -179,7 +179,7 @@ internal sealed partial class ScopeResolver
                 ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef), namedRef, context, MarkResolutionFailure),
             NamedSingleTypeRefSingleTypeRefNode namedRef => ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef),
             NestedGenericSingleTypeRefSingleTypeRefNode nestedRef => ResolveNestedGeneric(
-                nestedRef.Outer, nestedRef.OuterArgs, nestedRef.Nested, nestedRef.TypeArgs, scope, nestedRef),
+                nestedRef.Outer, nestedRef.OuterArgs, nestedRef.Nested, nestedRef.TypeArgs, scope, nestedRef, nestedRef.Continuation),
             ParenthesizedTypeRefSingleTypeRefNode parenRef => PackTypePositions.Parenthesized(Resolve(parenRef.Inner, scope), Interner),
             TupleSingleTypeRefSingleTypeRefNode tupleRef => ResolveTuple(tupleRef, scope),
             FuncSingleTypeRefSingleTypeRefNode { Pure: not null } funcRef => PureFunctionReference.Apply(
@@ -432,7 +432,7 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveGenericDefinition(
         string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode,
-        (TypeParameter Receiver, string Slot)? missingSlot = null)
+        (TypeParameter Receiver, string Slot)? missingSlot = null, QualifiedIdentifierNode? unresolvedName = null)
     {
         var arity = GetTypeArgumentArity(typeArguments);
         var writtenStem = stem;
@@ -445,7 +445,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot, unresolvedName);
     }
 
     /// <summary>

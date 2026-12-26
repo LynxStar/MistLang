@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
@@ -260,7 +261,13 @@ internal static class MemberResolution
                 return true;
 
             case NotFoundResult:
-                ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedMember, node,
+                var span = node switch
+                {
+                    GenericTypeMemberAccessExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } access => access.Member.Span,
+                    GenericTypeMethodCallExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } call => call.Member.Span,
+                    _ => node.Span,
+                };
+                ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedMember, node, span,
                     ProjectedWithholding.Frames(declaring, memberName), DiagnosticSnapshot.Type(receiver), new NameValue(memberName));
                 return true;
 

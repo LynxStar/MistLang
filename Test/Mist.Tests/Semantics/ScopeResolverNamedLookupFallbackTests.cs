@@ -247,14 +247,27 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    [Fact]
-    public void AnUnresolvedOuterDefinitionFailsANestedReferenceWithOnlyItsOwnReport()
+    [Theory]
+    [InlineData("Probe.Missing<Int32>.Inner", "Missing")]
+    [InlineData("Probe.Known.Missing.Outer<Int32>.Inner", "Missing")]
+    [InlineData("Unknown.Outer<Int32>.Inner", "Unknown")]
+    public void AnUnresolvedOuterDefinitionReportsOnlyTheFirstMissingSegment(string text, string missing)
     {
         var f = new BindingFragments();
-        var reference = BindingFragments.At<NestedGenericSingleTypeRefSingleTypeRefNode>(20);
-        reference.Outer = BindingFragments.Name("Missing");
-        reference.OuterArgs = BindingFragments.TypeArguments("Int32");
-        reference.Nested = BindingFragments.Name("Inner");
+        _ = f.Built.Model.GetOrAddNamespace("Probe.Known");
+        var parts = text[..text.IndexOf('<')].Split('.');
+        var reference = new NestedGenericSingleTypeRefSingleTypeRefNode
+        {
+            Origin = new ParsedOrigin(new SourceText("hand-built.mist", text)),
+            Span = new Storm.Runtime.SourceSpan(0, text.Length),
+            Outer = new QualifiedIdentifierNode
+            {
+                IDENTIFIER = positioned(parts[0]),
+                IDENTIFIERs = [.. parts.Skip(1).Select(positioned)],
+            },
+            OuterArgs = BindingFragments.TypeArguments("Int32"),
+            Nested = BindingFragments.Name("Inner"),
+        };
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = reference }, f.Types);
 
@@ -262,7 +275,16 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
-        Assert.Equal(21, diagnostic.Position().Start.Column);
+        var start = text.IndexOf(missing, StringComparison.Ordinal) + 1;
+        Assert.Equal(start, diagnostic.Position().Start.Column);
+        Assert.Equal(start + missing.Length, diagnostic.Position().End.Column);
+
+        Storm.Runtime.Token positioned(string name)
+        {
+            var token = BindingFragments.Token(name);
+            var span = new Storm.Runtime.SourceSpan(text.IndexOf(name, StringComparison.Ordinal), name.Length);
+            return new Storm.Runtime.Token(token.Kind, span, token.Start, token.End, token.Channel, token.Lexeme);
+        }
     }
 
     [Theory]

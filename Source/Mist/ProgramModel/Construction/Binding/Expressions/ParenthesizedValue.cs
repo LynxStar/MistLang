@@ -69,7 +69,7 @@ internal static class ParenthesizedValue
                 ParenthesizedTypeRefSingleTypeRefNode nested => resolves(nested.Inner.First) && nested.Inner.SingleTypeRefs.All(resolves),
                 NamedSingleTypeRefSingleTypeRefNode named => context.Resolver.ResolveNamed(named.Name, null, ctx.Scope, part) is not ErrorType,
                 NestedGenericSingleTypeRefSingleTypeRefNode generic => context.Resolver.ResolveNestedGeneric(
-                    generic.Outer, generic.OuterArgs, generic.Nested, null, ctx.Scope, part) is not ErrorType,
+                    generic.Outer, generic.OuterArgs, generic.Nested, generic.TypeArgs, ctx.Scope, part, generic.Continuation) is not ErrorType,
                 _ => throw new InvalidOperationException(),
             };
         }
@@ -84,11 +84,22 @@ internal static class ParenthesizedValue
             return part switch
             {
                 NamedSingleTypeRefSingleTypeRefNode { Pure: null, Optional: null, TypeArgs: null, ArrayRank: not UnsizedArrayRankArrayRankSuffixNode } => true,
-                NestedGenericSingleTypeRefSingleTypeRefNode { Optional: null, TypeArgs: null, ArrayRank: not UnsizedArrayRankArrayRankSuffixNode } => true,
+                NestedGenericSingleTypeRefSingleTypeRefNode { Optional: null, ArrayRank: not UnsizedArrayRankArrayRankSuffixNode } generic => HasBareLeaf(generic),
                 ParenthesizedTypeRefSingleTypeRefNode { Optional: null, ArrayRank: not UnsizedArrayRankArrayRankSuffixNode } nested => CanBeValue(nested.Inner),
                 _ => false,
             };
         }
+    }
+
+    private static bool HasBareLeaf(NestedGenericSingleTypeRefSingleTypeRefNode generic)
+    {
+        var arguments = generic.TypeArgs;
+        for(var part = generic.Continuation; part is not null; part = part.Continuation)
+        {
+            arguments = part.TypeArgs;
+        }
+
+        return arguments is null;
     }
 
     private static PostfixExpressionUnaryNode Parenthesized(TypeReferenceNode type)
@@ -103,16 +114,37 @@ internal static class ParenthesizedValue
         {
             NamedSingleTypeRefSingleTypeRefNode named => Name(named.Name, named.ArrayRank),
             ParenthesizedTypeRefSingleTypeRefNode nested => Access(part, Parenthesized(nested.Inner).Primary.Target, [], nested.ArrayRank),
-            NestedGenericSingleTypeRefSingleTypeRefNode generic => Access(part, new GenericTypeMemberAccessExpressionPrimaryNode
-            {
-                Type = generic.Outer,
-                TypeArgs = generic.OuterArgs,
-                Member = generic.Nested.IDENTIFIER,
-                Origin = part.Origin,
-                Span = part.Span,
-            }, generic.Nested.IDENTIFIERs, generic.ArrayRank),
+            NestedGenericSingleTypeRefSingleTypeRefNode generic => ConstructedAccess(generic),
             _ => throw new InvalidOperationException(),
         };
+    }
+
+    private static PostfixExpressionUnaryNode ConstructedAccess(NestedGenericSingleTypeRefSingleTypeRefNode generic)
+    {
+        var qualifiers = ImmutableArray.CreateBuilder<ConstructedTypeQualifierNode>();
+        var name = generic.Nested;
+        var arguments = generic.TypeArgs;
+        for(var part = generic.Continuation; part is not null; part = part.Continuation)
+        {
+            qualifiers.Add(new ConstructedTypeQualifierNode
+            {
+                Name = name,
+                TypeArgs = arguments!,
+                Origin = name.Origin,
+                Span = new SourceSpan(name.Span.Start, arguments!.Span.End - name.Span.Start),
+            });
+            (name, arguments) = (part.Name, part.TypeArgs);
+        }
+
+        return Access(generic, new GenericTypeMemberAccessExpressionPrimaryNode
+        {
+            Type = generic.Outer,
+            TypeArgs = generic.OuterArgs,
+            Nested = qualifiers.ToImmutable(),
+            Member = name.IDENTIFIER,
+            Origin = generic.Origin,
+            Span = generic.Span,
+        }, name.IDENTIFIERs, generic.ArrayRank);
     }
 
     private static PostfixExpressionUnaryNode Name(QualifiedIdentifierNode name, ArrayRankSuffixNode? rank = null)

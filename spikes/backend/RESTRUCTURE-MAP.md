@@ -1,8 +1,10 @@
 # C# backend: what needs restructuring
 
-Written 2026-12-26 from a read-only mapping of `Source/Mist/Backends` at `040dea3ea`. Sixty-eight agents classified every backend file, every backend commit since December 11 and every thread-static field, and did eighteen focused readings. I read their findings myself.
+Written 2026-12-26. It has three layers of evidence, and they are not equally strong.
 
-**How far to trust it.** Everything below came from reading code. Nothing was compiled or run, so every "wrong output" is a lead until the spikes report. A second reader checked the 62 heaviest claims: 43 held, 18 held in part, 1 was wrong. The per-file percentages come from one reader per file and have no second reading. Numbers are for `040dea3ea`; main has moved 74 commits since.
+- **A read-only mapping** of `Source/Mist/Backends` at `040dea3ea`. Sixty-eight agents classified every backend file, every backend commit since December 11 and every thread-static field, and did eighteen focused readings. A second reader checked the 62 heaviest claims: 43 held, 18 held in part, 1 was wrong. The per-file percentages and the commit labels come from one reader each.
+- **Eight spikes** run overnight on Carbonek, each on its own branch from main `f2b0025d6`. These compiled and ran programs. I rebuilt two of the results myself.
+- **A check of this document.** Four agents compared its numbers with the sources and three argued against its recommendation. Their corrections are applied, and their strongest objections changed the recommendation. See "The recommendation, after being attacked".
 
 ## The short version
 
@@ -14,24 +16,33 @@ The compiler has a frontend, an analysis stage and a printer. It has no step bet
 - copying a generic declaration per set of type arguments
 - flattening inherited structs and copying default member bodies
 
-Text is the worst place to do that work. A printing routine can only append characters, so it cannot say "run this statement first" or "wrap what you already wrote". The backend works around that with thread-static fields, tables that swap a tree node for replacement text, and a planning pass that has to guess what the printer will do. Each fix then handles one construct in one position, because nothing makes positions alike first.
+Text is the worst place to do that work. A printing routine can only append characters, so it has no common way to say "run this statement first" or "wrap what you already wrote". The backend works around that with thread-static fields, tables that swap a tree node for replacement text, and a planning pass that has to guess what the printer will do.
 
 That is one cause with three faces, and a fourth cause that is ours:
 
-1. **Printing returns text.** Nothing can be handed back to the enclosing statement.
+1. **Printing returns text.** Nothing can be handed back to the enclosing statement in a common form.
 2. **No lowered form of a body.** Order, temporaries, storage locations, releases and suspension points are not written down anywhere, so each consumer works them out again.
 3. **Whole-declaration rewrites happen while printing.** Copies per closing, struct flattening and default-member copies are made by printing the same tree again under a different ambient setting, so every printing routine has to know which copy it is in.
-4. **The way we worked.** 1,423 of the 1,623 backend commits since December 11 are fixes. 790 are about a construct in one syntactic position. 31 are refactors.
+4. **The way we worked.** 1,423 of the 1,623 backend commits since December 11 are fixes, and 31 are refactors. 1,260 of them were made on December 22 to 25, 698 on December 23 alone.
+
+What the spikes then showed, in one line each:
+
+- **The duplicated answers cause real defects.** 17 of 23 suspected cases misbehave.
+- **A lowered form works for simple bodies.** With a small printer and no knowledge of C#, it covers 42% of bodies but 15% of statements. Nothing in the hard families was tried.
+- **Copying every generic is feasible and cheap, and removes no compiler code.** It also conflicts with written requirements.
+- **The bound model cannot be rewritten in place.**
+- **Speed is not a reason to restructure.**
+- **No spike made any old code deletable.**
 
 ## Your suspicions, checked
 
 | Suspicion | Verdict | What the evidence shows |
 |---|---|---|
 | A stage is missing | Yes | No lowered form exists. The bound tree is a typed copy of the source. Order of operands is written down four separate times (flow graph builder, hoisting planner, capture sequence, stack suspension flow). |
-| Not enough abstraction | Yes, one in particular | About 447 `BodyEmitter` routines take a writer; 288 return nothing and 101 return a yes/no. None can return "what must run before, after or around this". |
+| Not enough abstraction | Yes, one in particular | About 447 `BodyEmitter` routines take a writer; 288 return nothing and 101 return a yes/no. They have no common way to return what must run before, after or around an expression. |
 | Thread-statics as data passing | A symptom of the two above | 301 fields. See the breakdown below. |
 | `BodyEmitter` is 141 files | It does about ten jobs | Of its 34,700 lines, about 6,100 are spelling. The rest decide order, storage locations, awaits, switch shapes, union and generic representation, leases and releases. |
-| Too many generics mechanisms | Yes, and they answer five different needs | See "Generics" below. One copy per closing would not remove most of them by itself. |
+| Too many generics mechanisms | Yes, and they answer five different needs | See "Generics" below. One copy per closing does not remove them by itself. |
 
 ### The 301 thread-static fields
 
@@ -45,17 +56,17 @@ That is one cause with three faces, and a fourth cause that is ours:
 
 214 of the 301 are still being changed after printing has started. `BodyEmitter` owns 75, `ConstructionLowering` 19, `LifetimeLowering` 15, `TypeNameEmitter` 14.
 
-`CSharpEmitterV2.Transpile` opens 48 scopes and runs 28 resets, ordered only by line position. It had about 7 scopes on November 1, 25 on December 20 and 43 on December 24. Reading a scope before it is opened mostly answers "no" or "empty" without an error.
+`CSharpEmitterV2.Transpile` opens 48 scopes and runs 28 resets, ordered mostly by line position. It had about 7 scopes on November 1, 25 on December 20 and 43 on December 24. Reading a scope before it is opened mostly answers "no" or "empty" without an error.
 
 ## What you did not list
 
-**Stage 5 and the backend repeat each other, and have drifted.**
+**Stage 5 and the backend repeat each other.**
 - The backend imports Stage 5 in 325 files and mostly calls it again as a library. The pipeline hands over one object.
-- A method's lifetime plan is never kept. The backend solves it at least three times per method, with different inputs.
-- `DropInsertion` (backend, 1,237 lines) partly decides releases itself. `PurityJudge.Exits` (Stage 5, 631 lines) is a hand-written copy of those rules whose comment says the two must match. They already differ.
+- A method's lifetime plan is never kept. For an ordinary method with a body the backend solves it at least three times, with different inputs. Measured: 9,579 plans for 3,172 bodies in one compile.
+- `DropInsertion` (backend, 1,237 lines) partly decides releases itself. `PurityJudge.Exits` (Stage 5, 631 lines) is a hand-written copy of those rules whose comment says the two must match. Their text already differs in one real input; no changed output has been shown.
 - 106 places in Stage 4 and Stage 5 are shaped by how the emitter writes C# or by a C# limit. No code crosses the two-seams rule, but the knowledge does.
 
-**The same question has many answers.** About 45 helpers ask "can this run code or throw", 55 ask "is this a storage location", 60 ask "what does this write", and 9 separate walkers ask "does this suspend". "Which expression does this assignment write" is written out at least 14 times. From the places where two answers differ, I picked the 23 that could change a program's output. A spike is running them now.
+**The same question has many answers.** About 45 helpers ask "can this run code or throw", about 55 ask one of four related questions about storage, 60 ask "what does this write", and 9 separate walkers ask "does this suspend". "Which expression does this assignment write" is written out at least 14 times. From the places where two answers differ, I picked the 23 that could change a program's output. A spike ran them: 17 make a valid program misbehave.
 
 **The backend fights C#'s own name lookup.** It emits C# that looks hand-written: overloads, private members, inheritance. C# then resolves every emitted name again, and can choose differently from Mist. A group of mechanisms exists only to stop that: pinning overloads with casts, renaming, qualifying calls, widening accessibility for copies, reaching private members through accessors. I have not sized this group precisely; `C# names` alone is 2,970 lines, half of it workaround.
 
@@ -67,9 +78,11 @@ That is one cause with three faces, and a fourth cause that is ours:
 
 **Refusals and crashes at the last step.** The backend reports 39 diagnostics while emitting. The internal-error fallback, MIST0424, is called from 45 places. Some unsupported shapes become exceptions in the compiled program.
 
-**The tests are welded to the current shape.** About 11,300 test cases sit in files that use backend internals. By sampling 80 files: roughly a quarter compare emitted text exactly, a third check a fragment of it, and 40% check a decision. Almost none run a compiled program. 60–80% are in files that open thread-static scopes by hand. `AllFeaturesV2` reaches about half of the backend's branches. So half the backend has no check that would notice a behaviour change, and most of the tests that exist would break under any real restructure whether or not behaviour changed.
+**The tests are welded to the current shape.** The backend tests hold about 11,300 cases, and most call backend internals. By sampling 80 files: roughly a quarter compare emitted text exactly, a third check a fragment of it, and 40% check a decision. Almost none run a compiled program. 60–80% are in files that open thread-static scopes by hand. One compile of `AllFeaturesV2` runs 59% of the backend's executable lines (measured in MIST-4563). So about four lines in ten have no program that would notice a behaviour change, and most of the tests that exist would break under any real restructure whether or not behaviour changed.
 
 ## Where the lines are
+
+One reader per file, no second reading.
 
 | Family | Lines | Follows from Mist's rules | Chooses a C# representation | Works around a C# limit | Spelling |
 |---|---|---|---|---|---|
@@ -89,7 +102,9 @@ That is one cause with three faces, and a fourth cause that is ours:
 
 Two things to read from it. Files that restructure evaluation while printing hold about 63,400 lines, half the backend. And only 14% was classed as following from Mist's rules alone, which understates what a middle step would take over: readers counted "one copy per closing" and "flatten the struct" as C# representation, although any backend without generics or struct inheritance needs the same rewrites.
 
-### What the fixes were about
+### What the 1,623 commits were about
+
+Labelled from commit messages by one reader per batch. The share labelled "about one syntactic position" is 790 of 1,623 overall, but it ranges from 30% to 70% between batches, so treat that number as rough.
 
 | Cause | Commits |
 |---|---|
@@ -108,7 +123,7 @@ Two things to read from it. Files that restructure evaluation while printing hol
 | Packed | 30 |
 | Other | 95 |
 
-The most common pairs: generics with unions (35), generics with abstracts (33), generics with defaults (21).
+Counting every commit that carries both tags, the most common pairs are generics with abstracts (98), inheritance with structs (91), generics with unions (89) and generics with defaults (88).
 
 ## Generics
 
@@ -120,56 +135,84 @@ The mechanisms serve five separate needs. They are tangled because each was adde
 | A shared C# generic body needs facts about `T`: its default, its constructors, its identity | Only where one body serves many type arguments | Closing, constructor, default and context-key witnesses; factories that repair zero-filled structs; stamps | 8,000 |
 | C# has no spelling for the declaration, so it is copied per closing | Any backend that copies | `UnionSpecialization`, growth checks, placement and visibility of copies | 6,000 |
 | `unknown` views of generics | The need, yes; `dynamic`, no | Half of `UnionSpecialization`, `SlotBases`, `BaseMembers`, unknown closings and unions | 4,000 |
-| Structs cannot inherit and default members box a struct, so bodies are copied | The copying, yes; the C# naming forms, no | `StructFlattener`, `DefaultMemberDuplication` (142 commits) and about fifteen helpers | 3,000 |
+| Structs cannot inherit and default members box a struct, so bodies are copied | Partly: the flattened layout and a default body per conformer, yes; copying inherited bodies and the C# naming forms, no | `StructFlattener`, `DefaultMemberDuplication` (142 commits) and about fifteen helpers | 3,000 |
 
-**My earlier claim needs correcting.** I told you one copy per closing "should remove the default, constructor and context-key witnesses". The readers judged that only partly true. Of about 80 mechanisms, they expect eight to go entirely, and most of the rest to shrink or stay, because run-time values still need a route, `unknown` still spans every copy, and each copy brings its own naming and accessibility work. A spike is measuring what actually goes idle.
+**What the spikes say about my earlier claim.** I told you one copy per closing "should remove the default, constructor and context-key witnesses". Measured: copying alone removes none of them. Copying plus a 36-line change removes three of the four channels from the generated code, for declarations whose copies all have known type arguments. It removes almost nothing from the compiler: the same code still runs, asking questions whose answer is now "nothing needed". The run-time value route, `unknown` views and the work of naming and placing copies all remain. See "Spike results".
 
 ## What needs restructuring
 
-In order of how much each one removes.
+**1. Body emission needs a lowered form.** A step that rewrites each body so that order, temporaries, storage locations, releases and awaits are explicit, with surface forms (compound assignment, `?.`, `??`, interpolation, foreach, switch) expressed through a small core. C# emission of a body then becomes a direct printer, plus a few small rewrites for limits that are truly C#'s. It is aimed at the hoisting planner, the 47 channels, the two replacement tables, the nine ways to print a switch, the four copies of operand order, and the helper families above. Those families hold about 48,000 lines, but the prototype has only been shown on the simple third of bodies. It did not touch async, unions, optionals, guarded releases or tracked construction, which is where those families are large.
 
-**1. Body emission needs a lowered form.** A step that rewrites each body so that order, temporaries, storage locations, releases and awaits are explicit, with surface forms (compound assignment, `?.`, `??`, interpolation, foreach, switch) expressed through a small core. C# emission of a body then becomes a direct printer, plus a few small rewrites for limits that are truly C#'s. It replaces the hoisting planner, the 47 channels, the two replacement tables, the nine ways to print a switch, the four copies of operand order, and the helper families above. It covers the families that hold about 48,000 lines.
-
-**2. Declaration rewrites belong before printing.** Flattening structs, copying default members, making a copy per closing and turning run-time dependent values into ordinary parameters and fields are all "make new declarations from old ones". Done as a step that produces declarations, the printer never needs to know which copy it is in. Today 103 backend files consult `UnionSpecialization` and 84 consult `SlotRoutes` for that reason.
+**2. Declaration rewrites belong before printing.** Flattening structs, copying default members, making a copy per closing and turning run-time dependent values into ordinary parameters and fields are all "make new declarations from old ones". Today 103 backend files consult `UnionSpecialization` and 84 consult `SlotRoutes` because a copy is the same tree printed again. The spikes showed two things about how to do it: rewriting the bound model is not practical, and making the copy while lowering is.
 
 **3. One plan object and one context value.** The 84 up-front tables become one read-only plan, built by passes with stated inputs. The 97 context fields become a value passed down. This is needed under any option.
 
-**4. One hand-off from Stage 5.** Per-body facts (flow graph, lifetime plan, release points) computed once and passed explicitly. The mirrored drop rules collapse into one.
+**4. One hand-off from Stage 5.** Per-body facts (flow graph, lifetime plan, release points) computed once and passed explicitly. The mirrored drop rules collapse into one. The spikes added a reason: the lifetime plan is computed once per generic body and is only an upper bound for a copy.
 
-**5. The emitted C# should not be open to reinterpretation.** A decision about how much emitted C# must look hand-written decides how much of the pinning, renaming and accessibility machinery can go. You ruled on December 13 that generated C# should stay readable, so this is yours.
+**5. One answer per question.** "Can this run code", the storage questions, "what does this write", "does this suspend". The proven defects come from here.
 
-**6. `unknown` without `dynamic`,** or with far less of it. I have not studied alternatives.
+**6. The emitted C# should not be open to reinterpretation.** How much emitted C# must look hand-written decides how much of the pinning, renaming and accessibility machinery can go. On December 13 you ruled that emitted C# uses the shortest name that binds, for readability. Whether it must look hand-written in general is still yours.
 
-**7. A behaviour check that survives a restructure,** before anything else moves.
+**7. `unknown` without `dynamic`,** or with far less of it. Your December design already moved some views to a generated interface. I have not studied going further.
+
+**8. A behaviour check that survives a restructure,** before anything else moves.
 
 ## Three ways to go
 
-**A. Tidy in place.** Merge the duplicate helpers, turn thread-statics into passed values, split `BodyEmitter` by job, give switches one planner. Emitted text stays the same, so text assertions keep passing.
-- Fixes: the disagreement bugs, readability of the code.
-- Does not fix: positions are still not made alike, so the stream of one-position fixes continues and the code grows back.
+**A. Tidy in place.** Merge the duplicate helpers into one answer per question, turn thread-statics into passed values, split `BodyEmitter` by job, give switches one planner. Emitted text stays the same, so text assertions keep passing.
+- Fixes: the disagreement bugs, readability of the code. Each merged helper removes a duplicate at once, so the work is useful wherever it stops.
+- Does not fix: positions are still not made alike.
 - Risk: low. Most test files still need rebinding, because they open scopes by hand.
+- Not tested by any spike.
 
 **B. Restructure inside the backend only.** Printing produces a small C# tree, not text; a statement can receive "run this first". Plan object and context value as in 3.
 - Fixes: channels, replacement tables, the predict-the-printer planner, most thread-statics.
 - Does not fix: order, releases and awaits are still decided in C#-specific code, and Stage 5 still repeats the backend. It deepens the investment in the part you call a crutch.
 - Risk: medium. Emitted text changes, so about 60% of the 11,300 backend test cases are exposed.
+- Not tested by any spike.
 
-**C. Add the middle step.** Lowering of bodies, then declaration rewrites, both knowing nothing about C#. The C# backend shrinks toward representation choices, a few C#-only rewrites and a printer. Migrate body by body: a body the new path cannot handle yet is emitted whole by the old emitter.
-- Fixes: all of 1 to 4, and gives a later backend the same input.
+**C. Add the middle step.** Lowering of bodies, with copies made during lowering. The C# backend shrinks toward representation choices, a few C#-only rewrites and a printer. Migrate body by body: a body the new path cannot handle yet is emitted whole by the old emitter.
+- Would fix: 1 to 5, and gives a later backend the same input.
 - Costs and risks:
-  - The largest change. Two emitters coexist until the last body moves, so the code gets bigger before it gets smaller.
+  - The largest change. Two emitters coexist until the last body moves, so the code gets bigger before it gets smaller, and every question gains one more answer in the meantime.
+  - Fallback is per whole body. One unsupported construct keeps every old routine that body uses, so nothing may become deletable until near the end.
   - The text-bound tests cannot follow. They are replaced area by area with tests on lowering decisions.
-  - Stage 5 keeps many facts keyed by tree node (`LifetimePlan` has about 17 such tables). Lowering has to read them as it goes, or they are lost.
-  - Bodies that touch generics machinery may be most bodies. If so, the body-by-body migration stalls until step 2 is done.
-  - Fixes keep landing in the old emitter meanwhile: 74 commits reached main tonight.
+  - Stage 5 keeps many facts keyed by tree node (`LifetimePlan` has about 17 such tables). Lowering reads them through each node's link to its origin.
+  - Fixes keep landing in the old emitter meanwhile: 74 commits reached main in one night.
+  - It adds a stage. Your two-seams rule says to ask first, and the prototype's lowering already takes one fact from the backend's copy plan.
 
-**My recommendation is C, entered through steps that help under any option:** the behaviour check (7), the plan object (3) and the Stage 5 hand-off (4). I would not start A alone. It spends effort on code that C replaces and leaves the growth mechanism in place.
+## The recommendation, after being attacked
 
-I am not confident about the order of steps 1 and 2 inside C. The lowered-bodies spike reports which constructs keep bodies out of the new path, and that list decides it.
+My first recommendation was option C in a fixed order: guard behaviour, copy every generic, one answer per type representation, lower bodies, delete. I asked three reviewers to argue against it, one on how the migration fails, one on whether the evidence supports it, one on your written rules. The strongest objections hold, and they change it.
 
-## Spikes running
+| Objection | Why it holds | What changed |
+|---|---|---|
+| Nothing old became deletable in any spike | Coverage is 42% of bodies but 15% of statements. 3 of the 110 bodies with 20 or more statements were lowered. Accessors, initializers and constructor chain arguments are not even counted. | C is no longer recommended outright. It needs one deciding trial first. |
+| "The generics step pays off alone" was wrong | 226 lines of generics machinery stop running and 262 start. No file or class goes quiet. | The claim is withdrawn. |
+| Option A was rejected without being tested | Most of the 17 defects are local: three gaps in one predicate, two statement forms missing from one walk, fixed limits, a name encoder. Shared answers would close them with no restructure. | The shared answers move to the front. |
+| The guard already failed once | The first lowered-body prototype matched the baseline exactly while skipping releases when a call threw. | The guard has to be designed and shown to catch that defect before any body moves. |
+| Copying every generic breaks written requirements | The generics spec says each generic declaration is emitted with its C# type parameter list. C# callers are promised public generics. It changes four baseline lines owned by another sample, which the sample rules forbid. Your December design keeps `unknown` views off `dynamic` only for declarations that are not copied. | Copying is on hold until you rule on those. |
+| My step list dropped two steps I had called entry points | The plan object and the Stage 5 hand-off were in the recommendation and missing from the order. | Both are back, ahead of any lowering. |
+| A copy plan fact leaks into the lowering | The prototype's lowering asks which closed types have a declaration, answered from the backend's plan. | A new stage needs a one-page design naming who owns each fact, and your approval. |
+| The growth story rests on rough labels | The position label is one reader's, and most of the commits came in a four-day burst. | The map now says so. A burst of edge-case tasks is a rival explanation that no restructure would stop. |
 
-All four are on Carbonek, described only as ordinary coding or deep reasoning, on their own branches. Nothing goes to main.
+**What I recommend now.**
+
+1. **Do what every option needs.** None of it is wasted whichever way you go.
+   - Design the behaviour check and get your approval for it. Under the testing rules it needs your exception. It must catch the release-after-throw defect when that defect is put back.
+   - Give each proven defect group one shared answer: "can this run code", the storage and write questions, and the walk over nested blocks. This is the front of option A.
+   - One plan object for the up-front tables, and one hand-off from Stage 5 in which a release is decided once.
+2. **Run one deciding trial for C, with a stop rule written down first.** Take ten bodies of 20 statements or more chosen at random, plus one body from each hard family: async with a value dropped across an await, a guarded release, a switch that opens an optional and a union, a constructor that needs tracking. Lower them end to end with no fallback. Measure the lines written, how many of the 45 printing-time decisions had to move, and which old routines stop running. Run the 17 defect programs on the new path.
+3. **Hold copy-everything** until you have ruled on public generics for C# callers, type names in output, `unknown` views, and programs that are accepted today and would be refused.
+4. **Decide between A, B and C after the trial,** on defects closed and old code deleted, not on coverage.
+
+I have not sized any of this in lines or weeks.
+
+**What I would not do** is rewrite the bound model in place. The closed-declarations spike shows that needs typed rewriting of the model, one rebuilt type space, and the binding tables and identity-keyed analysis results rebuilt or remapped.
+
+## Spikes
+
+All are on Carbonek, described only as ordinary coding or deep reasoning, on their own branches. Nothing goes to main.
 
 | Task | Branch | Question it answers |
 |---|---|---|
@@ -177,18 +220,230 @@ All four are on Carbonek, described only as ordinary coding or deep reasoning, o
 | MIST-4558 | `spike/backend-cost-profile` | Where does emission spend its time, and how often are whole-program plans rebuilt? |
 | MIST-4559 | `spike/backend-specialize-all` | With one copy per closing for every generic: what breaks, and which mechanisms go idle? |
 | MIST-4560 | `spike/backend-lowered-bodies` | What share of real method bodies can a lowered form with a small printer handle, how many lines does it take, and what blocks the rest? |
+| MIST-4561 | `spike/backend-copy-witnesses` | Follow-up to MIST-4559: can a per-closing copy take no witnesses, and how many routines must change because they ask about the original declaration? |
+| MIST-4563 | `spike/backend-copy-complete` | Second follow-up: get the copy-everything build through `AllFeaturesV2`, then measure which generics code never runs. |
+| MIST-4564 | `spike/backend-closed-declarations` | Build a per-closing copy as a declaration of its own before emission. Does lowered-body coverage then rise, and what in the program model resists copying? |
+| MIST-4566 | `spike/backend-lowered-copies` | Make the copy while lowering: hand the lowering the copy's type arguments and measure how many generic bodies the lowered path then covers. |
+
+## Spike results
+
+### Cost profile (MIST-4558, done)
+
+Measured on an 18-core Apple machine, three runs each, at the spike branch's base. Results are on `spike/backend-cost-profile` in `spikes/backend/cost-profile/RESULTS.md`.
+
+| Program | Emission | C# compile | Emitted C# |
+|---|---|---|---|
+| `AllFeaturesV2` | 3.14 s | 1.28 s | 248 files, 78,591 lines |
+| `HelloMist` | 0.52 s | 0.45 s | 16 files, 2,223 lines |
+
+- **Speed is not the reason to restructure.** The repeated work is real but cheap. Lifetime planning runs 9,579 times for 3,172 bodies (three times for most, 52 times for four of them) and costs 0.3 s. Union specialization is planned three times and costs 0.2 s.
+- **On `AllFeaturesV2`, writing the C# takes 2.4 times as long as compiling it** (about 1.2 times on the three smaller samples). Printing source declarations and bodies is 1.2 s of the 3.1 s, and printing pack copies another 0.3 s. The rest is mostly the passes that run before printing.
+- **`TypeNameEmitter.Emit` is called 192,756 times** on 18,553 distinct input objects.
+- **Generic declarations in `AllFeaturesV2`:** 289 emitted as one shared C# generic, 59 copied per closing (159 copies), 29 per pack width, 103 erased. `Standard.Result` alone has 49 copies, and 18 even in a hello-world program.
+- **Passing remark from the worker, not checked by me:** `dotnet format --verify-no-changes` fails on the branch's base as well as on the spike, with the same 1,038 diagnostics, under SDK 10.0.113.
+
+### One copy per closing for every generic (MIST-4559, done)
+
+A small switch (under 100 added lines) made the existing copy machinery choose a copy for every generic Mist declaration whose type arguments are known at compile time. Results are on `spike/backend-specialize-all` in `spikes/backend/specialize-all/RESULTS.md`, with a small program for each obstacle.
+
+- **It mostly runs.** 110 of 119 samples print the same output when compiled one at a time. Eight stop in the C# compile and one prints different type names. The combined `AllFeaturesV2` build stops with 51 C# errors in six groups.
+- **It is cheap in output.** Emitted C# grows by 5.5% in lines and 7.4% in bytes. Declarations emitted as one shared generic fall from 392 to 134; copied ones rise from 88 to 375.
+- **It does not make the witness machinery go idle.** Hidden witness parameters went up, from 124 to 136. The worker's reason: much of the emitter asks about the original declaration, so a copy still gets everything the shared form needed. The only mechanism clearly displaced was per-width emission of packs (55 forms to 0).
+
+So copying everything is feasible and inexpensive, but by itself it removes almost nothing. The follow-up below shows what a small further change does. That matches point 3 of the short version: a copy is the same tree printed again under a different setting, not a declaration of its own. This experiment does not show what happens if copies are real declarations; MIST-4564 below tried that.
+
+Limits of the idea itself, each with a program on the branch:
+- **Endless families.** A method the program never calls can still force copies without end (`Nest<int>` leads to `Nest<int[]>`, and so on). Copying has to follow what is actually used, member by member.
+- **Type names show.** `Box<int>` printed as a .NET type name changes from ``Box`1[System.Int32]`` to `Box__Standard_Int32`. `AllFeaturesV2` has four such lines.
+- **Run-time values** still need their own route.
+- **C# callers** lose the open generic: they cannot name `Box<U>`, use `typeof(Box<>)`, or pick a closing the Mist build did not make.
+
+Limits of today's copy machinery (eight programs, one of them fixed during the spike): a clone interface still named in its open form, a `void` result that turns a function into an action, two constructor factories landing on one name, receiver and method arguments planned independently, an explicit interface implementation that stays generic, a tuple type test that C# rejects once the elements are known, and pack patterns that need the width setting.
+
+### Copies without witnesses (MIST-4561, done)
+
+A follow-up on the same switch. It changes three decision routines so that a declaration whose copies all have known type arguments takes no witness for them. The change is 36 lines added and 3 removed, and no printing routine needed an edit. Results are on `spike/backend-copy-witnesses` in `spikes/backend/copy-witnesses/RESULTS.md`.
+
+| Hidden parameters in `AllFeaturesV2` | Default | Constructor | Context key | Closing | Total |
+|---|---|---|---|---|---|
+| Today | 30 | 56 | 11 | 27 | 124 |
+| Copy everything | 34 | 58 | 19 | 25 | 136 |
+| Copy everything, copies take no witnesses | 3 | 3 | 0 | 25 | 31 |
+
+- **All 31 that remain serve values known only at run time.** They sit in one sample file that exercises run-time dependent values.
+- **Samples are unchanged:** the same 110 of 119 match when compiled one at a time; the combined build has 49 errors, down from 51.
+- **One `unknown` view keeps witnesses on a whole family.** If any closing of a declaration is viewed through `unknown`, this experiment keeps witnesses on its concrete siblings too. Doing better needs the decision per closing: either the exact closing is passed through the signature, storage and call queries, or the copy becomes a declaration with its own parameter list.
+
+So the two generics spikes together say: copying every generic whose arguments are known, plus a small change to who decides, removes three of the four witness channels for those arguments. What stays is the route for run-time values, `unknown` views, and the copy machinery's own defects (the 49 errors).
+
+Two leads surfaced on the way, neither checked by me:
+- With sharing (the spike with its switch off; not run on main itself), testing a two-element array against a type parameter closed with `int[3]` answers true. The copy answers false. The worker reproduced it on the spike's base.
+- With the switch on, a storage default for a sibling viewed through `unknown` ends in the internal error MIST0424.
+
+### Lowered method bodies with the old emitter as fallback (MIST-4560, done)
+
+A prototype behind a switch: a lowered body form and a lowering in a new `Source/Mist/Lowering/` folder that knows nothing about C#, and a small C# printer for it. A body the new path cannot handle is emitted whole by the existing emitter. With the switch on, `AllFeaturesV2` prints its baseline exactly. Results and design notes are on `spike/backend-lowered-bodies` in `spikes/backend/lowered-bodies/NOTES.md`.
+
+**The claim holds for what the prototype covers.**
+- The lowering is 1,851 lines. The printer is about 440, of which about 350 write C#.
+- The printer uses no hoisting, no thread-static channel and no knowledge of where an expression sits. Patterns cost it two lines and owned locals one call.
+- The lowering needed nothing about C#. The one thing it could not get from the bound tree was the boolean type.
+- C# forced the printer to adjust in eight places, each local to one node: definite assignment, reachability of a member's end, unique local names, constant folding that overflows, small-integer promotion, division by a constant zero, a statement for "cannot happen", and three spellings for the text of a value.
+
+**It covers a third of bodies and a tenth of statements.**
+
+| Step | Distinct bodies lowered, of 2,605 | Statements lowered, of 11,544 |
+|---|---|---|
+| Plain expressions, calls, control flow | 777 (29.8%) | 1,066 (9.2%) |
+| Plus switches and patterns | 777 (29.8%) | 1,066 (9.2%) |
+| Plus releases of owned locals | 857 (32.9%) | 1,205 (10.4%) |
+
+**What keeps the rest out is types and backend decisions, not statement forms.**
+
+| Blocker | Bodies | Statements in them |
+|---|---|---|
+| A constructed generic type | 789 | 6,140 |
+| A member declared in a generic type | 601 | 1,354 |
+| A call to a member of a generic type | 363 | 4,727 |
+| A type parameter | 362 | 741 |
+| Construction of something not a class or struct | 268 | 3,987 |
+| An optional | 240 | 2,466 |
+| A built-in operator over a non-primitive | 204 | 1,905 |
+| A refined type | 198 | 1,924 |
+| An array or span | 173 | 2,772 |
+
+- Generics are the first four rows.
+- Switch and pattern lowering added no body in this corpus, although it works on a test program. None of the 235 bodies with a pattern is blocked by patterns alone: the language mostly uses patterns to open optionals, unions, `unknown` and generics.
+- The large bodies are almost untouched. 110 bodies of 20 statements or more hold 5,347 statements, and 3 of them were lowered.
+- The gate asks about 45 backend routines only in order to refuse. Each marks a decision the existing backend makes while printing: a renamed call, a tracker argument, a factory, an async promotion, a hidden base receiver. The worker's words: "The printer is small because the gate is large", and moving those decisions to before printing "is the real size of the restructure, and this spike did none of it".
+
+**One defect in the prototype that the baseline did not catch.** The existing emitter releases through `try`/`finally`, so a release also runs when a .NET call in between throws, as the drop spec requires. The prototype released on normal exits only, and still printed the baseline exactly. MIST-4566 found and closed it.
+
+### Copy everything, through the whole sample suite (MIST-4563, done)
+
+The copy-everything switch now compiles and runs all of `AllFeaturesV2`. Results are on `spike/backend-copy-complete` in `spikes/backend/copy-complete/RESULTS.md`.
+
+- **Output:** identical to the baseline except the four lines that print a .NET type name. I built the branch myself on a separate machine and got the same: baseline with the switch off, those four lines with it on.
+- **Cost to get there:** the six error groups took 109 lines added and 11 removed, and none needed new machinery. Four are patches to today's copy machinery, one follows from the idea itself, and one is part each: a copy can answer a width or tuple test when it is written.
+- **Endless families:** a second switch that leaves unused methods out of copies makes the endless-family program print its answer. It is a trial, weaker than following real use.
+
+**No file and no class stops running.** Line coverage of one compile, switch off against on:
+
+| Group | Executable lines | Run today | Run with everything copied | Stop | Start |
+|---|---|---|---|---|---|
+| Hidden run-time values | 4,587 | 3,189 | 3,190 | 25 | 26 |
+| Witnesses | 2,922 | 1,705 | 1,642 | 66 | 3 |
+| Copies | 5,143 | 2,740 | 2,902 | 16 | 178 |
+| Packs, stamps, pinning | 3,018 | 2,036 | 1,973 | 118 | 55 |
+| Struct inheritance | 1,216 | 761 | 760 | 1 | 0 |
+| **All five** | **16,886** | **10,431** | **10,467** | **226** | **262** |
+
+So copying everything changes the generated code a great deal (hidden parameters 124 to 31) and the compiler's own running code hardly at all. The worker's reading, which I share: the machinery is still asked at every declaration and call site, and now mostly answers "nothing needed". Of what still runs, 1,540 lines run only because some closing is a run-time value, 647 serve struct inheritance and default methods, and 2,197 make and place the copies.
+
+**What follows from that.** Source lines come out only when the questions stop being asked, which means the shared-generic path for known type arguments is removed, not just bypassed. Nobody has tried removing it. Run-time values are only part of why the code stays alive: without the two samples that use one, 608 of 9,295 lines stop (6.5%) instead of 226.
+
+Two more numbers from the same measurement: the backend has 81,966 executable lines, and one compile of `AllFeaturesV2` runs 48,288 of them (59%). 66 files, 5,392 lines, run in neither mode.
+
+One more defect found in passing, on main: a function type with a void result nested inside another type argument fails to compile.
+
+### Copies as declarations of their own (MIST-4564, done)
+
+A step after analysis that builds a closed copy of a generic declaration as an ordinary declaration in the program model, with its own name and with bodies in which the type parameters are replaced. The ordinary non-generic paths then emit it. Results are on `spike/backend-closed-declarations` in `spikes/backend/closed-declarations/NOTES.md`. All four switch combinations print the `AllFeaturesV2` baseline exactly.
+
+**It works for a small subset, and the program model fights it.**
+
+- **42 of 735 generic definitions** could be converted, giving 51 closed declarations. The step is 978 lines.
+- **Lowered-body coverage rose from 32.9% to 34.6% of bodies.** None of the 13 converted bodies that were printed as copies before became eligible: they still need optionals or releases.
+- For the converted declarations no copy setting is active and they take the ordinary declaration path. The emitter still asks the copy machinery its questions and gets ordinary answers, so those questions cannot be removed while other declarations use them.
+
+Why 693 definitions were left alone. Most are things the prototype did not attempt. The seven largest reasons, covering 543 of them:
+
+| Reason | Definitions | Closings |
+|---|---|---|
+| A value parameter such as a length (Standard's sized arrays among them) | 173 | 1,908 |
+| Operators and other special methods | 165 | 7 |
+| A method outside an ordinary non-generic type | 45 | 117 |
+| Some uses closed, some open | 42 | 162 |
+| A pack | 41 | 131 |
+| Another kind of declaration (the derived `IClonable` applications among them) | 40 | 1,483 |
+| A supplied type, inheritance or a conformance | 37 | 109 |
+
+**What resists copying. This is the finding that matters.**
+
+- **The program model has no way to build a changed copy of itself.** Names, result types, owners and most links between nodes can only be set at creation. The prototype had to copy objects field by field by reflection. A real version needs typed construction and rewriting for every node kind, and stable identities for declarations.
+- **Analysis results are keyed by object identity, per model.** From reading the code, not measured: a new model identity starts fresh caches, so flow graphs, ownership results and the clone index are computed again, which can mean whole-program work.
+- **Tables filled during binding are inputs to printing.** Redirecting one method changed the identity of its siblings; a trial that accepted a method beside pack methods lost pack handling.
+- **A copy can be invalid where the generic was valid.** A switch on `T` with a string arm fails to compile once `T` is an integer. Something has to decide which arms survive.
+
+So the middle step cannot be built by rewriting the bound model as it stands. Either the model is made rewritable first, or the copy is made while lowering: the lowering takes a body and the type arguments and produces a closed lowered body directly, so the bound model is never copied. The lowered form is new and was built to be constructed; the bound model was not. The second route was then tried in MIST-4566, below.
+
+A reminder of scale from the same census: values such as lengths are not a corner. 173 of the 735 generic definitions have one.
+
+### Making the copy while lowering (MIST-4566, done)
+
+The route the closed-declarations result pointed to. On a branch that merges copy-everything with lowered bodies, the lowering is handed the type arguments of the copy being emitted and produces a closed lowered body. The bound model is never copied. Results are on `spike/backend-lowered-copies` in `spikes/backend/lowered-copies/NOTES.md`. With both switches on the program prints the same output as before the change.
+
+| | Before | After |
+|---|---|---|
+| Distinct bodies lowered, of 2,602 | 857 (32.9%) | 1,092 (42.0%) |
+| Emissions lowered, of 3,401 | 862 (25.3%) | 1,355 (39.8%) |
+| Statements lowered, of 11,541 | 1,205 (10.4%) | 1,703 (14.8%) |
+
+- **Cost:** 606 lines added and 203 removed in the lowering, 43 and 17 in the printer, 160 and 13 in the gate.
+- **What the lowering had to be told about a copy:** its type arguments (held as values where the emitter enters a copy) and which closed types have a declaration of their own (from the backend's copy plan). At about ninety other places the emitter closes a type parameter only through ambient state, and those bodies are still refused.
+- **Releases depend on the type arguments.** Stage 5's lifetime plan is computed once for the generic body and says "release at exit" for any local typed by a type parameter. That is an upper bound. The lowering keeps the release only when the closed type needs one.
+- **A copy can decide a test the generic could not.** The lowering folds tests and branches the type arguments settle. The samples barely exercise it; a test program covers it.
+- **The earlier prototype's release defect is closed here:** a statement that releases on every way out, added after missing output lines showed up. No lowered copy in the samples contains a release, so only the test program exercises it.
+
+Among copy bodies, what still keeps them out is the same list as for ordinary bodies: optionals (143 bodies), operators over non-primitives (115), arrays and spans (51), owned values in other positions (40), refinements (39). Then things specific to copies: conversion between closed generics (31), construction through a type parameter (23), the unit type as an argument (20), `unknown` as an argument (16).
+
+So generics with known arguments are no longer the leading blocker, for about 800 added lines and without touching the bound model. Declarations that stay shared are still refused. The next blockers are optionals, operators over non-primitives, refinements and arrays.
+
+### The suspected wrong-output cases (MIST-4557, done)
+
+**17 of the 23 leads make a valid program misbehave:** 13 print wrong output and 4 emit C# that does not compile. Five were correct and one is refused by Stage 5. The programs, expected and observed output, and the emitted C# lines are on `spike/backend-probes` in `spikes/backend/probes/RESULTS.md`. Nothing was fixed. None is filed in Carbonek.
+
+I ran four of them myself on a separate build at `040dea3ea` (L02, L08, L13, L19) and got the same wrong output each time.
+
+| Group | Leads | What goes wrong | Shared cause |
+|---|---|---|---|
+| Evaluation order | L01, L02, L03, L05, L06, and the earlier conversion case | An operand is evaluated after a later operand has already run | Three hoisting checks keep their own lists of what can run code. Each misses something: `default(T)` with an initializer, a getter run by a pattern, `ToString` run by interpolation, an abstract property, a list pattern |
+| A write lands on a copy | L08, L11, L13 | A struct changed through a ref property, a getter in a constructor argument, or a getter through `?.` keeps its old value | Separate answers to "is this a storage location" and "does this write" |
+| `await` where the method is not async | L14, L15, L17 | C# compile error | L14, L15: the pass that decides a method becomes async skips `else if` and `for` bodies; the printer does not. L17 is separate: a default restated on a struct awaits inside a lambda that is not async, and it has a second C# error besides |
+| A release is lost | L16 | A linear value in a lifted call is never dropped | The lift writes no release for its temporary |
+| A property read once per arm | L19 | A switch reads a tested property two or three times and picks the wrong arm | One of the nine switch shapes writes one C# `switch` per arm |
+| A declared default replaced by zeros | L20, L21 | No diagnostic; the element is all zeros | Silent limits: 256 closings, 16 rounds, and nesting (wrong from 5 levels deep) |
+| The derived struct's answer runs in the base's body | L22 | Prints `-1` where `101` is expected, for a ref struct | A kept default is dropped |
+| Two closings, one copy name | L23 | C# compile error | Copy names turn every punctuation character into `_` |
+
+This settles the question the critic raised. The duplicated answers are not only a maintenance cost; they are a source of real defects. Five of the 17, plus the earlier conversion case, are evaluation-order defects from three routines that each keep their own list. One shared answer to "can this run code" should close them; nobody has written it yet. Most of the other twelve are local mistakes with unrelated causes. No spike ran these 17 programs on the lowered path.
+
+"Correct" means the one to three shapes tried were correct, not that the helpers agree everywhere.
 
 ## Decisions that are yours
 
-1. Whether backend edge-case fixes keep landing in the old emitter while this is decided.
-2. How behaviour is protected during a restructure. Task records hold runnable reproductions with expected output; banking them as samples is the sanctioned route, and it is a large addition.
-3. How much emitted C# has to look hand-written.
-4. Whether to go A, B or C, once the spikes have reported.
+1. **The behaviour check.** What form it takes and how large it is. Task records hold runnable reproductions with expected output, but the testing rules keep system tests sparse and you have twice refused replays of accumulated programs, so any form needs your exception.
+2. **Incoming fixes.** Whether backend edge-case fixes keep landing in the old emitter while this is decided.
+3. **The 17 confirmed defects.** Whether they are filed now, grouped by shared cause, or held.
+4. **Copying generics.** Four rulings: whether a library's public generics stay open C# generics; what a generic type's name prints as; whether `unknown` views may go back to `dynamic` for copied declarations; and what happens to programs accepted today that copying would refuse.
+5. **How much emitted C# has to look hand-written.**
+6. **A new stage.** Whether one may sit between analysis and emission, and who owns each fact it needs.
+7. **A, B or C,** after the deciding trial.
 
-## What this mapping did not cover
+## What none of this covered
 
+- No spike tested option A or option B.
+- No spike made any old code deletable, and none measured which old emitter lines stop running when bodies take the lowered path.
+- The hard families were not tried on the lowered path: async, unions, optionals, guarded releases, tracked construction.
+- Every spike was judged against one program, `AllFeaturesV2`, which is a tour of features and not a real program. The blocker ranking comes from its mix alone.
 - Stage 4 and Stage 5 grew by about 57,000 lines in the same two weeks. Nobody asked why.
 - Ownership, construction, unions, .NET interop and packed types (about 61,000 lines) had no focused reading of their own.
-- Causes were counted in commits, not in lines added.
-- The struct, switch and "what stands in the way of copying everything" readings had no second reader.
-- No compile times and no output sizes; the cost-profile spike supplies them.
+- Causes were counted in commits, not in lines added, and the commit labels have no second reader.
+- Nothing is sized in lines or weeks.
+
+## Defects found along the way, none filed
+
+- The 17 confirmed cases above, and the earlier conversion-order case.
+- A function type with a void result nested inside another type argument fails to compile (MIST-4563's report; not checked by me).
+- With sharing, a two-element array tests true against a type parameter closed with `int[3]` (MIST-4561's report; not checked by me).
+- `dotnet format --verify-no-changes` reported the same 1,038 diagnostics on a spike's base as on the spike, under SDK 10.0.113 (MIST-4558's report). Later spikes report it clean, so this may be one machine's setup.

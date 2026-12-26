@@ -1,0 +1,29 @@
+using Standard;
+
+namespace WaitInGetter;
+
+public class Meter
+{
+    int Reading;
+
+    public int Current => Program.Slow(Reading);
+
+    public Meter(int reading)
+    {
+        this.Reading = reading;
+    }
+}
+
+public class Program
+{
+    public static async int Slow(int value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var meter = new Meter(4);
+        Console.WriteLine($"current={meter.Current}");
+    }
+}

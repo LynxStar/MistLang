@@ -77,7 +77,7 @@ internal static class StepWalk
 
     public static IEnumerable<Operand> Operands(LoweredStatement statement)
     {
-        IEnumerable<Operand?> direct = statement switch
+        var direct = statement switch
         {
             Store store => [store.Target, store.Value],
             Branch branch => [branch.Condition],

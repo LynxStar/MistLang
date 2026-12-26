@@ -114,7 +114,7 @@ public sealed class ClosedProgramTests
         var other = new MethodKey(method, owner, [HandBuiltModel.Class("Other")]);
         var caller = MethodKey.Plain(new Method("Caller", owner, [], default) { DeclaringType = owner });
 
-        var result = WaitAnalysis.Propagate<MethodKey>([
+        var result = WaitAnalysis.Propagate([
             (caller, false, [new(method, owner, [owner])]),
             (wait, true, []),
             (other, false, [])]);
@@ -131,7 +131,7 @@ public sealed class ClosedProgramTests
         var waits = MethodKey.Plain(new Method("Wait", owner, [], default) { DeclaringType = owner });
         var leaf = MethodKey.Plain(new Method("Leaf", owner, [], default) { DeclaringType = owner });
 
-        var result = WaitAnalysis.Propagate<MethodKey>([
+        var result = WaitAnalysis.Propagate([
             (a, false, [b, leaf]),
             (b, false, [a, waits]),
             (waits, true, []),

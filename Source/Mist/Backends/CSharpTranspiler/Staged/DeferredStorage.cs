@@ -32,7 +32,7 @@ internal sealed record FunctionStorage(CsType Type, bool Waits)
     {
         var yielded = waits ? TaskStorage.Of(result).Type : result;
         var definition = new CsNamed("System", yielded is CsVoid ? "Action" : "Func");
-        ImmutableArray<CsType> arguments = yielded is CsVoid ? parameters : [.. parameters, yielded];
+        var arguments = yielded is CsVoid ? parameters : [.. parameters, yielded];
         return new FunctionStorage(arguments.IsEmpty ? definition : new CsConstructed(definition, arguments), waits);
     }
 

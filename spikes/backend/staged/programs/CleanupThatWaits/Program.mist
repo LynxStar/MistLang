@@ -1,0 +1,59 @@
+using Standard;
+
+namespace CleanupThatWaits;
+
+public linear class TaskBox
+{
+    string Label;
+
+    public TaskBox(string label)
+    {
+        this.Label = label;
+    }
+
+    public Task<string> Drop()
+    {
+        Console.WriteLine($"  TaskBox({Label}).Drop() called, yielding a task");
+        var label = Label;
+        return async Program.Fetch(label);
+    }
+}
+
+public class Program
+{
+    public static async string Fetch(string label)
+    {
+        Console.WriteLine($"  Fetch({label}) ran");
+        return $"result-{label}";
+    }
+
+    public static int Pick(int n)
+    {
+        var box = new TaskBox("early");
+        if (n > 2)
+        {
+            Console.WriteLine("  leaving early");
+            return 1;
+        }
+
+        Console.WriteLine("  leaving late");
+        return 2;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"picked {Pick(5)}");
+        Console.WriteLine($"picked {Pick(1)}");
+        var total = 0;
+        var add = (int x) => { total = total + Program.Twice(x); };
+        add(4);
+        add(6);
+        Console.WriteLine($"total={total}");
+    }
+
+    public static int Twice(int x)
+    {
+        var task = async Fetch("twice");
+        return x * 2;
+    }
+}

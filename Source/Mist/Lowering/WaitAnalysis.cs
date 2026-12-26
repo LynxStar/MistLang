@@ -147,6 +147,7 @@ internal static class WaitAnalysis
                 Declare { Initial: { } initial } declare when Waits(initial) => new Suspend(declare.Origin, initial, declare.Local),
                 Declare { Initial: { } initial } declare => new Declare(declare.Origin, declare.Local, Made(initial)),
                 Evaluate evaluate when Waits(evaluate.Operation) => new Suspend(evaluate.Origin, evaluate.Operation, null),
+                Evaluate evaluate => new Evaluate(evaluate.Origin, Made(evaluate.Operation)),
                 Branch branch => new Branch(branch.Origin, branch.Condition, Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
                 Loop loop => new Loop(loop.Origin, Block(loop.Body)),
                 OnExit held => new OnExit(held.Origin!, Block(held.During), Block(held.Cleanup)),

@@ -1,0 +1,39 @@
+using Standard;
+
+namespace StructMemberThatWaits;
+
+public struct Tally
+{
+    public int Count;
+
+    public void AddSlow(int amount)
+    {
+        var value = Program.Slow(amount);
+        Count = Count + value;
+    }
+}
+
+public class Ledger
+{
+    public Tally Left;
+    public Tally Right;
+}
+
+public class Program
+{
+    public static async int Slow(int value)
+    {
+        Console.WriteLine($"  Slow({value}) ran");
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var ledger = new Ledger();
+        ledger.Left.AddSlow(5);
+        (ledger.Left.Count switch { 5 => ledger.Right, _ => ledger.Left }).AddSlow(7);
+        var mine = new Tally();
+        mine.AddSlow(3);
+        Console.WriteLine($"left={ledger.Left.Count} right={ledger.Right.Count} mine={mine.Count}");
+    }
+}

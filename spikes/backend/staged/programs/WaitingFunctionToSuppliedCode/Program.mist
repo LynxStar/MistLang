@@ -1,0 +1,20 @@
+using Standard;
+
+namespace WaitingFunctionToSuppliedCode;
+
+public class Program
+{
+    public static async int Slow(int value)
+    {
+        Console.WriteLine($"  Slow({value}) ran");
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var show = (int i) => { Console.WriteLine($"  got {Program.Slow(i + 4)}"); };
+        show(1);
+        System.Threading.Tasks.Parallel.For(0, 1, show);
+        Console.WriteLine("done");
+    }
+}

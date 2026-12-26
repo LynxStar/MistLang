@@ -65,7 +65,7 @@ public sealed class CleanupTreeTests
         var outer = Local("outer", task);
         var inner = Local("inner", task);
         var owns = Local("owns", truth, LoweredLocalKind.OwnershipFlag);
-        Release ending(LoweredLocal local)
+        static Release ending(LoweredLocal local)
         {
             return new Release(local.Name, new LocalPlace(local.Name, local), Block(new Suspend(local.Name, new Copy(local.Name, new LocalValue(local.Name, local)), null)));
         }

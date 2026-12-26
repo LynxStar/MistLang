@@ -1,0 +1,38 @@
+using Standard;
+
+namespace PlacesAcrossWaits;
+
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count = Count + amount;
+    }
+}
+
+public class Ledger
+{
+    public Tally Left;
+    public Tally Right;
+}
+
+public class Program
+{
+    public static async int Slow(int value)
+    {
+        Console.WriteLine($"  Slow({value}) ran");
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var ledger = new Ledger();
+        ledger.Left.Add(Slow(5));
+        var mine = new Tally();
+        mine.Add(Slow(3));
+        mine.Add(Slow(4));
+        Console.WriteLine($"left={ledger.Left.Count} right={ledger.Right.Count} mine={mine.Count}");
+    }
+}

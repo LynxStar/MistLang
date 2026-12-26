@@ -93,6 +93,20 @@ internal sealed record Representation(
             return result;
         }
 
+        bool yields(IMistType type)
+        {
+            var value = TypeClasses.Unaliased(type);
+            return analysis.WaitingFunctions.Contains(value) || ((TypeClasses.ArrayElement(value) ?? TypeClasses.Payload(value)) is { } part && yields(part));
+        }
+
+        foreach(var supplied in program.Supplied)
+        {
+            if(supplied.Parameters.Append(supplied.Result).Any(yields))
+            {
+                throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");
+            }
+        }
+
         foreach(var type in program.Types)
         {
             _ = typeOf(type);

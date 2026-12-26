@@ -12,13 +12,14 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// <c>Enumerable.Any</c> hands its predicate elements the source may still hold. Only the running program knows whether it
-/// does: a collection keeps what it yields, so its elements are lent, while a lazy sequence may make each element for the
-/// predicate, which then releases it. A lambda C# turns into an expression tree cannot receive that state, and states a field
+/// <c>Enumerable.Any</c> hands its predicate elements the source may still hold. A collection lends its elements, while a lazy
+/// sequence may make each element for the predicate, which then releases it.
+/// A lambda C# turns into an expression tree cannot receive that state, and states a field
 /// it passes on through a nested lambda, since a tree admits no <c>out</c> variable.
 /// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
 /// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
-/// A lambda nested in a tree cannot declare the state of an element it passes on, so <c>Any</c> states it on the reference.
+/// A CLR list always lends, so its element can pass like a field inside the callback, leaving <c>Any</c> visible to query providers.
+/// For an unknown source the runtime states the element on the reference instead.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -30,7 +31,14 @@ internal static partial class ConstructionLowering
     private static HashSet<LambdaExpression>? queriedLambdas;
 
     [ThreadStatic]
-    private static HashSet<LocalVariable>? markedElements;
+    private static Dictionary<LocalVariable, ElementState>? queryElements;
+
+    private enum ElementState
+    {
+        Unknown,
+        Lent,
+        Marked,
+    }
 
     [field: ThreadStatic]
     public static bool WithinQuery { get; private set; }
@@ -71,7 +79,8 @@ internal static partial class ConstructionLowering
 
     public static bool MarksElements(InvocationExpression call)
     {
-        return WithinQuery && call.Arguments is [.., LambdaExpression { Parameters: [var element] }] && markedElements!.Contains(element);
+        return WithinQuery && call.Arguments is [.., LambdaExpression { Parameters: [var element] }]
+            && queryElements!.GetValueOrDefault(element) == ElementState.Marked;
     }
 
     private static IMistType? Lent(Method? method, IMistType predicate)
@@ -109,14 +118,24 @@ internal static partial class ConstructionLowering
         aliasedTypes!.UnionWith(elements.Where(HoldsReference).SelectMany(AliasKeys));
     }
 
-    private static void DiscoverMarkedElements(IReadOnlyList<object> nodes)
+    private static void DiscoverQueryElements(IReadOnlyList<object> nodes)
     {
-        markedElements = new HashSet<LocalVariable>(nodes.OfType<InvocationExpression>()
-            .Where(call => call is { Arguments: [.., LambdaExpression lambda], ParameterTypes: [.., var predicate] }
-                && queriedLambdas!.Contains(lambda) && !QueriedLambdas.Of(call).Any() && AnyPredicate(call.Method, predicate) is not null)
-            .Select(call => (LambdaExpression)call.Arguments[^1])
-            .Where(lambda => lambda.Parameters is [var element] && BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
-            .Select(lambda => lambda.Parameters[0]), ReferenceEqualityComparer.Instance);
+        queryElements = new Dictionary<LocalVariable, ElementState>(ReferenceEqualityComparer.Instance);
+        foreach(var call in nodes.OfType<InvocationExpression>())
+        {
+            if(call is not { Arguments: [.., LambdaExpression { Parameters: [var element] } lambda], ParameterTypes: [.., var predicate] }
+                || !queriedLambdas!.Contains(lambda) || QueriedLambdas.Of(call).Any() || AnyPredicate(call.Method, predicate) is null
+                || !BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
+            {
+                continue;
+            }
+
+            var source = call.Arguments is [var sequence, _] ? sequence : (call.Receiver as MemberAccessExpression)?.Receiver;
+            queryElements[element] = source?.Type is ConstructedType
+            {
+                Definition: ClassType { Assembly.Kind: MistAssemblyKind.Ambient, FullyQualifiedName: "System.Collections.Generic.List<>" },
+            } && !HoldsPayload(element.Type) ? ElementState.Lent : ElementState.Marked;
+        }
     }
 
     private static IReadOnlyList<Expression> MistArguments(object node)
@@ -172,12 +191,13 @@ internal static partial class ConstructionLowering
 
     private static bool IsQueryInput(Expression value)
     {
-        return WithinQuery && aliasReads?.GetValueOrDefault(value) is { } source && FlagOf(source) is null;
+        return WithinQuery && aliasReads?.GetValueOrDefault(value) is { } source && FlagOf(source) is null
+            && queryElements!.GetValueOrDefault(source) != ElementState.Lent;
     }
 
     public static bool IsMarkedElement(Expression value)
     {
-        return IsQueryInput(value) && markedElements!.Contains(aliasReads![value]!);
+        return IsQueryInput(value) && queryElements!.GetValueOrDefault(aliasReads![value]!) == ElementState.Marked;
     }
 
     private static void DiscoverQueries(IReadOnlyList<object> nodes)

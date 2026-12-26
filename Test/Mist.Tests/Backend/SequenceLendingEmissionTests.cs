@@ -108,6 +108,24 @@ public sealed class SequenceLendingEmissionTests
         Assert.Matches($@"^source\.Any\(\(Probe\.Shared item\) => {nested}\)$", Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), inner))));
     }
 
+    [Theory]
+    [InlineData(false, true, "source.Any(")]
+    [InlineData(true, false, "System.Linq.Enumerable.Any(source, ")]
+    public void AListInAQueryLendsOnlyInsideTheGatedCall(bool isStatic, bool isDelegate, string any)
+    {
+        var list = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var held = f.Local("held", f.Shared);
+        var gate = new BinaryExpression(HandBuiltModel.Node(), Ref(f.Local("skip", f.Boolean)), BinaryOperatorKind.LogicalOr,
+            Passing(isDelegate, Ref(held)), f.Boolean);
+        var inner = Call(Any(f.Shared, isStatic: isStatic), new ConstructedType(list, [f.Shared]), Lambda(held, gate));
+
+        var emitted = Emit(Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), inner)));
+
+        Assert.StartsWith($"source.Any((Plain item) => {any}(Probe.Shared held) => skip || MistConstruction.Within(", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistConstruction.Read<Probe.Shared>(held, false)", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnAnyWithinAQueryMarksAUnionElementByItsPayload()
     {

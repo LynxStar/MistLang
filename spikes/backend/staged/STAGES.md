@@ -46,8 +46,9 @@ and the original bound nodes keep lifetime marks attached to the right owner.
 
 `ClosedProgram` holds an entry key, declarations, reached types and supplied
 signatures. Each `ClosedType` pairs a declaration with its concrete type,
-substituted fields and closed members. Each member has one `ClosedSignature`
-and one body. A supplied call has a signature alone.
+substituted fields and closed members. Each executable member has a `ClosedSignature`
+and one body. Supplied calls, abstract slots and automatic getters need
+signatures. The additions for inherited bodies are detailed below.
 
 1. Start from the entry and the project's non-generic declarations, including
    uncalled non-generic methods, constructors and getters. The queue reaches generic
@@ -67,7 +68,7 @@ and one body. A supplied call has a signature alone.
    when the queue empties. The frontend still analyzes all of Standard.
 
 Each reached Mist construction and generic method gets a concrete copy.
-Nested declarations, inherited dispatch, top-level statements and supplied
+Nested declarations, class inheritance, top-level statements and supplied
 generic methods remain outside the emitted subset.
 
 ## The step vocabulary
@@ -123,8 +124,8 @@ sees the resulting nodes.
   records owner, name, result, staticness and parameter types. A constructor
   has no result. Known array lengths share the same vector representation.
 * **Declarations** form a `CsProgram` with a main type and files. A file holds
-  its declaration origin and a class or struct with fields, methods and
-  getters. A field can call its initializer body.
+  its declaration origin and a class, struct or interface with fields,
+  methods and getters. A field can call its initializer body.
   Methods hold signatures, parameter identities, optional constructor
   initializers and blocks.
 * **Statements** are blocks, declarations, assignments, evaluations, branches,
@@ -149,3 +150,51 @@ sees the resulting nodes.
 The driver writes the sources and project file, then hands file origins and
 the startup type to `CSharpOutput.Compile`. Both emitters use that path for
 Roslyn, facades, runtime assets and deployment.
+
+## MIST-4584 — Struct inheritance and abstract members
+
+### Stages 1–3. Receiver, writer and call target
+
+Stage 2 augments the analysis request with the closed receiver and the
+writer's `MemberTable`. The original method and bound nodes still identify
+the lifetime plan. A table contains its closed base, fields, method keys,
+abstract contracts and slot bindings. Instance fields and methods flow from
+base to derived. Constructors and static members stay on their own type.
+An inherited key keeps its original declaration and takes the derived owner.
+The writer supplies the type substitution, including the arguments of a
+constructed base. The receiver supplies the type of `this`.
+
+Abstracts declare slots. A concrete type binds them using the conformance
+answers, including mappings from `with` blocks. A default supplies the
+body of a slot left unfilled. A type inheriting that body retains the
+writer's table even if its own binding for the slot changes. A signature
+without a body represents an abstract slot or a get-only automatic
+property. The latter can have a separate initializer body.
+
+Stage 3 reads stage 2's decision through `MemberTable.Resolve`. Both
+spellings of a call on the current receiver use the writer's binding
+for the selected slot and the closed receiver for the copy. An abstract
+receiver uses the slot's declaring abstract, including through a child
+abstract. A concrete declaration selected by binding keeps its identity.
+`Call` and `GetProperty` carry the final key. Stage 4 follows the same
+edges as before.
+
+A base chain constructs its selected base once, then reads and stores
+the instance fields in ancestor order before the derived statements.
+A conversion to an ancestor is an `Upcast` step. A declared binary
+operator is a static call with arguments converted to their bound types.
+
+### Stages 5, 7 and 9. Layout and signatures
+
+Stage 5 chooses a `TypeLayout` per declaration. A struct has flat fields
+and a conversion to each ancestor. An abstract becomes an interface.
+Each slot binding supplies a pair of signatures for explicit forwarding.
+Inherited and default copies, operators and initializer helpers receive
+distinct names. The signatures already identify both ends of every call.
+
+Stage 7 builds interface declarations, automatic getters, explicit
+implementations and implicit conversions. A conversion starts with the
+destination's storage default and assigns the listed fields, so copying
+does not rerun a constructor. The printer spells these nodes in tree order.
+Stages 6 and 8 retain their wait policy and exclusive responsibility for
+temporary folding, respectively.

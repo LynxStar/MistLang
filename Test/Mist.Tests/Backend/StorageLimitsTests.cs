@@ -25,6 +25,8 @@ public sealed class StorageLimitsTests
     [InlineData("holder", 104)]
     [InlineData("group", 108)]
     [InlineData("optional", 100)]
+    [InlineData("wider union", 0)]
+    [InlineData("wider union with void", 0)]
     [InlineData("construction", 100)]
     [InlineData("reference", 0)]
     public void AValueCountsTheBytesItIsSureToTake(string kind, int bytes)
@@ -36,6 +38,8 @@ public sealed class StorageLimitsTests
             "holder" => Holder(packed, shapes.Integer),
             "group" => Group(packed),
             "optional" => new UnionType([packed, new ClassType("Void", "Standard", null, null, null)]),
+            "wider union" => new UnionType([packed, shapes.Integer]),
+            "wider union with void" => new UnionType([packed, shapes.Integer, new ClassType("Void", "Standard", null, null, null)]),
             "construction" => Construct(shapes.Box(isStruct: true), packed),
             "reference" => shapes.Box(),
             _ => packed,
@@ -152,6 +156,23 @@ public sealed class StorageLimitsTests
         {
             Assert.Equal(17, Assert.IsType<SourceRange>(Assert.Single(diagnostics.ToImmutableArray()).Location).Offset);
         }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Int32", 65530, false)]
+    [InlineData("Int32", 70000, false)]
+    [InlineData("Void", 65000, false)]
+    [InlineData("Void", 65530, true)]
+    public void AHashEntryCountsAUnionOnlyWhenItIsStoredInline(string other, int bytes, bool refused)
+    {
+        var built = new HandBuiltModel();
+        var held = new UnionType([Packed(bytes), new ClassType(other, "Standard", null, null, null)]);
+        var type = new ConstructedType(new ClassType("Dictionary<,>", "System.Collections.Generic", null, null, null), [built.Type("Int32"), held]);
+
+        CheckBody(new ExpressionStatement(new NewExpression(HandBuiltModel.Node(17), type, [], null, [], null)));
+
+        Assert.Equal(refused ? [BackendDiagnostics.StorageTooLarge.Number] : [], diagnostics.ToImmutableArray().Select(finding => finding.Number));
     }
 
     private void CheckBody(Statement statement)

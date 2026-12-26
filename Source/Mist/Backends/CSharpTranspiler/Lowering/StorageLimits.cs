@@ -112,7 +112,8 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
     {
         if(type is UnionType union)
         {
-            return union.Constituents.Select(Bytes).Aggregate(BigInteger.Zero, BigInteger.Max);
+            // A wider union's carrier is an object, so only an optional stores its value inline.
+            return OptionalUnion.InnerType(union) is { } inner ? Bytes(inner) : BigInteger.Zero;
         }
 
         if(EnumClosings.Declared(type) is { } flags)

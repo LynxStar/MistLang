@@ -23,9 +23,11 @@ public sealed class ConstructorStorageAssignmentTests
     private readonly HandBuiltModel model = new();
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed(bool nested)
+    [InlineData(false, "=")]
+    [InlineData(true, "=")]
+    [InlineData(false, "+=")]
+    [InlineData(false, "??=")]
+    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed(bool nested, string operation)
     {
         var owner = HandBuiltModel.Class("Holder");
         var need = NonDefaultable();
@@ -43,7 +45,13 @@ public sealed class ConstructorStorageAssignmentTests
         }
 
         _ = fieldTarget("C");
-        var body = HandBuiltModel.Block(Write(target));
+        var value = HandBuiltModel.Literal(target.Type);
+        var body = HandBuiltModel.Block(operation switch
+        {
+            "+=" => new ExpressionStatement(new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, ErrorType.Instance, null, IncrementForm.None)),
+            "??=" => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, target.Type, isCoalescing: true)),
+            _ => Write(target),
+        });
 
         Assert.Equal(["MIST0210", "MIST0223"], PositionsThenAssignments(owner, body));
     }
@@ -79,7 +87,7 @@ public sealed class ConstructorStorageAssignmentTests
         var constructor = Declare(owner, body);
         var diagnostics = new DiagnosticBag();
         var failures = new ExpressionFailures();
-        foreach(var rule in new IProgramAnalyzer[] { new PositionAnalyzer(), new DefiniteAssignmentAnalyzer() })
+        foreach(var rule in new IProgramAnalyzer[] { new OperatorAnalyzer(), new PositionAnalyzer(), new DefiniteAssignmentAnalyzer() })
         {
             rule.Analyze(model.Context(rule, diagnostics, body, [owner], owner, constructor, failures: failures));
         }

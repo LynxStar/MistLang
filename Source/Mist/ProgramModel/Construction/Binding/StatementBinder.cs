@@ -633,7 +633,7 @@ internal static class StatementBinder
             case VarForeachForeachStatementNode varForeach:
                 collection = ExpressionBinder.BindExpression(varForeach.Collection, ctx, context);
                 variableType = EnumerableElement.FromClr(collection.Type, context) ?? ErrorType.Instance;
-                if(variableType is ErrorType && collection.Type is not ErrorType)
+                if(variableType is ErrorType && collection.Type is not ErrorType && !PriorFailure.Of(collection))
                 {
                     context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ForEachElementNotInferable, varForeach.Collection, null, DiagnosticSnapshot.Type(collection.Type));
                 }

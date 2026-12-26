@@ -224,7 +224,7 @@ internal static class MemberResolution
 
     public static bool AnswersMembers(IMistType type)
     {
-        return type is not (ErrorType or UnknownType or NotProjectedType);
+        return type is not (ErrorType or UnknownType or NotProjectedType) && !PriorFailure.RejectedNewtype(type);
     }
 
     /// <summary>

@@ -78,15 +78,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
-                    if(assignment.Target is TupleLiteralExpression tuple)
-                    {
-                        context.Refuse(tuple, ProgramAnalysisDiagnostics.NotAssignable, [tuple], new NameValue(value));
-                    }
-                    else
-                    {
-                        context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
-                    }
-
+                    ReportNotAssignable(context, assignment.Target, value);
                     break;
 
                 case AssignmentExpression { IsCoalescing: true } coalescing when PositionDecision.Coalescing(statementLevel.Contains(coalescing)) is { } positional:
@@ -112,7 +104,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
-                    context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
+                    ReportNotAssignable(context, compound.Target, value);
                     break;
 
                 case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
@@ -208,6 +200,18 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 context.Report(
                     optional, application.Node, [], DiagnosticSnapshot.Type(application.Inner));
             }
+        }
+    }
+
+    private static void ReportNotAssignable(AnalysisContext context, Expression target, string value)
+    {
+        if(target is TupleLiteralExpression)
+        {
+            context.Refuse(target, ProgramAnalysisDiagnostics.NotAssignable, [target], new NameValue(value));
+        }
+        else
+        {
+            context.Report(ProgramAnalysisDiagnostics.NotAssignable, target.Node, [target], new NameValue(value));
         }
     }
 

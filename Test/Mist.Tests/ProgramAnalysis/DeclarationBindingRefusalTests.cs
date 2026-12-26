@@ -74,8 +74,40 @@ public sealed class DeclarationBindingRefusalTests
         var wrapper = new Newtype("Wrapped", "Probe", f.Types, null, declaration);
         new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(wrapper);
 
+        using(f.Binding.PushTargetType(wrapper))
+        {
+            Assert.True(PriorFailure.Of(f.Bind(BindingFragments.At<TargetTypedNewExpressionPrimaryNode>())));
+        }
+
         Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
         Assert.Empty(ExpressionBinder.ConstructorsOf(wrapper));
+        var receiver = new LocalReferenceExpression(declaration, new LocalVariable("l", wrapper));
+        Assert.True(PriorFailure.Of(receiver));
+        Assert.True(PriorFailure.Of(PostfixBinder.BindMemberAccess(declaration, receiver, "Missing", f.Binding, f.Builder)));
+        _ = Assert.Single(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ARejectedCycleOwnsTheFailureOfAnInferredLoopElement()
+    {
+        var f = new BindingFragments();
+        var loop = HandBuiltModel.Newtype("Loop", ErrorType.Instance);
+        loop.SourceType = loop;
+        new NewtypeBuilder(f.Builder, f.Builder.Resolver).RejectCycles([loop]);
+        _ = f.Local("items", loop);
+        var syntax = new ForeachStatementStatementNode
+        {
+            ForeachStatement = new VarForeachForeachStatementNode
+            {
+                Name = BindingFragments.Token("item"),
+                Collection = BindingFragments.Expression(BindingFragments.Identifier("items")),
+                Body = new BlockNode(),
+            },
+        };
+
+        _ = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
+
+        Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Theory]

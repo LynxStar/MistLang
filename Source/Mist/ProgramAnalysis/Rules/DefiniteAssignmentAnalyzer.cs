@@ -135,6 +135,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Except(slots.Required(new LocalStoragePath(declaration.Local))),
                 { Kind: FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind, Variable: { } declared }
                     => state.Union(slots.Written(new LocalStoragePath(declared))),
+                { Kind: FlowStepKind.Run, Node: AssignmentExpression { IsCoalescing: true, Target: TupleLiteralExpression tuple } }
+                    => elements.Completed(state.Union(Written(tuple))),
                 { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }
                     => elements.Completed(state.Union(Written(assignment.Target))),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }

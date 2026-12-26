@@ -361,7 +361,7 @@ internal static class ExpressionBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        if(ctx.TargetTypeIsFailed)
+        if(ctx.TargetTypeIsFailed || (ctx.TargetType is { } expected && PriorFailure.RejectedNewtype(expected)))
         {
             return new ErrorExpression(node, [BindConstruction(node, ctx.TargetType ?? ErrorType.Instance, arguments, initializer, ctx, context)]);
         }

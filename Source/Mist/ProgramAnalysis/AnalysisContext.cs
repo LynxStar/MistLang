@@ -134,6 +134,15 @@ internal sealed class AnalysisContext(
         return AssignmentDirection(assignment);
     }
 
+    public static void RecordAssignment(Dictionary<object, Expression> assignedBy, AssignmentExpression assignment)
+    {
+        assignedBy[assignment.Target] = assignment;
+        if(assignment.Target is SpreadExpression spread)
+        {
+            assignedBy[spread.Operand] = assignment;
+        }
+    }
+
     public static AccessDirection AssignmentDirection(Expression assignment)
     {
         return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;

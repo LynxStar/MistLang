@@ -62,4 +62,18 @@ public sealed class TypeParameterIdentityTests
         Assert.True(ConversionRelation.IsIdentity(new AssociatedType(conditioned, slot, contract, []), new AssociatedType(t, slot, contract, [])));
         Assert.False(ConversionRelation.IsIdentity(new AssociatedType(conditioned, slot, contract, []), new AssociatedType(u, slot, contract, [])));
     }
+
+    [Fact]
+    public void AFixedPackAcceptsExactlyItsOrderedElements()
+    {
+        var pack = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed, PackLength = 2 };
+        var target = new TupleType([new SpreadType(pack)]);
+        var first = pack.ElementAt(0);
+        var second = pack.ElementAt(1);
+
+        Assert.True(ConversionRelation.IsWithin(new TupleType([first, second]), target));
+        Assert.False(ConversionRelation.IsWithin(new TupleType([second, first]), target));
+        Assert.False(ConversionRelation.IsWithin(new TupleType([first]), target));
+        Assert.False(ConversionRelation.IsWithin(new TupleType([first, second, second]), target));
+    }
 }

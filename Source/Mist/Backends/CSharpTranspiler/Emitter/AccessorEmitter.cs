@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -66,6 +67,7 @@ internal static class AccessorEmitter
 
         if(accessor.ExpressionBody is { } expression)
         {
+            ShiftedPackElements.Refuse(isSetter ? null : new ReturnStatement(expression, result), diagnostics);
             using var reach = LocalReceiverReach.Enter(expression, structure);
             if(structure is not null && AccessorLocalReceiverLimits.Refuse(expression, structure, diagnostics))
             {

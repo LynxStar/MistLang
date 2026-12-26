@@ -385,15 +385,31 @@ internal static class ConversionRelation
 
     private static bool WidensElementwise(IMistType from, IMistType to, Copying copying)
     {
-        if(from is not ITupleType fromTuple || to is not ITupleType toTuple
-            || fromTuple.ElementTypes.Count != toTuple.ElementTypes.Count)
+        if(from is not ITupleType fromTuple || to is not ITupleType toTuple)
+        {
+            return false;
+        }
+
+        var targets = toTuple.ElementTypes;
+        if(targets is [SpreadType { Operand: TypeParameter { IsPack: true, PackLength: { } length } }]
+            && !fromTuple.ElementTypes.Any(element => element is SpreadType))
+        {
+            if(length != fromTuple.ElementTypes.Count)
+            {
+                return false;
+            }
+
+            targets = PackTupleElements.Positions(targets)!;
+        }
+
+        if(fromTuple.ElementTypes.Count != targets.Count)
         {
             return false;
         }
 
         for(var i = 0; i < fromTuple.ElementTypes.Count; i++)
         {
-            if(!IsWithin(fromTuple.ElementTypes[i], toTuple.ElementTypes[i], copying))
+            if(!IsWithin(fromTuple.ElementTypes[i], targets[i], copying))
             {
                 return false;
             }

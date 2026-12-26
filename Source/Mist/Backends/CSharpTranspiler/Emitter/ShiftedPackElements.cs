@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -21,9 +22,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ShiftedPackElements
 {
-    public static void Refuse(object consumer, DiagnosticBag diagnostics)
+    public static void Refuse(object? consumer, DiagnosticBag diagnostics)
     {
-        if(Monomorph.InScope() is null || consumer is TupleLiteralExpression)
+        if(Monomorph.InScope() is null || consumer is null)
+        {
+            return;
+        }
+
+        RefuseCounted(consumer, diagnostics, consumer is Statement and not Block);
+        if(consumer is TupleLiteralExpression)
         {
             return;
         }
@@ -39,6 +46,71 @@ internal static class ShiftedPackElements
                 }
             }
         }
+    }
+
+    public static void RefuseInitializer(Expression value, IMistType type, DiagnosticBag diagnostics)
+    {
+        if(value is MemberAccessExpression { Member: FieldResult { TuplePosition: not null } })
+        {
+            Refuse(new ReturnStatement(value, type), diagnostics);
+        }
+    }
+
+    /// <summary>
+    /// Walk a statement up to the blocks whose statements are emitted separately, so a read is judged
+    /// even where its parent is not emitted on its own.
+    /// </summary>
+    private static void RefuseCounted(object consumer, DiagnosticBag diagnostics, bool whole)
+    {
+        foreach(var child in BodyWalker.ChildrenOf(consumer))
+        {
+            if(child is MemberAccessExpression { Member: FieldResult { TuplePosition: var (shape, index) } } read
+                && Moved(shape, index) is var (pack, held) && !Takes(consumer, read, held))
+            {
+                using var emission = EmissionDiagnostics.Enter(diagnostics, read.Node);
+                EmissionDiagnostics.RefuseOnce(ProgramModelDiagnostics.PackElementOfUnknownType, new NameValue(read.MemberName), new NameValue(pack.Name));
+            }
+
+            if(whole ? child is not Block : child is not (Expression or Statement))
+            {
+                RefuseCounted(child, diagnostics, whole);
+            }
+        }
+    }
+
+    private static (TypeParameter Pack, IMistType Held)? Moved(TupleType shape, int index)
+    {
+        return shape.ElementTypes.Take(index).Select(Open).FirstOrDefault(pack => pack is not null) is { } pack
+            && TypeNameEmitter.TupleSlots(shape) is { } slots && !slots.Any(slot => slot is SpreadType) && index < slots.Count
+            && (TypeNameEmitter.Expand([.. shape.ElementTypes.Take(index)]).Count != index || TypeNameEmitter.Emit(shape.ElementTypes[index]) != TypeNameEmitter.Emit(slots[index]))
+                ? (pack, slots[index])
+                : null;
+    }
+
+    private static bool Takes(object consumer, MemberAccessExpression read, IMistType held)
+    {
+        var handed = consumer switch
+        {
+            InterpolatedStringHole => true,
+            LocalDeclarationStatement { Local.DeclarationNode: not InferredVariableDeclarationVariableDeclarationStatementNode } or ReturnStatement { IsRef: false } => true,
+            AssignmentExpression { Target: LocalReferenceExpression or FieldReferenceExpression } => true,
+            AssignmentExpression { Target: MemberAccessExpression { Member: FieldResult { TuplePosition: null } } target } => Shifted(target) is null,
+            InvocationExpression { Method: { } called } call => (Operands.ReceiverOf(call)?.Type ?? BodyEmitter.ImplicitReceiver ?? FieldReceiver.Emitting) is { } asked
+                && TypeMemberLookup.Find(asked, new LookupRequest(called.Name, MemberVisibility.InstanceAndStatic, null)) is MethodGroupResult { Methods: [var only] }
+                && ReferenceEquals(only, called) && IsDeclaredAlone(called, 1),
+            NewExpression { IsLeftToCSharp: false, Constructor: { DeclaringType: ConcreteType made } constructor } =>
+                IsDeclaredAlone(constructor, made.ConstructorsList.Count(candidate => !candidate.Modifiers.IsStatic)),
+            _ => false,
+        };
+
+        return handed && (consumer is InterpolatedStringHole
+            || (ValueTargets.Of(consumer, new TypeInterner()).FirstOrDefault(target => ReferenceEquals(target.Value, read)) is { RequiresIdentity: false, To: var to }
+                && TypeNameEmitter.Closed(to) is not (SpreadType or TypeParameter) && Gives(held, to)));
+    }
+
+    private static bool IsDeclaredAlone(Method called, int overloads)
+    {
+        return overloads == 1 && !ChosenByCSharp(called, overloads) && !called.ParametersList.Any(parameter => parameter.IsFlattened);
     }
 
     private static IEnumerable<(MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path)

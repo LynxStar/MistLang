@@ -192,7 +192,7 @@ internal static class ProgramAnalysisRunner
 
                 if(node is AssignmentExpression assignment)
                 {
-                    assignedBy[assignment.Target] = assignment;
+                    AnalysisContext.RecordAssignment(assignedBy, assignment);
                 }
                 else if(node is CompoundAssignmentExpression compound)
                 {

@@ -41,6 +41,7 @@ internal static class StructFieldInitializers
                 continue;
             }
 
+            ShiftedPackElements.RefuseInitializer(initializer, slot.Type, diagnostics);
             var flag = state is not null && StateKey(slot) is { } key
                 ? $"{ConstructionLowering.Runtime()}.State.Field(ref {state}, {key})"
                 : null;

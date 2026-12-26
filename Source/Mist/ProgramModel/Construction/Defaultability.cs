@@ -188,22 +188,23 @@ internal static class Defaultability
         return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType) ? NewtypeShape(type) : null;
     }
 
-    private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed)
+    private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed, HashSet<IMistType>? synthesized = null)
     {
+        synthesized ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         if(type is TupleNewtype { Shape: { } shape })
         {
-            return HasZero(arguments.Apply(shape, interner: null), assumed);
+            return HasZero(arguments.Apply(shape, interner: null), assumed, synthesized);
         }
 
         return !type.IsIntrinsic
             && StatesAZero(type)
             && !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance))
-            && BaseHasDefault(type, arguments, assumed)
-            && InstanceStorage.Of(type).All(slot => CanDefault(type, slot, arguments, assumed))
+            && BaseHasDefault(type, arguments, assumed, synthesized)
+            && InstanceStorage.Of(type).All(slot => CanDefault(type, slot, arguments, assumed, synthesized))
             ;
     }
 
-    private static bool CanDefault(ConcreteType type, InstanceStorage slot, TypeSubstitution arguments, bool assumed)
+    private static bool CanDefault(ConcreteType type, InstanceStorage slot, TypeSubstitution arguments, bool assumed, HashSet<IMistType>? synthesized = null)
     {
         // A dependent holder's default must not be refused for a slot whose declaration already failed.
         if(slot.TypeIsFailed)
@@ -215,13 +216,13 @@ internal static class Defaultability
 
         if(entry is DefaultBindingEntry binding)
         {
-            return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed);
+            return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed, synthesized);
         }
 
         var held = arguments.Apply(slot.Type, interner: null);
         return entry is not null || slot.Initializer is not null
             || (PackedStorage.Region(slot.Member) is not null && Stampability.IsStampable(held) && !DeclaredStart.Within(held))
-            || HasZero(held, assumed);
+            || HasZero(held, assumed, synthesized);
     }
 
     public static bool HasZero(IMistType type)
@@ -229,11 +230,11 @@ internal static class Defaultability
         return HasZero(type, assumed: false);
     }
 
-    private static bool HasZero(IMistType type, bool assumed)
+    private static bool HasZero(IMistType type, bool assumed, HashSet<IMistType>? synthesized = null)
     {
         if(type is RefinedType refined)
         {
-            return HasZero(refined.BaseType, assumed);
+            return HasZero(refined.BaseType, assumed, synthesized);
         }
 
         if(type is TypeParameter parameter)
@@ -246,29 +247,41 @@ internal static class Defaultability
             return assumed || IsDefaultConstrained(pack);
         }
 
-        return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed)))
+        return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed, synthesized)))
             || OptionalUnion.ContainsVoid(type)
             || type is ConcreteType { IsIntrinsic: true }
             || (EnumClosings.Declared(type) is { } enumeration && (enumeration.IsFlags || enumeration.MembersList.Exists(variant => variant.IsDefault)))
-            || Synthesizes(type, assumed)
+            || Synthesizes(type, assumed, synthesized)
             ;
     }
 
-    private static bool Synthesizes(IMistType type, bool assumed)
+    private static bool Synthesizes(IMistType type, bool assumed, HashSet<IMistType>? synthesized)
     {
-        return type switch
+        if(synthesized?.Contains(type) == true)
+        {
+            return true;
+        }
+
+        var result = type switch
         {
             ConstructedType constructed => RefinementClosings.UnspecifiedSlot(constructed) is null
                 && DeclarationOf(constructed) is { } declaration
-                && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
-            ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
+                && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed, synthesized),
+            ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed, synthesized),
             _ => false,
         };
+
+        if(result && synthesized is not null)
+        {
+            _ = synthesized.Add(type);
+        }
+
+        return result;
     }
 
-    private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed)
+    private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed, HashSet<IMistType>? synthesized = null)
     {
-        return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed);
+        return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed, synthesized);
     }
 
     public static IEnumerable<IMistType> ZeroSources(ConcreteType type)

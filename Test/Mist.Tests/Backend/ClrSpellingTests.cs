@@ -3,7 +3,6 @@
 
 using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;

@@ -73,40 +73,40 @@ internal sealed partial class BodyLowering
     {
         if(method is Constructor { Modifiers.IsStatic: true })
         {
-            Refuse("member: static constructor");
+            throw new UnsupportedConstructException("member: static constructor");
         }
 
         if(method.Modifiers.IsAsync)
         {
-            Refuse("member: async");
+            throw new UnsupportedConstructException("member: async");
         }
 
         if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))
         {
-            Refuse("member: generic method that stays shared");
+            throw new UnsupportedConstructException("member: open generic method");
         }
 
         if(method.ContextBindingsList.Count > 0)
         {
-            Refuse("member: context clause");
+            throw new UnsupportedConstructException("member: context clause");
         }
 
         if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
         {
-            Refuse("member: extension block member");
+            throw new UnsupportedConstructException("member: extension block member");
         }
 
         if(method.DeclaringType is null)
         {
-            Refuse("member: local function");
+            throw new UnsupportedConstructException("member: local function");
         }
         else if(method.DeclaringType is not (ClassType or StructType))
         {
-            Refuse("member: declared on an abstract");
+            throw new UnsupportedConstructException("member: declared on an abstract");
         }
         else if(Enclosing(method.DeclaringType).Exists(Open))
         {
-            Refuse("member: declared in a generic type that stays shared");
+            throw new UnsupportedConstructException("member: declared in an open generic type");
         }
         else if(self is not null)
         {
@@ -120,7 +120,7 @@ internal sealed partial class BodyLowering
 
         if(method.Modifiers.IsRef || method.Modifiers.ReturnsReadonlyRef)
         {
-            Refuse("member: returns a reference");
+            throw new UnsupportedConstructException("member: returns a reference");
         }
     }
 
@@ -128,12 +128,12 @@ internal sealed partial class BodyLowering
     {
         if(parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None)
         {
-            Refuse("parameter: by reference");
+            throw new UnsupportedConstructException("parameter: by reference");
         }
 
         if(parameter.IsFlattened)
         {
-            Refuse("parameter: variadic");
+            throw new UnsupportedConstructException("parameter: variadic");
         }
 
         _ = Supported(Close(parameter.Type), "parameter");
@@ -163,7 +163,7 @@ internal sealed partial class BodyLowering
         var closed = facts.Closing.Apply(type, interner: null);
         if(!ReferenceEquals(closed, type) && OptionalUnionIsUnit(closed) && !OptionalUnionIsUnit(type))
         {
-            Refuse("type: a type parameter closed with the unit type, which is a value there and nothing elsewhere");
+            throw new UnsupportedConstructException("type: a type parameter closed with the unit type, which is a value there and nothing elsewhere");
         }
 
         return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
@@ -184,27 +184,22 @@ internal sealed partial class BodyLowering
         return ProgramModel.OptionalUnion.IsVoid(TypeClasses.Unaliased(type));
     }
 
-    private static void Refuse(string reason)
-    {
-        throw new UnsupportedConstructException(reason);
-    }
-
     private bool Owned(IMistType type)
     {
-        return TypeClasses.IsOwned(type, facts.Clones, facts.Copied);
+        return TypeClasses.IsOwned(type, facts.Clones);
     }
 
     private TypeClass Supported(IMistType type, string role)
     {
         var holds = Owned(type);
-        var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds, facts.Copied);
+        var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds);
         if(refusal is not null)
         {
-            Refuse($"{refusal} ({role})");
+            throw new UnsupportedConstructException($"{refusal} ({role})");
         }
         else if(found == TypeClass.Unit && role != "result")
         {
-            Refuse($"type: unit value ({role})");
+            throw new UnsupportedConstructException($"type: unit value ({role})");
         }
 
         return found;
@@ -212,7 +207,7 @@ internal sealed partial class BodyLowering
 
     private TypeClass ClassOf(IMistType type)
     {
-        return TypeClasses.Of(type, facts.Clones, owned: true, facts.Copied).Class;
+        return TypeClasses.Of(type, facts.Clones, owned: true).Class;
     }
 
     private static bool Same(IMistType left, IMistType right)
@@ -285,12 +280,12 @@ internal sealed partial class BodyLowering
         {
             if(local.IsRef)
             {
-                Refuse("local: reference local");
+                throw new UnsupportedConstructException("local: reference local");
             }
 
             if(local.IsReceiver || local.IsContextBound || local.IsClauseBound)
             {
-                Refuse("local: receiver or context binding");
+                throw new UnsupportedConstructException("local: receiver or context binding");
             }
 
             var type = Close(local.Type);
@@ -316,19 +311,24 @@ internal sealed partial class BodyLowering
         {
             var at = evaluated[i];
             settled[i] = at.Operand;
-            if(Unsettled(at.Operand, at.Clock) is not { } read)
+            var inserted = 0;
+            while(Unsettled(settled[i], at.Clock) is { } read)
+            {
+                var temporary = Temporary(read.Type, read.Origin);
+                at.Block.Insert(at.Index + inserted++, new Declare(read.Origin, temporary, new Copy(read.Origin, read)));
+                settled[i] = Rebased(settled[i], read, new LocalValue(read.Origin, temporary));
+            }
+
+            if(inserted == 0)
             {
                 continue;
             }
 
-            var temporary = Temporary(read.Type, read.Origin);
-            at.Block.Insert(at.Index, new Declare(read.Origin, temporary, new Copy(read.Origin, read)));
-            settled[i] = Rebased(at.Operand, read, new LocalValue(read.Origin, temporary));
             for(var later = i + 1; later < evaluated.Count; later++)
             {
                 if(ReferenceEquals(evaluated[later].Block, at.Block) && evaluated[later].Index >= at.Index)
                 {
-                    evaluated[later] = evaluated[later] with { Index = evaluated[later].Index + 1 };
+                    evaluated[later] = evaluated[later] with { Index = evaluated[later].Index + inserted };
                 }
             }
         }

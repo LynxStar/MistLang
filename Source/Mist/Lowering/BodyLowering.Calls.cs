@@ -27,12 +27,12 @@ internal sealed partial class BodyLowering
         if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0 || invocation.ReceiverPath.Count > 0
             || invocation.DefaultClosing is not null || invocation.CatchAdapter is not null)
         {
-            Refuse("call: closing, spread or catch machinery");
+            throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
 
         if(TaskResult.Dropped(invocation) is not null || TaskResult.Awaits(TypeOf(invocation)) || callee.Modifiers.IsAsync)
         {
-            Refuse("call: task or await");
+            throw new UnsupportedConstructException("call: task or await");
         }
 
         var evaluated = new List<Evaluated>();
@@ -45,7 +45,7 @@ internal sealed partial class BodyLowering
                     MarkOwnership(invocation.Receiver);
                     if(self is null)
                     {
-                        Refuse("call: instance member without a receiver");
+                        throw new UnsupportedConstructException("call: instance member without a receiver");
                     }
                     else
                     {
@@ -61,12 +61,12 @@ internal sealed partial class BodyLowering
                 {
                     if(!callee.Modifiers.IsStatic)
                     {
-                        Refuse("call: instance member named through a type");
+                        throw new UnsupportedConstructException("call: instance member named through a type");
                     }
                 }
                 else if(callee.Modifiers.IsStatic)
                 {
-                    Refuse("call: static member named through a value");
+                    throw new UnsupportedConstructException("call: static member named through a value");
                 }
                 else
                 {
@@ -77,12 +77,10 @@ internal sealed partial class BodyLowering
                 break;
 
             case MemberAccessExpression { IsConditional: true }:
-                Refuse("call: conditional access");
-                break;
+                throw new UnsupportedConstructException("call: conditional access");
 
             default:
-                Refuse($"call: callee {invocation.Receiver.GetType().Name}");
-                break;
+                throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
         }
 
         var result = TypeOf(invocation);
@@ -118,28 +116,28 @@ internal sealed partial class BodyLowering
         IMistType? holder = null;
         if(callee.SourceDeclaration is not null)
         {
-            Refuse("call: generic method");
+            throw new UnsupportedConstructException("call: generic method");
         }
         else if(typeArguments.Count != callee.TypeParametersList.Count)
         {
-            Refuse("call: generic method without its type arguments");
+            throw new UnsupportedConstructException("call: generic method without its type arguments");
         }
         else if(typeArguments.Exists(argument => TypeParameterOccurrences.In(argument).Count > 0))
         {
-            Refuse("call: generic method with an open type argument");
+            throw new UnsupportedConstructException("call: generic method with an open type argument");
         }
         else if(typeArguments.Exists(TypeParameterOccurrences.BearsUnknown))
         {
-            Refuse("call: generic method closed with unknown");
+            throw new UnsupportedConstructException("call: generic method closed with unknown");
         }
 
         if(callee.DeclaringType is null)
         {
-            Refuse("call: local function");
+            throw new UnsupportedConstructException("call: local function");
         }
         else if(callee.DeclaringType is not (ClassType or StructType))
         {
-            Refuse(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
+            throw new UnsupportedConstructException(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
                 ? "call: member of a constraint through a type parameter, not resolved for the closed type"
                 : "call: member of an abstract");
         }
@@ -148,19 +146,19 @@ internal sealed partial class BodyLowering
             holder = StaticHolder(callee.DeclaringType, named is MemberAccessExpression access ? access.Receiver : null, "call");
         }
 
-        if(callee.DeclaringBlock is not null || callee.ClosedBlock is not null || callee.ClrReceiver is not null)
+        if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)
         {
-            Refuse("call: extension member");
+            throw new UnsupportedConstructException("call: extension member");
         }
 
         if(callee.ContextBindingsList.Count > 0)
         {
-            Refuse("call: context clause");
+            throw new UnsupportedConstructException("call: context clause");
         }
 
         if(callee.Modifiers.IsRef || callee.Modifiers.ReturnsReadonlyRef || callee.ReturnedLoanParameter is not null)
         {
-            Refuse("call: returns a reference or a loan");
+            throw new UnsupportedConstructException("call: returns a reference or a loan");
         }
 
         return holder;
@@ -189,17 +187,17 @@ internal sealed partial class BodyLowering
     {
         if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
         {
-            Refuse("call: spread, variadic or defaulted arguments");
+            throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
         }
 
         if(writtenRef.Any(written => written) || parameters.Any(parameter => parameter.Modifier.IsRef || parameter.Modifier.Direction != ByRefDirection.None))
         {
-            Refuse("call: argument by reference");
+            throw new UnsupportedConstructException("call: argument by reference");
         }
 
         if(parameterized && bound?.Count != arguments.Count)
         {
-            Refuse("call: parameters of a generic without the types they were bound against");
+            throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
         }
 
         for(var i = 0; i < arguments.Count; i++)
@@ -237,22 +235,22 @@ internal sealed partial class BodyLowering
     {
         if(creation.Initializer.Count > 0)
         {
-            Refuse("construction: initializer block");
+            throw new UnsupportedConstructException("construction: initializer block");
         }
 
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
-            Refuse("construction: closing, spread or context machinery");
+            throw new UnsupportedConstructException("construction: closing, spread or context machinery");
         }
 
         var type = TypeOf(creation);
         if(TypeClasses.Unaliased(creation.Type) is TypeParameter)
         {
-            Refuse("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");
+            throw new UnsupportedConstructException("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");
         }
         else if(TypeClasses.Declaration(type) is not (ClassType or StructType))
         {
-            Refuse("construction: not a class or struct");
+            throw new UnsupportedConstructException("construction: not a class or struct");
         }
 
         var evaluated = new List<Evaluated>();

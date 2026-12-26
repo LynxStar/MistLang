@@ -28,7 +28,7 @@ internal sealed partial class BodyLowering
     {
         if(type is not null && types.Add(type) && (TypeParameterOccurrences.In(type).Count > 0 || TypeClasses.Unaliased(type) is MemberType { TypeParametersList.Count: > 0 }))
         {
-            Refuse("type: stays open after the type arguments are applied");
+            throw new UnsupportedConstructException("type: stays open after the type arguments are applied");
         }
     }
 

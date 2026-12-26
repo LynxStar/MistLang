@@ -57,7 +57,7 @@ internal sealed partial class BodyLowering
             var entry = plan.EntryOf(parameter);
             if(entry == (Holding.Owned | Holding.Unowned))
             {
-                Refuse("release: parameter ownership carried from a constructor chain");
+                throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
             HoldUntilExit(parameter, parameter, place, ClosedRelease(place.Type, release, parameter.Type), entry == Holding.Owned);
@@ -93,8 +93,7 @@ internal sealed partial class BodyLowering
 
             if(TaskResult.Awaits(closed))
             {
-                Refuse("release: requires awaiting");
-                continue;
+                throw new UnsupportedConstructException("release: requires awaiting");
             }
 
             _ = Supported(closed, "released storage");
@@ -192,7 +191,7 @@ internal sealed partial class BodyLowering
             var update = new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned));
             if(mark.Choice is not null)
             {
-                Refuse("release: handoff depends on a selected argument");
+                throw new UnsupportedConstructException("release: handoff depends on a selected argument");
             }
             else if(mark.Gate is { } call)
             {

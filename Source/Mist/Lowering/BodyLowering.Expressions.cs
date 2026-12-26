@@ -26,8 +26,7 @@ internal sealed partial class BodyLowering
 
         if(Conversion(type, slot) is not { } kind)
         {
-            Refuse($"conversion: {Describe(type)} to {Describe(slot)}");
-            return operation;
+            throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
         }
 
         return new Convert(expression, kind, Hold(operation), slot);
@@ -89,7 +88,7 @@ internal sealed partial class BodyLowering
             TypeParameter => "type parameter",
             UnknownType => "unknown",
             QualifiedType => "ownership-qualified",
-            ConstructedType { Definition: var definition } constructed => TypeClasses.Of(constructed, facts.Clones, owned: true, facts.Copied).Refusal is null
+            ConstructedType { Definition: var definition } constructed => TypeClasses.Of(constructed, facts.Clones, owned: true).Refusal is null
                 ? $"closed {Describe(definition)}" : "constructed generic",
             EnumType => "enum",
             Newtype => "newtype",
@@ -122,7 +121,7 @@ internal sealed partial class BodyLowering
             case LocalReferenceExpression local:
                 if(local.IsNarrowed)
                 {
-                    Refuse("local: narrowed read");
+                    throw new UnsupportedConstructException("local: narrowed read");
                 }
 
                 return new Copy(local, new LocalValue(local, LocalOf(local.Local)));

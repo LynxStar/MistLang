@@ -38,8 +38,7 @@ internal sealed partial class BodyLowering
         _ = Supported(TypeOf(swap.Right), "swap slot");
         if(ExchangePlace(swap.Left) is not { } first || ExchangePlace(swap.Right) is not { } second)
         {
-            Refuse($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
-            return;
+            throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
         }
 
         var left = Capture(new Read(swap.Left, first));

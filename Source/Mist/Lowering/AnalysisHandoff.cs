@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -37,7 +38,6 @@ internal sealed record BodyRequest(
     SlotRefinements Refinements,
     object? OwnedReceiver = null,
     TemporaryOwners? Temporaries = null,
-    Func<ConstructedType, bool>? Copied = null,
     Func<IMistType, bool>? Droppable = null);
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
@@ -49,7 +49,16 @@ internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
         var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType);
         return new BodyRequest(method, body, closing, plan, model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), refinements, OwnedReceivers.Of(method)?.Owner,
-            new TemporaryOwners(FreshReceivers.Within, LentValues.Within, LentValues.Initializing, LentValues.InitializerReceivers));
+            new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)));
+    }
+
+    private Func<Expression, IEnumerable<Expression>> Bind(Func<Expression, IEnumerable<Expression>> query)
+    {
+        return expression =>
+        {
+            using var scope = FlowGraphs.Enter(model);
+            return query(expression).ToArray();
+        };
     }
 
     private IMistType Required(WellKnownType type)

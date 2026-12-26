@@ -39,6 +39,8 @@ internal static class TreeCleanup
         {
             var next = step switch
             {
+                CsEvaluate { Value: not (CsCall or CsNew) } evaluation =>
+                    throw new UnsupportedConstructException($"discard of {evaluation.Value.GetType().Name}"),
                 CsBlock nested => Fold(nested, uses),
                 CsIf branch => branch with { Then = Fold(branch.Then, uses), Else = branch.Else is null ? null : Fold(branch.Else, uses) },
                 CsWhile loop => SimplifyLoop(loop with { Body = Fold(loop.Body, uses) }),

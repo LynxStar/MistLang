@@ -69,8 +69,7 @@ internal sealed partial class BodyLowering
                 break;
 
             default:
-                Refuse($"statement: {statement.GetType().Name}");
-                break;
+                throw new UnsupportedConstructException($"statement: {statement.GetType().Name}");
         }
     }
 
@@ -78,12 +77,12 @@ internal sealed partial class BodyLowering
     {
         if(declaration.Captures.Count > 0)
         {
-            Refuse("declaration: dependent captures");
+            throw new UnsupportedConstructException("declaration: dependent captures");
         }
 
         if(declaration.Local.IsDiscard)
         {
-            Refuse("declaration: discard");
+            throw new UnsupportedConstructException("declaration: discard");
         }
 
         var local = LocalOf(declaration.Local);
@@ -109,7 +108,7 @@ internal sealed partial class BodyLowering
             var value = Capture(operation);
             Emit(new Release(expression, new LocalPlace(expression, value.Local)));
         }
-        else if(operation is Call or Construct)
+        else if(operation is not Copy)
         {
             Emit(new Evaluate(expression, operation));
         }
@@ -230,12 +229,12 @@ internal sealed partial class BodyLowering
     {
         if(returned.IsRef)
         {
-            Refuse("return: by reference");
+            throw new UnsupportedConstructException("return: by reference");
         }
 
         if(returned.IsExitCode)
         {
-            Refuse("return: exit code");
+            throw new UnsupportedConstructException("return: exit code");
         }
 
         if(returned.Value is null)

@@ -228,7 +228,7 @@ internal sealed partial class BodyLowering
 
         if(Owned(Close(binding.Type)))
         {
-            Refuse("pattern: binding of an owned value");
+            throw new UnsupportedConstructException("pattern: binding of an owned value");
         }
 
         var local = LocalOf(binding);

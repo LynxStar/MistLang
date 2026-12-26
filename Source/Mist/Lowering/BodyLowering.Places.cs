@@ -96,7 +96,7 @@ internal sealed partial class BodyLowering
         }
         else if(Enclosing(declaring).Count > 0)
         {
-            Refuse($"{what}: static member of a generic type no closing is known for");
+            throw new UnsupportedConstructException($"{what}: static member of a generic type no closing is known for");
         }
 
         return holder;

@@ -12,13 +12,9 @@ namespace Mist.Lowering;
 internal enum TypeClass
 {
     Unsupported,
-
     Unit,
-
     Primitive,
-
     Reference,
-
     Value,
 }
 
@@ -67,7 +63,7 @@ internal static class TypeClasses
     }
 
     public static (TypeClass Class, string? Refusal) Of(
-        IMistType type, CloneDerivation clones, bool owned = false, Func<ConstructedType, bool>? copied = null)
+        IMistType type, CloneDerivation clones, bool owned = false)
     {
         var unaliased = Unaliased(type);
         if(OptionalUnion.IsVoid(unaliased))
@@ -75,7 +71,7 @@ internal static class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(Kind(unaliased, copied) is { } refusal)
+        if(Kind(unaliased) is { } refusal)
         {
             return (TypeClass.Unsupported, refusal);
         }
@@ -110,10 +106,10 @@ internal static class TypeClasses
             ? array.TypeArguments[0] : null;
     }
 
-    public static bool IsOwned(IMistType type, CloneDerivation clones, Func<ConstructedType, bool>? copied = null)
+    public static bool IsOwned(IMistType type, CloneDerivation clones)
     {
         var unaliased = Unaliased(type);
-        return Kind(unaliased, copied) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
+        return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
             && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
     }
 
@@ -132,7 +128,7 @@ internal static class TypeClasses
         return Unaliased(type) is ConstructedType constructed ? constructed.Definition : Unaliased(type);
     }
 
-    private static string? Constructed(ConstructedType constructed, Func<ConstructedType, bool>? copied)
+    private static string? Constructed(ConstructedType constructed)
     {
         if(TypeParameterOccurrences.In(constructed).Count > 0)
         {
@@ -144,20 +140,10 @@ internal static class TypeClasses
             return "type: constructed generic closed with unknown";
         }
 
-        if(constructed.Definition is not (ClassType or StructType or AbstractType))
-        {
-            return "type: constructed generic";
-        }
-
-        if(constructed.Definition is MemberType { IsSupplied: true } or MemberType { DeclarationNode: null })
-        {
-            return "type: constructed generic the target supplies";
-        }
-
-        return copied?.Invoke(constructed) == true ? null : "type: constructed generic that stays shared";
+        return $"generic construction {constructed.FullyQualifiedName}";
     }
 
-    private static string? Kind(IMistType type, Func<ConstructedType, bool>? copied)
+    private static string? Kind(IMistType type)
     {
         return type switch
         {
@@ -169,7 +155,7 @@ internal static class TypeClasses
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
             ConstructedType array when ArrayElement(array) is { } element && IsPrimitive(element) => null,
-            ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed, copied),
+            ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
             EnumType => "type: enum",
             Newtype => "type: newtype",
             MemberType { TypeParametersList.Count: > 0 } => "type: generic definition",

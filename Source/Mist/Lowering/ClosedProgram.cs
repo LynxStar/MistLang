@@ -138,7 +138,8 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             return;
         }
 
-        if(TypeClasses.Unaliased(type) is { } underlying && !ReferenceEquals(underlying, type))
+        var underlying = TypeClasses.Unaliased(type);
+        if(!ReferenceEquals(underlying, type))
         {
             Reach(underlying);
             return;

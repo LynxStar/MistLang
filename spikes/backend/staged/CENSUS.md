@@ -1,11 +1,12 @@
 # Staged emitter census
 
-MIST-4585 measured `samples/AllFeaturesV2` as one analyzed program, including
-its source project references. The census starts with the root entry point and
-the non-generic declarations of the composed user projects. Closed generic
-copies and Standard members still enter through the declaration queue. This
-lets the census inspect samples independently when the orchestrator's entry
-body is refused.
+MIST-4586 measured `samples/AllFeaturesV2` again on the merged branch, with
+the check on every lowered body. The method is the one MIST-4585 set up: the
+sample is one analyzed program, including its source project references. The
+census starts with the root entry point and the non-generic declarations of
+the composed user projects. Closed generic copies and Standard members still
+enter through the declaration queue. This lets the census inspect samples
+independently when the orchestrator's entry body is refused.
 
 ## Reproduce
 
@@ -33,11 +34,18 @@ bound statement count, outcome and one tab-separated field per distinct
 refusal message. A closed copy gets its own row. The statement count includes
 nested bound statements and excludes block containers. An initializer or
 expression-bodied getter lowered through a synthetic return counts that return.
-The other rows record reached type instances, member keys, field slots,
-declaration refusals, crashes and the stage 4 waiting count. Crash rows include
-the exception and stack.
+The outcome is `lowered`, `refused`, `rejected` or `crashed`. A rejected body
+is one the lowering produced and the check did not accept. Its row carries the
+findings. The other rows record reached type instances, member keys, field
+slots, declaration refusals, crashes and the stage 4 waiting count. Crash rows
+include the exception and stack.
 
 ## AllFeaturesV2 results
+
+Measured at code revision `a6b0a6c58`. Before the merge (MIST-4585, census
+branch): 2,066 bodies reached, 1,242 lowered, 824 refused, 0 crashed; 10,224
+statements reached, 2,693 lowered, 7,531 refused; 0 waiting members; 232
+distinct body blockers; 535 declaration refusals.
 
 The body coverage tables give statements in whole bodies, so a refused body
 contributes its full statement count to the refused column. Standard member
@@ -49,83 +57,83 @@ Standard definition, including the multiple array shapes.
 
 **All sizes**
 
-| Scope | Bodies reached | Lowered | Refused | Crashed | Statements reached | Lowered | Refused | Crashed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 2066 | 1242 | 824 | 0 | 10224 | 2693 | 7531 | 0 |
-| User | 2049 | 1235 | 814 | 0 | 10174 | 2684 | 7490 | 0 |
-| Standard | 17 | 7 | 10 | 0 | 50 | 9 | 41 | 0 |
+| Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All | 2094 | 1294 | 800 | 0 | 0 | 10300 | 2818 | 7482 | 0 | 0 |
+| User | 2077 | 1287 | 790 | 0 | 0 | 10250 | 2809 | 7441 | 0 | 0 |
+| Standard | 17 | 7 | 10 | 0 | 0 | 50 | 9 | 41 | 0 | 0 |
 
 **20 or more statements**
 
-| Scope | Bodies reached | Lowered | Refused | Crashed | Statements reached | Lowered | Refused | Crashed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| All | 109 | 17 | 92 | 0 | 5307 | 758 | 4549 | 0 |
-| User | 109 | 17 | 92 | 0 | 5307 | 758 | 4549 | 0 |
-| Standard | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Scope | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused | Rejected | Crashed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All | 109 | 18 | 91 | 0 | 0 | 5307 | 788 | 4519 | 0 | 0 |
+| User | 109 | 18 | 91 | 0 | 0 | 5307 | 788 | 4519 | 0 | 0 |
+| Standard | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 ### Standard reach
 
 | Reached | Count |
 | --- | ---: |
-| Type instances | 107 |
+| Type instances | 113 |
 | Distinct type definitions | 32 |
-| Method and accessor keys | 29 |
+| Method and accessor keys | 31 |
 | Field slots | 1 |
 | Bound bodies | 17 |
 | Bound statements | 50 |
 
-Stage 4 marked **0** lowered members as waiting.
+Stage 4 marked **33** lowered members as waiting.
 
 ### Body blockers
 
-Observed **232** distinct body blockers.
+Observed **240** distinct body blockers.
 
 | Construct | Bodies blocked | Statements in those bodies | Only blocker | Meaning |
 | --- | ---: | ---: | ---: | --- |
 | type: refined | 155 | 2114 | 18 | A value has a type restricted by a refinement predicate. |
-| type: generic construction | 140 | 2365 | 17 | The closed generic is outside the admitted concrete Mist types and primitive arrays. |
-| type: array or span | 108 | 1557 | 1 | An array or span falls outside the admitted primitive-array shapes. |
-| operator: built-in operator over a non-primitive | 95 | 1536 | 8 | A built-in operator takes an operand outside the supported primitive types. |
-| type: function | 95 | 1662 | 1 | A value or signature position holds a function type. |
+| type: array or span | 125 | 1623 | 3 | An array or span falls outside the admitted primitive-array shapes. |
+| operator: built-in operator over a non-primitive | 106 | 1596 | 8 | A built-in operator takes an operand outside the supported primitive types. |
+| type: generic construction | 86 | 1750 | 18 | The closed generic is outside the admitted concrete Mist types and primitive arrays. |
 | property without a standalone getter | 67 | 1570 | 15 | The selected property's getter cannot be lowered as a separate body. |
-| access: TypeResult | 63 | 785 | 0 | A member access resolves to a type where the lowering expects a value. |
-| conversion: primitive to refined | 58 | 1326 | 8 | A primitive value must convert to a type with a refinement predicate. |
+| access: TypeResult | 64 | 817 | 0 | A member access resolves to a type where the lowering expects a value. |
+| conversion: primitive to refined | 63 | 1366 | 7 | A primitive value must convert to a type with a refinement predicate. |
+| expression: ArrayLiteralExpression | 57 | 1222 | 3 | A bracketed array literal supplies its elements directly. |
 | expression: ResultConstructionExpression | 56 | 355 | 27 | The bound expression constructs a success or failure case of a result. |
-| call: function value | 52 | 1168 | 0 | An invocation uses a function-valued expression as its callee. |
-| expression: ArrayLiteralExpression | 51 | 1216 | 3 | A bracketed array literal supplies its elements directly. |
-| expression: LambdaExpression | 50 | 1357 | 0 | An inline function supplies a function value. |
 | type: enum | 49 | 883 | 5 | A value or signature position uses an enum type. |
-| call: task or await | 48 | 926 | 0 | The invocation starts or consumes task work that requires async or await handling. |
 | expression: IndexExpression | 48 | 1216 | 2 | An indexed read falls outside the supported array element locations. |
 | construction: closing, spread or context machinery | 43 | 724 | 0 | The constructor call needs dependent captures, an empty spread, or context arguments. |
 | type: tuple | 41 | 1309 | 0 | A value or signature position uses a tuple type. |
 | access: enum member | 40 | 818 | 0 | A member access names a declared enum variant. |
-| call: local function | 39 | 741 | 3 | The selected call target is a function declared inside a body. |
-| expression: FunctionReferenceExpression | 37 | 810 | 0 | A bound function reference supplies a callable value. |
-| member: async | 36 | 166 | 0 | The member is declared with the async modifier. |
+| call: local function | 39 | 741 | 5 | The selected call target is a function declared inside a body. |
+| expression: FunctionReferenceExpression | 37 | 810 | 2 | A bound function reference supplies a callable value. |
 | type: unknown | 35 | 853 | 0 | A value or signature position retains Mist's unknown type. |
-| construction: initializer block | 34 | 632 | 8 | A construction includes a block of member initializers. |
-| absence: in a union wider than an optional | 32 | 237 | 0 | The absence literal enters a union with more alternatives than an optional. |
+| construction: initializer block | 34 | 632 | 9 | A construction includes a block of member initializers. |
 | call: closing, spread or catch machinery | 32 | 501 | 1 | A call carries dependent captures, an empty spread, a default closing, or a catch adapter. |
+| expression: ArrayCreationExpression | 31 | 331 | 7 | The bound array creation is outside the supported size-and-element form. |
 | local: receiver or context binding | 31 | 267 | 0 | A local reference stands for a receiver or a value supplied by a clause. |
-| type: optional of linear or relevant value | 31 | 205 | 0 | The payload of an optional must obey linear or relevant ownership rules. |
 | assignment: target IndexExpression | 30 | 881 | 0 | An indexed assignment needs a location the current place lowering cannot represent. |
+| conversion: closed class to closed class | 30 | 586 | 1 | A conversion between two closed class constructions has no supported route. |
 | expression: TupleLiteralExpression | 30 | 1028 | 0 | A tuple literal must be represented as a value. |
 | access: field outside the supported places | 29 | 730 | 0 | The selected field cannot be read using a supported storage location. |
 | assignment: target MemberAccessExpression | 29 | 501 | 13 | A member assignment needs a location the current place lowering cannot represent. |
-| expression: ArrayCreationExpression | 29 | 329 | 5 | The bound array creation is outside the supported size-and-element form. |
 | expression: CastExpression | 29 | 959 | 6 | An explicit cast is outside the supported numeric conversions. |
-| pattern: unsupported optional | 29 | 466 | 0 | A type pattern tests an optional whose payload is outside the admitted type shapes. |
 | type: unit value | 29 | 385 | 19 | A value position requires a stored or evaluated unit value. |
 | base constructor without a layout | 28 | 24 | 25 | The constructor delegates to a base whose staged field layout is unavailable. |
-| conversion: closed class to closed class | 27 | 530 | 0 | A conversion between two closed class constructions has no supported route. |
 | member: context clause | 27 | 30 | 2 | The member declares inputs supplied by a context clause. |
 | expression: ElementReadExpression | 25 | 129 | 0 | The binder represents an element supplied by an enclosing operation as a separate read. |
 | expression: ResultPropagationExpression | 25 | 129 | 0 | A result propagation expression exits early when its operand is a failure. |
+| missing getter body | 25 | 442 | 4 | A property read selects a getter the model gives no body for. |
+| conversion: refined to primitive | 24 | 190 | 0 | A value of a refined type must convert back to its primitive. |
+| type: stays open after the type arguments are applied | 24 | 697 | 0 | A type still mentions a type parameter after the closing is applied. |
+| absence: in a union wider than an optional | 23 | 182 | 0 | The absence literal enters a union with more alternatives than an optional. |
+| call: argument by reference | 23 | 598 | 9 | A call passes an argument by reference, output or readonly reference. |
+| statement: WithBlockStatement | 23 | 532 | 3 | A `with` block supplies context values to the statements inside it. |
+| pattern: type test through a union, a refinement or dependent captures | 22 | 596 | 0 | A type pattern tests through a wider union, a refined type or a dependently closed type. |
+| pattern: unsupported optional | 22 | 382 | 0 | A type pattern tests an optional whose payload is outside the admitted type shapes. |
 
 ### Declaration refusals
 
-Recorded **535** distinct declaration refusals.
+Recorded **542** distinct declaration refusals.
 
 | Construct | Declarations |
 | --- | ---: |
@@ -135,8 +143,8 @@ Recorded **535** distinct declaration refusals.
 | owned type | 27 |
 | declared operator | 25 |
 | property IsSuccess without a standalone getter | 25 |
+| indexer | 22 |
 | extension blocks | 18 |
-| indexer | 17 |
 | property Name without a standalone getter | 7 |
 | abstract conformance IMeter<2> | 5 |
 | declaration EnumType Mode | 5 |
@@ -170,9 +178,47 @@ Recorded **535** distinct declaration refusals.
 | declaration TypeAlias Slot | 2 |
 | open method op_Multiply | 2 |
 
+### Bodies the check rejected
+
+The check accepted every lowered body.
+
 ### Crashes
 
 The four stages completed with no recorded crashes.
+
+## What changed against the census branch
+
+I ran the census branch's compiler over the same sample and compared the two
+reports body by body.
+
+| Body outcome, before → now | Bodies | Statements |
+| --- | ---: | ---: |
+| Lowered → lowered | 1,240 | 2,671 |
+| Refused → lowered | 45 | 139 |
+| Not reached → lowered | 9 | 8 |
+| Refused → refused | 779 | 7,392 |
+| Not reached → refused | 19 | 68 |
+| Lowered → refused | 2 | 22 |
+
+* **Gone from the blockers.** `type: function` (95 bodies), `call: function
+  value` (52), `expression: LambdaExpression` (50), `call: task or await`
+  (48), `member: async` (36) and `expression: AsyncExpression` (8) no longer
+  appear. `type: generic construction` fell from 140 to 86, because task and
+  function types are now admitted, and `type: optional of linear or relevant
+  value` from 31 to 3.
+* **Risen.** `type: array or span` (108 to 125), `operator: built-in operator
+  over a non-primitive` (95 to 106), `expression: ArrayLiteralExpression`
+  (51 to 57) and `conversion: primitive to refined` (58 to 63) rose only
+  through the 28 newly reached bodies. No body that was reached before gained
+  one of them.
+* **Worse.** Two bodies that lowered before are now refused,
+  `Ownership.ExchangeDemo.Run()` (19 statements) and
+  `StandardList.Program.Fielded()` (3), both with `release: cleanup
+  synthesized from storage`. The destination branch writes the steps of each
+  release into the body and refuses a type whose release must be built from
+  its fields. The census branch emitted a `Release` with no steps and left
+  that question open. Seven bodies that were already refused gained the same
+  reason.
 
 ## Limits
 
@@ -195,12 +241,4 @@ These counts cover closed keys discovered by the four stages. The frontend
 analyzes all of Standard. Its full inventory and the runtime work done by
 the sample suite are outside this measurement. Stages 5–9 did not run, so a
 lowered body can still encounter a representation, wait-safety or emission
-restriction. Zero waiting members describes the lowered subgraph.
-
-## Addition for the stage contracts
-
-Document `MIST_STAGED_CENSUS=<path>` on `mist build --pipeline staged`.
-It measures the composed program through stage 4, records body and
-declaration refusals, and discards reach from failed bodies. Further stages
-run only for normal staged emission. A normal staged build still stops at
-the first refusal and reports one `MIST0736`.
+restriction. The 33 waiting members describe the lowered subgraph.

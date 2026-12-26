@@ -1,5 +1,11 @@
 # A check on the lowered form
 
+> This is the MIST-4582 report, kept as written. MIST-4586 merged the check
+> into `spike/staged-emitter`, adapted it to the merged steps, fixed the two
+> lowering defects and the test input reported below, and put the release
+> duties on the request. The current rules are in `STAGES.md` under "The
+> check". What changed is in `NOTES.md` under MIST-4586.
+
 **MIST-4582.** Every body the staged emitter lowers is now checked against five
 rules before the whole-program passes run. A body that breaks a rule stops the
 compile with an internal error that names the body and the rule.

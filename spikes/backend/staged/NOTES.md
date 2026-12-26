@@ -718,3 +718,260 @@ used `DOTNET_USE_POLLING_FILE_WATCHER=1`.
   existing Tier 6 baseline test. The new cases use hand-built inputs for
   fields, signatures, the member table, writer selection and call targets.
   None compiles a program.
+
+## MIST-4586 — The four branches together, with the check on
+
+`spike/staged-emitter` now holds the work of MIST-4583 (functions, waits and
+cleanup), MIST-4584 (struct inheritance), MIST-4585 (census) and MIST-4582
+(the check). The check runs on every body the staged pipeline lowers. With
+code revision `a6b0a6c58`, nine programs print the same output on both
+pipelines and three are still refused with the same construct named. The
+check accepted every body of all twelve. `STAGES.md` is one file again and
+`CENSUS.md` holds the new measurement.
+
+### Conflicts and how each was resolved
+
+Merging the census branch, which contains the struct work, into the
+destination:
+
+* `Representation.cs`: the record keeps both `Functions` and `Layouts`. A
+  signature gets a unique name if either branch asked for one, and keeps the
+  destination's wait and task answers.
+* `SourcePrinter.cs`: the struct branch's qualifier, access, conversion and
+  bodyless printing, plus `async` from the destination only on a member that
+  has a body.
+* `AnalysisHandoff.cs`: `BodyRequest` keeps `Unit`, `Receiver` and `Writer`.
+* `BodyLowering.Calls.cs`: dropped the census refusal `call: task or await`,
+  which the destination now lowers. Kept `Disturb()` before the call and the
+  target from `MemberTable.Resolve`.
+* `BodyLowering.Places.cs`: a getter read disturbs shared locals first, then
+  resolves its key through the writer's table.
+* `BodyLowering.cs`: the constructor sets the census fields, then the
+  destination's. Dropped the census refusal `member: async`.
+* `NOTES.md`: both appended sections kept, in task order.
+* Not conflicts, but broken by the merge: three hand-built records in
+  `WaitAnalysisTests` and `CleanupTreeTests` needed the new members.
+
+Merging the check branch:
+
+* `ClosedProgram.cs`: the destination's request with receiver and writer,
+  handed to `BodyCheck.Lower` instead of `BodyLowering.Lower`.
+
+### What the check needed for each new kind
+
+| Kind | What was added |
+| --- | --- |
+| `MethodKey` on `Call`, `GetProperty`, `Construct`, `DelegateConstruction` | Rule 4 reads the closed owner and arguments from the key. It also asks `MemberTable.Resolve` for the key, through the writer's table when the receiver is `this`, and reports a key the table binds elsewhere. |
+| `PayloadPlace` | Rule 2: the optional under it is a holder. Rule 1: it may be named only on a path where a presence test of that optional was true. The index records which tests prove which optional, and those tests keep their paths apart the way an ownership flag does. |
+| `Suspend` holding an operation | Rule 2 settles the operation's operands. Rule 1 reads them and defines the result local. The step can throw. |
+| `Release` carrying its steps | Rule 5: the action cannot leave. Rule 3: the target counts as released, then the action is walked, and the release throws only where its steps can. A value the action yields that owes a release must be ended inside the action. Such a value has no duty in the request, so the check derives it from the yielded type. |
+| `ChosenPlace` | Rule 2: the choice is a value and each candidate a holder. Rule 1 reads the choice and every candidate. |
+| `MakeFunction`, `Start`, `Invoke` | Making or starting reads the captures, so a capture not yet declared is a finding. `Invoke` reads the function value and its arguments. |
+| `LoweredFunction` | Rule 4 on parameters and result. Rule 5 starts at depth zero. Rules 1 and 3 run on it as a body of its own, with its parameters and captures defined on entry. |
+| Release-chain member | Its whole block is an ending: the receiver is released and each yielded value must be ended in turn. |
+| Member table | The `Resolve` test above. `Upcast` needed no row beyond `Convert`. |
+| Late fill | A flag store is also allowed where the duties say a local is filled beside a lent temporary. |
+
+All bodies reach the check through the one call in `CloseDeclarations.Build`.
+A temporary trace, removed before delivery, counted 106 bodies across the
+twelve programs: methods, constructors, operators, a field initializer, a
+getter and the release-chain member of `Countdown`, with zero findings.
+
+### Bodies the check rejected along the way
+
+| Body | Rule | Finding | Cause |
+| --- | --- | --- | --- |
+| The bodies of the twelve programs | | None. | |
+| `Sink.Pick`, a test input | 1 | `flag is read before it is declared` | The input was wrong. It now declares the flag. |
+| `Program.InitializerLoan()`, scratch | 3 | `made is not released when a step throws` | Lowering defect, fixed below. |
+| `Program.Dead(Int32)`, scratch | 5 | `Evaluate follows Return in its block` | Lowering defect, fixed below. |
+| A conditional access on a stored optional, from the lowering tests | 1 | `the value inside an optional is used as a place on a path where no test proved it is there` | My first version of the new rule was too narrow. See below. |
+
+The fourth row needs its steps. The lowering reads the optional into a
+temporary, tests the temporary, and names the payload of the stored optional
+under that guard:
+
+```text
+Declare t1 = Read(place)
+Declare t2 = Test IsPresent(t1)
+Branch t2 { ... PayloadPlace(place) ... }
+```
+
+My first rule accepted only a test of the optional's own local. The brief
+states the rule as "valid only where a test proved the optional holds a
+value", and a test of a copy read from the same place is such a proof, so I
+taught the rule this form and added a test for it. It leaves one gap: a
+store to the optional between the read and the use is not seen. With that
+row, the check accepts all 48 bodies the lowering tests produce.
+
+To see that the check is live on real bodies I broke the lowering four ways,
+one at a time, and ran a program. Three were caught at once: a yielded value
+not ended (`t1 is never released`), statements kept after `return`, and a
+call target not resolved through the writer (`names the slot Name on Person,
+which the member table binds elsewhere`). The fourth was the late-fill defect
+itself with the fix switched off, and the check **accepted** it. With the
+fix off the lowering declares the ownership flag after the value is filled,
+and the check treated a value with no flag yet as not owed. I made the rule
+stricter: a value acquired before its flag is declared counts as owed. The
+breakage is now reported as `made is not released when a step throws`, and a
+Tier 1 case holds it.
+
+### The two lowering defects
+
+* **A local filled beside a lent temporary.** `var made = Make(new
+  Handle(1).GetId());` declared `made`, filled it inside the block that holds
+  the temporary, and installed its cleanup after that block. The temporary's
+  own release ran in between. Now the duties answer `FilledLate` for such a
+  declaration. The lowering declares the local empty, installs its cleanup
+  under a flag, then fills it and sets the flag inside. The emitted C# then
+  read a local in a `finally` that C# could not prove assigned, so stage 8
+  starts such a local from the default of its type. The program now prints
+  the same four lines on both pipelines. Before the merge it failed to
+  compile under staged for the same C# reason on the loan itself.
+* **A statement after `return`.** A block now stops at its first step that
+  leaves it. Census inspection still looks at the dropped statements.
+
+Each is held by a Tier 1 test with hand-built input:
+`ALocalFilledBesideALentTemporaryIsHeldBeforeThatTemporaryEnds` and
+`ABlockStopsAtTheFirstStepThatLeavesIt`. The stage 8 rule has
+`ALocalReadInCleanupStartsFromTheDefaultOfItsStorage`.
+
+### Release duties on the request
+
+They are carried. `BodyRequest.Duties` is built once when the hand-off builds
+the request, and the copy stage 2 makes with the receiver and writer shares
+it. The lowering no longer holds the plan. It reads the duties for the
+receiver, parameters, declared and task locals, storage, held operands,
+discarded results, replacements, hand-off marks, re-arms and swaps. The
+check reads the same object.
+
+What is left: loans. `PrepareLoans` still asks the temporary-ownership
+queries of the request per statement root, and the duties ask the same
+queries over every root to recognize a loan's release. The answers come from
+one source, but they are asked for twice.
+
+### Size
+
+Lines count as before, one more than `wc -l` per file. Added and deleted are
+`git diff --numstat 48d9fa746`, the destination before the merges, so they
+include what the other three branches brought.
+
+| Stage | Files | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: | ---: |
+| 1. Analysis hand-off | 1 | 75 | 6 | 1 |
+| 2. Closed declarations | 4 | 671 | 383 | 53 |
+| 3. Body steps | 24 | 4,249 | 195 | 137 |
+| 4. Wait propagation | 1 | 185 | 0 | 0 |
+| 5. Representation | 4 | 323 | 60 | 5 |
+| 6. Wait safety | 1 | 193 | 0 | 0 |
+| 7. Tree, builder and walk | 4 | 409 | 54 | 6 |
+| 8. Tree cleanup | 1 | 169 | 50 | 1 |
+| 9. Names and printing | 1 | 325 | 20 | 4 |
+| **Stages 1–9** | **41** | **6,599** | **768** | **207** |
+| The check (`BodyCheck`, `BodyShape`, `BodyPaths` in three files) | 5 | 1,666 | 1,666 | 0 |
+| Release duties (`ReleaseDuties`, read by stage 3 and the check) | 1 | 247 | 247 | 0 |
+| Census (`StagedCensus`, `CensusRoots`, `BodyLowering.Census`, the report writer) | 4 | 458 | 458 | 0 |
+
+The check branch delivered 1,672 lines for the check and the duties
+together. They are 1,913 now. Tests add 1,044 lines against `48d9fa746`,
+of which 396 are the new `BodyCheckStepKindTests`.
+
+The emitted C# did not grow: `HelloMist` 252 lines, `GenericOptionals` 160,
+`AsyncDropChaining` 217, `StructInheritance` 391, `AbstractTypes` 219,
+`InheritedDefault` 83, `ChosenPlaceAcrossWait` 64, `PlacesAcrossWaits` 53,
+`CleanupThatWaits` 82.
+
+### Census before and after
+
+| | Bodies reached | Lowered | Refused | Rejected | Crashed | Statements reached | Lowered | Refused |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before (MIST-4585) | 2,066 | 1,242 | 824 | – | 0 | 10,224 | 2,693 | 7,531 |
+| Now | 2,094 | 1,294 | 800 | 0 | 0 | 10,300 | 2,818 | 7,482 |
+
+Stage 4 marks 33 members as waiting, up from 0. There are 240 distinct body
+blockers (232 before) and 542 declaration refusals (535). The check accepted
+all 1,294 lowered bodies. The 20 largest body blockers now:
+
+| Construct | Bodies blocked | Statements in those bodies | Only blocker |
+| --- | ---: | ---: | ---: |
+| type: refined | 155 | 2,114 | 18 |
+| type: array or span | 125 | 1,623 | 3 |
+| operator: built-in operator over a non-primitive | 106 | 1,596 | 8 |
+| type: generic construction | 86 | 1,750 | 18 |
+| property without a standalone getter | 67 | 1,570 | 15 |
+| access: TypeResult | 64 | 817 | 0 |
+| conversion: primitive to refined | 63 | 1,366 | 7 |
+| expression: ArrayLiteralExpression | 57 | 1,222 | 3 |
+| expression: ResultConstructionExpression | 56 | 355 | 27 |
+| type: enum | 49 | 883 | 5 |
+| expression: IndexExpression | 48 | 1,216 | 2 |
+| construction: closing, spread or context machinery | 43 | 724 | 0 |
+| type: tuple | 41 | 1,309 | 0 |
+| access: enum member | 40 | 818 | 0 |
+| call: local function | 39 | 741 | 5 |
+| expression: FunctionReferenceExpression | 37 | 810 | 2 |
+| type: unknown | 35 | 853 | 0 |
+| construction: initializer block | 34 | 632 | 9 |
+| call: closing, spread or catch machinery | 32 | 501 | 1 |
+| expression: ArrayCreationExpression | 31 | 331 | 7 |
+
+A check rejection is now its own outcome in the report, `rejected`, with the
+findings. Before, it would have been counted as a crash.
+
+### What got worse
+
+* Two bodies of `AllFeaturesV2` that the census branch lowered are now
+  refused: `Ownership.ExchangeDemo.Run()` and `StandardList.Program.Fielded()`,
+  22 statements in all, both with `release: cleanup synthesized from
+  storage`. That refusal is the destination's. It writes the steps of every
+  release and has none for a type released field by field.
+* Four blockers rose, only through the 28 newly reached bodies. `CENSUS.md`
+  has the numbers.
+* A staged build does more work per body. I did not measure the cost of the
+  check. The census over `AllFeaturesV2` takes 12 seconds in all.
+* Nothing in the nine programs' output or emitted line counts changed.
+
+### What I did not get to
+
+* Loans are still read twice, as described above.
+* A scratch program that replaces an owned value through its holder lowers
+  and passes the check, then stops in stage 7 with `MIST0736` naming
+  `presence check on Handle`. Standard runs it. I did not look further.
+* `CHECK.md` is the MIST-4582 report and is left as written, with a note at
+  its top. Its list of what the check cannot see still holds, with two
+  additions: a store to an optional between its presence test and a payload
+  place, and what a nested function does to a captured local that owes a
+  release.
+* I found no new defect in the old emitter.
+
+### Verification for MIST-4586
+
+macOS arm64, SDK `10.0.113` selected by a `global.json` outside the
+worktree. Builds, tests and program runs used `taskpolicy -a`. Program runs
+and tests had `DOTNET_ROLL_FORWARD=Major` set, because only runtime 10.0.13
+is installed here.
+
+* `mist run <program> --quiet` under both selectors exited 0 and `cmp`
+  matched for `HelloMist` (31 lines, 459 bytes), `GenericOptionals` (11,
+  209), `AsyncDropChaining` (43, 1,479), `StructInheritance` (40, 1,086),
+  `AbstractTypes` (23, 634), `InheritedDefault` (2, 46),
+  `ChosenPlaceAcrossWait` (4, 59), `PlacesAcrossWaits` (4, 64) and
+  `CleanupThatWaits` (11, 230).
+* Staged printed one `MIST0736` each for `StructMemberThatWaits` (`a
+  struct's own storage used by its member that waits (AddSlow)`),
+  `WaitInGetter` (`wait in a getter (Current)`) and
+  `WaitingFunctionToSuppliedCode` (`a function value that waits handed to
+  supplied code (For)`), as before.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out`, 3,863 lines and 112,314 bytes.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+* `dotnet test Mist.slnx` passed all 39,444 cases in four assemblies. The
+  commits after `a6b0a6c58` change only Markdown under `spikes/`.
+* The new tests are Tier 1 with hand-built steps and requests: 27 cases in
+  `BodyCheckStepKindTests`, one each in `ReleaseTests`, `BodyStepTests`,
+  `TreeCleanupTests` and `StagedCensusTests`.
+* A search of both stage folders found neither old emitter namespace and no
+  `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`
+  and has no C# wording. The static fields are three immutable sets and
+  arrays in the lowering and one immutable type name in stage 5.

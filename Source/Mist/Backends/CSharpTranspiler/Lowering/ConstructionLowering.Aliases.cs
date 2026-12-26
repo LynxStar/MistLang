@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -240,6 +241,20 @@ internal static partial class ConstructionLowering
     public static bool HoldsPayload(IMistType type)
     {
         return UnionMembers.Of(TypeNameEmitter.Closed(type))?.Count(member => !OptionalUnion.IsVoid(member)) > 1;
+    }
+
+    public static string PayloadOf(IMistType type, string value)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        return HoldsPayload(closed) ? $"{value}.Payload"
+            : HeldUnions.IsFilled(OptionalUnion.InnerType(closed) ?? closed) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({value})"
+            : value;
+    }
+
+    public static bool MayHoldValue(IMistType type)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        return HasValueArm(closed) || (UnionMembers.Of(closed) is null && !TypeNameEmitter.IsReferenceKind(closed));
     }
 
     public static bool HasValueArm(IMistType type)

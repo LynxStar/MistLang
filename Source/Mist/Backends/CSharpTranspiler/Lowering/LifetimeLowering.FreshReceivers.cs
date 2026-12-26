@@ -63,7 +63,7 @@ internal static partial class LifetimeLowering
 
     internal static string? DeclareConstruction(Expression receiver, CSharpWriter writer)
     {
-        if(!LocalLifetimes.IsRelevant(receiver.Type) || !ConstructionLowering.CarriesValue(receiver))
+        if(!LocalLifetimes.EntersRelevant(receiver.Type) || !ConstructionLowering.CarriesValue(receiver))
         {
             return null;
         }

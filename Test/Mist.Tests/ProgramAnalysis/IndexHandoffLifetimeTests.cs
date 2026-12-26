@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -44,14 +45,35 @@ public sealed class IndexHandoffLifetimeTests
     {
         var fresh = f.New(1, f.Shared);
         var access = Access(fresh);
-        var one = HandBuiltModel.Literal(f.Int32, 1);
-        Expression update = coalescing
-            ? new AssignmentExpression(HandBuiltModel.Node(), access, one, f.Int32, isCoalescing: true)
-            : new CompoundAssignmentExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Add, one, f.Int32, null, IncrementForm.None);
-        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(update)));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(access, coalescing))));
 
         Assert.True(plan.IsRepeated(access));
         Assert.True(plan.HoldsOperand(fresh));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AReadModifyWriteHoldsNothingForAStructEachAccessorGetsItsOwnCopyOf(bool optional, bool coalescing)
+    {
+        var given = Given(optional ? f.Optional(f.Coin()) : f.Coin());
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(Access(given), coalescing))));
+
+        Assert.False(plan.HoldsOperand(given));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadModifyWriteHoldsAnIndexThatMayBeAReference(bool open)
+    {
+        var given = Given(open ? f.Open() : f.Model.Interner.GetOrCreateUnionType([f.Shared, f.Coin(), f.Void]));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(Update(Access(given), coalescing: false))));
+
+        Assert.True(plan.HoldsOperand(given));
+        Assert.True(plan.HoldsForAccessors(given));
     }
 
     [Theory]
@@ -75,9 +97,22 @@ public sealed class IndexHandoffLifetimeTests
         Assert.Empty(PurityJudge.ExitDrops(indexer.Getter!.Body!, indexer));
     }
 
+    private Expression Update(IndexExpression access, bool coalescing)
+    {
+        var one = HandBuiltModel.Literal(f.Int32, 1);
+        return coalescing
+            ? new AssignmentExpression(HandBuiltModel.Node(), access, one, f.Int32, isCoalescing: true)
+            : new CompoundAssignmentExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Add, one, f.Int32, null, IncrementForm.None);
+    }
+
+    private InvocationExpression Given(IMistType type)
+    {
+        return f.Call(new Method("Give", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+    }
+
     private IndexExpression Access(Expression index)
     {
-        var parameter = new Parameter("key", f.Shared);
+        var parameter = new Parameter("key", index.Type);
         return new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("sink", f.Sink)), index, f.Int32)
         {
             Indexer = Taking(parameter, HandBuiltModel.Block()),

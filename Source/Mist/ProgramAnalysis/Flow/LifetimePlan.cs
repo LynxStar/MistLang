@@ -49,6 +49,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> repeatedIndexes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> repeatedOperands = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
 
@@ -83,7 +84,13 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         if(IndexHandoffs.Repeated(node) is { } index)
         {
             _ = repeatedIndexes.Add(index);
+            repeatedOperands.UnionWith(HeldOperands.Of(node));
         }
+    }
+
+    public bool HoldsForAccessors(Expression operand)
+    {
+        return repeatedOperands.Contains(operand);
     }
 
     internal void DiscardAt(object site)

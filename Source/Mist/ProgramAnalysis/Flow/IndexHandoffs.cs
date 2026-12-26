@@ -1,13 +1,17 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// An index is an argument to the accessor that takes it. A plain read or write enters one accessor, which receives the
-/// index as a call receives its argument. A read-modify-write enters two with the same value, so neither may release it:
-/// both borrow the index, and the statement that made it ends it after the second one returns.
+/// index as a call receives its argument. A read-modify-write enters two with the same index. Each accessor owns the copy it
+/// gets of a value payload, so the statement holds nothing for one. A reference is a single object, so neither may release
+/// it: both borrow it, and the statement that made it ends it after the second one returns.
 /// </summary>
 internal static class IndexHandoffs
 {
@@ -21,9 +25,11 @@ internal static class IndexHandoffs
         return TakesValue(parameter) && LocalLifetimes.EntersRelevant(parameter.Type);
     }
 
-    /// <summary>
-    /// The operands an access evaluates before its one accessor is entered, the index first.
-    /// </summary>
+    public static bool IsCopied(IMistType index)
+    {
+        return (UnionMembers.Of(index) ?? [index]).Where(member => !OptionalUnion.IsVoid(member)).All(member => PurityJudge.DefinitionOf(member) is StructType);
+    }
+
     public static IReadOnlyList<Expression> OperandsOf(object node)
     {
         return node switch

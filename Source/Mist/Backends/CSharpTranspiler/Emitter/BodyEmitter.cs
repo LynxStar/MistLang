@@ -1039,9 +1039,11 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
-            writer.Append($"{TypeNames.Of("MistOwnership")}.Taken({temp} = ");
+            var payload = LifetimeLowering.Active.HoldsForAccessors(expression) && ConstructionLowering.MayHoldValue(expression.Type)
+                ? ConstructionLowering.PayloadOf(expression.Type, temp) : null;
+            writer.Append($"{TypeNames.Of("MistOwnership")}.{(payload is null ? "Taken" : "TakenReference")}({temp} = ");
             EmitHeldValue(expression, temp, writer, diagnostics);
-            writer.Append($", ref {flag})");
+            writer.Append(payload is null ? $", ref {flag})" : $", {payload}, ref {flag})");
             return;
         }
 

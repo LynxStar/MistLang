@@ -141,6 +141,46 @@ public sealed class ArgumentReceiptEmissionTests
         Assert.Matches(@"sink\[.*PassToClr\(.*Taken\(\w+ = new .*Shared\(\), ref (?<held>\w+)\), false\)\)\.Value\] \+= 1;[\s\S]*finally[\s\S]*if \(\k<held>\)[\s\S]*\.Drop\(\);", emitted);
     }
 
+    [Fact]
+    public void AReadModifyWriteKeepsAnIndexOnlyWhereItHoldsAReference()
+    {
+        var mixed = f.Model.Interner.GetOrCreateUnionType([f.Shared, f.Coin(), f.Void]);
+        var give = new Method("Give", mixed, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), Access(Taking(OwnershipKind.Unrestricted, block: true, mixed), f.Call(give)),
+            BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1), f.Int32, null, IncrementForm.None);
+
+        var (emitted, _) = Emit(Hosted(Run(update)), _ => { });
+
+        Assert.Matches(@"TakenReference\((?<held>\w+) = [^\n]*Give\([^\n]*, \k<held>\.Payload, ref (?<flag>\w+)\)[\s\S]*finally[\s\S]*if \(\k<flag>\)", emitted);
+    }
+
+    [Fact]
+    public void AGenericParameterFilledWithAUnionAsksAboutTheObjectTheUnionHolds()
+    {
+        var take = Generic(TypeParameterConstraintKind.Relevant, optional: false);
+        var type = f.Optional(f.Shared);
+        var caller = Hosted(Run(Invoke(take, type, Slot(false, type)())));
+        using var unions = HeldUnions.Enter(take.TypeParametersList);
+
+        var (_, callee) = Emit(caller, writer => MethodEmitter.Emit(take, emitReadonly: false, writer, new DiagnosticBag()));
+
+        Assert.Matches(@"HasArgument\(0, [\w.:]*MistUnion\.Held\(value\)\)", callee);
+        Assert.True(HeldUnions.Used);
+    }
+
+    [Fact]
+    public void AFreshOpenArgumentIsHeldUntilTheCallIsEntered()
+    {
+        var open = f.Open();
+        var give = new Method("Give", open, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var take = new Method("Accept", f.Void, [new Parameter("value", open), new Parameter("count", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var caller = Hosted(Run(f.Call(take, f.Call(give), f.Call(f.Risky))));
+
+        var (emitted, _) = Emit(caller, _ => { });
+
+        Assert.Matches(@"Taken\((?<held>\w+) = [^\n]*Give\([^\n]*, ref (?<flag>\w+)\)[^\n]*Handed[^\n]*Risky\([^\n]*ref \k<flag>\)[\s\S]*finally[\s\S]*if \(\k<flag>\)[\s\S]*Released\(\k<held>\)", emitted);
+    }
+
     private Method Generic(TypeParameterConstraintKind constraint, bool optional, OwnershipKind? projected = null, params Parameter[] later)
     {
         var open = new TypeParameter("T", 0, new Scope(f.Sink.Scope), null) { ProjectedOwnership = projected };
@@ -156,10 +196,10 @@ public sealed class ArgumentReceiptEmissionTests
         return take;
     }
 
-    private Indexer Taking(OwnershipKind ownership, bool block)
+    private Indexer Taking(OwnershipKind ownership, bool block, IMistType? key = null)
     {
         var one = HandBuiltModel.Literal(f.Int32, 1);
-        return new Indexer(f.Int32, [Owned("key", f.Optional(f.Shared), ownership)], default)
+        return new Indexer(f.Int32, [Owned("key", key ?? f.Optional(f.Shared), ownership)], default)
         {
             DeclaringType = f.Sink,
             DeclarationNode = HandBuiltModel.Node(),

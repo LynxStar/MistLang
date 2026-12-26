@@ -392,7 +392,7 @@ internal sealed class LifetimeOwners
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type) || LocalLifetimes.IsRelevantSlot(field.Type),
             Property property => LocalLifetimes.IsRelevantSlot(property.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type) || LocalLifetimes.IsRelevant(expression.Type),
+            Expression expression => LocalLifetimes.IsTracked(expression.Type) || LocalLifetimes.EntersRelevant(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }

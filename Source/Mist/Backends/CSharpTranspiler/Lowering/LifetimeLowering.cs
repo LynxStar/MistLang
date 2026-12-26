@@ -693,6 +693,14 @@ internal static partial class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static T TakenReference<T>(T value, object? payload, scoped ref bool owned)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"owned = payload is not {TypeNames.Of("System.ValueType")};");
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static ref T Lent<T>(ref T slot, T value, scoped ref bool owned) where T : allows ref struct");
             using(writer.Block())
             {

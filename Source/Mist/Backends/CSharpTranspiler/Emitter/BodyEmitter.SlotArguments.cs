@@ -22,7 +22,8 @@ internal static partial class BodyEmitter
             EmitConstructionValue(argument, type, writer, diagnostics);
         }
 
-        writer.Append(ConstructionLowering.HoldsPayload(type) ? ", static union => union.Payload)" : ")");
+        var payload = ConstructionLowering.PayloadOf(type, "passed");
+        writer.Append(payload == "passed" ? ")" : $", static passed => {payload})");
     }
 
     private static void EmitArrayElement(Expression element, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)

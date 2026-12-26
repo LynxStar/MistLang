@@ -3,7 +3,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -16,7 +15,8 @@ internal static class HeldOperands
 {
     public static IEnumerable<Expression> Of(object node)
     {
-        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows, tuple: node is TupleDeconstructionStatement));
+        var held = Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows, tuple: node is TupleDeconstructionStatement));
+        return IndexHandoffs.Repeated(node) is null ? held : held.Where(operand => !IndexHandoffs.IsCopied(operand.Type));
     }
 
     /// <summary>
@@ -48,7 +48,7 @@ internal static class HeldOperands
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
                 => Held(tuple.Elements, i => TakesElement(deconstruction.Targets[i], tuple.Elements[i])),
-            _ when IndexHandoffs.Repeated(node) is { } repeated => PurityJudge.DefinitionOf(repeated.Index.Type) is StructType ? [] : [([repeated.Index], 0, true)],
+            _ when IndexHandoffs.Repeated(node) is { } repeated => IndexHandoffs.IsCopied(repeated.Index.Type) ? [] : [([repeated.Index], 0, true)],
             _ => Held(IndexHandoffs.OperandsOf(node), i => i == 0),
         };
     }
@@ -119,7 +119,7 @@ internal static class HeldOperands
 
     private static bool IsFreshRelevant(Expression operand)
     {
-        return LocalLifetimes.IsRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
+        return LocalLifetimes.EntersRelevant(operand.Type) && (EndedValues.IsTemporary(operand) || operand is ArrayLiteralExpression or DefaultExpression);
     }
 
     private static IEnumerable<Expression> HeldLeaf(Expression selection, Expression leaf)

@@ -73,7 +73,7 @@ internal static partial class ConstructionLowering
     private static string HeldArgument(IMistType type, string name, int index)
     {
         return PassesAliases(type)
-            ? $"HasArgument({index}, {name}{(HoldsPayload(type) ? ".Payload" : "")})"
+            ? $"HasArgument({index}, {PayloadOf(type, name)})"
             : $"HasArgument({index})";
     }
 

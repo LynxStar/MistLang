@@ -197,6 +197,28 @@ public sealed class ConstructorStorageAssignmentTests
     }
 
     [Theory]
+    [InlineData("every-branch", false, false)]
+    [InlineData("one-branch", false, true)]
+    [InlineData("every-branch", true, true)]
+    public void NestedTupleWritesMustCoverEachRequiredLeafOnEveryPath(string assignment, bool needsSibling, bool refused)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var inner = new TupleType([NonDefaultable(), needsSibling ? NonDefaultable() : Number()]);
+        var outer = new TupleType([Number(), inner]);
+        var field = new Field("Item", outer, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+
+        static Expression element(Expression receiver, TupleType tuple, int index)
+        {
+            var item = tuple.PositionalFields[index];
+            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, item.Name, item.Type, member: new FieldResult(item, tuple, []));
+        }
+
+        var nested = element(new FieldReferenceExpression(HandBuiltModel.Node(), field), outer, 1);
+        AssertAssignment(owner, element(nested, inner, 0), assignment, refused);
+    }
+
+    [Theory]
     [InlineData("fixed-pack", "0", true)]
     [InlineData("fixed-pack", "01", false)]
     [InlineData("fixed-pack", "10", false)]

@@ -290,20 +290,25 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return storage.SelectMany(elements.Whole);
             }
 
+            return StoragePart(target) is { } part ? elements.Whole(part) : [];
+        }
+
+        private object? StoragePart(Expression target)
+        {
             if(DirectStorage(target) is { } member)
             {
                 return member switch
                 {
                     Field { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
                     Property { StorageSource: { } pack, StorageElementIndex: int position } => elements.Part(pack, position),
-                    _ => elements.Whole(member),
+                    _ => member,
                 };
             }
 
             return target is MemberAccessExpression { Member: FieldResult { Field: var element }, Receiver: { Type: ITupleType tuple } receiver }
-                && DirectStorage(receiver) is { } holder && IndexOf(tuple, element) is { } index
+                && StoragePart(receiver) is { } holder && IndexOf(tuple, element) is { } index
                     ? elements.Part(holder, index)
-                    : [];
+                    : null;
         }
 
         private static int? IndexOf(ITupleType tuple, Field element)

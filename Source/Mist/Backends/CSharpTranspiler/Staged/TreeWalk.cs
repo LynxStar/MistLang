@@ -35,6 +35,7 @@ internal static class TreeWalk
             CsNotNull test => Visit(test.Value),
             CsAwait wait => Visit(wait.Work),
             CsLambda lambda => Expressions(lambda.Body),
+            CsConditional conditional => Visit(conditional.Condition).Concat(Visit(conditional.Then)).Concat(Visit(conditional.Else)),
             CsChoose choice => Visit(choice.Condition).Concat(Visit(choice.Then)).Concat(Visit(choice.Else)),
             CsMember member => Visit(member.Receiver),
             CsElement element => Visit(element.Array).Concat(Visit(element.Index)),

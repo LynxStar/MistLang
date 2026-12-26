@@ -55,7 +55,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
                 local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
-            { Passing = local.Passing };
+            { Passing = local.Passing, Storage = Representation.Holds(local.Type) };
             locals.Add(local, variable);
         }
 

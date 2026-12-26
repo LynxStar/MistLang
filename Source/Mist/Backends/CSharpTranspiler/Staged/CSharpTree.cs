@@ -33,6 +33,8 @@ internal sealed record CsMethod(
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
+    public Held Storage { get; init; }
+
     public ArgumentPassing Passing { get; init; }
 
     public string Hint { get; } = hint;
@@ -82,6 +84,8 @@ internal sealed record CsAwait(CsExpression Work) : CsExpression;
 
 internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async) : CsExpression;
 
+internal sealed record CsConditional(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
+
 internal sealed record CsChoose(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 
 internal sealed record CsVariable(CsLocal Local) : CsExpression;
@@ -125,4 +129,6 @@ internal enum CsBinaryKind
     Greater,
     LessOrEqual,
     GreaterOrEqual,
+    AndAlso,
+    OrElse,
 }

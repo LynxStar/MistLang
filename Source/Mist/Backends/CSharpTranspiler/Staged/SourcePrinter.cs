@@ -199,6 +199,7 @@ internal sealed class SourcePrinter
         {
             CsAwait wait => $"(await {Expression(wait.Work)})",
             CsLambda lambda => Lambda(lambda),
+            CsConditional conditional => $"({Expression(conditional.Condition)} ? {Expression(conditional.Then)} : {Expression(conditional.Else)})",
             CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
             CsDefault missing => $"default({Type(missing.Type)})",
             CsIs test => $"({Expression(test.Value)} is {Type(test.Type)})",
@@ -311,6 +312,8 @@ internal sealed class SourcePrinter
     {
         return kind switch
         {
+            CsBinaryKind.AndAlso => "&&",
+            CsBinaryKind.OrElse => "||",
             CsBinaryKind.Add => "+",
             CsBinaryKind.Subtract => "-",
             CsBinaryKind.Multiply => "*",

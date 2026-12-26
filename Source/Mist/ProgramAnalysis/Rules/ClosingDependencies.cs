@@ -21,6 +21,7 @@ internal sealed class ClosingDependencies
     private readonly Dictionary<Scope, IReadOnlyList<ClosingUse>> declarationsByMethod = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, IReadOnlySet<TypeParameter>> scopeParameters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, IReadOnlyList<TypeParameter>> callableParameters = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Scope, IReadOnlyList<TypeParameter>> conditions = new(ReferenceEqualityComparer.Instance);
 
     public ClosingDependencies(IEnumerable<ClosingUse> uses)
     {
@@ -136,6 +137,22 @@ internal sealed class ClosingDependencies
         }
 
         return parameters;
+    }
+
+    public IReadOnlyList<TypeParameter> ConditionsAround(Scope? scope)
+    {
+        if(scope is null)
+        {
+            return [];
+        }
+
+        if(!conditions.TryGetValue(scope, out var around))
+        {
+            around = [.. LexicalScopes(scope).OfType<MemberScope>().SelectMany(member => MethodAt(member)?.EnclosingConditions ?? [])];
+            conditions.Add(scope, around);
+        }
+
+        return around;
     }
 
     private static IEnumerable<TypeParameter> ParametersIn(Scope? scope)

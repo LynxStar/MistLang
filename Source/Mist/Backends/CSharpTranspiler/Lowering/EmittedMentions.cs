@@ -13,17 +13,28 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// so it also holds those named only by an alias or by a copied member no closing reaches, which no C# spells. A copy
 /// is closed over its own type parameters, so C# restates none of their constraints.
 /// </summary>
-internal sealed class EmittedMentions(ProgramModelClass model, Func<object, int?> copies)
+internal sealed class EmittedMentions(ProgramModelClass model, Func<object, int?> copies, Func<object, object?> called)
 {
     private readonly Lazy<ILookup<MistType?, SourceRoot>> bodies = new(() => EmittedSources.Bodies(model).ToLookup(root => root.Owner));
 
-    private readonly Dictionary<MemberType, List<(Method? Writer, HashSet<string> Names)>> written = [];
+    private readonly Dictionary<MemberType, List<(Method? Writer, HashSet<object> Names)>> written = [];
 
     public bool Writes(MemberType declaration, ConstructedType construction)
     {
-        return IsEmitted(declaration)
-            && (WrittenBy(declaration).Exists(entry => (entry.Writer is null || IsEmitted(entry.Writer)) && entry.Names.Contains(construction.FullyQualifiedName))
-                || declaration.NestedTypes.OfType<MemberType>().Any(nested => Writes(nested, construction)));
+        return WritesAnywhere(declaration, construction.FullyQualifiedName);
+    }
+
+    public bool IsWrittenOnlyBy(MemberType declaration, object name, IReadOnlySet<Method> writers)
+    {
+        var mentions = WrittenBy(declaration).FindAll(entry => entry.Names.Contains(name));
+        return mentions.Count > 0 && mentions.TrueForAll(entry => entry.Writer is { } writer && writers.Contains(writer))
+            && !declaration.NestedTypes.OfType<MemberType>().Any(nested => WritesAnywhere(nested, name));
+    }
+
+    private bool WritesAnywhere(MemberType declaration, object name)
+    {
+        return IsEmitted(declaration) && (WrittenBy(declaration).Exists(entry => (entry.Writer is null || IsEmitted(entry.Writer)) && entry.Names.Contains(name))
+            || declaration.NestedTypes.OfType<MemberType>().Any(nested => WritesAnywhere(nested, name)));
     }
 
     private bool IsEmitted(object declaration)
@@ -36,16 +47,27 @@ internal sealed class EmittedMentions(ProgramModelClass model, Func<object, int?
         return copies(declaration) is null ? declaration.TypeParametersList : [];
     }
 
-    private List<(Method? Writer, HashSet<string> Names)> WrittenBy(MemberType declaration)
+    private List<(Method? Writer, HashSet<object> Names)> WrittenBy(MemberType declaration)
     {
         if(!written.TryGetValue(declaration, out var entries))
         {
-            entries = [.. Types(declaration).GroupBy(entry => entry.Writer, entry => entry.Type)
-                .Select(group => (group.Key, group.SelectMany(type => Names(type, [])).ToHashSet(StringComparer.Ordinal)))];
+            entries = [.. Types(declaration).SelectMany(entry => Names(entry.Type, []).Concat(Unions(entry.Type)).Select(name => (entry.Writer, Name: (object)name)))
+                .Concat(Calls(declaration)).GroupBy(entry => entry.Writer, entry => entry.Name).Select(group => (group.Key, group.ToHashSet()))];
             written.Add(declaration, entries);
         }
 
         return entries;
+    }
+
+    private IEnumerable<(Method? Writer, object Name)> Calls(MemberType declaration)
+    {
+        return bodies.Value[declaration].SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root).Select(called).OfType<object>()
+            .Select(name => (root.Member as Method, name)));
+    }
+
+    private static IEnumerable<string> Unions(IMistType type)
+    {
+        return CarrierVisibility.PartsAndSelf(type).OfType<UnionType>().Select(union => union.FullyQualifiedName);
     }
 
     private IEnumerable<string> Names(IMistType type, IReadOnlyList<TypeSlot> erasing)

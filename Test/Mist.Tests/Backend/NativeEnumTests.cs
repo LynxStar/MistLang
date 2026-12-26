@@ -81,8 +81,8 @@ public sealed class NativeEnumTests
         _ = Auto(inner, "Mode", Code("Int32", 1));
         _ = GenericDefaultShapes.Slot(inner, "Text", shapes.String);
         _ = GenericDefaultShapes.Constructor(inner, shapes.Integer);
-        var middle = Around(inner, "Middle");
-        var outer = Around(middle, "Outer");
+        var middle = around(inner, "Middle");
+        var outer = around(middle, "Outer");
 
         var owner = HandBuiltModel.Class("Owner");
         var modifiers = new MemberModifiers { IsStatic = true };
@@ -90,14 +90,14 @@ public sealed class NativeEnumTests
         owner.FieldsList.Add(first);
         var storage = Auto(owner, "Storage", outer, isStatic: true);
 
-        Assert.Contains("(ref \u01c0value) = Probe.Code.Value;", Emitted(inner), StringComparison.Ordinal);
-        Assert.Contains("Name = \"<Mode>k__BackingField\"", Emitted(inner), StringComparison.Ordinal);
-        Assert.Contains($" = {Start(inner)};", Emitted(middle), StringComparison.Ordinal);
-        Assert.Contains($" = {Start(middle)};", Emitted(outer), StringComparison.Ordinal);
-        Assert.NotNull(Start(outer));
+        Assert.Contains("(ref \u01c0value) = Probe.Code.Value;", emitted(inner), StringComparison.Ordinal);
+        Assert.Contains("Name = \"<Mode>k__BackingField\"", emitted(inner), StringComparison.Ordinal);
+        Assert.Contains($" = {start(inner)};", emitted(middle), StringComparison.Ordinal);
+        Assert.Contains($" = {start(middle)};", emitted(outer), StringComparison.Ordinal);
+        Assert.NotNull(start(outer));
         Assert.Equal([storage, first], ClassStorageEmitter.InEmissionOrder(owner));
 
-        StructType Around(StructType held, string name)
+        StructType around(StructType held, string name)
         {
             var type = (StructType)shapes.Type(name, isStruct: true);
             _ = inProperty ? Auto(type, "In", held) : (object)GenericDefaultShapes.Slot(type, "In", held);
@@ -105,12 +105,12 @@ public sealed class NativeEnumTests
             return type;
         }
 
-        static string? Start(StructType type)
+        static string? start(StructType type)
         {
             return StructStamp.ForStaticStorage(type, new DiagnosticBag());
         }
 
-        static string Emitted(StructType type)
+        static string emitted(StructType type)
         {
             var writer = new CSharpWriter();
             StaticEnumFields.Emit(type, writer);

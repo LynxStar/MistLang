@@ -1631,6 +1631,7 @@ genericStack.Enum=Active
   SharedResource(made-2).Drop() called
   made on demand: True
   query: True 1
+  nested query: True 2, released False False
   query passing a field: True 1, broken False
   leaving
   Seal.Drop() called

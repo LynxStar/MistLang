@@ -74,9 +74,14 @@ internal static partial class ConstructionLowering
         return aliasArguments?.Contains(argument) == true && !IsQueryInput(Operands.Unwrapped(argument));
     }
 
+    public static bool StatesArgument(Expression argument)
+    {
+        return StatesAlias(argument) || IsMarkedElement(Operands.Unwrapped(argument));
+    }
+
     public static bool IsAliasRead(Expression value)
     {
-        return aliasReads?.ContainsKey(value) == true && !IsQueryInput(value);
+        return aliasReads?.ContainsKey(value) == true && (!IsQueryInput(value) || IsMarkedElement(value));
     }
 
     public static string? AliasState(Expression value)
@@ -92,6 +97,7 @@ internal static partial class ConstructionLowering
         aliasArguments = null;
         listCallbackValues = null;
         queriedLambdas = null;
+        markedElements = null;
         WithinQuery = false;
     }
 
@@ -139,6 +145,7 @@ internal static partial class ConstructionLowering
         DiscoverQueries(nodes);
         DiscoverLentElements(nodes);
         RecordAliases(passed, views);
+        DiscoverMarkedElements(nodes);
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 

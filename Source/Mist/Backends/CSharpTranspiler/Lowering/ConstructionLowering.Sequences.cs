@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -17,20 +18,26 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// it passes on through a nested lambda, since a tree admits no <c>out</c> variable.
 /// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
 /// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
+/// A lambda nested in a tree cannot declare the state of an element it passes on, so <c>Any</c> states it on the reference.
 /// </summary>
 internal static partial class ConstructionLowering
 {
     public const string LendingAny = "ǀAny";
 
+    public const string MarkingAny = "ǀAnyHeld";
+
     [ThreadStatic]
     private static HashSet<LambdaExpression>? queriedLambdas;
+
+    [ThreadStatic]
+    private static HashSet<LocalVariable>? markedElements;
 
     [field: ThreadStatic]
     public static bool WithinQuery { get; private set; }
 
     public static bool States(IReadOnlyList<Expression> arguments)
     {
-        return arguments.Any(argument => Carries(TypeNameEmitter.Closed(argument.Type)) || StatesAlias(argument)
+        return arguments.Any(argument => Carries(TypeNameEmitter.Closed(argument.Type)) || StatesArgument(argument)
             || (!WithinQuery && (PassesAliases(TypeNameEmitter.Closed(argument.Type)) || MayHoldAlias(Operands.Unwrapped(argument)))));
     }
 
@@ -54,12 +61,17 @@ internal static partial class ConstructionLowering
 
     public static IMistType? LentElement(InvocationExpression call)
     {
-        return call.ParameterTypes is [.., var predicate] && !QueriedLambdas.Of(call).Any() && !(WithinQuery && call.Arguments is [.., LambdaExpression]) ? Lent(call.Method, predicate) : null;
+        return call.ParameterTypes is [.., var predicate] && !QueriedLambdas.Of(call).Any() && (!(WithinQuery && call.Arguments is [.., LambdaExpression]) || MarksElements(call)) ? Lent(call.Method, predicate) : null;
     }
 
     public static IMistType? LentElement(FunctionReferenceExpression group)
     {
         return group.Type is IFunctionType { ParameterTypes: [.., var predicate] } ? Lent(group.Method, predicate) : null;
+    }
+
+    public static bool MarksElements(InvocationExpression call)
+    {
+        return WithinQuery && call.Arguments is [.., LambdaExpression { Parameters: [var element] }] && markedElements!.Contains(element);
     }
 
     private static IMistType? Lent(Method? method, IMistType predicate)
@@ -97,6 +109,33 @@ internal static partial class ConstructionLowering
         aliasedTypes!.UnionWith(elements.Where(HoldsReference).SelectMany(AliasKeys));
     }
 
+    private static void DiscoverMarkedElements(IReadOnlyList<object> nodes)
+    {
+        markedElements = new HashSet<LocalVariable>(nodes.OfType<InvocationExpression>()
+            .Where(call => call is { Arguments: [.., LambdaExpression lambda], ParameterTypes: [.., var predicate] }
+                && queriedLambdas!.Contains(lambda) && !QueriedLambdas.Of(call).Any() && AnyPredicate(call.Method, predicate) is not null)
+            .Select(call => (LambdaExpression)call.Arguments[^1])
+            .Where(lambda => lambda.Parameters is [var element] && BodyWalker.DescendantsAndSelf(lambda).SelectMany(MistArguments).Any(argument => Passes(argument, element)))
+            .Select(lambda => lambda.Parameters[0]), ReferenceEqualityComparer.Instance);
+    }
+
+    private static IReadOnlyList<Expression> MistArguments(object node)
+    {
+        return node switch
+        {
+            InvocationExpression { Method: { } method } when EntersClr(method) || method.ReceiverBlock is { DeclarationNode: null } => [],
+            InvocationExpression call => call.Arguments,
+            NewExpression { Constructor.DeclaringType.Assembly.Kind: not MistAssemblyKind.Ambient } creation => creation.Arguments,
+            _ => [],
+        };
+    }
+
+    private static bool Passes(Expression argument, LocalVariable element)
+    {
+        return aliasArguments!.Contains(argument)
+            && BodyWalker.DescendantsAndSelf(argument).OfType<LocalReferenceExpression>().Any(read => ReferenceEquals(aliasReads!.GetValueOrDefault(read), element));
+    }
+
     private static void EmitLendingAny(CSharpWriter writer)
     {
         var sequence = TypeNames.Of("System.Collections.Generic.IEnumerable");
@@ -105,7 +144,7 @@ internal static partial class ConstructionLowering
         writer.WriteLine($"public static bool {LendingAny}<T>(this {sequence}<T> source, {function}<T, bool> predicate)");
         using(writer.Block())
         {
-            writer.WriteLine($"if (predicate is null || source is not ({TypeNames.Of("System.Collections.Generic.ICollection")}<T> or {TypeNames.Of("System.Collections.Generic.IReadOnlyCollection")}<T> or {TypeNames.Of("System.Collections.ICollection")}))");
+            writer.WriteLine("if (predicate is null || !HoldsElements(source))");
             using(writer.Block())
             {
                 writer.WriteLine($"return {enumerable}.Any(source, predicate!);");
@@ -116,6 +155,16 @@ internal static partial class ConstructionLowering
         }
 
         writer.WriteBlankLine();
+        writer.WriteLine($"public static bool {MarkingAny}<T>(this {sequence}<T> source, {function}<T, bool> predicate) => {MarkingAny}(source, predicate, static value => value);");
+        writer.WriteLine($"public static bool {MarkingAny}<T>(this {sequence}<T> source, {function}<T, bool> predicate, {function}<T, object?> payload)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"return {enumerable}.Any(source, HoldsElements(source) ? item => predicate(PassToClr(Read(item, false), payload).Value) : predicate);");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static bool HoldsElements<T>({sequence}<T> source) => source is {TypeNames.Of("System.Collections.Generic.ICollection")}<T> or {TypeNames.Of("System.Collections.Generic.IReadOnlyCollection")}<T> or {TypeNames.Of("System.Collections.ICollection")};");
+        writer.WriteBlankLine();
         writer.WriteLine($"public static T Within<T>({function}<Call, T> call) => call(Call.Create());");
         writer.WriteLine($"public static void Within({TypeNames.Of("System.Action")}<Call> call) => call(Call.Create());");
         writer.WriteBlankLine();
@@ -124,6 +173,11 @@ internal static partial class ConstructionLowering
     private static bool IsQueryInput(Expression value)
     {
         return WithinQuery && aliasReads?.GetValueOrDefault(value) is { } source && FlagOf(source) is null;
+    }
+
+    public static bool IsMarkedElement(Expression value)
+    {
+        return IsQueryInput(value) && markedElements!.Contains(aliasReads![value]!);
     }
 
     private static void DiscoverQueries(IReadOnlyList<object> nodes)

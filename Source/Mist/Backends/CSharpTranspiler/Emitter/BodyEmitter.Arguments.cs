@@ -111,7 +111,7 @@ internal static partial class BodyEmitter
                 EmitOwnerValue("ArgumentOwner", argument, closedTarget ?? parameter.Type, $", {construction}, {i}", writer, diagnostics);
             }
             else if(construction is not null && parameter is { Modifier.IsRef: false }
-                && (ConstructionLowering.Carries(parameter.Type) || ConstructionLowering.StatesAlias(argument)))
+                && (ConstructionLowering.Carries(parameter.Type) || ConstructionLowering.StatesArgument(argument)))
             {
                 writer.Append($"{construction}.Argument({i}, ");
                 EmitConstructionValue(argument, closedTarget ?? parameter.Type, writer, diagnostics);

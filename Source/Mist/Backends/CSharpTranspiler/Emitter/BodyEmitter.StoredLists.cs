@@ -25,15 +25,16 @@ internal static partial class BodyEmitter
 
     private static void EmitLendingCallee(InvocationExpression invocation, MemberAccessExpression callee, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var name = ConstructionLowering.MarksElements(invocation) ? ConstructionLowering.MarkingAny : ConstructionLowering.LendingAny;
         if(invocation.Method!.Modifiers.IsStatic)
         {
             var (closing, declared) = ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments);
-            writer.Append($"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingAny}{EmitTypeArguments(closing, declared)}");
+            writer.Append($"{ConstructionLowering.Runtime()}.{name}{EmitTypeArguments(closing, declared)}");
             return;
         }
 
         _ = ConstructionLowering.Runtime();
-        EmitMemberAccess(callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics, ConstructionLowering.LendingAny,
+        EmitMemberAccess(callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics, name,
             ConvertedReceivers.Of(invocation.Method, callee.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, callee.Receiver));
     }
 

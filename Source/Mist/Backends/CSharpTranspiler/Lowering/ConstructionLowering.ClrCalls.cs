@@ -75,6 +75,7 @@ internal static partial class ConstructionLowering
 
         writer.WriteBlankLine();
         writer.WriteLine("public static (T Value, State Constructed) ReadFromClr<T>(T value) => Read(value, TakesFromClr(value));");
+        writer.WriteLine($"public static (T Value, State Constructed) ReadFromClr<T>(T value, {TypeNames.Of("System.Func")}<T, object?> payload) => Read(value, TakesFromClr(payload(value)));");
         writer.WriteLine($"private static bool TakesFromClr(object? reference) => reference is null or {valueType} || lent.TryAdd(reference, reference);");
     }
 }

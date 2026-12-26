@@ -97,6 +97,45 @@ public sealed class SequenceLendingEmissionTests
     }
 
     [Theory]
+    [InlineData(false, true, @"source\.ǀAnyHeld\(\(Probe\.Shared held\) => test\(held\)\)")]
+    [InlineData(true, true, @"MistConstruction\.ǀAnyHeld\(source, \(Probe\.Shared held\) => test\(held\)\)")]
+    [InlineData(false, false, @"source\.ǀAnyHeld\(\(Probe\.Shared held\) => MistConstruction\.Within\((?<call>\w+) => \S*Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.ReadFromClr<Probe\.Shared>\(held\)\)\)\)\)")]
+    public void AnAnyWithinAQueryMarksTheElementItsLambdaPassesOn(bool isStatic, bool isDelegate, string nested)
+    {
+        var held = f.Local("held", f.Shared);
+        var inner = Call(Any(f.Shared, isStatic: isStatic), sequence, Lambda(held, Passing(isDelegate, Ref(held))));
+
+        Assert.Matches($@"^source\.Any\(\(Probe\.Shared item\) => {nested}\)$", Emit(Call(Any(f.Shared), query, Lambda(f.Local("item", f.Shared), inner))));
+    }
+
+    [Fact]
+    public void AnAnyWithinAQueryMarksAUnionElementByItsPayload()
+    {
+        var union = f.Model.Interner.GetOrCreateUnionType([f.Shared, f.Text]);
+        var held = f.Local("held", union);
+        var test = new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("test", new FunctionType([union], f.Boolean))), [Ref(held)], f.Boolean, null, null);
+
+        var emitted = Emit(Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), Call(Any(union), sequence, Lambda(held, test)))));
+
+        Assert.EndsWith("test(held), static union => union.Payload))", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAnyWithinAQueryStaysOnEnumerableWhereNoMistCodeReceivesTheElement(bool passesOther)
+    {
+        var item = f.Local("item", f.Shared);
+        var held = f.Local("held", f.Shared);
+        var received = passesOther ? Passing(isDelegate: true, Ref(item)) : Call(Any(f.Shared, "Contains"), sequence, Ref(held));
+
+        var emitted = Emit(Call(Any(f.Shared), query, Lambda(item, Call(Any(f.Shared), sequence, Lambda(held, received)))));
+
+        Assert.StartsWith("source.Any((Probe.Shared item) => source.Any((Probe.Shared held) => ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistConstruction", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, @"^source\.Any\(\(Plain item\) => MistConstruction\.Within\((?<call>\w+) => \S*Sink\.Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.Read<Probe\.Shared>\(\S*Held, false\)\)\)\)\)$")]
     [InlineData(true, @"^source\.Any\(\(Plain item\) => MistConstruction\.Within\((?<call>\w+) => MistConstruction\.Invoke<.+>\(\k<call>, test, \k<call>\.Argument\(0, .*Read<Probe\.Shared>\(\S*Held, false\)\)+, static \(target, args\) => target\(args\)\)\)\)$")]
     public void AQueryStatesTheFieldItPassesAndStaysATree(bool isDelegate, string tree)

@@ -254,6 +254,11 @@ internal static partial class PatternBinder
     private static Expression? EnumVariant(
         PrimaryPatternNode node, TypeReferenceNode typeRef, BindingContext ctx, BuilderContext context)
     {
+        if(typeRef is { SingleTypeRefs.Length: 0, First: NestedGenericSingleTypeRefSingleTypeRefNode { TypeArgs: null, ArrayRank: null, Optional: null } nested })
+        {
+            return NestedEnumVariant(node, nested, ctx, context);
+        }
+
         if(typeRef.SingleTypeRefs.Length > 0
             || typeRef.First is not NamedSingleTypeRefSingleTypeRefNode
             { TypeArgs: null, ArrayRank: null, Optional: null } named
@@ -285,6 +290,44 @@ internal static partial class PatternBinder
 
         return new MemberAccessExpression(
             node, new TypeReferenceExpression(node, closed), variantName, closed, member: new EnumMemberResult(variant, enumType));
+    }
+
+    private static MemberAccessExpression? NestedEnumVariant(
+        PrimaryPatternNode node, NestedGenericSingleTypeRefSingleTypeRefNode named, BindingContext ctx, BuilderContext context)
+    {
+        if(named.Nested.IDENTIFIERs is not [.. var path, var variantName])
+        {
+            return null;
+        }
+
+        var owner = new QualifiedIdentifierNode { IDENTIFIER = named.Nested.IDENTIFIER, IDENTIFIERs = path, Origin = named.Nested.Origin, Span = named.Nested.Span };
+        EnumMember? variant = null;
+        context.Diagnostics.Withhold(() => variant = context.ProgramModel.Discarding(() => declared(closing(new SlotValueBinder(ctx, context))))).Discard();
+
+        if(variant is null)
+        {
+            return null;
+        }
+
+        var values = new SlotValueBinder(ctx, context);
+        var closed = closing(values);
+
+        return new MemberAccessExpression(
+            node, new TypeReferenceExpression(node, closed), variant.Name, closed, member: new EnumMemberResult(variant, EnumClosings.Declared(closed)!))
+        {
+            Captures = values.Captures,
+        };
+
+        IMistType closing(SlotValueBinder slots)
+        {
+            return context.Resolver.WithValues(slots,
+                () => context.Resolver.ResolveNestedGeneric(named.Outer, named.OuterArgs, owner, null, ctx.Scope, node));
+        }
+
+        EnumMember? declared(IMistType type)
+        {
+            return EnumClosings.Declared(type)?.MembersList.Find(member => member.Name == variantName.Lexeme);
+        }
     }
 
     private static Pattern BindNamedTypeTest(

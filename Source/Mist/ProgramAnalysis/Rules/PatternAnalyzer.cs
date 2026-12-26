@@ -357,6 +357,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         return null;
     }
+        if(comparison.Bound.Type is ConstructedType { Definition: EnumType declared } && IsAnotherEnum(Requirement.Unrefined(held), declared, comparison.Bound.Type))
+        {
+            return ProgramAnalysisDiagnostics.PatternConstantMismatch;
+        }
+
 
     private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
     {
@@ -391,6 +396,12 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner) is { } descriptor)
             {
                 context.Report(descriptor, arm.Node, [switchExpression.Scrutinee]);
+    private static bool IsAnotherEnum(IMistType held, EnumType declared, IMistType closing)
+    {
+        return EnumClosings.Declared(held) is { } own
+            && (!ReferenceEquals(own, declared) || (held is ConstructedType && !ConversionRelation.IsIdentity(held, closing)));
+    }
+
             }
 
             if(arm.Guard is null)

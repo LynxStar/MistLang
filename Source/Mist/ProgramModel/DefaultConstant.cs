@@ -33,7 +33,7 @@ internal static class DefaultConstant
         return Evaluate(expression, null);
     }
 
-    public static object? Evaluate(Expression expression, Dictionary<EnumMember, object?>? members)
+    public static object? Evaluate(Expression expression, Dictionary<EnumMember, object?>? members, bool operatorOperand = false)
     {
         return expression switch
         {
@@ -42,14 +42,15 @@ internal static class DefaultConstant
             DefaultExpression { Type: var type } when EnumClosings.Declared(OperatorAdmissibility.Underlying(type)) is { Assembly.HasMistSource: true } declared
                 => members is not null && declared.MembersList.Find(member => member.IsDefault) is { } chosen ? Read(declared, chosen, members) : null,
             DefaultExpression { Type: var type } => Zero(type),
-            UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary, members),
-            BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary, members),
+            UnaryExpression unary when IsBuiltIn(unary.Operator) => Unary(unary, members, operatorOperand),
+            BinaryExpression binary when IsBuiltIn(binary.Operator) => Binary(binary, members, operatorOperand),
             CastExpression { IsConditional: false } cast when IsBuiltIn(cast.Operator) && OperatorAdmissibility.Underlying(cast.Type) is StructType { IsSupplied: true }
-                => Evaluate(cast.Operand, members) is { } operand ? Convert(operand, cast.Type) : null,
+                => Evaluate(cast.Operand, members, operatorOperand) is { } operand ? Convert(operand, cast.Type) : null,
             ImplicitConversionExpression conversion when IsBuiltIn(conversion.Operator)
-                => Evaluate(conversion.Operand, members) is { } operand ? Convert(operand, conversion.Type) : null,
-            CloneExpression clone => Evaluate(clone.Source, members),
-            ResultIdentityExpression identity => Evaluate(identity.Operand, members),
+                => Evaluate(conversion.Operand, members, operatorOperand) is { } operand ? Convert(operand, conversion.Type) : null,
+            AsExpression { Kind: AsConversionKind.Identity } same when operatorOperand => Evaluate(same.Operand, members, operatorOperand),
+            CloneExpression clone => Evaluate(clone.Source, members, operatorOperand),
+            ResultIdentityExpression identity => Evaluate(identity.Operand, members, operatorOperand),
             _ => ClrConstant.Of(expression) is { } stored ? Normalize(stored.Value) : null,
         };
     }
@@ -86,12 +87,12 @@ internal static class DefaultConstant
         };
     }
 
-    private static object? Unary(UnaryExpression unary, Dictionary<EnumMember, object?>? members)
+    private static object? Unary(UnaryExpression unary, Dictionary<EnumMember, object?>? members, bool operatorOperand)
     {
-        var operand = Evaluate(unary.Operand, members);
+        var operand = Evaluate(unary.Operand, members, operatorOperand);
         return (unary.OperatorKind, Number(operand) ?? operand) switch
         {
-            (UnaryOperatorKind.BitwiseNot, Int128 number) when members is not null && BitwiseOperators.Width(unary.Type) > 0 => BitwiseOperators.Truncate(unary.Type, ~number),
+            (UnaryOperatorKind.BitwiseNot, Int128 number) when members is not null => Complement(unary.Type, number, operatorOperand),
             (UnaryOperatorKind.Negate, Int128 number) => Wrap(-number, unary.Type),
             (UnaryOperatorKind.Negate, double real) => -real,
             (UnaryOperatorKind.Negate, float real) => -real,
@@ -101,21 +102,38 @@ internal static class DefaultConstant
         };
     }
 
-    private static object? Binary(BinaryExpression binary, Dictionary<EnumMember, object?>? members)
+    private static IMistType BitwiseType(IMistType type, bool operatorOperand)
+    {
+        return operatorOperand ? EnumClosings.Underlying(OperatorAdmissibility.Underlying(type)) ?? type : type;
+    }
+
+    private static Int128? Complement(IMistType type, Int128 number, bool operatorOperand)
+    {
+        var backing = BitwiseType(type, operatorOperand);
+        var bits = ~number;
+        if(operatorOperand && EnumClosings.Declared(OperatorAdmissibility.Underlying(type)) is { Packing: not null, FlagWidth: var width } flags && width <= 64)
+        {
+            bits &= (Int128)(flags.OwnedFlags & ulong.MaxValue);
+        }
+
+        return BitwiseOperators.Width(backing) > 0 ? BitwiseOperators.Truncate(backing, bits) : null;
+    }
+
+    private static object? Binary(BinaryExpression binary, Dictionary<EnumMember, object?>? members, bool operatorOperand)
     {
         if(binary.OperatorKind is BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr)
         {
             var decides = binary.OperatorKind == BinaryOperatorKind.LogicalOr;
-            return Evaluate(binary.Left, members) is bool left
-                ? left == decides ? decides : Evaluate(binary.Right, members) as bool?
+            return Evaluate(binary.Left, members, operatorOperand) is bool left
+                ? left == decides ? decides : Evaluate(binary.Right, members, operatorOperand) as bool?
                 : null;
         }
 
-        var operands = (Evaluate(binary.Left, members), Evaluate(binary.Right, members));
+        var operands = (Evaluate(binary.Left, members, operatorOperand), Evaluate(binary.Right, members, operatorOperand));
         if(Number(operands.Item1) is { } first && Number(operands.Item2) is { } second)
         {
             return members is not null && BitwiseOperators.IsBinary(binary.OperatorKind)
-                ? BitwiseOperators.Fold(binary.Type, binary.OperatorKind, first, second)
+                ? BitwiseOperators.Fold(BitwiseType(binary.Type, operatorOperand), binary.OperatorKind, first, second)
                 : Compare(binary.OperatorKind, first.CompareTo(second)) ?? Integral(binary, first, second);
         }
 

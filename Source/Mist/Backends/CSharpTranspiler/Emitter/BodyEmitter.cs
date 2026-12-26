@@ -3324,7 +3324,7 @@ internal static partial class BodyEmitter
 
         var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
-        if(initialize && newExpression.Initializer.Count > 0 && initialized is null && (callsFactory || HiddenBaseCall.AddsThroughBase(newExpression)))
+        if(initialize && newExpression.Initializer.Count > 0 && initialized is null && (callsFactory || HiddenBaseCall.AddsThroughBase(newExpression) || AddsWithoutEnumerator(newExpression)))
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null)));
             return;

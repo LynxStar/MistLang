@@ -3,10 +3,12 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -61,7 +63,10 @@ internal static partial class BodyEmitter
         EvaluateAhead(withBlock.Captures, writer, diagnostics);
         using var apart = EvaluateApart(withBlock.Value, writer, diagnostics);
 
-        var releaseSource = EmitContextValue(withBlock, bound, writer, diagnostics);
+        var valueType = withBlock.Value.Type;
+        var releaseInstalled = DropInsertion.ReleasesInstalled(valueType);
+        var dispose = !releaseInstalled && HasDisposableContract(valueType);
+        var releaseSource = EmitContextValue(withBlock, bound, releaseInstalled || dispose, writer, diagnostics);
         var plan = LifetimeLowering.Active;
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
@@ -84,16 +89,30 @@ internal static partial class BodyEmitter
             {
                 EmitScopeRelease(held, release, withBlock, releaseSource, writer);
             }
-            else if(DropInsertion.ReleasesInstalled(withBlock.Value.Type)
+            else if((releaseInstalled || dispose)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
-                EmitGuarded(flag, DropInsertion.Release(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
+                var receiver = releaseSource ?? bound;
+                EmitGuarded(flag, dispose
+                    ? $"(({TypeNames.Of("System.IDisposable")}){receiver})?.Dispose();"
+                    : DropInsertion.Release(receiver, valueType, AwaitsReleases), writer);
             }
         }
     }
 
+    private static bool HasDisposableContract(IMistType type)
+    {
+        static bool isDisposable(IMistType candidate)
+        {
+            return candidate is AbstractType { Assembly.Kind: MistAssemblyKind.Ambient, FullyQualifiedName: "System.IDisposable" };
+        }
+
+        return isDisposable(type) || (type is TypeParameter parameter
+            && parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint bound && isDisposable(bound.ConstraintType)));
+    }
+
     private static string? EmitContextValue(
-        WithBlockStatement scope, string bound, CSharpWriter writer, DiagnosticBag diagnostics)
+        WithBlockStatement scope, string bound, bool releases, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var value = scope.Value;
         var key = scope.KeyType;
@@ -105,7 +124,7 @@ internal static partial class BodyEmitter
         }
 
         var declaration = $"{TypeNameEmitter.Emit(key)} {bound} = ";
-        if(!DropInsertion.ReleasesInstalled(value.Type))
+        if(!releases)
         {
             EmitPatternSequenced(scope, value, declaration, writer, diagnostics, slot: key);
             return null;

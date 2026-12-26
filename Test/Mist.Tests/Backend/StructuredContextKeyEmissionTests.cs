@@ -132,6 +132,28 @@ public sealed class StructuredContextKeyEmissionTests
     [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
+    public void WithDisposesTheInstalledInterfaceOrConstrainedValueAfterPop(bool generic)
+    {
+        var disposable = new AbstractType("IDisposable", "System", null, null, null) { Assembly = MistAssembly.Ambient };
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(disposable));
+        IMistType held = generic ? parameter : disposable;
+        var input = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("input", held));
+        var scope = new WithBlockStatement(input, HandBuiltModel.Block(), new LocalVariable("resource", held), held);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitStatement(scope, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^>]+>\(\);\s*[^;]*resource[^;]*\.Dispose\(\);\s*\}", emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AUnionContextInstallsTheCarrierForEitherConstituent(bool useGauge)
     {
         var gauge = HandBuiltModel.OwnedStruct("Gauge");

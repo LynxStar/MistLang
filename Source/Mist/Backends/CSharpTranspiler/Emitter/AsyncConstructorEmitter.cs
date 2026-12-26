@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -116,6 +117,7 @@ internal static class AsyncConstructorEmitter
                     ? LocalNames.Enter(chainedBody, constructor.ParametersList.Select(parameter => parameter.Name), constructor)
                     : null;
                 writer.Write($"await {(constructor.ChainKind == ConstructorChainKind.This ? "this" : "base")}.__Initialize_{AsyncConstruction.Suffix(chained!)}(");
+                ShiftedPackElements.Refuse(ChainCalls.Of(constructor), diagnostics);
                 BodyEmitter.EmitArguments(constructor.ChainArgumentsList, chained!.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chained);
                 writer.Append(");");
                 writer.AppendLine();

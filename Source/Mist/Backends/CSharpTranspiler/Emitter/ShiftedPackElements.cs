@@ -21,17 +21,23 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ShiftedPackElements
 {
-    public static void Refuse(object consumer, DiagnosticBag diagnostics)
+    public static void Refuse(object? consumer, DiagnosticBag diagnostics)
     {
-        if(Monomorph.InScope() is null || consumer is TupleLiteralExpression)
+        if(Monomorph.InScope() is null || consumer is null or TupleLiteralExpression)
         {
             return;
         }
 
-        foreach(var operand in BodyWalker.ChildrenOf(consumer).OfType<Expression>())
+        var direct = BodyWalker.ChildrenOf(consumer).OfType<Expression>().ToList();
+        foreach(var operand in direct.Concat(Entries(consumer)))
         {
             foreach(var (access, path) in Elements(operand, []))
             {
+                if(!IsCounted(access) && !direct.Contains(operand))
+                {
+                    continue;
+                }
+
                 if(Shifted(access) is var (pack, held) && !Suits(consumer, operand, access, path, pack, held))
                 {
                     using var emission = EmissionDiagnostics.Enter(diagnostics, access.Node);
@@ -39,6 +45,24 @@ internal static class ShiftedPackElements
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The values a switch or a creation hands to a type through an arm or an initializer entry of its own.
+    /// </summary>
+    private static IEnumerable<Expression> Entries(object consumer)
+    {
+        return consumer switch
+        {
+            SwitchExpression choice => choice.Arms.Select(arm => arm.Result),
+            NewExpression creation => creation.Initializer.Select(entry => entry.Value),
+            _ => [],
+        };
+    }
+
+    private static bool IsCounted(MemberAccessExpression access)
+    {
+        return access.Member is FieldResult { TuplePosition: not null };
     }
 
     private static IEnumerable<(MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path)
@@ -55,17 +79,20 @@ internal static class ShiftedPackElements
     {
         switch(consumer)
         {
-            case SwitchExpression:
-            case NewExpression { IsLeftToCSharp: true }:
+            case SwitchExpression selection when ReferenceEquals(selection.Scrutinee, operand):
+            case NewExpression { IsLeftToCSharp: true } left when left.Arguments.Contains(operand):
                 return true;
 
-            case InvocationExpression { Method: { } called } call when ChosenByCSharp(called, called.DeclaringType?.MethodsList.Count(method => method.Name == called.Name)):
-                return access.Member is not FieldResult { TuplePosition: not null } || called.DeclaringType is not { } owner
-                    || AcceptsElement(call.Arguments, operand, path, held, owner.MethodsList.Where(candidate => candidate.Name == called.Name));
+            case InvocationExpression { Method: { } called } call when !(IsCounted(access) && called.TypeParametersList.Count > 0)
+                && ChosenByCSharp(called, called.DeclaringType?.MethodsList.Count(method => method.Name == called.Name)):
+                return !IsCounted(access) || called.DeclaringType is not { } owner
+                    || (Chosen(owner.MethodsList.Where(candidate => candidate.Name == called.Name), call.Arguments, call.WrittenRef, Operands.ReceiverOf(call)?.Type) is { } choice
+                        && Answers(choice, called, call.Type));
 
-            case NewExpression { Constructor: { } constructor } creation when ChosenByCSharp(constructor, (constructor.DeclaringType as ConcreteType)?.ConstructorsList.Count):
-                return access.Member is not FieldResult { TuplePosition: not null } || constructor.DeclaringType is not ConcreteType type
-                    || AcceptsElement(creation.Arguments, operand, path, held, type.ConstructorsList);
+            case NewExpression { Constructor: { } constructor } creation when creation.Arguments.Contains(operand)
+                && ChosenByCSharp(constructor, (constructor.DeclaringType as ConcreteType)?.ConstructorsList.Count):
+                return !IsCounted(access) || constructor.DeclaringType is not ConcreteType type
+                    || Chosen(type.ConstructorsList.Where(candidate => !candidate.Modifiers.IsStatic), creation.Arguments, creation.WrittenRef, creation.Type) is not null;
 
             case AssignmentExpression assignment when path.Count == 0 && ReferenceEquals(assignment.Target, operand):
                 return assignment.Value is DefaultExpression { Type: SpreadType } || Same(assignment.Value, held);
@@ -92,12 +119,43 @@ internal static class ShiftedPackElements
         return path.Count > 0 || pack.ConstraintsList.OfType<TypeConstraint>().Any() || !UsesItsMembers(consumer, operand) || Gives(held, access.Type);
     }
 
-    private static bool AcceptsElement(IReadOnlyList<Expression> arguments, Expression operand, IReadOnlyList<int> path, IMistType held, IEnumerable<Method> methods)
+    /// <summary>
+    /// The overload that takes every argument of the call once the pack has moved its elements, or null where none does.
+    /// </summary>
+    private static OverloadChoice<T>? Chosen<T>(IEnumerable<T> overloads, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, IMistType? receiver)
+        where T : Method
     {
-        var index = arguments.ToList().IndexOf(operand);
-        return index < 0 || methods.Any(method => method.ParametersList.Any(parameter => parameter.IsFlattened)
-            || (method.ParametersList.Count >= arguments.Count && method.ParametersList.Skip(arguments.Count).All(parameter => parameter.HasNativeDefault)
-                && Gives(held, At(method.ParametersList[index].Type, path))));
+        var choice = OverloadResolution.Select([.. overloads], [.. arguments.Select(Moved)], receiver as ConstructedType, typeArguments: null, new TypeInterner(),
+            writtenRef.Count == arguments.Count ? writtenRef : null, judgesLone: true);
+        return choice.Selected is null ? null : choice;
+    }
+
+    private static bool Answers(OverloadChoice<Method> choice, Method bound, IMistType result)
+    {
+        var selected = choice.Selected!;
+        return selected.Modifiers.IsRef == bound.Modifiers.IsRef
+            && (ConversionRelation.IsIdentity(selected.ReturnType, bound.ReturnType) || ConversionRelation.IsIdentity(choice.Substitution.Apply(selected.ReturnType, new TypeInterner()), result));
+    }
+
+    private static Expression Moved(Expression argument)
+    {
+        switch(argument)
+        {
+            case MemberAccessExpression access when Shifted(access) is var (_, held):
+                return new LocalReferenceExpression(access.Node, new LocalVariable(access.MemberName, Known(held)));
+
+            case TupleLiteralExpression literal when Elements(literal, []).Any(element => Shifted(element.Access) is not null):
+                var elements = literal.Elements.Select(Moved).ToList();
+                return new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, new TupleType([.. elements.Select(element => element.Type)]));
+
+            default:
+                return argument;
+        }
+    }
+
+    private static IMistType Known(IMistType held)
+    {
+        return (held is TypeParameter element ? Monomorph.InScope()?.Declared(element) : null) ?? held;
     }
 
     private static bool ChosenByCSharp(Method called, int? overloads)
@@ -143,7 +201,7 @@ internal static class ShiftedPackElements
             null => true,
             SpreadType => TypeNameEmitter.Expand([needed]) is [var only] && TypeNameEmitter.Emit(only) == TypeNameEmitter.Emit(held),
             TypeParameter => true,
-            _ => Assignability.Judge((held is TypeParameter element ? Monomorph.InScope()?.Declared(element) : null) ?? held, TypeNameEmitter.Closed(needed), new TypeInterner()) is null,
+            _ => Assignability.Judge(Known(held), TypeNameEmitter.Closed(needed), new TypeInterner()) is null,
         };
     }
 

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -55,26 +56,76 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
+    [InlineData("any", "same", false)]
+    [InlineData("other", "same", true)]
+    [InlineData("any, wrong second", "same", true)]
+    [InlineData("any", "another", true)]
+    public void AShiftedArgumentNeedsAnOverloadThatAnswersTheWholeCall(string rival, string result, bool refused)
+    {
+        var (packParameter, access) = CountedRead();
+        var second = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("second", number));
+        List<Parameter> taken = [new Parameter("x", number), new Parameter("y", number)];
+        List<Parameter> rivals = [new Parameter("x", rival == "other" ? bag : Anything()), new Parameter("y", rival == "any, wrong second" ? bag : number)];
+        var owner = HandBuiltModel.Class("C");
+        var method = new Method("F", number, taken, default) { DeclaringType = owner };
+        owner.MethodsList.AddRange([method, new Method("F", result == "same" ? number : bag, rivals, default) { DeclaringType = owner }]);
+        var constructor = new Constructor("C", owner, taken, default) { DeclaringType = owner };
+        owner.ConstructorsList.AddRange([constructor, new Constructor("C", owner, rivals, default) { DeclaringType = owner }]);
+
+        Assert.Equal(refused, Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
+            new MethodReferenceExpression(HandBuiltModel.Node(), method), [access, second], number, method, [number, number])));
+        Assert.Equal(refused && result == "same", Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), owner, [access, second], constructor, [], [number, number])));
+    }
+
+    [Fact]
+    public void ACallThatStatesItsTypeArgumentsKeepsTheTypesItWasBoundWith()
+    {
+        var (packParameter, access) = CountedRead();
+        var owner = HandBuiltModel.Class("C");
+        var element = new TypeParameter("T", 0, owner.Scope, null);
+        var method = new Method("F", number, [new Parameter("x", element)], default) { DeclaringType = owner };
+        method.TypeParametersList.Add(element);
+        owner.MethodsList.AddRange([method, new Method("F", number, [new Parameter("x", bag)], default) { DeclaringType = owner }]);
+
+        Assert.True(Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
+            new MethodReferenceExpression(HandBuiltModel.Node(), method, [number]), [access], number, method, [number])));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AShiftedArgumentNeedsAnOverloadThatCanTakeIt(bool acceptsAny)
+    public void AShiftedElementInAnArmOrAnInitializerNeedsTheTypeItEnters(bool takesAny)
+    {
+        var (packParameter, access) = CountedRead();
+        var target = takesAny ? Anything() : (MistType)number;
+        var scrutinee = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), number, null), null, access);
+
+        Assert.Equal(!takesAny, Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), scrutinee, [arm], target)));
+        Assert.Equal(!takesAny, Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), bag, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), "X", access, target)], null)));
+    }
+
+    private static ClassType Anything()
+    {
+        return new ClassType("Object", "System", new Scope(null), null, null);
+    }
+
+    private (TypeParameter Pack, MemberAccessExpression Access) CountedRead()
     {
         var (open, _) = OpenPack();
         var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
         var field = new FieldResult(tuple.PositionalFields[1], tuple, []) { TuplePosition = (tuple, 1) };
-        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field);
-        var owner = HandBuiltModel.Class("C");
-        var method = new Method("F", number, [new Parameter("x", number)], default) { DeclaringType = owner };
-        owner.MethodsList.Add(method);
-        owner.MethodsList.Add(new Method("F", number, [new Parameter("x", acceptsAny ? new ClassType("Object", "System", new Scope(null), null, null) : bag)], default));
-        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [access], number, method, [number]);
+        return (open.TypeParametersList[0], new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field));
+    }
+
+    private static bool Refuses(TypeParameter packParameter, object consumer)
+    {
         var diagnostics = new DiagnosticBag();
-
-        using var closing = Monomorph.For(open.TypeParametersList, [2])!.Enter();
-        ShiftedPackElements.Refuse(call, diagnostics);
-
-        Assert.Equal(!acceptsAny, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
+        using var closing = Monomorph.For([packParameter], [2])!.Enter();
+        ShiftedPackElements.Refuse(consumer, diagnostics);
+        return diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number);
     }
 
     [Theory]

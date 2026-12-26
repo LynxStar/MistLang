@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
     {
         return declaring is StructType or AbstractType
             && PurityJudge.DefinitionOf(payload) is not MemberType { IsReadonly: true }
-            && level is ThisTier.None or ThisTier.Borrowed && ReceiverWrites.By(member)
+            && level is ThisTier.None or ThisTier.Borrowed && !StructReceivers.KeepsReceiver(member)
             && !NeedsWritableTemporary(Operands.Unwrapped(receiver))
             && (PlanLocation(receiver).MayHoldSource || ChainedOptionalField(receiver, AwaitsConditionalArguments(use)) is not null);
     }

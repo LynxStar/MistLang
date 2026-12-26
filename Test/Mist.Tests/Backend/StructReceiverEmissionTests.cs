@@ -138,6 +138,34 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData("property", false, "(MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 ? __e1[0].Next : default(int?))")]
+    [InlineData("property", true, "maybe?.Next")]
+    [InlineData("method", false, "(MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 ? __e1[0].Next() : default(int?))")]
+    [InlineData("method", true, "maybe?.Next()")]
+    public void AnOrdinaryStructIsLentToAGetterOnTheSameAnswerAsToAMethod(string kind, bool keeps, string expected)
+    {
+        var built = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var type = new StructType("S", "Probe", new Scope(null), null, null);
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null);
+        var optional = new UnionType([type, built.Type("Void")]);
+        var result = new UnionType([integer, built.Type("Void")]);
+        var method = new Method("Next", integer, [], default) { DeclaringType = type };
+        var property = new Property("Next", integer, default) { DeclaringType = type, Getter = new PropertyAccessor() };
+        var maybe = CloneFragments.Ref(new LocalVariable("maybe", optional));
+        Expression use = kind == "property"
+            ? new MemberAccessExpression(node, maybe, "Next", result, isConditional: true, member: new PropertyResult(property, type, []))
+            : new InvocationExpression(node, new MemberAccessExpression(node, maybe, "Next", integer, isConditional: true), [], result, method, []);
+        var signature = MemberSignature.Nothing with { Readonly = keeps };
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [method] = signature },
+            new Dictionary<object, MemberSignature> { [property] = signature }, new Dictionary<object, MemberSignature>()));
+
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(expected, BodyEmitter.Render(use, new DiagnosticBag()));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AnAbsentReceiverGivesAUnionResultItsVoidConstituent(bool awaitsArgument)

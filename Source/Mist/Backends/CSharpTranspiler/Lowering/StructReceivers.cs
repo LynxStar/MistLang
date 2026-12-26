@@ -30,16 +30,20 @@ internal static class StructReceivers
         return Signature(method).Level;
     }
 
-    public static bool KeepsReceiver(Method method)
+    public static bool KeepsReceiver(object member)
     {
-        var declared = method.SourceDeclaration ?? method;
-        return KeepsReceiver(Signature(method), declared.Modifiers, declared.DeclaringType);
+        return member switch
+        {
+            Method method => KeepsReceiver(Signature(method), method.SourceDeclaration ?? method),
+            Property property => KeepsReceiver(OfGetter(property), property.Modifiers, property.DeclaringType),
+            Indexer indexer => KeepsReceiver(OfGetter(indexer), indexer.Modifiers, indexer.DeclaringType),
+            _ => false,
+        };
     }
 
-    public static bool KeepsReceiver(Indexer indexer)
+    private static bool KeepsReceiver(MemberSignature signature, Method declared)
     {
-        var signature = (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
-        return KeepsReceiver(signature, indexer.Modifiers, indexer.DeclaringType);
+        return KeepsReceiver(signature, declared.Modifiers, declared.DeclaringType);
     }
 
     private static bool KeepsReceiver(MemberSignature signature, MemberModifiers modifiers, MemberType? declaring)
@@ -61,7 +65,12 @@ internal static class StructReceivers
 
     public static ThisTier GetterLevel(object member)
     {
-        return Known?.OfGetter(member).Level ?? ThisTier.None;
+        return OfGetter(member).Level;
+    }
+
+    private static MemberSignature OfGetter(object member)
+    {
+        return Known?.OfGetter(member) ?? MemberSignature.Nothing;
     }
 
     private static Signatures? Known => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;

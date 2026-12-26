@@ -141,7 +141,7 @@ internal static class StampInstantiations
         return bindings;
     }
 
-    private static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Edges(ProgramModelClass model)
+    internal static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Edges(ProgramModelClass model)
     {
         foreach(var constructed in model.TypeInterner.ConstructedTypes)
         {

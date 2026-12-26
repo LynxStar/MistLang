@@ -85,8 +85,13 @@ internal static class StampVisibility
 
     public static bool Registers(object body, HashSet<DeclaredType> mentioned, IMistType? enclosing, IMistType type)
     {
+        return Hidden(type, stamped: true).Any(mentioned.Contains) && Places(body, enclosing, type);
+    }
+
+    public static bool Places(object body, IMistType? enclosing, IMistType type)
+    {
         var place = enclosing ?? FieldReceiver.Emitting;
-        return Hidden(type, stamped: true) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(place, part) && ReadsSlots(place, part)) && Spells(place, body, type)
+        return Hidden(type, stamped: true).All(part => Reaches(place, part) && ReadsSlots(place, part)) && Spells(place, body, type)
             && (place is null || Owner(place) is not { } owner || UnionSpecialization.CanName(type, owner));
     }
 

@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -40,7 +41,16 @@ internal static class StorageStamping
     private static bool used;
 
     [ThreadStatic]
-    private static IReadOnlyList<IMistType>? hidden;
+    private static IReadOnlyList<IMistType>? written;
+
+    [ThreadStatic]
+    private static IReadOnlyList<IMistType>? placed;
+
+    [ThreadStatic]
+    private static WrittenStamps? stamps;
+
+    [ThreadStatic]
+    private static Dictionary<object, IReadOnlyList<IMistType>>? bodies;
 
     [ThreadStatic]
     private static JointClosings? reach;
@@ -52,7 +62,10 @@ internal static class StorageStamping
         witnessed = null;
         statics = null;
         used = false;
-        hidden = null;
+        written = null;
+        placed = null;
+        stamps = null;
+        bodies = null;
         reach = null;
         return new Scope();
     }
@@ -166,14 +179,102 @@ internal static class StorageStamping
 
     public static IEnumerable<IMistType> Registered(object body, IMistType? enclosing)
     {
-        if(program is null || (hidden ??= Stamped(StampInstantiations.Candidates(program), nameable: false)).Count == 0)
+        if(program is null || Written(program).Count == 0)
         {
             return [];
         }
 
         var mentioned = StampVisibility.Mentioned(body);
         reach ??= new JointClosings(program);
-        return hidden.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type) && reach.Has(type));
+        placed ??= [.. Written(program).Where(IsPlaced).Where(Stamps)];
+        return placed.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type) || (SpellsMethod(type) && StampVisibility.Places(body, enclosing, type)))
+            .Union(WrittenIn(body).Where(type => IsPlaced(type) && StampVisibility.Places(body, enclosing, type) && Stamps(type)), (IEqualityComparer<IMistType>)ReferenceEqualityComparer.Instance)
+            .Where(reach.Has);
+    }
+
+    private static IReadOnlyList<IMistType> Written(ProgramModelClass model)
+    {
+        if(written is null)
+        {
+            stamps = new WrittenStamps();
+            var found = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+
+            foreach(var (_, argument) in StampInstantiations.Edges(model))
+            {
+                found.UnionWith(stamps.Held(argument));
+            }
+
+            if(found.Count > 0)
+            {
+                found.UnionWith(model.TypeInterner.ConstructedTypes.SelectMany(stamps.ClosedBy));
+                found.UnionWith(model.GenericCalls.All().SelectMany(call => call.TypeArguments).SelectMany(stamps.ClosedBy));
+            }
+
+            written = [.. found];
+        }
+
+        return written;
+    }
+
+    private static IReadOnlyList<IMistType> WrittenIn(object body)
+    {
+        if((bodies ??= new Dictionary<object, IReadOnlyList<IMistType>>(ReferenceEqualityComparer.Instance)).TryGetValue(body, out var known))
+        {
+            return known;
+        }
+
+        var found = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+
+        foreach(var node in BodyWalker.DescendantsAndSelf(body))
+        {
+            if(node is Expression expression)
+            {
+                found.UnionWith(stamps!.ClosedBy(expression.Type));
+            }
+
+            var (parameters, arguments) = node switch
+            {
+                ArrayCreationExpression creation => (null, [creation.ElementType]),
+                StackallocExpression allocation => (null, [allocation.ElementType]),
+                InvocationExpression invocation when BodyEmitter.CallTypeArguments(invocation) is var (given, closed, _) => (closed, given),
+                FunctionReferenceExpression reference => (reference.Method.TypeParametersList, reference.TypeArguments),
+                _ => ((IReadOnlyList<TypeParameter>?)null, (IReadOnlyList<IMistType>)[]),
+            };
+
+            if(SlotRoutes.ClosedThroughReceiver(node) is var (block, through))
+            {
+                (parameters, arguments) = (block.TypeParametersList, [.. through]);
+            }
+
+            for(var ordinal = 0; ordinal < arguments.Count; ordinal++)
+            {
+                found.UnionWith(stamps!.ClosedBy(arguments[ordinal]));
+
+                if(parameters is null || (ordinal < parameters.Count && StampInstantiations.IsStamped(parameters[ordinal])))
+                {
+                    found.UnionWith(stamps.Held(arguments[ordinal]));
+                }
+            }
+        }
+
+        known = [.. found];
+        bodies[body] = known;
+        return known;
+    }
+
+    private static bool IsPlaced(IMistType type)
+    {
+        return !IsListed(type);
+    }
+
+    private static bool IsListed(IMistType type)
+    {
+        return StampVisibility.Registrable(type) && TypeParameterReach.Collect(type).Count == 0 && TypeParameterReach.Spelled(type).Count == 0;
+    }
+
+    private static bool SpellsMethod(IMistType type)
+    {
+        return TypeParameterReach.Spelled(type).Any(parameter => parameter.DeclaringMethod is not null);
     }
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
@@ -271,14 +372,13 @@ internal static class StorageStamping
 
     private static void EmitRegistrar(CSharpWriter writer)
     {
-        EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
-            .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
-                .Where(type => !SlotSensitivity.MentionsRouted(type))));
+        EmitLookup(writer, "Default", program is null || (open is null && witnessed is null) ? [] : Written(program).Where(IsListed).Where(Stamps)
+            .Where(type => open is not null || !SlotSensitivity.MentionsRouted(type)).OrderBy(TypeNameEmitter.Emit, StringComparer.Ordinal));
 
         if(StampsStatics())
         {
             writer.WriteBlankLine();
-            EmitLookup(writer, "Static", Stamped(StampInstantiations.Closings(program!, statics!), nameable: true).Where(HoldsRouted));
+            EmitLookup(writer, "Static", StampInstantiations.Closings(program!, statics!).Where(type => StampVisibility.Registrable(type) && Stamps(type)).Where(HoldsRouted));
         }
     }
 
@@ -302,11 +402,11 @@ internal static class StorageStamping
         }
     }
 
-    private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
+    private static bool Stamps(IMistType type)
     {
-        return [.. instances.Where(type => !RefStructs.Is(type) && StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
+        return !RefStructs.Is(type) && !TypeParameterOccurrences.BearsUnknown(type)
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.Supplies(type)) || HoldsRouted(type))
-            && Value(type) is not null)];
+            && Value(type) is not null;
     }
 
     private static string? Factory(IMistType type, IMistType? enclosing)
@@ -359,7 +459,10 @@ internal static class StorageStamping
             open = null;
             witnessed = null;
             statics = null;
-            hidden = null;
+            written = null;
+            placed = null;
+            stamps = null;
+            bodies = null;
             reach = null;
         }
     }

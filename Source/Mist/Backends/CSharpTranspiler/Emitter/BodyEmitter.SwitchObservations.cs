@@ -14,6 +14,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static string ReadOnce(string seen, string value, string access, bool inPlace)
+    {
+        var capture = $"{value} = {access}";
+        var remember = $"({seen} = true)";
+        return inPlace
+            ? $"({seen} || (({capture}) is var _ && {remember}))"
+            : $"({seen} ? {value} : {remember} ? {capture} : {value})";
+    }
+
     private sealed partial class SwitchObservations(bool allowStackStorage = false, bool observesCasts = false, PatternStorage? storage = null, bool keepsWrites = false)
     {
         private readonly List<Observation> reads = [];
@@ -349,7 +358,8 @@ internal static partial class BodyEmitter
             }
 
             var receiver = Value(read.Receiver, subject, unwrapOptional: true);
-            return $"(({read.Seen} || (({read.Value} = {receiver}{read.Access}) is var _ && ({read.Seen} = true))) && {test})";
+            var held = ReadOnce(read.Seen, read.Value, receiver + read.Access, inPlace: true);
+            return $"({held} && {test})";
         }
 
         public static bool StackInput(Observation? input)

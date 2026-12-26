@@ -334,6 +334,7 @@ internal static partial class BodyEmitter
 
         live = storage?.Copy is not null || storage?.Selection is not null || RetestsLocation(choice, storage)
             || (storage is not null && !copies && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
+        using var elements = !live && native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
         var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
         if(reads is null && (live || (!readReceiver && !copyOptional && !retainOptional && !copies))
             && EmitObservedSubject(choice, storage, writer, diagnostics) is { } observed)
@@ -352,7 +353,6 @@ internal static partial class BodyEmitter
         {
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
-            using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
             EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional,
                 choice.Arms.Select(arm => arm.Pattern));
             writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells(held)} ? {held} : default!)");

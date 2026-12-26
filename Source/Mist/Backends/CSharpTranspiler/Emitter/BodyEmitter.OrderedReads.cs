@@ -40,13 +40,12 @@ internal static partial class BodyEmitter
 
     private static ObservedStorage? EmitObservedSubject(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subject = storage?.Location ?? (ReadsAfterTest(choice) ? TemporaryName() : null);
         if(PlanSwitchReads(choice, PackTuplePatterns.Reached(choice).ToArray(), storage, SwitchReadSite.Native) is not { } plan)
         {
             return null;
         }
 
-        subject ??= TemporaryName();
+        var subject = storage?.Location ?? TemporaryName();
         writer.Append("(");
         if(storage is null)
         {

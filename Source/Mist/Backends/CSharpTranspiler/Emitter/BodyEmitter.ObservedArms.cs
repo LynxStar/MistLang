@@ -21,6 +21,24 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool testsNarrowedCopies;
 
+    private static PatternStorage? DeclareSwitchReads(SwitchExpression choice, IReadOnlyList<SwitchArm> arms, PatternStorage? storage,
+        string subject, CSharpWriter writer)
+    {
+        if(storage is null && SharedReads.Plan(choice, copied: true) is { HoldsRefStructs: false } split)
+        {
+            split.Declare(subject, writer);
+            return new SharedStorage(split, null);
+        }
+
+        if(PlanSwitchReads(choice, arms, storage, SwitchReadSite.Sequential) is not { } plan)
+        {
+            return storage;
+        }
+
+        plan.Reads.Declare(writer);
+        return new ObservedStorage(storage, subject, plan);
+    }
+
     private static SwitchReadPlan? PlanSwitchReads(SwitchExpression choice, IReadOnlyList<SwitchArm> arms, PatternStorage? storage, SwitchReadSite site)
     {
         var held = HeldType(choice, storage);

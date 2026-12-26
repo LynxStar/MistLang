@@ -469,12 +469,12 @@ internal static partial class BodyEmitter
 
             public string Hold(string read)
             {
-                return $"({Seen} || (({Value} = {read}) is var _ && ({Seen} = true)))";
+                return ReadOnce(Seen, Value, read, inPlace: true);
             }
 
             public string Read(string read)
             {
-                return Forwarded && sharedReads?.filled == true ? Value : $"({Seen} ? {Value} : ({Seen} = true) ? {Value} = {read} : {Value})";
+                return Forwarded && sharedReads?.filled == true ? Value : ReadOnce(Seen, Value, read, inPlace: false);
             }
         }
 

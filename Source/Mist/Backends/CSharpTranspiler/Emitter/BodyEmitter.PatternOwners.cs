@@ -529,9 +529,7 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"var {available} = true;");
             }
 
-            var observations = PlanSwitchReads(choice, arms, storage, SwitchReadSite.Sequential);
-            observations?.Reads.Declare(writer);
-            var tested = observations is null ? storage : new ObservedStorage(storage, scrutinee, observations);
+            var tested = DeclareSwitchReads(choice, arms, storage, scrutinee, writer);
             var values = splitGuard is not null && storage is null && available is null ? MatchedValues.Scalar(choice.Scrutinee.Type) : null;
             emitFrom(0, null);
 

@@ -111,13 +111,16 @@ public sealed class SequenceLendingEmissionTests
     }
 
     [Fact]
-    public void OnlyAnEfCoreQueryWithItsOwnProviderCanOmitMarking()
+    public void AWrapperCanOmitMarkingOnlyWhenItPreservesTheEfCoreEntityRoot()
     {
         var runtime = new CSharpWriter();
         ConstructionLowering.Emit(runtime);
 
-        Assert.Contains("return assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"", runtime.ToString(), StringComparison.Ordinal);
-        Assert.Contains("&& owner == assembly;", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("if (assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("&& owner == assembly)", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("var root = query.Expression.GetType();", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("return root.FullName == \"Microsoft.EntityFrameworkCore.Query.EntityQueryRootExpression\"", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("&& root.Assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\";", runtime.ToString(), StringComparison.Ordinal);
         Assert.Contains("&& query.Provider.GetType() is { Assembly: var owner, FullName: \"Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider\" }", runtime.ToString(), StringComparison.Ordinal);
     }
 

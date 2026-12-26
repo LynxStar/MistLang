@@ -19,8 +19,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
 /// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
 /// A lambda nested in a tree cannot declare the state of an element it passes on, so <c>Any</c> states it on the reference.
-/// EF Core can simplify a gated predicate before translation, but cannot translate the marking helper. Only its own queries
-/// get a plain Any. An unknown provider can delegate to LINQ to Objects even when its expression hides the underlying source.
+/// EF Core can simplify a gated predicate before translation, but cannot translate the marking helper. A transparent wrapper
+/// can hide both EF types but preserves the entity root. An unknown root can still delegate to LINQ to Objects.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -209,9 +209,18 @@ internal static partial class ConstructionLowering
 
             writer.WriteBlankLine();
             writer.WriteLine("var assembly = query.GetType().Assembly;");
-            writer.WriteLine("return assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"");
+            writer.WriteLine("if (assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"");
             writer.WriteLine("    && query.Provider.GetType() is { Assembly: var owner, FullName: \"Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider\" }");
-            writer.WriteLine("    && owner == assembly;");
+            writer.WriteLine("    && owner == assembly)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("var root = query.Expression.GetType();");
+            writer.WriteLine("return root.FullName == \"Microsoft.EntityFrameworkCore.Query.EntityQueryRootExpression\"");
+            writer.WriteLine("    && root.Assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\";");
         }
 
         writer.WriteBlankLine();

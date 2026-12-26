@@ -130,7 +130,7 @@ internal static class RefinementFindings
     public static TypeValue Snapshot(IMistType type)
     {
         return Requirement.IsAnonymous(type)
-            ? DiagnosticSnapshot.Type(type, $"{TypeDisplay.Mist(type)} where {Describe(type)}")
+            ? DiagnosticSnapshot.Type(type, $"{TypeDisplay.Diagnostic(type)} where {Describe(type)}")
             : DiagnosticSnapshot.Type(type);
     }
 
@@ -138,7 +138,7 @@ internal static class RefinementFindings
     {
         return Requirement.Refined(constituent) is RefinedType refined
             ? Requirement.Refined(refined.BaseType) is null ? Describe(refined.Predicate) : $"{Describe(refined.BaseType)} and {Describe(refined.Predicate)}"
-            : TypeDisplay.Mist(constituent);
+            : TypeDisplay.Diagnostic(constituent);
     }
 
     internal static string Describe(Pattern? pattern)
@@ -152,8 +152,8 @@ internal static class RefinementFindings
             NegatedPattern negated => $"not {Describe(negated.Operand)}",
             PropertyPattern property => $"{{ {string.Join(", ", property.Subpatterns.Select(sub => $"{sub.MemberName}: {Describe(sub.Pattern)}"))} }}",
             RegexPattern regex => $"`{regex.Pattern.Replace("\\\"", "\"").Replace("\\\\", "\\")}`",
-            TypeTestPattern { Refinement: { } refinement } test => $"{TypeDisplay.Mist(test.NarrowedType)} {Describe(refinement)}",
-            TypeTestPattern test => TypeDisplay.Mist(test.NarrowedType),
+            TypeTestPattern { Refinement: { } refinement } test => $"{TypeDisplay.Diagnostic(test.NarrowedType)} {Describe(refinement)}",
+            TypeTestPattern test => TypeDisplay.Diagnostic(test.NarrowedType),
             _ => "_",
         };
     }
@@ -183,7 +183,7 @@ internal static class RefinementFindings
             PropertyReferenceExpression property => property.Property.Name,
             ThisExpression => "this",
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } named } => named.Name,
-            MemberAccessExpression access => $"{Display(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
+            MemberAccessExpression access => $"{Receiver(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
             LiteralExpression { Value: bool constant } => constant ? "true" : "false",
             LiteralExpression { Value: { } constant } => Convert.ToString(constant, CultureInfo.InvariantCulture) ?? "",
             UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset } => $"^{Display(offset)}",
@@ -193,13 +193,13 @@ internal static class RefinementFindings
                 => $"{(binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract ? Display(binary.Left) : Grouped(binary.Left))} {Arithmetic(binary.OperatorKind)} {(binary.OperatorKind == BinaryOperatorKind.Add ? Display(binary.Right) : Grouped(binary.Right))}",
             RangeExpression range => $"{(range.Start is { } start ? Display(start) : "")}..{(range.End is { } end ? Display(end) : "")}",
             InvocationExpression { Node: AwaitExpressionUnaryNode } call when TaskResult.Dropped(call) is { } task => $"await {Grouped(task)}",
-            InvocationExpression call => $"{(call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : Display(call.Receiver))}({Listed(call.Arguments)})",
-            NewExpression created => $"new {TypeDisplay.Mist(created.Type)}({Listed(created.Arguments)})",
-            ArrayCreationExpression creation => $"new {TypeDisplay.Mist(creation.ElementType)}[{Display(creation.Size)}]",
-            StackallocExpression allocation => $"stackalloc {TypeDisplay.Mist(allocation.ElementType)}[{Display(allocation.Size)}]",
+            InvocationExpression call => $"{(call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : Receiver(call.Receiver))}({Listed(call.Arguments)})",
+            NewExpression created => $"new {TypeDisplay.Diagnostic(created.Type)}({Listed(created.Arguments)})",
+            ArrayCreationExpression creation => $"new {TypeDisplay.Diagnostic(creation.ElementType)}[{Display(creation.Size)}]",
+            StackallocExpression allocation => $"stackalloc {TypeDisplay.Diagnostic(allocation.ElementType)}[{Display(allocation.Size)}]",
             ArrayLiteralExpression literal => $"[{Listed(literal.Elements)}]",
             FlagsLiteralExpression literal => $"[{Listed(literal.Elements)}]",
-            FlagReadExpression read => $"{Display(read.Receiver)}[{Display(read.Flags)}]",
+            FlagReadExpression read => $"{Receiver(read.Receiver)}[{Display(read.Flags)}]",
             CompoundAssignmentExpression { Value: FlagChangeExpression change } write => Changed(write.Target, change),
             BinaryExpression { Right: FlagChangeExpression change } changed => Changed(changed.Left, change),
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Postfix } step => $"{Display(step.Target)}{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}",
@@ -208,8 +208,31 @@ internal static class RefinementFindings
             ImplicitConversionExpression conversion => Display(conversion.Operand),
             SpreadSourceExpression source => Display(source.Operand, spelled),
             SpreadSourceReadExpression read => Display(read.Source, spelled),
-            CastExpression cast => $"({TypeDisplay.Mist(cast.TargetType)}){Grouped(cast.Operand)}",
-            _ => TypeDisplay.Mist(spelled),
+            CastExpression cast => $"({TypeDisplay.Diagnostic(cast.TargetType)}){Grouped(cast.Operand)}",
+            _ => TypeDisplay.Diagnostic(spelled),
+        };
+    }
+
+    public static string Receiver(Expression expression)
+    {
+        return Receiver(expression, expression.Type);
+    }
+
+    private static string Receiver(Expression expression, IMistType spelled)
+    {
+        var text = Display(expression, spelled);
+        return IsAwait(expression) ? $"({text})" : text;
+    }
+
+    private static bool IsAwait(Expression expression)
+    {
+        return expression switch
+        {
+            InvocationExpression { Node: AwaitExpressionUnaryNode } call => TaskResult.Dropped(call) is not null,
+            ImplicitConversionExpression conversion => IsAwait(conversion.Operand),
+            SpreadSourceExpression source => IsAwait(source.Operand),
+            SpreadSourceReadExpression read => IsAwait(read.Source),
+            _ => false,
         };
     }
 

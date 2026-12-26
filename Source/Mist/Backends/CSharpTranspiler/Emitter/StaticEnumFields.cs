@@ -89,7 +89,7 @@ internal static class StaticEnumFields
 
     private static IEnumerable<(DefaultAssignment Assignment, IMistType Type)> Slots(StructType definition, ConstructedType? receiver = null)
     {
-        return DefaultSynthesis.FlattenedAssignments(definition).Where(assignment => PackedStorage.Region(assignment.Storage.Member) is null)
+        return DefaultSynthesis.FlattenedAssignments(definition).Where(assignment => PackedStorage.Region(assignment.Storage.Member) is null && !Computes(definition, assignment))
             .Select(assignment => (assignment, TypeSubstitution.ForPath(receiver, assignment.Path, interner: null).Apply(assignment.Storage.Type, interner: null)));
     }
 
@@ -135,9 +135,25 @@ internal static class StaticEnumFields
     private static string Value(
         StructType definition, DefaultAssignment assignment, IMistType type, IReadOnlyDictionary<TypeParameter, string> supplied)
     {
-        return Defaultability.StatesAZero(definition) && assignment.Value is MemberAccessExpression { Member: EnumMemberResult { Member: var chosen } }
-            && EnumClosings.Declared(type) is { } declared && NativeEnum.Holds(declared)
-            ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Value(type, supplied);
+        return Chosen(definition, assignment) is { } chosen ? $"{TypeNameEmitter.EmitNamed(type)}.{IdentifierSpelling.Of(chosen.Name)}" : Value(type, supplied);
+    }
+
+    private static bool States(StructType definition, DefaultAssignment assignment)
+    {
+        var declaring = assignment.Storage.Field?.DeclaringType ?? assignment.Storage.Property?.DeclaringType;
+        return (assignment.Value is not null || assignment.Binding is not null) && Defaultability.StatesAZero(declaring as ConcreteType ?? definition);
+    }
+
+    private static EnumMember? Chosen(StructType definition, DefaultAssignment assignment)
+    {
+        return States(definition, assignment) && assignment.Value is MemberAccessExpression { Member: EnumMemberResult { Member: var chosen } }
+            && EnumClosings.Declared(assignment.Storage.Type) is { } declared && NativeEnum.Holds(declared) ? chosen : null;
+    }
+
+    private static bool Computes(StructType definition, DefaultAssignment assignment)
+    {
+        return States(definition, assignment) && Chosen(definition, assignment) is null
+            && !(assignment.Value is DefaultExpression { Type: var type } && Defaultability.ClosingComparer.Equals(type, assignment.Storage.Type));
     }
 
     // A factory on the struct itself runs its static constructor. A nested type can write private fields without triggering it.

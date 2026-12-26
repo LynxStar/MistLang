@@ -184,6 +184,48 @@ public sealed class NativeEnumTests
     }
 
     [Theory]
+    [InlineData("member", "Other")]
+    [InlineData("default", "Value")]
+    [InlineData("computed", null)]
+    public void StaticStorageWritesOnlyTheNestedDefaultItCanName(string written, string? expected)
+    {
+        var shapes = new GenericDefaultShapes();
+        var node = HandBuiltModel.Node();
+        var mode = Code("Int32", 1);
+        var other = new EnumMember("Other", false, HandBuiltModel.Literal(mode.UnderlyingType!, 2));
+        mode.MembersList.Add(other);
+        var member = new MemberAccessExpression(node, new TypeReferenceExpression(node, mode), "Other", mode, member: new EnumMemberResult(other, mode));
+        Expression value = written switch
+        {
+            "member" => member,
+            "default" => new DefaultExpression(node, mode),
+            _ => new InvocationExpression(node, new TypeReferenceExpression(node, mode), [], mode, null, []),
+        };
+        var inner = (StructType)shapes.Type("Inner", isStruct: true);
+        _ = GenericDefaultShapes.Slot(inner, "Mode", mode);
+        _ = GenericDefaultShapes.Constructor(inner, mode);
+        GenericDefaultShapes.Block(inner, new DefaultValueEntry("Mode", value));
+        var outer = (StructType)shapes.Type("Outer", isStruct: true);
+        _ = GenericDefaultShapes.Slot(outer, "In", inner);
+        _ = GenericDefaultShapes.Slot(outer, "Text", shapes.String);
+        _ = GenericDefaultShapes.Constructor(outer, mode);
+
+        var writer = new CSharpWriter();
+        StaticEnumFields.Emit(inner, writer);
+        StaticEnumFields.Emit(outer, writer);
+
+        if(expected is null)
+        {
+            Assert.Null(StructStamp.ForStaticStorage(outer, new DiagnosticBag()));
+            Assert.Empty(writer.ToString());
+            return;
+        }
+
+        Assert.NotNull(StructStamp.ForStaticStorage(outer, new DiagnosticBag()));
+        Assert.Contains($"value.Mode = Probe.Code.{expected};", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("computed")]
     [InlineData("duplicate")]
     [InlineData("reserved")]

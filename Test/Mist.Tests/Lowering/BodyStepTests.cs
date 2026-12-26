@@ -44,6 +44,23 @@ public sealed class BodyStepTests
     }
 
     [Fact]
+    public void ABlockStopsAtTheFirstStepThatLeavesIt()
+    {
+        var unreached = LifetimeFragments.Run(f.Call(f.Risky));
+        var loop = new WhileStatement(Literal(f.Boolean, true), Block(new BreakStatement(), unreached));
+        var method = new Method("Leave", f.Int32, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = Block(loop, LifetimeFragments.Return(Literal(f.Int32, 1)), unreached),
+        };
+
+        var steps = Lower(method).Block.Statements;
+
+        Assert.True(steps is [Loop, Return]);
+        Assert.True(Assert.IsType<Loop>(steps[0]).Body.Statements is [.., LoweredBlock { Statements: [Break] }]);
+    }
+
+    [Fact]
     public void IndexedStoreCapturesIndexBeforeRightOperandChangesIt()
     {
         var array = ArrayType();

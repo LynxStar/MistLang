@@ -251,7 +251,7 @@ internal sealed partial class BodyPaths
     private bool Proves(LoweredLocal test, Place optional)
     {
         var subject = presence[test].Subject;
-        return optional is LocalPlace place ? place.Local == subject : sources.TryGetValue(subject, out var read) && SamePlace(read, optional);
+        return (optional is LocalPlace place && place.Local == subject) || (sources.TryGetValue(subject, out var read) && SamePlace(read, optional));
     }
 
     private static bool SamePlace(Operand left, Operand right)

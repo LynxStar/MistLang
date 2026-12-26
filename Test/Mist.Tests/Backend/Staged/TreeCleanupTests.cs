@@ -27,6 +27,23 @@ public sealed class TreeCleanupTests
     }
 
     [Fact]
+    public void ALocalReadInCleanupStartsFromTheDefaultOfItsStorage()
+    {
+        var held = new CsLocal("held", integer, false);
+        var other = new CsLocal("other", integer, false);
+        var owns = new CsLocal("owns", new CsNamed("System", "Boolean"), true);
+        var fill = new CsAssign(new CsVariable(held), new CsCall(new CsMember(new CsThis(), "Make"), []));
+        var end = new CsIf(new CsVariable(owns), new CsBlock([new CsEvaluate(new CsCall(new CsMember(new CsVariable(held), "Drop"), []))]), null);
+        var input = Method(new CsDeclarationStatement(held, null), new CsDeclarationStatement(other, null),
+            new CsDeclarationStatement(owns, new CsLiteral(false, owns.Type)), new CsTry(new CsBlock([fill]), new CsBlock([end])));
+
+        var cleaned = TreeCleanup.Clean(input).Body.Statements;
+
+        Assert.Equal(new CsDeclarationStatement(held, new CsDefault(integer)), cleaned[0]);
+        Assert.Equal(new CsDeclarationStatement(other, null), cleaned[1]);
+    }
+
+    [Fact]
     public void AnInterveningCallPreventsFolding()
     {
         var local = new CsLocal("t", integer, true);

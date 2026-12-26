@@ -22,7 +22,7 @@ internal sealed class ReleaseDuties(
 {
     private HashSet<Expression>? lent;
 
-    private HashSet<LocalDeclarationStatement>? filled;
+    private readonly Dictionary<LocalDeclarationStatement, bool> filled = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Field> ReplacedFields => method is Constructor ? plan.ReplacementFields : [];
 
@@ -81,19 +81,13 @@ internal sealed class ReleaseDuties(
     /// </summary>
     public bool FilledLate(LocalDeclarationStatement declaration)
     {
-        if(filled is null)
+        if(!filled.TryGetValue(declaration, out var late))
         {
-            filled = new(ReferenceEqualityComparer.Instance);
-            foreach(var statement in BodyWalker.DescendantsAndSelf(body).OfType<LocalDeclarationStatement>())
-            {
-                if(statement.Initializer is { } initial && temporaries?.Lent(initial).Any(Owes) == true)
-                {
-                    _ = filled.Add(statement);
-                }
-            }
+            late = declaration.Initializer is { } initial && temporaries?.Lent(initial).Any(Owes) == true;
+            filled.Add(declaration, late);
         }
 
-        return filled.Contains(declaration);
+        return late;
     }
 
     public IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> OfStorage()

@@ -34,7 +34,7 @@ public sealed class ReleaseTests
         var first = LifetimeFragments.Declare(f.Local("a"), f.New(1));
         var second = LifetimeFragments.Declare(f.Local("b"), f.New(2));
         var moved = LifetimeFragments.Ref(first.Local);
-        var body = Block(first, second, f.If(Block(LifetimeFragments.Return(moved))));
+        var body = Block(LifetimeFragments.Declare(f.Flag, Literal(f.Boolean, true)), first, second, f.If(Block(LifetimeFragments.Return(moved))));
         var method = new Method("Pick", f.Token, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
         var plan = Plan(first, second);
         plan.Owe(first.Local);
@@ -43,9 +43,10 @@ public sealed class ReleaseTests
 
         var steps = Lower(method, plan);
 
-        var flag = Assert.IsType<Declare>(steps[1]);
+        Assert.Same(f.Flag, Assert.IsType<Declare>(steps[0]).Local.Origin);
+        var flag = Assert.IsType<Declare>(steps[2]);
         Assert.True(flag.Initial is Copy { Value: Constant { Value: true } });
-        var outer = Assert.IsType<OnExit>(steps[2]);
+        var outer = Assert.IsType<OnExit>(steps[3]);
         var guard = Assert.IsType<Branch>(Assert.Single(outer.Cleanup.Statements));
         Assert.Same(flag.Local, Assert.IsType<LocalValue>(guard.Condition).Local);
         Assert.Same(first, Assert.IsType<Release>(Assert.Single(guard.Then.Statements)).Origin);
@@ -240,6 +241,34 @@ public sealed class ReleaseTests
         var held = Assert.IsType<OnExit>(evaluation.Statements[^1]);
         Assert.True(held.During.Statements is [Declare { Initial: Construct }, Store, Store { Value: Constant { Value: true } }, Declare { Initial: Call }, Store]);
         Assert.True(held.Cleanup.Statements is [Branch { Then.Statements: [Release] }]);
+    }
+
+    [Fact]
+    public void ALocalFilledBesideALentTemporaryIsHeldBeforeThatTemporaryEnds()
+    {
+        var lent = f.New(1);
+        var from = new Method("From", f.Token, [new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen))],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var made = LifetimeFragments.Declare(f.Local("made"), f.Call(from, lent));
+        var method = f.Function("Fill", Block(made, LifetimeFragments.Run(f.Call(f.Risky))));
+        var plan = Plan(made);
+        plan.Owe(made.Local);
+        var owners = new TemporaryOwners(_ => [], root => root == made.Initializer ? [lent] : [], _ => [], _ => []);
+
+        var steps = Lower(method, plan, temporaries: owners);
+
+        Assert.True(steps is [Declare { Initial: null }, Declare { Local.Kind: LoweredLocalKind.OwnershipFlag, Initial: Copy { Value: Constant { Value: false } } }, OnExit]);
+        var owns = Assert.IsType<Declare>(steps[1]).Local;
+        var holding = Assert.IsType<OnExit>(steps[2]);
+        var guard = Assert.IsType<Branch>(Assert.Single(holding.Cleanup.Statements));
+        Assert.Same(owns, Assert.IsType<LocalValue>(guard.Condition).Local);
+        Assert.Same(made, Assert.IsType<Release>(Assert.Single(guard.Then.Statements)).Origin);
+        Assert.True(holding.During.Statements is [LoweredBlock, Evaluate]);
+        var lending = Assert.IsType<OnExit>(Assert.IsType<LoweredBlock>(holding.During.Statements[0]).Statements[^1]);
+        Assert.True(lending.Cleanup.Statements is [Branch { Then.Statements: [Release] }]);
+        Assert.True(lending.During.Statements is [.., Store { Target: LocalPlace filled }, Store { Target: LocalPlace armed, Value: Constant { Value: true } }]
+            && filled.Local.Origin == made.Local && armed.Local == owns);
     }
 
     [Fact]

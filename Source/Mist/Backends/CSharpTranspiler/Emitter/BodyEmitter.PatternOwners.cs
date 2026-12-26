@@ -17,9 +17,20 @@ internal static partial class BodyEmitter
 {
     private static bool MissesCopiedWidth(Expression condition)
     {
-        return UnionSpecialization.SpecializeAll
-            && condition is IsPatternExpression { Scrutinee: var subject, Pattern: TypeTestPattern { NarrowedType: var tested } }
-            && (subject as TypeReferenceExpression)?.ReferencedType is TypeParameter { IsPack: true } pack
+        if(!UnionSpecialization.SpecializeAll
+            || condition is not IsPatternExpression { Scrutinee: var subject, Pattern: TypeTestPattern { NarrowedType: var tested } })
+        {
+            return false;
+        }
+
+        if(Unaliased(subject.Type) is ITupleType { ElementTypes: [SpreadType { Operand: TypeParameter { IsPack: true } held }] } whole
+            && TypeNameEmitter.Closed(held) is LiftedType { Value: TypePackValue } && Unaliased(tested) is ITupleType)
+        {
+            // A value tuple is exactly one C# type, which the copy spells, and C# refuses a test against any other.
+            return TypeNameEmitter.Emit(whole) != TypeNameEmitter.Emit(tested);
+        }
+
+        return (subject as TypeReferenceExpression)?.ReferencedType is TypeParameter { IsPack: true } pack
             && TypeNameEmitter.Closed(pack) is LiftedType { Value: TypePackValue closing }
             && Unaliased(tested) is ConstructedType sized && LengthErasure.ErasedLength(sized) is { } length
             && length != closing.Elements.Length;

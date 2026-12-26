@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -50,12 +51,56 @@ internal sealed partial class FactFlow
             ExtensionPropertyAccessExpression extension => extension.Receiver,
             _ => null,
         };
-        if(receiver is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local) && state.Bindings.Get(local) is { } written)
+        return receiver is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local) ? ForgetMembers(state, local) : state;
+    }
+
+    private static FactState ForgetMembers(FactState state, LocalVariable local)
+    {
+        return state.Bindings.Get(local) is { } written ? Forget(state, written) : state;
+    }
+
+    // A written element's count is read before the value stored in it, so the index ends the facts as well as the store.
+    private FactState ForgetImplicitReceivers(FactState state, FlowStep step)
+    {
+        var calling = step switch
         {
-            state = Forget(state, written);
+            { Kind: FlowStepKind.Match or FlowStepKind.End, SelectionTarget: { } selection } => selection,
+            { Kind: FlowStepKind.Run, Node: ForEachStatement or IsPatternExpression } => step.Node,
+            { Kind: FlowStepKind.Evaluate or FlowStepKind.Assume } => step.Node,
+            _ => null,
+        };
+        if(calling is null)
+        {
+            return state;
         }
 
-        return state;
+        state = ImplicitlyWritten(calling).Aggregate(state, ForgetMembers);
+        return countedIndexes.TryGetValue(calling, out var index) ? ImplicitlyWritten(index).Aggregate(state, ForgetMembers) : state;
+    }
+
+    private List<LocalVariable> ImplicitlyWritten(object node)
+    {
+        if(!implicitlyWritten.TryGetValue(node, out var written))
+        {
+            written = [.. ImplicitReceiverCalls.Of(node)
+                .Where(call => ProgramAnalysis.Operands.Unwrapped(call.Receiver) is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local)
+                    && !effects.KeepsReceiver(call.Member))
+                .Select(call => ((LocalReferenceExpression)ProgramAnalysis.Operands.Unwrapped(call.Receiver)).Local).Distinct()];
+            implicitlyWritten.Add(node, written);
+        }
+
+        return written;
+    }
+
+    private static Dictionary<object, IndexExpression> CountedIndexes(FlowGraph? graph)
+    {
+        var indexes = new Dictionary<object, IndexExpression>(ReferenceEqualityComparer.Instance);
+        foreach(var index in graph?.Blocks.SelectMany(block => block.Steps).Select(step => ImplicitReceiverCalls.CountedIndex(step.Node)).OfType<IndexExpression>() ?? [])
+        {
+            indexes[index.Index] = index;
+        }
+
+        return indexes;
     }
 
     private static Value? Named(Term? term)

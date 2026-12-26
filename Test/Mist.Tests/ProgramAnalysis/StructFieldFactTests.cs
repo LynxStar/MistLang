@@ -1,8 +1,11 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -72,5 +75,97 @@ public sealed class StructFieldFactTests
         {
             Assert.Equal(scenario == "field" ? "MIST0271" : "MIST0272", Assert.Single(findings).Number.Value);
         }
+    }
+    [Theory]
+    [InlineData("property pattern")]
+    [InlineData("negated pattern")]
+    [InlineData("tuple pattern")]
+    [InlineData("list pattern count")]
+    [InlineData("list pattern element")]
+    [InlineData("switch pattern")]
+    [InlineData("foreach")]
+    [InlineData("from-end read")]
+    [InlineData("from-end store")]
+    [InlineData("from-end stored value")]
+    public void AnImplicitCallOnAValueLocalKeepsAGuardOnlyWhenItWritesNothing(string scenario)
+    {
+        Assert.Empty(AfterImplicitCall(scenario, writes: false));
+        Assert.Equal("MIST0272", Assert.Single(AfterImplicitCall(scenario, writes: true)).Number.Value);
+    }
+
+    [Fact]
+    public void AGetterReadOnANestedValueKeepsAGuardOnTheOuterOne()
+    {
+        Assert.Empty(AfterImplicitCall("nested pattern", writes: true));
+    }
+
+    private static IReadOnlyList<Diagnostic> AfterImplicitCall(string scenario, bool writes)
+    {
+        var h = new HandBuiltRefinements();
+        var type = HandBuiltModel.Struct("Point");
+        var field = new Field("X", h.Between(h.Int, 0L, 7L), default, default) { DeclaringType = type };
+        type.FieldsList.Add(field);
+        var p = Local(type, "p");
+        MemberAccessExpression x()
+        {
+            return new(HandBuiltModel.Node(), Read(p.Local), field.Name, field.Type, member: new FieldResult(field, type, []));
+        }
+
+        Block body(bool writing)
+        {
+            var returned = new ReturnStatement(h.Literal(2L), h.Int);
+            return writing ? HandBuiltModel.Block(Evaluate(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), field), h.Literal(7L))), returned) : HandBuiltModel.Block(returned);
+        }
+
+        Property getter(string name, bool writing)
+        {
+            return new Property(name, h.Int, default) { Getter = new PropertyAccessor { Body = body(writing) }, DeclaringType = type };
+        }
+
+        var one = new ComparisonPattern(HandBuiltModel.Node(), h.Int, ComparisonKind.Equal, h.Literal(1L));
+        var count = getter("Count", writes && scenario != "list pattern element");
+        var element = new Indexer(h.Int, [new Parameter("at", h.Int)], default)
+        {
+            Getter = new PropertyAccessor { Body = body(writes && scenario == "list pattern element") },
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = type,
+        };
+        PropertyPattern reads(Property property, Pattern pattern)
+        {
+            return new(HandBuiltModel.Node(), type, [new PropertySubpattern(HandBuiltModel.Node(), property.Name, pattern, property.Type, new PropertyResult(property, type, []))]);
+        }
+
+        IsPatternExpression test(Pattern pattern, Expression? scrutinee = null)
+        {
+            return new(HandBuiltModel.Node(), scrutinee ?? Read(p.Local), pattern, h.Bool);
+        }
+
+        IndexExpression last()
+        {
+            return new(HandBuiltModel.Node(), Read(p.Local), h.Back(h.Literal(1L)), h.Int) { Indexer = element, FromEnd = new CountedIndexer(element, h.Int, count) };
+        }
+
+        var pair = h.Built.Interner.GetOrCreateTupleType([type, h.Int]);
+        var inner = new Property("Inner", type, default) { Getter = new PropertyAccessor { IsAuto = true }, DeclaringType = type };
+        var increment = new CompoundAssignmentExpression(HandBuiltModel.Node(), x(), BinaryOperatorKind.Add, h.Literal(1L), field.Type, null, IncrementForm.Postfix) { ResultType = h.Int };
+        Statement called = scenario switch
+        {
+            "property pattern" => Evaluate(test(reads(count, one))),
+            "nested pattern" => Evaluate(test(reads(inner, reads(count, one)))),
+            "negated pattern" => Evaluate(test(new NegatedPattern(HandBuiltModel.Node(), type, reads(count, one)))),
+            "tuple pattern" => Evaluate(test(new TuplePattern(HandBuiltModel.Node(), [reads(count, one), one], pair, null, null),
+                new TupleLiteralExpression(HandBuiltModel.Node(), [Read(p.Local), h.Literal(1L)], [null, null], pair))),
+            "list pattern count" or "list pattern element" => Evaluate(test(new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(one, false, h.Int)], type)
+            { Reads = new CountedIndexer(element, h.Int, count) })),
+            "switch pattern" => Evaluate(new SwitchExpression(HandBuiltModel.Node(), Read(p.Local),
+                [new SwitchArm(HandBuiltModel.Node(), reads(count, one), null, h.Literal(1L)), new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, h.Literal(2L))], h.Int)),
+            "foreach" => new ForEachStatement(new LocalVariable("item", h.Int), Read(p.Local), HandBuiltModel.Block())
+            { GetEnumerator = new Method("GetEnumerator", h.Int, [], default) { Body = body(writes), DeclaringType = type } },
+            "from-end read" => Evaluate(last()),
+            "from-end store" => Evaluate(Assign(last(), h.Literal(3L))),
+            _ => Evaluate(Assign(last(), increment)),
+        };
+        Statement[] guarded = scenario == "from-end stored value" ? [called] : [called, Evaluate(increment)];
+        return h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(Give(p, Local(type, "input")), If(h.Binary(x(), BinaryOperatorKind.LessThan, h.Literal(5L)), guarded)));
     }
 }

@@ -24,13 +24,15 @@ internal sealed partial class FactFlow(
     private readonly FieldEffects effects = effects ?? new();
     private readonly FactReading reading = new(lifted);
     private readonly Dictionary<object, List<CompoundAssignmentExpression>> compoundReads = CompoundReads(graph);
+    private readonly Dictionary<object, IndexExpression> countedIndexes = CountedIndexes(graph);
+    private readonly Dictionary<object, List<LocalVariable>> implicitlyWritten = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FlowBlock, LoopChanges> loopChanges = LoopChanges.Of(graph);
     public static readonly FactState Nothing = FactState.Empty;
 
     public FactState Transfer(FactState state, FlowStep step)
     {
         var after = Step(state, step);
-        return after.Bag.Unreachable ? after : FollowObjects(after, step);
+        return after.Bag.Unreachable ? after : FollowObjects(ForgetImplicitReceivers(after, step), step);
     }
 
     private FactState Step(FactState state, FlowStep step)

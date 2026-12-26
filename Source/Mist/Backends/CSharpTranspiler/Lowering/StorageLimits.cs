@@ -2,6 +2,7 @@ using System.Numerics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -206,9 +207,10 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
     private static IReadOnlyList<IMistType> ArrayElements(IMistType type)
     {
         type = PackedStorage.Unwrap(type);
-        if(type is UnionType union)
+        if(type is UnionType)
         {
-            return union.Constituents.SelectMany(ArrayElements).ToArray();
+            // A wider union's carrier holds an array as an object, so .NET loads the array type only where a test names it.
+            return OptionalUnion.InnerType(type) is { } inner ? ArrayElements(inner) : [];
         }
 
         return LiteralBinder.ArrayElementType(type) is { } element ? [element, .. ArrayElements(element)] : [];

@@ -100,6 +100,21 @@ public sealed class StorageLimitsTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("Int32")]
+    [InlineData("Int32", "Void")]
+    public void AWiderUnionDoesNotLoadTheArrayItCanHold(params string[] others)
+    {
+        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [Packed(70000)]);
+        var type = new UnionType([array, .. others.Select(name => new ClassType(name, "Standard", null, null, null))]);
+        var local = new LocalVariable("held", type) { DeclarationNode = HandBuiltModel.Node(17) };
+
+        CheckBody(new LocalDeclarationStatement(local, HandBuiltModel.Literal(type)));
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("Dictionary<,>", 65530, true)]
     [InlineData("Dictionary<,>", 65525, true)]
     [InlineData("Dictionary<,>", 65519, false)]

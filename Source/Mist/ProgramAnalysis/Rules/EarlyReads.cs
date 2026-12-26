@@ -7,9 +7,9 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The places a constructor lets other code read nested tuple storage it still owes: a use of <c>this</c>, a call on it, or
-/// a function capturing the storage. Each is refused only when an element inside a nested tuple then completes the storage;
-/// a later write of the whole storage, or of every outermost element, excuses it, as it does for storage of any other type.
+/// The places a constructor reads nested tuple storage it still owes, or lets other code read it: a use of <c>this</c>, a
+/// call on it, or a function capturing the storage. Only storage completed by writing inside a nested tuple is judged; any
+/// other storage read early and assigned whole afterwards stays accepted.
 /// </summary>
 internal sealed class EarlyReads
 {
@@ -19,20 +19,23 @@ internal sealed class EarlyReads
     private readonly Func<Expression, (object? Part, object? Member)> locate;
     private readonly HashSet<object> receivers;
     private readonly Dictionary<Method, FlowGraph> functions = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<object, List<Exposure>> exposures = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> members;
+    private readonly Dictionary<object, IReadOnlyList<Exposure>> exposures = new(ReferenceEqualityComparer.Instance);
 
     public EarlyReads(
-        AnalysisContext context, StorageElements elements, Constructor constructor, FlowGraph graph,
+        AnalysisContext context, StorageElements elements, IReadOnlyList<object> judged, Constructor constructor, FlowGraph graph,
         Func<Expression, (object? Part, object? Member)> locate)
     {
         this.context = context;
         this.elements = elements;
         this.locate = locate;
+        members = judged.ToHashSet(ReferenceEqualityComparer.Instance);
         isStatic = constructor.Modifiers.IsStatic;
         receivers = BodyWalker.DescendantsAndSelf(constructor.Body!).OfType<MemberAccessExpression>()
             .Select(access => access.Receiver).OfType<ThisExpression>().ToHashSet<object>(ReferenceEqualityComparer.Instance);
         AddFunctions(graph);
 
+        List<Exposure> everything = [.. judged.Select(member => new Exposure(member, [.. elements.Whole(member)]))];
         foreach(var step in graph.Blocks.SelectMany(block => block.Steps).Where(IsRead))
         {
             if(exposures.ContainsKey(step.Node))
@@ -42,8 +45,13 @@ internal sealed class EarlyReads
 
             var reads = new Reads();
             Collect(step, graph, reads, isInside: false);
-            var exposed = elements.Nested.Select(member => new Exposure(member, [.. elements.Whole(member).Where(reads.Parts.Contains)]))
-                .Where(exposure => exposure.Needed.Count > 0).ToList();
+            if(!reads.IsEverything && reads.Parts.Count == 0)
+            {
+                continue;
+            }
+
+            var exposed = reads.IsEverything ? everything
+                : [.. everything.Select(whole => new Exposure(whole.Member, [.. whole.Needed.Where(reads.Parts.Contains)])).Where(exposure => exposure.Needed.Count > 0)];
             if(exposed.Count > 0)
             {
                 exposures[step.Node] = exposed;
@@ -51,25 +59,18 @@ internal sealed class EarlyReads
         }
     }
 
-    public IEnumerable<object> Excused => exposures.Values.SelectMany(exposed => exposed);
-
-    public ImmutableHashSet<object> Reached(ImmutableHashSet<object> state, FlowStep step)
+    public IEnumerable<(Expression Site, object Member)> Refused(FlowSolution<ImmutableHashSet<object>> solution)
     {
-        return IsRead(step) && exposures.TryGetValue(step.Node, out var exposed)
-            ? state.Except(exposed.Where(exposure => !exposure.Needed.All(state.Contains)))
-            : state;
-    }
+        var refused = new List<(Expression Site, object Member)>();
+        solution.Replay((state, step) =>
+        {
+            if(IsRead(step) && exposures.TryGetValue(step.Node, out var exposed))
+            {
+                refused.AddRange(exposed.Where(exposure => !exposure.Needed.All(state.Contains)).Select(exposure => ((Expression)step.Node, exposure.Member)));
+            }
+        });
 
-    public ImmutableHashSet<object> Stored(ImmutableHashSet<object> state)
-    {
-        return state.Union(exposures.Values.SelectMany(exposed => exposed).Where(exposure => elements.HasEveryOutermost(exposure.Member, state)));
-    }
-
-    public IEnumerable<(Expression Site, object Member)> Refused(ImmutableHashSet<object> atExit)
-    {
-        return exposures.SelectMany(entry => entry.Value
-            .Where(exposure => atExit.Contains(exposure.Member) && !atExit.Contains(exposure))
-            .Select(exposure => ((Expression)entry.Key, exposure.Member)));
+        return refused.Distinct();
     }
 
     private static bool IsRead(FlowStep step)
@@ -79,7 +80,7 @@ internal sealed class EarlyReads
 
     private void Collect(FlowStep step, FlowGraph graph, Reads reads, bool isInside)
     {
-        if(isInside)
+        if(isInside || !isStatic)
         {
             AddPart((Expression)step.Node, reads);
         }
@@ -172,7 +173,7 @@ internal sealed class EarlyReads
         {
             AddAll(reads);
         }
-        else if(isInside)
+        else if(isInside || !isStatic)
         {
             AddPart(target, reads);
         }
@@ -233,7 +234,7 @@ internal sealed class EarlyReads
 
     private void AddPart(Expression access, Reads reads)
     {
-        if(locate(access) is { Part: { } part, Member: { } member } && elements.Nested.Contains(member))
+        if(locate(access) is { Part: { } part, Member: { } member } && members.Contains(member))
         {
             reads.Parts.UnionWith(elements.Whole(part));
         }
@@ -243,7 +244,7 @@ internal sealed class EarlyReads
     {
         if(!isStatic)
         {
-            reads.Parts.UnionWith(elements.Nested.SelectMany(elements.Whole));
+            reads.IsEverything = true;
         }
     }
 
@@ -256,6 +257,8 @@ internal sealed class EarlyReads
 
     private sealed class Reads
     {
+        public bool IsEverything { get; set; }
+
         public HashSet<object> Parts { get; } = new(ReferenceEqualityComparer.Instance);
 
         public HashSet<object> Entered { get; } = new(ReferenceEqualityComparer.Instance);

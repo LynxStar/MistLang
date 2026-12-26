@@ -613,7 +613,21 @@ internal sealed partial class FlowGraphBuilder
     internal static bool IsNestedTupleElement(Expression expression)
     {
         return expression is MemberAccessExpression { Member: FieldResult, Receiver: { Type: ITupleType tuple } receiver }
-            && (receiver is MemberAccessExpression { Receiver.Type: ITupleType } || tuple.ElementTypes.Any(type => type is ITupleType));
+            && (receiver is MemberAccessExpression { Receiver.Type: ITupleType } || tuple.ElementTypes.Any(type => type is ITupleType))
+            && IsTupleStorage(receiver);
+    }
+
+    private static bool IsTupleStorage(Expression expression)
+    {
+        return expression switch
+        {
+            FieldReferenceExpression => true,
+            PropertyReferenceExpression { Property.Getter: null or { IsAuto: true } } => true,
+            MemberAccessExpression { Receiver: ThisExpression or TypeReferenceExpression } access
+                => access.Member is FieldResult or PropertyResult { Property.Getter: null or { IsAuto: true } },
+            MemberAccessExpression { Member: FieldResult, Receiver: { Type: ITupleType } receiver } => IsTupleStorage(receiver),
+            _ => false,
+        };
     }
 
     private static bool NarrowedReceiver(Expression expression)

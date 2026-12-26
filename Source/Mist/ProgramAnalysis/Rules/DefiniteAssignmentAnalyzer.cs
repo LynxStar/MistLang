@@ -64,7 +64,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     new NameValue(NameOf(member)), new NameValue(constructor.Name), DiagnosticSnapshot.Type(type));
             }
 
-            flow.ReportEarlyReads(solution.AtExit);
+            flow.ReportEarlyReads(graph, solution);
         }
     }
 
@@ -119,8 +119,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
     {
         public static readonly ImmutableHashSet<object> Nothing = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
 
-        private EarlyReads? early;
-
         public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
         {
             return left.Intersect(right);
@@ -132,18 +130,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         }
 
         public ImmutableHashSet<object> Transfer(ImmutableHashSet<object> state, FlowStep step)
-        {
-            if(early is null)
-            {
-                return Assigned(state, step);
-            }
-
-            var reached = early.Reached(state, step);
-            var assigned = Assigned(reached, step);
-            return ReferenceEquals(assigned, reached) ? reached : early.Stored(assigned);
-        }
-
-        private ImmutableHashSet<object> Assigned(ImmutableHashSet<object> state, FlowStep step)
         {
             return step switch
             {
@@ -177,20 +163,21 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         public FlowSolution<ImmutableHashSet<object>> Judge(FlowGraph graph, ImmutableHashSet<object> entry)
         {
-            if(constructor is not null && elements.Nested.Any())
-            {
-                early = new EarlyReads(context, elements, constructor, graph, access => (StoragePart(access, out var member), member));
-                entry = entry.Union(early.Excused);
-            }
-
             var solution = FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entry);
             solution.Replay((state, step) => Judge(graph, state, step));
             return solution;
         }
 
-        public void ReportEarlyReads(ImmutableHashSet<object> atExit)
+        public void ReportEarlyReads(FlowGraph graph, FlowSolution<ImmutableHashSet<object>> solution)
         {
-            foreach(var (site, member) in early?.Refused(atExit) ?? [])
+            var completedInside = elements.Nested.Where(member => solution.AtExit.Contains(member) && !elements.HasEveryOutermost(member, solution.AtExit)).ToList();
+            if(completedInside.Count == 0)
+            {
+                return;
+            }
+
+            var early = new EarlyReads(context, elements, completedInside, constructor!, graph, access => (StoragePart(access, out var member), member));
+            foreach(var (site, member) in early.Refused(solution))
             {
                 if(context.HasReported(site.Node))
                 {
@@ -312,14 +299,17 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void JudgeTupleRead(ImmutableHashSet<object> state, Expression access)
         {
-            var whole = constructor?.Modifiers.IsStatic != true && access is FieldReferenceExpression or PropertyReferenceExpression
-                && access.Type is ITupleType tuple && tuple.ElementTypes.Any(type => type is ITupleType);
-            if((whole || FlowGraphBuilder.IsNestedTupleElement(access)) && StoragePart(access, out var member) is { } part
+            if(FlowGraphBuilder.IsNestedTupleElement(access) && (constructor?.Modifiers.IsStatic == true || IsThroughThis(access)) && StoragePart(access, out var member) is { } part
                 && member is not null && storage.Contains(member) && !elements.Whole(part).All(state.Contains))
             {
                 context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
                     new NameValue(NameOf(member)), new NameValue(constructor!.Name));
             }
+        }
+
+        private static bool IsThroughThis(Expression access)
+        {
+            return access is ThisExpression || (access is MemberAccessExpression member && IsThroughThis(member.Receiver));
         }
 
         private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)

@@ -41,6 +41,15 @@ public sealed class EarlyReadTests
     [InlineData("method-value", "MIST0222")]
     [InlineData("lambda", "MIST0222")]
     [InlineData("local-function", "MIST0221")]
+    [InlineData("field", "MIST0222")]
+    [InlineData("element", "MIST0222")]
+    [InlineData("element-of-method", "MIST0222")]
+    [InlineData("element-of-method-on-this", "MIST0222")]
+    [InlineData("element-of-getter", "MIST0222")]
+    [InlineData("element-of-getter-on-this", "MIST0222")]
+    [InlineData("element-of-local-function", "MIST0221")]
+    [InlineData("compound", "MIST0222")]
+    [InlineData("swap", "MIST0222")]
     [InlineData("static-method", null)]
     [InlineData("automatic-property", null)]
     [InlineData("writing-local-function", null)]
@@ -53,15 +62,35 @@ public sealed class EarlyReadTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EachPathJudgesItsOwnEarlyRead(bool completesWhole)
+    [InlineData("leaf")]
+    [InlineData("whole")]
+    [InlineData("endless")]
+    public void AnEarlyReadOnOnePathIsRefusedWhenAnotherCompletesTheStorageInside(string ending)
     {
         var condition = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("condition", model.Type("Boolean")));
-        var early = HandBuiltModel.Block([.. Use("method"), Write(completesWhole ? Item() : Leaf())]);
-        var branch = new IfStatement(condition, early, HandBuiltModel.Block(Write(Leaf())));
+        Statement end = ending switch
+        {
+            "leaf" => Write(Leaf()),
+            "whole" => Write(Item()),
+            _ => new WhileStatement(HandBuiltModel.Literal(model.Type("Boolean"), true), HandBuiltModel.Block()),
+        };
+        var branch = new IfStatement(condition, HandBuiltModel.Block([.. Use("method"), end]), HandBuiltModel.Block(Write(Leaf())));
 
-        Assert.Equal(completesWhole ? [] : ["MIST0222"], Findings([branch]));
+        Assert.Equal(["MIST0222"], Findings([branch]));
+    }
+
+    [Fact]
+    public void AnElementOfALocalFunctionResultReadsWhatTheFunctionCaptures()
+    {
+        var local = new LocalVariable("local", need);
+        var function = new Method("Local", outer, [], default)
+        {
+            Body = HandBuiltModel.Block(new ExpressionStatement(new LocalReferenceExpression(HandBuiltModel.Node(), local))),
+        };
+        var declaration = new LocalDeclarationStatement(local, null);
+        var read = new ExpressionStatement(Element(Element(Call(function).Expression, outer, 1), inner, 0));
+
+        Assert.Equal(["MIST0221"], Findings([declaration, new LocalFunctionStatement(function, []), read, Write(Item())]));
     }
 
     [Fact]
@@ -95,6 +124,22 @@ public sealed class EarlyReadTests
         var self = new ThisExpression(node, owner);
         switch(use)
         {
+            case "field":
+                return [new ExpressionStatement(Item())];
+
+            case "element":
+                return [new ExpressionStatement(Leaf())];
+
+            case "compound":
+                return [new ExpressionStatement(new CompoundAssignmentExpression(node, Leaf(), BinaryOperatorKind.Add, HandBuiltModel.Literal(need), need, null, IncrementForm.None))];
+
+            case "swap":
+                var other = new LocalReferenceExpression(node, new LocalVariable("other", need));
+                return [new ExpressionStatement(new SwapExpression(node, Leaf(), other, need))];
+
+            case "element-of-method" or "element-of-method-on-this" or "element-of-getter" or "element-of-getter-on-this" or "element-of-local-function":
+                return ElementOf(use);
+
             case "method" or "static-method":
                 return [Call(method)];
 
@@ -124,6 +169,25 @@ public sealed class EarlyReadTests
                 var reference = new PropertyReferenceExpression(node, property);
                 return [use == "setter" ? Write(reference) : new ExpressionStatement(reference)];
         }
+    }
+
+    private Statement[] ElementOf(string source)
+    {
+        var node = HandBuiltModel.Node();
+        var self = new ThisExpression(node, owner);
+        var get = new Method("Get", outer, [], Public) { DeclaringType = owner, Body = HandBuiltModel.Block() };
+        var local = new Method("Local", outer, [], default) { Body = HandBuiltModel.Block(new ExpressionStatement(Item())) };
+        var computed = new Property("Computed", outer, Public) { DeclaringType = owner, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+        var result = source switch
+        {
+            "element-of-method" => Call(get).Expression,
+            "element-of-method-on-this" => new InvocationExpression(node, new MemberAccessExpression(node, self, get.Name, outer), [], outer, get, []),
+            "element-of-getter" => new PropertyReferenceExpression(node, computed),
+            "element-of-getter-on-this" => new MemberAccessExpression(node, self, computed.Name, outer, member: new PropertyResult(computed, owner, [])),
+            _ => Call(local).Expression,
+        };
+        var read = new ExpressionStatement(Element(Element(result, outer, 1), inner, 0));
+        return source == "element-of-local-function" ? [new LocalFunctionStatement(local, []), read] : [read];
     }
 
     private Method Method(string name, bool isStatic, params Statement[] body)

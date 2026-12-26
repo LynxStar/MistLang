@@ -23,7 +23,7 @@ internal sealed partial class UnionSpecialization
         var units = new Queue<Unit>();
         var conditions = new MemberConditions();
         var growth = new SpecializationGrowth<object>(conditions);
-        var limit = new NameLimit(model, diagnostics);
+        var limit = new NameLimit(model, diagnostics, types);
         var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried.Of, _ => false);
         var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carriedBy,
             constructed => constructed.Enclosing is null && constructed.Definition is MemberType { DeclaringType: not null } nested && types.ContainsKey(nested));
@@ -48,13 +48,6 @@ internal sealed partial class UnionSpecialization
             _ => null,
         }, node => BlockMethods.UseIn(node) is { } use ? use.NameOver(blocks.Arguments(use)) : null);
         var unwritten = new List<(ConstructedType Construction, Unit Unit)>();
-        var unmeasured = new Dictionary<Method, List<IReadOnlyList<IMistType>>>();
-
-        // A method of a copied type is written once in each copy of that type, so before the first copy it has no name to measure.
-        bool isEmitted(Method method)
-        {
-            return method.DeclaringType is not MemberType declaring || !types.TryGetValue(declaring, out var instances) || instances.Count > 0;
-        }
 
         bool isWritten(ConstructedType constructed)
         {
@@ -85,6 +78,11 @@ internal sealed partial class UnionSpecialization
             var list = types[definition];
             var candidate = Normalized(closing, interner);
             list.Add(candidate);
+            if(limit.RefusesDeferred())
+            {
+                return null;
+            }
+
             var substitution = TypeSubstitution.ForReceiver(candidate);
             var unit = new Unit(substitution, definition);
             seen.Add(key, unit);
@@ -101,14 +99,6 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
-            foreach(var method in definition.MethodsList)
-            {
-                if(unmeasured.Remove(method, out var closings) && closings.Exists(arguments => limit.Refuses(method, blocks.ParametersOf(method), arguments)))
-                {
-                    return unit;
-                }
-            }
-
             foreach(var unnamed in sharing.Admitted(candidate, list))
             {
                 _ = admitType(unnamed);
@@ -120,7 +110,7 @@ internal sealed partial class UnionSpecialization
         Unit? admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             var parameters = blocks.ParametersOf(method);
-            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any() || (isEmitted(method) && limit.Refuses(method, parameters, closing)))
+            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any() || limit.Refuses(method, parameters, closing))
             {
                 return null;
             }
@@ -133,15 +123,6 @@ internal sealed partial class UnionSpecialization
             }
 
             list.Add(arguments);
-            if(!isEmitted(method))
-            {
-                if(!unmeasured.TryGetValue(method, out var waiting))
-                {
-                    unmeasured.Add(method, waiting = []);
-                }
-
-                waiting.Add(closing);
-            }
 
             var own = TypeSubstitution.ForParameters(parameters, arguments);
             Unit? first = null;
@@ -320,7 +301,7 @@ internal sealed partial class UnionSpecialization
                     && !blocks.IsOnlyInAnother(owner, call) && arguments.All(argument => conditions.Admit(argument, substitution))
                     && !isExcluded(call.NameOver(arguments)))
                 {
-                    if(isEmitted(method) && limit.Refuses(method, blocks.ParametersOf(method), arguments, substitution, call.Slot is null && isSettled(openIn(method, arguments)),
+                    if(limit.Refuses(method, blocks.ParametersOf(method), arguments, substitution, call.Slot is null && isSettled(openIn(method, arguments)),
                         copied => call.Admits(copied) && !openIn(method, copied).Any()))
                     {
                         break;

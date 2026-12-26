@@ -350,15 +350,15 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.InheritedInto(unit) ?? new HashSet<MistType>();
     }
 
-    internal static string SpecializationPath(ConstructedType? instance)
+    internal static string SpecializationPath(ConstructedType? instance, Dictionary<MemberType, List<ConstructedType>>? copies = null)
     {
         if(instance is null)
         {
             return "";
         }
 
-        var outer = SpecializationPath(instance.Enclosing);
-        return Specializes(instance.Definition) ? $"{outer}.{Name(instance)}" : outer;
+        var outer = SpecializationPath(instance.Enclosing, copies);
+        return instance.Definition is MemberType type && (copies ?? active?.types)?.ContainsKey(type) == true ? $"{outer}.{Name(instance)}" : outer;
     }
 
     public static IReadOnlyList<IReadOnlyList<IMistType>> InstancesOf(Method method)

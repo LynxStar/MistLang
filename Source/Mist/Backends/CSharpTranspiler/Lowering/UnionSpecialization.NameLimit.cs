@@ -22,19 +22,21 @@ internal sealed partial class UnionSpecialization
             return false;
         }
 
-        var limit = new NameLimit(model, diagnostics);
+        var limit = new NameLimit(model, diagnostics, plan.types);
         foreach(var instance in plan.types.Values.SelectMany(instances => instances))
         {
-            if(!CopyNameLength.Fits(NestedUnionPlacement.For(instance)?.Name ?? $"{Prefix((MemberType)instance.Definition)}{Name(instance)}"))
+            var definition = (MemberType)instance.Definition;
+            if(!CopyNameLength.Fits(NestedUnionPlacement.For(instance)?.Name ?? $"{Prefix(definition)}{Name(instance)}")
+                && limit.Writes(definition, instance.Enclosing))
             {
-                limit.Report((MemberType)instance.Definition, ((MemberType)instance.Definition).TypeParametersList, instance.TypeArguments, TypeSubstitution.Empty);
+                limit.Report(definition, definition.TypeParametersList, instance.TypeArguments, TypeSubstitution.Empty);
                 return true;
             }
         }
 
         foreach(var (method, arguments) in plan.methods.SelectMany(entry => entry.Value.Select(arguments => (entry.Key, arguments))))
         {
-            if(IsWritten(plan, method) && !CopyNameLength.Fits(Name(method, arguments)))
+            if(!CopyNameLength.Fits(Name(method, arguments)) && limit.Writes(method, null))
             {
                 limit.Report(method, ParametersOf(method), arguments, TypeSubstitution.Empty);
                 return true;
@@ -44,20 +46,53 @@ internal sealed partial class UnionSpecialization
         return false;
     }
 
-    // A method of a copied type is written once in each copy of that type, so with no copy it is not written at all.
-    private static bool IsWritten(UnionSpecialization plan, Method method)
-    {
-        return method.DeclaringType is not MemberType declaring || !plan.types.TryGetValue(declaring, out var instances) || instances.Count > 0;
-    }
-
     private static string Prefix(MemberType definition)
     {
         return definition is { DeclaringType: null, NamespaceName: { Length: > 0 } space } ? $"{space}." : "";
     }
 
-    private sealed class NameLimit(ProgramModelClass model, DiagnosticBag diagnostics)
+    private sealed class NameLimit(ProgramModelClass model, DiagnosticBag diagnostics, Dictionary<MemberType, List<ConstructedType>> types)
     {
+        private sealed record Deferred(IHasTypeParameters Declaration, ConstructedType? Enclosing, IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments);
+
+        private readonly List<Deferred> deferred = [];
+
         public bool IsPassed { get; private set; }
+
+        public bool Writes(IHasTypeParameters declaration, ConstructedType? enclosing)
+        {
+            var method = declaration as Method;
+            var owner = method is null ? ((MemberType)declaration).DeclaringType : method.DeclaringType;
+            for(; owner is not null; owner = owner.DeclaringType)
+            {
+                if(owner is not MemberType type || !types.TryGetValue(type, out var receivers))
+                {
+                    continue;
+                }
+
+                var scope = method is null ? SpecializationPath(enclosing, types) : null;
+                return receivers.Exists(receiver => (scope is null || SpecializationPath(receiver, types) == scope)
+                    && Writes(type, receiver.Enclosing)
+                    && (method is null || method.EnclosingConditions.Count == 0
+                        || OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new())));
+            }
+
+            return true;
+        }
+
+        public bool RefusesDeferred()
+        {
+            foreach(var (declaration, enclosing, parameters, arguments) in deferred)
+            {
+                if(Writes(declaration, enclosing))
+                {
+                    Report(declaration, parameters, arguments, TypeSubstitution.Empty);
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         public bool Refuses(ConstructedType closed)
         {
@@ -73,7 +108,7 @@ internal sealed partial class UnionSpecialization
         {
             return written.Definition is MemberType definition
                 && Refuses(definition, $"{Prefix(definition)}{MistType.StripArity(definition.Name)}", definition.TypeParametersList, written.TypeArguments, closing, isSettled,
-                    _ => closing.Apply(written, interner: null) is ConstructedType closed && isCopy(closed));
+                    _ => closing.Apply(written, interner: null) is ConstructedType closed && isCopy(closed), written);
         }
 
         public bool Refuses(
@@ -93,7 +128,7 @@ internal sealed partial class UnionSpecialization
 
         private bool Refuses(
             IHasTypeParameters declaration, string name, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> written, TypeSubstitution closing,
-            bool isSettled, Func<IReadOnlyList<IMistType>, bool> isCopy)
+            bool isSettled, Func<IReadOnlyList<IMistType>, bool> isCopy, ConstructedType? construction = null)
         {
             var length = CopyNameLength.Of(name, parameters, written, closing);
             if(IsPassed || length.Most <= CopyNameLength.Limit)
@@ -108,6 +143,20 @@ internal sealed partial class UnionSpecialization
                 {
                     return false;
                 }
+            }
+
+            var enclosing = construction?.Definition is MemberType { DeclaringType: not null }
+                ? (closing.Apply(construction, interner: null) as ConstructedType)?.Enclosing
+                : null;
+            if(!Writes(declaration, enclosing))
+            {
+                // Only admission supplies the closed arguments. A speculative substitution can still leave the copy open.
+                if(ReferenceEquals(closing, TypeSubstitution.Empty))
+                {
+                    deferred.Add(new Deferred(declaration, enclosing, parameters, written));
+                }
+
+                return false;
             }
 
             Report(declaration, parameters, written, closing);

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -222,11 +223,7 @@ public sealed partial class UnionSpecializationGrowthTests
     public void AMethodOfACopiedType_HasItsNameMeasuredOnlyOnceTheTypeHasACopy(string copied, bool refused)
     {
         var grow = Generic("Grow", 1);
-        var empty = new Method("Empty", built.Type("Int32"), [], new MemberModifiers()) { DeclaringType = grow, Scope = new Scope(grow.Scope) };
-        empty.TypeParametersList.Add(new TypeParameter("K", 0, empty.Scope, null) { DeclaringMethod = empty });
-        grow.MethodsList.Add(empty);
-        _ = Union(empty.TypeParametersList[0], built.Type("String"));
-        Call(empty, HandBuiltModel.Class(new string('A', LongestName + 1)));
+        _ = OversizedMethod(grow);
         if(copied == "before the walk")
         {
             _ = built.Interner.GetOrCreateConstructedType(grow, [built.Type("Int32")]);
@@ -243,5 +240,80 @@ public sealed partial class UnionSpecializationGrowthTests
         Assert.Equal(refused, UnionSpecialization.InstancesOf(grow).Count > 0);
         Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
         Assert.True(refused || !UnionSpecialization.RefusesNames(built.Model, diagnostics));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMethodNameCountsOnlyWhenAReceiverAdmitsItsCondition(bool admittedLater)
+    {
+        var grow = Generic("Grow", 1);
+        var empty = OversizedMethod(grow);
+        empty.EnclosingConditions.Add(RequireStructForCheck(grow, grow.TypeParametersList[0]));
+        _ = built.Interner.GetOrCreateConstructedType(grow, [HandBuiltModel.Class("Text")]);
+        if(admittedLater)
+        {
+            var maker = Generic("Maker", 1);
+            _ = built.Interner.GetOrCreateConstructedType(maker, [HandBuiltModel.Struct("Seed")]);
+            _ = built.Interner.GetOrCreateConstructedType(grow, [maker.TypeParametersList[0]]);
+        }
+
+        AssertNameLimit(admittedLater);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ANestedNameCountsOnlyWhenItsEnclosingCopyIsWritten(bool typeCopy, bool outerCopied)
+    {
+        var outer = Generic("Outer", 1);
+        var inner = new ClassType(typeCopy ? "Inner<>" : "Inner", "Probe", new Scope(outer.Scope), outer, null);
+        outer.NestedTypes.Add(inner);
+        _ = built.Model.RegisterType(inner);
+        if(typeCopy)
+        {
+            var parameter = new TypeParameter("U", 0, inner.Scope, inner);
+            inner.TypeParametersList.Add(parameter);
+            _ = Union(parameter, built.Type("String"));
+            _ = built.Interner.GetOrCreateConstructedType(inner, [HandBuiltModel.Class(new string('A', LongestName + 1))]);
+        }
+        else
+        {
+            _ = OversizedMethod(inner);
+        }
+
+        if(outerCopied)
+        {
+            var maker = Generic("Maker", 1);
+            _ = built.Interner.GetOrCreateConstructedType(maker, [built.Type("Int32")]);
+            _ = built.Interner.GetOrCreateConstructedType(outer, [maker.TypeParametersList[0]]);
+        }
+
+        AssertNameLimit(outerCopied);
+    }
+
+    private void AssertNameLimit(bool refused)
+    {
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
+        Assert.True(refused || !UnionSpecialization.RefusesNames(built.Model, diagnostics));
+    }
+
+    private Method OversizedMethod(ClassType declaring)
+    {
+        var empty = new Method("Empty", built.Type("Int32"), [], new MemberModifiers())
+        {
+            DeclaringType = declaring,
+            Scope = new Scope(declaring.Scope),
+            DeclarationNode = DeclarationFragments.At<MethodDeclarationNode>(25),
+        };
+        empty.TypeParametersList.Add(new TypeParameter("K", 0, empty.Scope, null) { DeclaringMethod = empty });
+        declaring.MethodsList.Add(empty);
+        _ = Union(empty.TypeParametersList[0], built.Type("String"));
+        Call(empty, HandBuiltModel.Class(new string('A', LongestName + 1)));
+        return empty;
     }
 }

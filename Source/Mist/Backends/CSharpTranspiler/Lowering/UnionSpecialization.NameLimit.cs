@@ -51,6 +51,13 @@ internal sealed partial class UnionSpecialization
         return definition is { DeclaringType: null, NamespaceName: { Length: > 0 } space } ? $"{space}." : "";
     }
 
+    private enum NameCheck
+    {
+        Preview,
+        Admission,
+        Replay,
+    }
+
     private sealed class NameLimit(ProgramModelClass model, DiagnosticBag diagnostics, Dictionary<MemberType, List<ConstructedType>> types)
     {
         private sealed record Deferred(IHasTypeParameters Declaration, ConstructedType? Enclosing, IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments);
@@ -94,28 +101,18 @@ internal sealed partial class UnionSpecialization
             return false;
         }
 
-        public bool Refuses(ConstructedType closed)
-        {
-            return Refuses(closed, TypeSubstitution.Empty, isSettled: true, _ => true);
-        }
-
-        public bool Refuses(Method method, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> closed)
-        {
-            return Refuses(method, parameters, closed, TypeSubstitution.Empty, isSettled: true, _ => true);
-        }
-
-        public bool Refuses(ConstructedType written, TypeSubstitution closing, bool isSettled, Func<ConstructedType, bool> isCopy)
+        public bool Refuses(ConstructedType written, TypeSubstitution closing, bool isSettled, Func<ConstructedType, bool> isCopy, NameCheck check)
         {
             return written.Definition is MemberType definition
                 && Refuses(definition, $"{Prefix(definition)}{MistType.StripArity(definition.Name)}", definition.TypeParametersList, written.TypeArguments, closing, isSettled,
-                    _ => closing.Apply(written, interner: null) is ConstructedType closed && isCopy(closed), written);
+                    _ => closing.Apply(written, interner: null) is ConstructedType closed && isCopy(closed), check, written);
         }
 
         public bool Refuses(
             Method method, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> written, TypeSubstitution closing, bool isSettled,
-            Func<IReadOnlyList<IMistType>, bool> isCopy)
+            Func<IReadOnlyList<IMistType>, bool> isCopy, NameCheck check)
         {
-            return Refuses(method, method.Name, parameters, written, closing, isSettled, isCopy);
+            return Refuses(method, method.Name, parameters, written, closing, isSettled, isCopy, check);
         }
 
         public void Report(IHasTypeParameters declaration, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> written, TypeSubstitution closing)
@@ -128,7 +125,7 @@ internal sealed partial class UnionSpecialization
 
         private bool Refuses(
             IHasTypeParameters declaration, string name, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> written, TypeSubstitution closing,
-            bool isSettled, Func<IReadOnlyList<IMistType>, bool> isCopy, ConstructedType? construction = null)
+            bool isSettled, Func<IReadOnlyList<IMistType>, bool> isCopy, NameCheck check, ConstructedType? construction = null)
         {
             var length = CopyNameLength.Of(name, parameters, written, closing);
             if(IsPassed || length.Most <= CopyNameLength.Limit)
@@ -148,15 +145,16 @@ internal sealed partial class UnionSpecialization
             var enclosing = construction?.Definition is MemberType { DeclaringType: not null }
                 ? (closing.Apply(construction, interner: null) as ConstructedType)?.Enclosing
                 : null;
-            if(!Writes(declaration, enclosing))
+            if(check != NameCheck.Replay && !Writes(declaration, enclosing))
             {
-                // Only admission supplies the closed arguments. A speculative substitution can still leave the copy open.
-                if(ReferenceEquals(closing, TypeSubstitution.Empty))
+                // A preview can still be open. At admission defer the diagnostic, but never enqueue the oversized copy.
+                if(check == NameCheck.Preview)
                 {
-                    deferred.Add(new Deferred(declaration, enclosing, parameters, written));
+                    return false;
                 }
 
-                return false;
+                deferred.Add(new Deferred(declaration, enclosing, parameters, written));
+                return true;
             }
 
             Report(declaration, parameters, written, closing);

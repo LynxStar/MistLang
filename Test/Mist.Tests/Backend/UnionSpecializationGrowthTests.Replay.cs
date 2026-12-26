@@ -223,7 +223,7 @@ public sealed partial class UnionSpecializationGrowthTests
     public void AMethodOfACopiedType_HasItsNameMeasuredOnlyOnceTheTypeHasACopy(string copied, bool refused)
     {
         var grow = Generic("Grow", 1);
-        _ = OversizedMethod(grow);
+        var oversized = OversizedMethod(grow);
         if(copied == "before the walk")
         {
             _ = built.Interner.GetOrCreateConstructedType(grow, [built.Type("Int32")]);
@@ -237,6 +237,7 @@ public sealed partial class UnionSpecializationGrowthTests
 
         using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
 
+        Assert.Empty(UnionSpecialization.InstancesOf(oversized));
         Assert.Equal(refused, UnionSpecialization.InstancesOf(grow).Count > 0);
         Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
         Assert.True(refused || !UnionSpecialization.RefusesNames(built.Model, diagnostics));
@@ -294,6 +295,39 @@ public sealed partial class UnionSpecializationGrowthTests
         AssertNameLimit(outerCopied);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnEndlessNestedChain_StopsAtTheNameLimitEvenBeforeItsOuterCopyExists(bool typeCopy, bool outerCopied)
+    {
+        var outer = Generic("Outer", 1);
+        var inner = new ClassType(typeCopy ? "Inner<>" : "Inner", "Probe", new Scope(outer.Scope), outer, null);
+        outer.NestedTypes.Add(inner);
+        _ = built.Model.RegisterType(inner);
+        if(outerCopied)
+        {
+            _ = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Int32")]);
+        }
+
+        var seed = built.Type("Int32");
+        if(typeCopy)
+        {
+            var parameter = new TypeParameter("U", 0, inner.Scope, inner);
+            inner.TypeParametersList.Add(parameter);
+            _ = Union(parameter, built.Type("String"));
+            _ = built.Interner.GetOrCreateConstructedType(inner, [seed]);
+            _ = built.Interner.GetOrCreateConstructedType(inner, [Wrap(parameter)]);
+        }
+        else
+        {
+            var grow = CopiedMethod(inner, seed);
+            Call(grow, Wrap(grow.TypeParametersList[0]));
+        }
+
+        AssertNameLimit(true);
+    }
+
     private void AssertNameLimit(bool refused)
     {
         using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
@@ -304,6 +338,11 @@ public sealed partial class UnionSpecializationGrowthTests
 
     private Method OversizedMethod(ClassType declaring)
     {
+        return CopiedMethod(declaring, HandBuiltModel.Class(new string('A', LongestName + 1)));
+    }
+
+    private Method CopiedMethod(ClassType declaring, IMistType seed)
+    {
         var empty = new Method("Empty", built.Type("Int32"), [], new MemberModifiers())
         {
             DeclaringType = declaring,
@@ -313,7 +352,7 @@ public sealed partial class UnionSpecializationGrowthTests
         empty.TypeParametersList.Add(new TypeParameter("K", 0, empty.Scope, null) { DeclaringMethod = empty });
         declaring.MethodsList.Add(empty);
         _ = Union(empty.TypeParametersList[0], built.Type("String"));
-        Call(empty, HandBuiltModel.Class(new string('A', LongestName + 1)));
+        Call(empty, seed);
         return empty;
     }
 }

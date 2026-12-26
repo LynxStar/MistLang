@@ -62,9 +62,10 @@ internal sealed partial class UnionSpecialization
                 && !HoldsUnspelled(closing);
         }
 
-        Unit? admitType(ConstructedType closing)
+        Unit? admitType(ConstructedType closing, NameCheck check = NameCheck.Admission)
         {
-            if(!isCopy(closing) || limit.Refuses(closing) || closing.Definition is not MemberType definition)
+            if(!isCopy(closing) || closing.Definition is not MemberType definition
+                || limit.Refuses(closing, TypeSubstitution.Empty, isSettled: true, _ => true, check))
             {
                 return null;
             }
@@ -107,10 +108,11 @@ internal sealed partial class UnionSpecialization
             return unit;
         }
 
-        Unit? admitMethod(Method method, IReadOnlyList<IMistType> closing)
+        Unit? admitMethod(Method method, IReadOnlyList<IMistType> closing, NameCheck check = NameCheck.Admission)
         {
             var parameters = blocks.ParametersOf(method);
-            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any() || limit.Refuses(method, parameters, closing))
+            if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any()
+                || limit.Refuses(method, parameters, closing, TypeSubstitution.Empty, isSettled: true, _ => true, check))
             {
                 return null;
             }
@@ -198,6 +200,8 @@ internal sealed partial class UnionSpecialization
         Unit? visit(Unit unit, object? only)
         {
             var (substitution, owner, methodOwner) = unit;
+            var preview = only is null ? NameCheck.Preview : NameCheck.Replay;
+            var admission = only is null ? NameCheck.Admission : NameCheck.Replay;
             HashSet<TypeParameter> sources = [.. blocks.ParametersOf(owner), .. methodOwner?.TypeParametersList ?? []];
             var states = only is null ? growth.States(owner, blocks.ParametersOf(owner), methodOwner, substitution) : null;
 
@@ -246,7 +250,7 @@ internal sealed partial class UnionSpecialization
                 && !isExcluded(constructed.FullyQualifiedName)).ToList();
             if(closing.Exists(constructed => constructed.Definition is MemberType definition && types.ContainsKey(definition)
                 && (carried.Of(constructed).Any(isOpenHere) || (carriedBy(constructed).Any(isOpenHere) && isWritten(constructed)))
-                && limit.Refuses(constructed, substitution, isSettled(carriedBy(constructed)), isCopy)))
+                && limit.Refuses(constructed, substitution, isSettled(carriedBy(constructed)), isCopy, preview)))
             {
                 return null;
             }
@@ -277,7 +281,7 @@ internal sealed partial class UnionSpecialization
                     && substitution.EnclosingInstantiation(declaring, interner: null) is not null;
                 if((isOpen || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
-                    var next = admitType(closed);
+                    var next = admitType(closed, admission);
                     if(only is not null || limit.IsPassed)
                     {
                         return next;
@@ -302,7 +306,7 @@ internal sealed partial class UnionSpecialization
                     && !isExcluded(call.NameOver(arguments)))
                 {
                     if(limit.Refuses(method, blocks.ParametersOf(method), arguments, substitution, call.Slot is null && isSettled(openIn(method, arguments)),
-                        copied => call.Admits(copied) && !openIn(method, copied).Any()))
+                        copied => call.Admits(copied) && !openIn(method, copied).Any(), preview))
                     {
                         break;
                     }
@@ -310,7 +314,7 @@ internal sealed partial class UnionSpecialization
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
                     if(call.Admits(closed))
                     {
-                        var next = admitMethod(method, closed);
+                        var next = admitMethod(method, closed, admission);
                         if(only is not null || limit.IsPassed)
                         {
                             return next;

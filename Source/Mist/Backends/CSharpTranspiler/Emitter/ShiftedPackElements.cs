@@ -7,8 +7,10 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -80,6 +82,8 @@ internal static class ShiftedPackElements
         switch(consumer)
         {
             case SwitchExpression selection when ReferenceEquals(selection.Scrutinee, operand):
+                return !IsCounted(access) || selection.Arms.Any(arm => arm is { Pattern: CatchAllPattern, Guard: null });
+
             case NewExpression { IsLeftToCSharp: true } left when left.Arguments.Contains(operand):
                 return true;
 
@@ -92,7 +96,8 @@ internal static class ShiftedPackElements
             case NewExpression { Constructor: { } constructor } creation when creation.Arguments.Contains(operand)
                 && ChosenByCSharp(constructor, (constructor.DeclaringType as ConcreteType)?.ConstructorsList.Count):
                 return !IsCounted(access) || constructor.DeclaringType is not ConcreteType type
-                    || Chosen(type.ConstructorsList.Where(candidate => !candidate.Modifiers.IsStatic), creation.Arguments, creation.WrittenRef, creation.Type) is not null;
+                    || (Chosen(type.ConstructorsList.Where(candidate => !candidate.Modifiers.IsStatic), creation.Arguments, creation.WrittenRef, creation.Type) is { } made
+                        && Reaches(made.Selected!, constructor));
 
             case AssignmentExpression assignment when path.Count == 0 && ReferenceEquals(assignment.Target, operand):
                 return assignment.Value is DefaultExpression { Type: SpreadType } || Same(assignment.Value, held);
@@ -133,8 +138,16 @@ internal static class ShiftedPackElements
     private static bool Answers(OverloadChoice<Method> choice, Method bound, IMistType result)
     {
         var selected = choice.Selected!;
-        return selected.Modifiers.IsRef == bound.Modifiers.IsRef
+        return Reaches(selected, bound) && selected.Modifiers.IsRef == bound.Modifiers.IsRef
             && (ConversionRelation.IsIdentity(selected.ReturnType, bound.ReturnType) || ConversionRelation.IsIdentity(choice.Substitution.Apply(selected.ReturnType, new TypeInterner()), result));
+    }
+
+    private static bool Reaches(Method selected, Method bound)
+    {
+        var site = BodyEmitter.ImplicitReceiver ?? FieldReceiver.Emitting;
+        var owner = (site is ConstructedType closed ? closed.Definition : site) as MistType;
+        return ReferenceEquals(selected, bound) || (selected.Modifiers.IsStatic == bound.Modifiers.IsStatic && selected.DeclaringType is { } declaring
+            && MemberAccess.Admits(owner, owner?.Assembly, selected.Modifiers.Accessibility == Accessibility.Protected ? Accessibility.Private : selected.Modifiers.Accessibility, declaring));
     }
 
     private static Expression Moved(Expression argument)

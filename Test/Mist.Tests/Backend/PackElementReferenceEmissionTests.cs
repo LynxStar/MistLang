@@ -92,6 +92,39 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
+    [InlineData("open", false)]
+    [InlineData("private", true)]
+    [InlineData("static", true)]
+    public void AShiftedArgumentNeedsAnOverloadTheCallCanReach(string rival, bool refused)
+    {
+        var (packParameter, access) = CountedRead();
+        var modifiers = new MemberModifiers { Accessibility = rival == "private" ? Accessibility.Private : Accessibility.Public, IsStatic = rival == "static" };
+        var owner = HandBuiltModel.Class("C");
+        var method = new Method("F", number, [new Parameter("x", number)], default) { DeclaringType = owner };
+        owner.MethodsList.AddRange([method, new Method("F", number, [new Parameter("x", Anything())], modifiers) { DeclaringType = owner }]);
+        var constructor = new Constructor("C", owner, [new Parameter("x", number)], default) { DeclaringType = owner };
+        owner.ConstructorsList.AddRange([constructor, new Constructor("C", owner, [new Parameter("x", Anything())], modifiers with { IsStatic = false }) { DeclaringType = owner }]);
+
+        Assert.Equal(refused, Refuses(packParameter, new InvocationExpression(HandBuiltModel.Node(),
+            new MethodReferenceExpression(HandBuiltModel.Node(), method), [access], number, method, [number])));
+        Assert.Equal(rival == "private", Refuses(packParameter, new NewExpression(HandBuiltModel.Node(), owner, [access], constructor, [], [number])));
+    }
+
+    [Theory]
+    [InlineData("catch-all", false)]
+    [InlineData("guarded catch-all", true)]
+    [InlineData("type test", true)]
+    public void ASwitchOverAShiftedElementNeedsAnArmThatTakesEveryValue(string last, bool refused)
+    {
+        var (packParameter, access) = CountedRead();
+        var answer = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", number));
+        Pattern pattern = last == "type test" ? new TypeTestPattern(HandBuiltModel.Node(), number, null) : new CatchAllPattern(HandBuiltModel.Node(), number, null);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, last == "guarded catch-all" ? answer : null, answer);
+
+        Assert.Equal(refused, Refuses(packParameter, new SwitchExpression(HandBuiltModel.Node(), access, [arm], number)));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AShiftedElementInAnArmOrAnInitializerNeedsTheTypeItEnters(bool takesAny)

@@ -42,7 +42,7 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             throw new UnsupportedConstructException("extension blocks");
         }
 
-        var closure = new CloseDeclarations(method => BodyLowering.Lower(analysis.Request(method, TypeSubstitution.Empty)));
+        var closure = new CloseDeclarations(method => BodyCheck.Lower(analysis.Request(method, TypeSubstitution.Empty)));
         return closure.From(entry, project.CompilationUnits.SelectMany(unit => unit.Types));
     }
 

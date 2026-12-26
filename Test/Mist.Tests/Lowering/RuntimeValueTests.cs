@@ -55,7 +55,7 @@ public sealed class RuntimeValueTests
 
         Assert.True(runtime.Parameters is [ConstructedType, var extra] && extra == integer);
         Assert.Same(unknown, Assert.IsType<ConstructedType>(runtime.Parameters[0]).TypeArguments[1]);
-        Assert.Single(known.Parameters);
+        _ = Assert.Single(known.Parameters);
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class RuntimeValueTests
     {
         var body = Lower(read, TypeSubstitution.Empty.With(slot, new LiftedType(integer, 7L)));
 
-        Assert.Single(body.Parameters);
+        _ = Assert.Single(body.Parameters);
         var result = Assert.IsType<Return>(Assert.Single(body.Block.Statements));
         Assert.Equal(7L, Assert.IsType<Constant>(result.Value).Value);
     }
@@ -104,7 +104,7 @@ public sealed class RuntimeValueTests
         Assert.Same(first.Local, Assert.IsType<LocalValue>(Assert.IsType<ArrayLength>(second.Initial).Array).Local);
         Assert.Same(first.Local, Assert.IsType<LocalValue>(passed.Arguments[0].Value).Local);
         Assert.Same(second.Local, Assert.IsType<LocalValue>(passed.Arguments[1].Value).Local);
-        Assert.IsType<UnknownValueType>(Assert.Single(passed.Target.Arguments));
+        _ = Assert.IsType<UnknownValueType>(Assert.Single(passed.Target.Arguments));
     }
 
     [Fact]

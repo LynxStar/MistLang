@@ -86,13 +86,11 @@ internal sealed partial class BodyLowering
                     value = Capture(Entering(initial, domain));
                 }
             }
-            else if(argument is TypeParameter parameter)
-            {
-                value = Hold(ReadParameter(call, parameter));
-            }
             else
             {
-                throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
+                value = argument is TypeParameter parameter
+                    ? Hold(ReadParameter(call, parameter))
+                    : throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
             }
 
             extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));
@@ -115,7 +113,7 @@ internal sealed partial class BodyLowering
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var argument = call.Arguments[i];
-            if(ReferenceEquals(argument, receiver) || argument is ImplicitConversionExpression conversion && ReferenceEquals(conversion.Operand, receiver))
+            if(ReferenceEquals(argument, receiver) || (argument is ImplicitConversionExpression conversion && ReferenceEquals(conversion.Operand, receiver)))
             {
                 return i;
             }

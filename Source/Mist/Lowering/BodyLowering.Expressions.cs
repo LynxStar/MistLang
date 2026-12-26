@@ -161,7 +161,7 @@ internal sealed partial class BodyLowering
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && (array.Captures.Count == 0
-                || array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size)) =>
+                || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
                 new AllocateArray(array, element, Value(array.Size), type),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
             DefaultExpression initial when ClassOf(type) == TypeClass.Optional =>

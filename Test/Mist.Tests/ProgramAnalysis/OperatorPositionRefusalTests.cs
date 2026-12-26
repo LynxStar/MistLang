@@ -1,11 +1,13 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -156,6 +158,50 @@ public sealed class OperatorPositionRefusalTests
         var integer = new HandBuiltModel().Type("Int32");
 
         Assert.Equal(expected, PositionDecision.ReadonlyKind(Binding(integer, kind, isReadonly, direction)));
+    }
+
+    [Theory]
+    [InlineData((int)BinaryOperatorKind.Add, "Int64", null, true)]
+    [InlineData((int)BinaryOperatorKind.Subtract, "Int64", null, true)]
+    [InlineData((int)BinaryOperatorKind.LessThan, "Int64", null, true)]
+    [InlineData((int)BinaryOperatorKind.Equal, "Int64", null, true)]
+    [InlineData((int)BinaryOperatorKind.Multiply, "Int32", null, true)]
+    [InlineData((int)BinaryOperatorKind.Add, "Int16", null, true)]
+    [InlineData((int)BinaryOperatorKind.Add, "SByte", 1, true)]
+    [InlineData((int)BinaryOperatorKind.Add, "Int32", -1, true)]
+    [InlineData((int)BinaryOperatorKind.Add, "Int32", 1, false)]
+    [InlineData((int)BinaryOperatorKind.LessThan, "Int64", 1, false)]
+    [InlineData((int)BinaryOperatorKind.Add, "UInt32", null, false)]
+    [InlineData((int)BinaryOperatorKind.Add, "Char", null, false)]
+    [InlineData((int)BinaryOperatorKind.Add, "Double", null, false)]
+    [InlineData((int)BinaryOperatorKind.BitwiseAnd, "Int64", null, false)]
+    public void AUInt64TakesASignedOperandOnlyAsAConstantThatFits(int binary, string other, int? constant, bool refused)
+    {
+        var kind = (BinaryOperatorKind)binary;
+        var model = new HandBuiltModel();
+        var (wide, operand) = (model.Type("UInt64"), model.Type(other));
+        var expected = refused ? ProgramAnalysisDiagnostics.OperatorNotApplicable : null;
+
+        Assert.Same(expected, OperatorDecision.Binary(kind, wide, operand, type => model.Type(type.Name), constants: [null, constant]));
+        Assert.Same(expected, OperatorDecision.Binary(kind, operand, wide, type => model.Type(type.Name), constants: [constant, null]));
+    }
+
+    [Theory]
+    [InlineData("bound", 7)]
+    [InlineData("not bound yet", 0)]
+    [InlineData("local", null)]
+    public void ASignedOperandBesideAUInt64IsFoldedThroughItsCast(string source, int? expected)
+    {
+        var model = new HandBuiltModel();
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var level = HandBuiltModel.Enum("Level", integer);
+        var member = new EnumMember("High", false, source == "bound" ? HandBuiltModel.Literal(integer, 7) : null);
+        Expression read = source == "local"
+            ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("count", integer))
+            : new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), level), "High", level, member: new EnumMemberResult(member, level));
+        var cast = new CastExpression(HandBuiltModel.Node(), read, integer, [], integer);
+
+        Assert.Equal([null, expected], OperatorAdmissibility.ConstantsOf(HandBuiltModel.Literal(model.Type("UInt64")), cast));
     }
 
     private static LocalVariable Binding(IMistType type, string kind, bool isReadonly, ByRefDirection direction)

@@ -133,6 +133,9 @@ internal sealed partial class BodyLowering
             case FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place:
                 return new Read(expression, place);
 
+            case PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver):
+                return LowerGetter(expression, property, receiver);
+
             case UnaryExpression unary:
                 return LowerUnary(unary);
 

@@ -154,6 +154,9 @@ internal sealed partial class LoweredBodyPrinter
             case Construct construct:
                 return Construct(construct);
 
+            case GetProperty get:
+                return GetProperty(get);
+
             case Mist.Lowering.Convert convert:
                 return Convert(convert);
 
@@ -319,6 +322,21 @@ internal sealed partial class LoweredBodyPrinter
         }
 
         return $"new {TypeNameEmitter.EmitNamed(type)}({Arguments(constructor, construct.Arguments)})";
+    }
+
+    private string GetProperty(GetProperty get)
+    {
+        var property = get.Property;
+        var holder = get.Receiver?.Type ?? property.DeclaringType!;
+        CheckProperty(property, holder);
+        if((get.Origin is Expression read && AsyncAccessors.IsUse(read)) || AsyncPromotion.IsPromoted(property.Getter)
+            || (property.IsSupplied && (IntrinsicCalls.RespellsProperty(property.Name, holder) || !IntrinsicSupply.Supplies(property))))
+        {
+            Refuse("printer: property the backend makes async or respells");
+        }
+
+        var target = get.Receiver is null ? TypeNameEmitter.EmitNamed(property.DeclaringType!) : Atom(get.Receiver);
+        return $"{target}.{IdentifierSpelling.Of(property.Name)}";
     }
 
     private string Test(Test test)

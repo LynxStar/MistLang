@@ -98,9 +98,9 @@ internal sealed partial class BodyLowering
 
     private void CheckMember()
     {
-        if(method is Constructor)
+        if(method is Constructor { Modifiers.IsStatic: true })
         {
-            Refuse("member: constructor");
+            Refuse("member: static constructor");
         }
 
         if(method.Modifiers.IsAsync)
@@ -140,7 +140,7 @@ internal sealed partial class BodyLowering
             _ = Supported(self.Type, "receiver");
         }
 
-        if(!OptionalUnionIsUnit(method.ReturnType))
+        if(method is not Constructor && !OptionalUnionIsUnit(method.ReturnType))
         {
             _ = Supported(method.ReturnType, "result");
         }

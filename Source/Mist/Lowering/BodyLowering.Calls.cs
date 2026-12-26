@@ -48,7 +48,7 @@ internal sealed partial class BodyLowering
                 break;
 
             case MemberAccessExpression { IsConditional: false, TypeArguments.Count: 0, Captures.Count: 0, MovesReceiver: false } access:
-                if(access.Receiver is TypeReferenceExpression)
+                if(NamesType(access.Receiver))
                 {
                     if(!callee.Modifiers.IsStatic)
                     {

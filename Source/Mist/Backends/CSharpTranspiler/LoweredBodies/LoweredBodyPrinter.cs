@@ -40,7 +40,7 @@ internal sealed partial class LoweredBodyPrinter(CSharpWriter writer, Method met
 
         // C# forces: its own reachability rules decide whether a value-returning member may end, and they do not see what
         // the analysis proved. Where C# would think the end can be reached, say that it cannot.
-        if(!OptionalUnion.IsVoid(method.ReturnType) && Completes(body.Block))
+        if(method is not Constructor && !OptionalUnion.IsVoid(method.ReturnType) && Completes(body.Block))
         {
             writer.WriteLine($"throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
         }

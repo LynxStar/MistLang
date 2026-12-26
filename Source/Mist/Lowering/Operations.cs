@@ -105,6 +105,17 @@ internal sealed class Call(
 }
 
 /// <summary>
+/// Runs a property's getter. A property that is plain storage never reaches here: it is a <see cref="MemberPlace"/>.
+/// <see cref="Receiver"/> follows the same rule as a call's.
+/// </summary>
+internal sealed class GetProperty(object? origin, Property property, Operand? receiver, IMistType type) : Operation(origin, type)
+{
+    public Property Property { get; } = property;
+
+    public Operand? Receiver { get; } = receiver;
+}
+
+/// <summary>
 /// A new object or value of <see cref="Operation.Type"/> made by running <see cref="Constructor"/>, or by the type's
 /// own parameterless construction when the type declares none.
 /// </summary>

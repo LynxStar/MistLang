@@ -44,9 +44,9 @@ internal sealed partial class BodyLowering
                     return null;
                 }
 
-                if(access.Receiver is TypeReferenceExpression)
+                if(NamesType(access.Receiver))
                 {
-                    return new StaticPlace(access, member, access.Type);
+                    return Static(member) ? new StaticPlace(access, member, access.Type) : null;
                 }
 
                 return Static(member) ? null : new MemberPlace(access, Holder(access.Receiver), member, access.Type);
@@ -54,6 +54,51 @@ internal sealed partial class BodyLowering
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Whether the expression names a type and so evaluates nothing: the receiver of a static member.
+    /// </summary>
+    private static bool NamesType(Expression expression)
+    {
+        return expression is TypeReferenceExpression or MemberAccessExpression { Member: TypeResult };
+    }
+
+    /// <summary>
+    /// The property a read runs the getter of, with the expression it is read through, or null when the expression is
+    /// no such read.
+    /// </summary>
+    private static (Property Property, Expression? Receiver)? Getter(Expression expression)
+    {
+        var (property, receiver) = expression switch
+        {
+            PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } bare => (bare.Property, null),
+            MemberAccessExpression
+            {
+                IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
+            } access => (found.Property, access.Receiver),
+            _ => (null, null),
+        };
+
+        return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType }
+            && !Generic(property.DeclaringType) ? (property, receiver) : null;
+    }
+
+    private Operation LowerGetter(Expression read, Property property, Expression? receiver)
+    {
+        if(property.Modifiers.IsStatic)
+        {
+            return new GetProperty(read, property, null, read.Type);
+        }
+
+        if(receiver is null && self is null)
+        {
+            return new Copy(read, Refused("call: instance member without a receiver", read.Type, read));
+        }
+
+        var holder = receiver is null ? SelfHolder(read) : Holder(receiver);
+        Wrote(holder);
+        return new GetProperty(read, property, holder, read.Type);
     }
 
     private static bool Static(object member)

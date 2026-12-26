@@ -2,19 +2,23 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
 public sealed class StorageLimitsTests
 {
     private readonly GenericDefaultShapes shapes = new();
     private readonly DiagnosticBag diagnostics = new(PipelineStage.Backend);
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("packed", 100)]
     [InlineData("tuple", 200)]
     [InlineData("holder", 104)]
@@ -40,6 +44,7 @@ public sealed class StorageLimitsTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(StorageLimits.Element, false)]
     [InlineData(StorageLimits.Element + 1, true)]
     public void AnArrayElementIsRefusedPastItsLimit(int bytes, bool refused)
@@ -50,6 +55,7 @@ public sealed class StorageLimitsTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("enum", StorageLimits.Element, false)]
     [InlineData("enum", StorageLimits.Element + 1, true)]
     [InlineData("storage", int.MaxValue, false)]
@@ -69,6 +75,64 @@ public sealed class StorageLimitsTests
         new StorageLimits(diagnostics).CheckDeclaration(declared);
 
         Assert.Equal(refused ? [BackendDiagnostics.StorageTooLarge.Number] : [], diagnostics.ToImmutableArray().Select(finding => finding.Number));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, 65535, false)]
+    [InlineData(false, 70000, true)]
+    [InlineData(true, 65535, false)]
+    [InlineData(true, 70000, true)]
+    public void AnArrayLocalIsCheckedEvenWhenItOnlyHoldsVoid(bool optional, int bytes, bool refused)
+    {
+        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [Packed(bytes)]);
+        IMistType type = optional ? new UnionType([array, new ClassType("Void", "Standard", null, null, null)]) : array;
+        var local = new LocalVariable("buffer", type) { DeclarationNode = HandBuiltModel.Node(17) };
+
+        CheckBody(new LocalDeclarationStatement(local, HandBuiltModel.Literal(new ClassType("Void", "Standard", null, null, null))));
+
+        Assert.Equal(refused ? [BackendDiagnostics.StorageTooLarge.Number] : [], diagnostics.ToImmutableArray().Select(finding => finding.Number));
+        if(refused)
+        {
+            Assert.Equal(17, Assert.IsType<SourceRange>(Assert.Single(diagnostics.ToImmutableArray()).Location).Offset);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Dictionary<,>", 65530, true)]
+    [InlineData("Dictionary<,>", 65525, true)]
+    [InlineData("Dictionary<,>", 65519, false)]
+    [InlineData("HashSet<>", 65530, true)]
+    [InlineData("HashSet<>", 65527, false)]
+    [InlineData("Queue<>", 65535, false)]
+    [InlineData("Queue<>", 65536, true)]
+    public void ACollectionCountsItsEntryBookkeeping(string name, int bytes, bool refused)
+    {
+        IMistType[] arguments = name == "Dictionary<,>" ? [new HandBuiltModel().Type("Int64"), Packed(bytes)] : [Packed(bytes)];
+        var type = new ConstructedType(new ClassType(name, "System.Collections.Generic", null, null, null), arguments);
+        var creation = new NewExpression(HandBuiltModel.Node(17), type, [], null, [], null);
+
+        CheckBody(new ExpressionStatement(creation));
+
+        Assert.Equal(refused ? [BackendDiagnostics.StorageTooLarge.Number] : [], diagnostics.ToImmutableArray().Select(finding => finding.Number));
+        if(refused)
+        {
+            Assert.Equal(17, Assert.IsType<SourceRange>(Assert.Single(diagnostics.ToImmutableArray()).Location).Offset);
+        }
+    }
+
+    private void CheckBody(Statement statement)
+    {
+        var built = new HandBuiltModel();
+        var unit = new CompilationUnit
+        {
+            SourcePath = "hand-built.mist",
+            TopLevelMethod = new Method("Main", built.Type("Void"), [], default) { Body = HandBuiltModel.Block(statement) },
+        };
+        unit.Types.Add(Packed(1));
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        _ = StorageLimits.Refused(built.Model, diagnostics);
     }
 
     private ConcreteType Holder(params IMistType[] held)

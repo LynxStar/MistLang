@@ -8,6 +8,7 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -33,6 +34,8 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
         "System.Collections.Generic.SortedList<,>",
         "System.Collections.Generic.Stack<>",
     };
+
+    private static IMistType EntryWord { get; } = new ClassType("Int32", "Standard", null, null, null);
 
     private readonly Dictionary<IMistType, BigInteger> sizes = new(ReferenceEqualityComparer.Instance);
 
@@ -157,7 +160,7 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
 
     private void CheckElements(ProgramModelClass model)
     {
-        var held = SourceBodies.Of(model).SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).OfType<Expression>().SelectMany(Elements).ToList();
+        var held = SourceBodies.Of(model).SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).SelectMany(Elements).ToList();
         var open = held.Select(element => element.Type).Where(type => TypeParameterReach.Collect(type).Count > 0).Distinct().ToList();
         var filled = Followed(model, open).Any(type => Bytes(type) > Element);
         var reported = new HashSet<string>(StringComparer.Ordinal);
@@ -176,21 +179,46 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
         return types.Count == 0 ? types : StampInstantiations.Closings(model, types);
     }
 
-    private static IEnumerable<(SyntaxNode Node, IMistType Type, string Use)> Elements(Expression expression)
+    private static IEnumerable<(SyntaxNode Node, IMistType Type, string Use)> Elements(object node)
     {
-        if(LiteralBinder.ArrayElementType(expression.Type) is { } element)
+        if(node is LocalDeclarationStatement { Local.DeclarationNode: { } at } local)
         {
-            return [(expression.Node, element, "an array element")];
+            return ArrayElements(local.Local.Type).Select(element => (at, element, "an array element"));
         }
 
-        return expression is NewExpression { Type: ConstructedType { Definition: MistType collection } closing } && ArrayBacked.Contains(collection.FullyQualifiedName)
+        if(node is not Expression expression)
+        {
+            return [];
+        }
+
+        var arrays = ArrayElements(expression.Type);
+        if(arrays.Count > 0)
+        {
+            return arrays.Select(element => (expression.Node, element, "an array element"));
+        }
+
+        return expression is NewExpression && PackedStorage.Unwrap(expression.Type) is ConstructedType { Definition: MistType collection } closing
+            && ArrayBacked.Contains(collection.FullyQualifiedName)
             ? Entries(collection, closing.TypeArguments).Select(entry => (expression.Node, entry, $"a value in a '{MistType.StripArity(collection.Name)}', which keeps its values in an array"))
             : [];
     }
 
+    private static IReadOnlyList<IMistType> ArrayElements(IMistType type)
+    {
+        type = PackedStorage.Unwrap(type);
+        if(type is UnionType union)
+        {
+            return union.Constituents.SelectMany(ArrayElements).ToArray();
+        }
+
+        return LiteralBinder.ArrayElementType(type) is { } element ? [element, .. ArrayElements(element)] : [];
+    }
+
     private static IReadOnlyList<IMistType> Entries(MistType collection, IReadOnlyList<IMistType> arguments)
     {
-        return collection.FullyQualifiedName == "System.Collections.Generic.Dictionary<,>" ? [new TupleType(arguments)] : arguments;
+        // Hash entries store a hash code and a next index beside their keys and values.
+        return collection.FullyQualifiedName is "System.Collections.Generic.Dictionary<,>" or "System.Collections.Generic.HashSet<>"
+            ? [new TupleType([EntryWord, EntryWord, .. arguments])] : arguments;
     }
 
     private bool Check(IMistType type, BigInteger bytes, int limit, string use, SyntaxNode node)

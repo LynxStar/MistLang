@@ -149,9 +149,12 @@ public sealed class BodyStepTests
         var body = Block(LifetimeFragments.Declare(f.Flag, Literal(f.Boolean, false)), loop);
         var result = Lower(f.Function("Check", body));
 
-        Assert.True(result.Block.Statements is [Declare, Loop { Body.Statements: [
+        Assert.True(result.Block.Statements is [Declare, Loop
+        {
+            Body.Statements: [
             Declare { Initial: UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } },
-            Branch { Otherwise.Statements: [Break] }, LoweredBlock { Statements: [Store] }] }]);
+            Branch { Otherwise.Statements: [Break] }, LoweredBlock { Statements: [Store] }]
+        }]);
     }
 
     [Fact]

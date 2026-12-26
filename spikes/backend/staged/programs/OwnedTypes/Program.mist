@@ -1,0 +1,129 @@
+using Standard;
+
+namespace OwnedTypes;
+
+public owned class Engine
+{
+    int Rpm;
+
+    public Engine(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int GetRpm()
+    {
+        return Rpm;
+    }
+
+    public void Rev()
+    {
+        this.Rpm = Rpm + 100;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Engine({Rpm}).Drop() called");
+    }
+}
+
+public owned class Car
+{
+    Engine Inner;
+    int Key;
+
+    public Car(owned Engine inner, int key)
+    {
+        this.Inner = inner;
+        this.Key = key;
+    }
+
+    public string Describe()
+    {
+        return $"Car(rpm={Inner.GetRpm()}, key={Key})";
+    }
+
+    public void Rev()
+    {
+        Inner.Rev();
+    }
+}
+
+public owned struct Vec2
+{
+    public int X;
+    public int Y;
+
+    public Vec2(int x, int y)
+    {
+        this.X = x;
+        this.Y = y;
+    }
+
+    public int Sum()
+    {
+        return X + Y;
+    }
+}
+
+public linear class Garage
+{
+    Engine Inner;
+    Engine Spare;
+
+    public Garage(int rpm, int spare)
+    {
+        this.Inner = new Engine(rpm);
+        if (spare < 0)
+        {
+            this.Spare = new Engine(5);
+            return;
+        }
+
+        this.Spare = new Engine(spare);
+    }
+
+    public int Rpm()
+    {
+        return Inner.GetRpm();
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("--- an owned class that holds another ---");
+        {
+            var car = new Car(new Engine(900), 7);
+            car.Rev();
+            car.Rev();
+            Console.WriteLine($"  {car.Describe()}");
+        }
+
+        Console.WriteLine("--- handed on ---");
+        Park(new Car(new Engine(1), 8));
+
+        Console.WriteLine("--- an owned struct ---");
+        Console.WriteLine($"  sum {new Vec2(3, 4).Sum()}");
+
+        Console.WriteLine("--- owned values ended with the storage of a linear class ---");
+        {
+            var garage = new Garage(900, 1);
+            Console.WriteLine($"  rpm {garage.Rpm()}");
+        }
+
+        Console.WriteLine("--- the same after a constructor that left early ---");
+        {
+            var garage = new Garage(700, -1);
+            Console.WriteLine($"  rpm {garage.Rpm()}");
+        }
+
+        Console.WriteLine("--- done ---");
+    }
+
+    static void Park(owned Car car)
+    {
+        Console.WriteLine($"  parked {car.Describe()}");
+    }
+}

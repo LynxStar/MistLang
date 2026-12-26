@@ -272,6 +272,7 @@ internal sealed partial class BodyLowering
 
         if(returned.Value is null)
         {
+            Deliver(returned);
             Emit(new Return(returned, null));
             return;
         }

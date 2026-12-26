@@ -143,8 +143,9 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private OptionalStorage Optional(Operand operand)
     {
-        return representation.Optionals.TryGetValue(TypeClasses.Unaliased(operand.Type), out var storage)
-            ? storage : throw new UnsupportedConstructException($"presence check on {operand.Type.Name}");
+        return representation.Optionals.TryGetValue(TypeClasses.Unaliased(operand.Type), out var storage) ? storage
+            : Representation.Holds(operand.Type) == Held.ByReference ? OptionalStorage.Choose(operand.Type, representation.Types[operand.Type])
+            : throw new UnsupportedConstructException($"presence check on {operand.Type.Name}");
     }
 
     private static CsCall InvariantText(CsExpression value)

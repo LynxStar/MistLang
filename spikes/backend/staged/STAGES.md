@@ -46,6 +46,10 @@ operands, a discarded result, a replaced value, a loan, and where a hand-off
 mark, a re-arm or a swap writes an ownership flag. Each answer is `None`,
 `AtExit` or `Guarded` (only while the body still owns the value). Stage 3
 and the check both read this one object and neither reads the plan itself.
+Since MIST-4588 the duties also answer three questions about storage, listed
+under "Contract changes in MIST-4588" below: which slots the release of a
+type ends when the type declares none, which slots a constructor owes until
+it returns, and whether the target of an assignment was already constructed.
 One reading is still doubled: stage 3 asks the temporary-ownership queries
 per statement root when it prepares loans, and the duties ask the same
 queries over every root.
@@ -146,6 +150,29 @@ What the lowering guarantees about these steps:
   of the arm taken and evaluates each arm's parts into slots. The place can
   then be named any number of times without evaluating anything.
 
+* **A release made from storage.** A type that owes a release and declares
+  no release member gets one from analysis. Stage 3 requests the same extra
+  member for it, `MemberBody.Routine`. Its body holds each slot the request
+  lists, in declaration order, so the slots end last-declared first and a
+  slot that fails to end does not stop the others. Ending a value of that
+  type is one call of the member. A reference read from storage is bound to
+  a temporary before it is ended.
+* **Construction state.** For each assignment the request says whether the
+  target was empty, constructed, or one or the other depending on the path.
+  Empty is one `Store`. Constructed reads the old value and ends it inside
+  an `OnExit` whose cleanup stores the new value. Where it depends on the
+  path, the same steps sit under a `Branch` on the ownership flag of the
+  place, and the flag is tested before the old value is read. The state is
+  an ownership flag, a local of the body. Where no local can follow the
+  place (a static field, an array element), stage 3 refuses by name.
+* **Constructors.** A constructor holds each slot the request lists for it
+  under a flag. The flag starts false, or true where an initializer or a
+  sibling constructor has filled the slot. The store that fills the slot
+  raises it. Before every `Return` and at the end of the body the flags are
+  stored false: the hand-over. A constructor that fails therefore ends what
+  it stored, and one that returns ends nothing. Parameters are held before
+  the delegation and storage after it.
+
 `StepWalk` enumerates the statements, blocks, operands and locals of one
 body without entering nested functions. `Functions` lists those.
 
@@ -206,7 +233,7 @@ never a MIST0736.
 | --- | --- |
 | 1. Defined before use | On every path a local is declared and has a value before a step reads it. Making or starting a function reads its captures. A `Suspend` reads its work and defines its result. A `PayloadPlace` is named only on a path where a presence test of that optional, or of a copy read from it, was true. |
 | 2. Settled operands | Every position holds what it may. A *value* position takes a constant or a local. A *place* position takes a place. A *holder* position takes a local, or a place only when the holder is a struct. An element's array and index, a wait's operands, a chosen place's choice and an invoked function value are value positions. An optional under a payload place and a chosen place's candidates are holders. |
-| 3. Released exactly once | Every `Release` matches a duty through its origin and sits under the ownership flag exactly when the duty is `Guarded`. A value is released once on every way out of its scope: the end of the block, `Return`, `Break`, `Continue` and every step that can throw. A value a release action yields is ended inside that action. A value acquired before its flag is declared counts as owed. |
+| 3. Released exactly once | Every `Release` matches a duty through its origin and sits under the ownership flag exactly when the duty is `Guarded`. A value is released once on every way out of its scope: the end of the block, `Return`, `Break`, `Continue` and every step that can throw. A value a release action yields is ended inside that action. A value acquired before its flag is declared counts as owed. A slot a constructor fills is owed from the store that fills it and must not be released on any path that returns. |
 | 4. No open type | No local, operand, operation, key owner, key argument, argument slot or function signature mentions a type parameter or a generic definition without arguments. A key is the one `MemberTable.Resolve` returns for it, through the writer's table when the receiver is `this`. |
 | 5. Structured exits | No `Break` or `Continue` outside a loop, and no step after an exit in its block. A cleanup block and a release action cannot leave by `Return`, `Break` or `Continue`. A function starts its own loop depth. |
 
@@ -222,7 +249,12 @@ Contracts the rules rely on:
 * **Origins.** A `Release` carries the declaration, parameter, receiver key,
   member, assignment or expression the duty names. An ownership flag carries
   its owner. A store to a flag carries the expression a mark, a fill, a
-  replacement or a swap names, and no other store to a flag is allowed.
+  replacement or a swap names, and no other store to a flag is allowed. In
+  a constructor two more are allowed for a slot it owes: the assignment
+  that fills the slot, and the `Return` or the body that hands it over.
+* **Yielded values.** A local declared inside a release action is ended
+  there when its type owes a release, or when the request says storage ends
+  that type.
 * **Paths.** The walk follows the known value of each temporary boolean and
   ownership flag, so a guarded release and a guarded fill stay on one path.
   A branch on a declared local walks both arms.
@@ -292,12 +324,15 @@ constructor, a getter or a field initializer.
   `TaskStorage`. `MakeFunction` becomes a `CsLambda`. A `ChosenPlace` becomes
   nested `CsChoose` nodes. A conversion to an ancestor starts from the
   destination's default and assigns the listed fields, so no constructor
-  runs again.
+  runs again. A presence test of a value held by reference compares the
+  reference, whether or not its type was written as optional.
 * **Stage 8** is the only place a temporary is folded. Only an initialized,
   single-use temporary immediately before its consumer can fold, never into a
   repeated test. Adjacent branches on the same single-assignment temporary
   can share a guard. A leading exit test can become the loop condition.
-  Delegation moves to the initializer only when it is first. A local declared
+  Delegation moves to the initializer only when it is first. A delegation
+  after other steps or inside a guarded region is refused by name, because
+  stage 8 has no host for the steps that would run before it. A local declared
   without a value and read in a `finally` starts from the default of its
   type, because C# cannot see that the guard protects the read.
 * **Stage 9** assigns distinct local names per method and prints `async`,
@@ -315,3 +350,21 @@ keeps going past a refusal, records every body as lowered, refused, rejected
 by the check or crashed, records declaration refusals, and discards the reach
 of a body that did not lower. A normal staged build still stops at the first
 refusal. `CENSUS.md` holds the measurement and the commands.
+
+## Contract changes in MIST-4588
+
+MIST-4588 added no step, operand or operation kind, so the check has no new
+row. These contracts changed. `NOTES.md` gives the reason for each under
+"Why the contracts changed" in the MIST-4588 section.
+
+| Contract | Before | Now |
+| --- | --- | --- |
+| Stage 1, the request | Carried no answer about storage that a type does not release itself. | `Droppable` says whether storage ends a value of a type. `Synthesizes` says whether analysis makes a release member for a type that declares none. Both come from analysis and are scoped like the other queries. |
+| Release duties, storage | `OfStorage` listed slots only for a declared release member. | Also lists the slots of `MemberBody.Routine` for a type whose release is made from its storage (`AtExit`), and the slots a constructor fills or finds filled (`Guarded`), for a type that owes a release. |
+| Release duties, assignments | A replaced value was always read and ended under the owner's flag. | `ConstructionBefore` gives empty, constructed or path-dependent, and stage 3 and the check both read it. |
+| Stage 3, order in a constructor | Delegation, then every hold. | Parameters and the receiver are held, then the delegation runs, then storage is held. |
+| Check, rule 3 | A slot of the receiver was judged only in a release member. | A slot a constructor fills is owed from its store, must be released where a step fails, and must not be released where the constructor returns. |
+| Check, flag stores | Only a mark, a fill, a replacement or a swap. | Also the assignment that fills a constructor's slot and the `Return` or body that hands the slots over. |
+| Check, yielded values | A local declared in a release action counted when its type owes a release. | Also when the request says storage ends its type. |
+| Stage 7, presence | Refused a presence test of a class that was not written as optional. | Compares the reference. |
+| Stage 8, delegation | Refused a delegation that was not the first top-level step. | The same, and a delegation inside a guarded region is refused with the same name instead of reaching the printer. |

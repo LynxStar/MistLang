@@ -1,0 +1,157 @@
+using Standard;
+
+namespace ConstructionStates;
+
+public relevant struct Token
+{
+    int Id;
+
+    public Token(int id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Token({Id}).Drop() called");
+    }
+
+    public int GetId()
+    {
+        return Id;
+    }
+}
+
+public linear class Handle
+{
+    int Fd;
+
+    public Handle(int fd)
+    {
+        this.Fd = fd;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Handle({Fd}).Drop() called");
+    }
+}
+
+public linear class Slot
+{
+    Handle Held;
+
+    public Slot(int first, bool again)
+    {
+        this.Held = new Handle(first);
+        if (again)
+        {
+            this.Held = new Handle(first + 1);
+        }
+
+        this.Held = new Handle(first + 2);
+    }
+}
+
+public relevant class Pocket
+{
+    Token Kept;
+
+    public Pocket(int first, bool again)
+    {
+        if (again)
+        {
+            this.Kept = new Token(first);
+        }
+
+        this.Kept = new Token(first + 1);
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("--- empty ---");
+        Empty();
+        Console.WriteLine("--- constructed ---");
+        Constructed();
+        Console.WriteLine("--- depends on the path, stored ---");
+        Depends(true);
+        Console.WriteLine("--- depends on the path, not stored ---");
+        Depends(false);
+        Console.WriteLine("--- read between the stores ---");
+        ReadBetween(true);
+        ReadBetween(false);
+        Console.WriteLine("--- a parameter ---");
+        Parameter(new Token(30));
+        Console.WriteLine("--- a field stored again in its constructor ---");
+        {
+            var slot = new Slot(40, true);
+            Console.WriteLine("  slot made");
+        }
+
+        {
+            var slot = new Slot(50, false);
+            Console.WriteLine("  slot made");
+        }
+
+        Console.WriteLine("--- a struct field stored on one path ---");
+        {
+            var pocket = new Pocket(60, true);
+            Console.WriteLine("  pocket made");
+        }
+
+        {
+            var pocket = new Pocket(70, false);
+            Console.WriteLine("  pocket made");
+        }
+
+        Console.WriteLine("--- done ---");
+    }
+
+    static void Empty()
+    {
+        Token t;
+        t = new Token(1);
+        Console.WriteLine("  stored once");
+    }
+
+    static void Constructed()
+    {
+        var t = new Token(2);
+        t = new Token(3);
+        Console.WriteLine("  stored twice");
+    }
+
+    static void Depends(bool stored)
+    {
+        Token t;
+        if (stored)
+        {
+            t = new Token(4);
+        }
+
+        t = new Token(5);
+        Console.WriteLine("  stored once or twice");
+    }
+
+    static void ReadBetween(bool stored)
+    {
+        Token t;
+        if (stored)
+        {
+            t = new Token(10);
+            Console.WriteLine($"  holds {t.GetId()}");
+        }
+
+        t = new Token(11);
+        Console.WriteLine($"  holds {t.GetId()}");
+    }
+
+    static void Parameter(Token t)
+    {
+        t = new Token(31);
+        Console.WriteLine($"  holds {t.GetId()}");
+    }
+}

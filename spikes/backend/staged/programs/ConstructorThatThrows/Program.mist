@@ -1,0 +1,51 @@
+using Standard;
+
+namespace ConstructorThatThrows;
+
+public linear class Handle
+{
+    int Fd;
+
+    public Handle(int fd)
+    {
+        this.Fd = fd;
+        Console.WriteLine($"  Handle({fd}) opened");
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Handle({Fd}).Drop() called");
+    }
+}
+
+public linear class Session
+{
+    Handle First;
+    Handle Second;
+
+    public Session(int first, int second)
+    {
+        this.First = new Handle(first);
+        var cut = "abc".Substring(second);
+        Console.WriteLine($"  cut {cut}");
+        this.Second = new Handle(second);
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("--- whole ---");
+        {
+            var session = new Session(0, 1);
+            Console.WriteLine("  Session made");
+        }
+        Console.WriteLine("--- early ---");
+        {
+            var session = new Session(60, 9);
+            Console.WriteLine("  Session made");
+        }
+        Console.WriteLine("--- done ---");
+    }
+}

@@ -90,6 +90,12 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
             }
         }
 
+        foreach(var duty in held.Values.Where(duty => duties.Builds(duty.Key)
+            && flow[Exit.Next].Concat(flow[Exit.Return]).Any(state => state[duty.Slot] == Done)))
+        {
+            report(BodyRule.ReleasedExactlyOnce, $"{duty.Name} is released though the constructor returns the value that holds it");
+        }
+
         foreach(var function in functions)
         {
             var inner = new LoweredBody(function.Origin, function.Parameters, null, function.Block, body.References);

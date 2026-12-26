@@ -27,6 +27,19 @@ public sealed class TreeCleanupTests
     }
 
     [Fact]
+    public void ADelegationInsideAGuardedRegionIsRefusedByName()
+    {
+        var signature = new CsSignature(new CsNamed("Example", "Point"), "Point", null, false, [integer]);
+        var chain = new CsDelegation(signature, [new CsLiteral(0, integer)]);
+        var end = new CsEvaluate(new CsCall(new CsMember(new CsThis(), "End"), []));
+
+        var refusal = Assert.Throws<Mist.Lowering.UnsupportedConstructException>(() => TreeCleanup.Clean(Method(new CsTry(new CsBlock([chain]), new CsBlock([end])))));
+
+        Assert.Equal("constructor delegation after other steps or inside a guarded region", refusal.Message);
+        Assert.Same(chain, TreeCleanup.Clean(Method(chain, end)).Initializer);
+    }
+
+    [Fact]
     public void ALocalReadInCleanupStartsFromTheDefaultOfItsStorage()
     {
         var held = new CsLocal("held", integer, false);

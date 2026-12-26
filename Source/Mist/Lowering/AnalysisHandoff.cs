@@ -41,9 +41,10 @@ internal sealed record BodyRequest(
     Func<IMistType, bool>? Droppable = null,
     IMistType? Unit = null,
     IMistType? Receiver = null,
-    MemberTable? Writer = null)
+    MemberTable? Writer = null,
+    Func<ConcreteType, bool>? Synthesizes = null)
 {
-    public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable);
+    public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable, Synthesizes);
 }
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
@@ -61,7 +62,22 @@ internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
         return new BodyRequest(method, body, closing, plan, model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), refinements, OwnedReceivers.Of(method)?.Owner,
             new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)),
-            Unit: Required(WellKnownTypes.Void));
+            Scoped<IMistType>(DropSynthesis.Droppable), Required(WellKnownTypes.Void),
+            Synthesizes: Scoped<ConcreteType>(Synthesizes));
+    }
+
+    private static bool Synthesizes(ConcreteType type)
+    {
+        return FlowGraphs.Shared.SynthesizesDrop(type);
+    }
+
+    private Func<T, bool> Scoped<T>(Func<T, bool> query)
+    {
+        return subject =>
+        {
+            using var scope = FlowGraphs.Enter(model);
+            return query(subject);
+        };
     }
 
     private Func<Expression, IEnumerable<Expression>> Bind(Func<Expression, IEnumerable<Expression>> query)

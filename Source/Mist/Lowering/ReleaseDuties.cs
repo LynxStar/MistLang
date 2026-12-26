@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -18,9 +19,11 @@ namespace Mist.Lowering;
 /// </summary>
 internal sealed class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable)
+    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null)
 {
     private HashSet<Expression>? lent;
+
+    private HashSet<object>? stored;
 
     private readonly Dictionary<LocalDeclarationStatement, bool> filled = new(ReferenceEqualityComparer.Instance);
 
@@ -90,8 +93,42 @@ internal sealed class ReleaseDuties(
         return late;
     }
 
+    public bool EndsInStorage(IMistType type)
+    {
+        return droppable?.Invoke(type) == true;
+    }
+
+    public bool EndsStorage(IMistType type)
+    {
+        return TypeClasses.Declaration(type) is ConcreteType declared && !Declares(declared) && synthesizes?.Invoke(declared) == true;
+    }
+
     public IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> OfStorage()
     {
+        if(method is MemberBody { Origin: ConcreteType made } && EndsStorage(made))
+        {
+            foreach(var slot in InstanceStorage.Layout(made).SelectMany(InstanceStorage.Of))
+            {
+                var held = closing.Apply(slot.Type, interner: null);
+                if(droppable?.Invoke(held) == true)
+                {
+                    yield return (slot, held, LifetimeRelease.AtExit);
+                }
+            }
+
+            yield break;
+        }
+
+        if(method is Constructor { Modifiers.IsStatic: false, DeclaringType: ConcreteType built })
+        {
+            foreach(var slot in Built(built))
+            {
+                yield return slot;
+            }
+
+            yield break;
+        }
+
         if(method is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType type })
         {
             yield break;
@@ -126,6 +163,11 @@ internal sealed class ReleaseDuties(
     public bool Replaces(AssignmentExpression assignment, IMistType closed, out object? owner)
     {
         return plan.Replaces(assignment, out owner) && TypeClasses.OwesRelease(closed);
+    }
+
+    public ConstructionFact ConstructionBefore(AssignmentExpression assignment)
+    {
+        return plan.ConstructionBefore(assignment);
     }
 
     public bool Lends(object? value)
@@ -177,9 +219,68 @@ internal sealed class ReleaseDuties(
 
     public bool? FieldHeldOnEntry(object owner)
     {
-        return owner is Field field && method is Constructor constructor
-            ? field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This
+        return owner is Field or Property && method is Constructor constructor
+            ? ((owner as Field)?.Initializer ?? (owner as Property)?.Initializer) is not null || constructor.ChainKind == ConstructorChainKind.This
             : null;
+    }
+
+    public bool ChainHandsOn()
+    {
+        return method is Constructor constructor && ChainLifetimes.Of(constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
+    }
+
+    public bool StoresInto(object? at, object owner)
+    {
+        return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(ReceiverSlot(assignment.Target), owner);
+    }
+
+    public bool Delivers(object? at, object owner)
+    {
+        return (at is ReturnStatement || ReferenceEquals(at, body)) && Builds(owner);
+    }
+
+    public bool Builds(object? owner)
+    {
+        return method is Constructor && OfStorage().Any(slot => ReferenceEquals(slot.Slot.Member, owner));
+    }
+
+    /// <summary>
+    /// Until a constructor returns, nothing else can reach what it stored, so it owes the release of each slot it has
+    /// filled so far and hands them all over where it returns.
+    /// </summary>
+    private IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> Built(ConcreteType built)
+    {
+        if(droppable is null || !TypeClasses.OwesRelease(built) || !(Declares(built) || synthesizes?.Invoke(built) == true))
+        {
+            yield break;
+        }
+
+        stored ??= [.. BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Select(assignment => ReceiverSlot(assignment.Target)).OfType<object>()];
+        foreach(var slot in InstanceStorage.Of(built))
+        {
+            var held = closing.Apply(slot.Type, interner: null);
+            if(droppable(held) && (stored.Contains(slot.Member) || FieldHeldOnEntry(slot.Member) == true))
+            {
+                yield return (slot, held, LifetimeRelease.Guarded);
+            }
+        }
+    }
+
+    private static object? ReceiverSlot(Expression target)
+    {
+        return target switch
+        {
+            FieldReferenceExpression { Through: null, Field.Modifiers.IsStatic: false } named => named.Field,
+            PropertyReferenceExpression { Through: null, Property.Modifiers.IsStatic: false } named => named.Property,
+            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => found.Property,
+            _ => null,
+        };
+    }
+
+    private static bool Declares(ConcreteType type)
+    {
+        return type.MethodsList.Exists(member => member is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false });
     }
 
     private bool Owes(Expression value)

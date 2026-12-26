@@ -183,6 +183,11 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("unresolved constructor delegation");
         }
 
+        if(duties.ChainHandsOn() && chain.ChainArgumentsList.Any(argument => argument is not (LocalReferenceExpression or LiteralExpression)))
+        {
+            throw new UnsupportedConstructException("release: a parameter handed on by a constructor chain that also computes an argument");
+        }
+
         var evaluated = new List<Operand>();
         LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
         var arguments = Passed(evaluated, 0, target.ParametersList, chain.ChainParameterTypes);

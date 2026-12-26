@@ -125,6 +125,11 @@ internal static partial class BodyEmitter
 
     private static void EmitIndexPosition(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        EmitIndexArgument(index, writer, diagnostics, () => EmitPlainIndexPosition(index, writer, diagnostics));
+    }
+
+    private static void EmitPlainIndexPosition(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(OverloadPinning.CastForIndex(index) is { } pinned)
         {
             EmitPinnedArgument(index.Index, index.ParameterType ?? index.Indexer!.ParametersList[0].Type, pinned, writer, diagnostics);

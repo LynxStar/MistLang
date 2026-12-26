@@ -1638,6 +1638,23 @@ genericStack.Enum=Active
   SharedResource(held-2).Drop() called
   SharedResource(held-2).Drop() no-op
   SharedResource(held-1).Drop() no-op
+--- 14. Relevant: what a generic parameter or an indexer receives ---
+  Inspect entered
+  Permit(made).Drop() called
+  Inspect entered
+  Inspect entered
+  both slots still hold theirs
+  Inspect entered
+  Permit(spare).Drop() called
+  Rack read
+  read 1, the slot still holds its own
+  Rack read
+  Permit(kept).Drop() called
+  Rack read
+  Rack written with 2
+  Permit(counted).Drop() called
+  Permit(displaced).Drop() called
+  the setter was never entered: True
 === Drop Semantics Done ===
 === Substructural Field Discipline Sample ===
 --- 1. Linear container holds linear field ---

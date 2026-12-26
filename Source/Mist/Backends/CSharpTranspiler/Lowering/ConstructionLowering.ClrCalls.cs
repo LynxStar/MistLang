@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -30,17 +32,35 @@ internal static partial class ConstructionLowering
         return !parameter.Modifier.IsRef && PassesAliases(parameter.Type);
     }
 
-    public static void DeclareReceived(Method method, CSharpWriter writer)
+    public static bool ReceivesIndex(Indexer indexer)
     {
-        writer.WriteLine($"var {CallParameter} = {Runtime()}.Receive();");
-        for(var index = 0; index < method.ParametersList.Count; index++)
+        return indexer.ParametersList.Exists(parameter => IndexHandoffs.Receives(parameter) && PassesAliases(parameter.Type));
+    }
+
+    public static bool StatesIndex(IndexExpression index)
+    {
+        return IndexHandoffs.ParameterOf(index) is { } parameter && PassesAliases(index.ParameterType ?? parameter.Type);
+    }
+
+    /// <summary>
+    /// A query's parameter names a value its source still holds, so an accessor inside the query only borrows it.
+    /// </summary>
+    public static bool LendsQueryInput(IndexExpression index)
+    {
+        return Operands.Unwrapped(index.Index) is LocalReferenceExpression { Local.Parameter: null };
+    }
+
+    public static void DeclareReceived(IReadOnlyList<Parameter> parameters, string call, CSharpWriter writer)
+    {
+        writer.WriteLine($"var {call} = {Runtime()}.Receive();");
+        for(var index = 0; index < parameters.Count; index++)
         {
-            var parameter = method.ParametersList[index];
+            var parameter = parameters[index];
             if(ReceivedFromClr(parameter))
             {
                 var flag = "ǀconstructed_" + BodyEmitter.TemporaryName();
                 (locals ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance))[parameter] = flag;
-                writer.WriteLine($"var {flag} = {CallParameter}.{HeldArgument(parameter, index)};");
+                writer.WriteLine($"var {flag} = {call}.{HeldArgument(parameter, index)};");
             }
         }
     }

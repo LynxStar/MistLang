@@ -123,7 +123,7 @@ internal static partial class LifetimeLowering
         return Enter(LocalLifetimes.Plan(body, method, holder, tiers: tiers));
     }
 
-    public static Body? Enter(Expression body, object member)
+    public static Body? Enter(object body, object member)
     {
         return active is not null ? null : Enter(LocalLifetimes.Plan(body, member: member));
     }

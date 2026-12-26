@@ -113,6 +113,22 @@ public sealed class SequenceLendingEmissionTests
         Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAliasPassedAsAnIndexOrToAnOpenParameterLeavesAQueryATree(bool open)
+    {
+        var opened = Opened();
+        var element = open ? opened.ParametersList[0].Type : f.Shared;
+        var item = f.Local("item", element);
+        var lambda = Lambda(item, f.Call(open ? opened : Matches(), Ref(item)));
+
+        var emitted = Emit(Call(Any(element), query, lambda), open ? f.Call(opened, Held()) : Indexed(Held()));
+
+        Assert.StartsWith("source.Any((", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistConstruction", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AQueryReleasingAFreshValueStaysADelegateWhereTheProgramPassesAliases()
     {
@@ -142,6 +158,27 @@ public sealed class SequenceLendingEmissionTests
         return isDelegate
             ? new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("test", new FunctionType([f.Shared], f.Boolean))), [argument], f.Boolean, null, null)
             : f.Call(Matches(), argument);
+    }
+
+    private Method Opened()
+    {
+        var type = new TypeParameter("T", 0, new Scope(f.Sink.Scope), null);
+        type.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        var opened = new Method("Opened", f.Boolean, [new Parameter("value", type)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        opened.TypeParametersList.Add(type);
+        f.Sink.MethodsList.Add(opened);
+        return opened;
+    }
+
+    private IndexExpression Indexed(Expression index)
+    {
+        var indexer = new Indexer(f.Boolean, [new Parameter("key", f.Shared)], default) { DeclaringType = f.Sink };
+        return new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("sink", f.Sink)), index, f.Boolean) { Indexer = indexer, ParameterType = f.Shared };
     }
 
     private Method Matches()

@@ -144,6 +144,8 @@ view.Show();
 5. Passing a plain read of a relevant field by value SHALL leave the field's cleanup obligation with its container, including during `Drop()`. For a reference payload the argument is an alias. Passing that alias alone creates no cleanup obligation for the receiving parameter. A value payload follows the ordinary rules for a by-value copy. Selecting the field through an expression such as `switch` or `??` SHALL preserve these rules. The compiler SHALL determine this from the operation and declared signature without inspecting the callee's body.
 6. An explicit replacement (`field =: value`) SHALL transfer the field's previous contents, construction state, and any cleanup obligation to the expression result. The field SHALL receive the replacement with its own state and obligation. For an optional field, `field =: void` leaves the field empty. When the result is passed by value, the receiving parameter takes over the transferred obligation on call entry. Until then the caller SHALL discharge it if argument evaluation exits early. Existing aliases to a relevant reference remain valid.
 7. A plain read through an automatic getter SHALL follow criterion 5 for the backing slot. Replacement of an auto-property under [ownership-v3 Requirement 8](../ownership-v3/requirements.md#requirement-8-the-exchange-operators) SHALL follow criterion 6. For example, `Take(this.Kept =: void)` empties an eligible optional auto-property and transfers its pending cleanup with the displaced value.
+8. A by-value parameter declared `T : relevant` SHALL follow criteria 5 and 6 as a parameter of a known relevant type does. A `@discipline` slot is not such a parameter: the container that declares it takes the value over.
+9. An index is an argument to the accessor that takes it, so an indexer's by-value parameter SHALL follow criteria 5 and 6. The value a setter stores is evaluated after the index and before entry. A read-modify-write (`c[i] += x`, `c[i] ??= x`) evaluates the index once and enters two accessors with it: both SHALL borrow a relevant reference, and the statement that made it SHALL end it once after the last accessor returns.
 
 ### Requirement 7: Task<T> as Relevant Type
 
@@ -410,6 +412,43 @@ public relevant class Seal
     }
 }
 
+public relevant class Permit
+{
+    string Id;
+
+    public Permit(string id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Permit({Id}).Drop() called");
+    }
+}
+
+public relevant class PermitSlot
+{
+    public Permit? Kept;
+    public Permit? Spare { get; set; }
+}
+
+public class Rack
+{
+    public int this[Permit? key]
+    {
+        get
+        {
+            Console.WriteLine("  Rack read");
+            return 1;
+        }
+        set
+        {
+            Console.WriteLine($"  Rack written with {value}");
+        }
+    }
+}
+
 public relevant class SealHolder
 {
     public Seal Held = new Seal();
@@ -609,6 +648,10 @@ public class Program
         Console.WriteLine("--- 13. Relevant: Any reads what a list still holds ---");
         AnyOverHeldResources();
 
+        // ─── 14. Relevant: what a generic parameter or an indexer receives ─
+        Console.WriteLine("--- 14. Relevant: what a generic parameter or an indexer receives ---");
+        HandToGenericAndIndexer();
+
         Console.WriteLine("=== Drop Semantics Done ===");
     }
 
@@ -650,6 +693,44 @@ public class Program
     static bool IsIntact(Seal seal)
     {
         return !seal.Broken;
+    }
+
+    public static void HandToGenericAndIndexer()
+    {
+        var slot = new PermitSlot() { Kept = new Permit("kept") };
+        var rack = new Rack();
+        slot.Spare = new Permit("spare");
+
+        Inspect(new Permit("made"));
+        Inspect(slot.Kept);
+        Inspect(slot.Spare);
+        Console.WriteLine("  both slots still hold theirs");
+        Inspect(slot.Spare =: void);
+
+        var read = rack[slot.Kept];
+        Console.WriteLine($"  read {read}, the slot still holds its own");
+        read = rack[slot.Kept =: void];
+        rack[new Permit("counted")] += read;
+
+        var failed = StoreRefused(rack);
+        Console.WriteLine($"  the setter was never entered: {!failed.IsSuccess}");
+    }
+
+    static void Inspect<T>(T value) where T : relevant
+    {
+        Console.WriteLine("  Inspect entered");
+    }
+
+    static Result<int, Error> StoreRefused(Rack rack)
+    {
+        var slot = new PermitSlot() { Kept = new Permit("displaced") };
+        rack[slot.Kept =: void] = Refuse()!;
+        return 1;
+    }
+
+    static Result<int, Error> Refuse()
+    {
+        return new Error("refused");
     }
 
     public static void LeaveEarly()
@@ -764,5 +845,22 @@ public class Program
   SharedResource(held-2).Drop() called
   SharedResource(held-2).Drop() no-op
   SharedResource(held-1).Drop() no-op
+--- 14. Relevant: what a generic parameter or an indexer receives ---
+  Inspect entered
+  Permit(made).Drop() called
+  Inspect entered
+  Inspect entered
+  both slots still hold theirs
+  Inspect entered
+  Permit(spare).Drop() called
+  Rack read
+  read 1, the slot still holds its own
+  Rack read
+  Permit(kept).Drop() called
+  Rack read
+  Rack written with 2
+  Permit(counted).Drop() called
+  Permit(displaced).Drop() called
+  the setter was never entered: True
 === Drop Semantics Done ===
 ```

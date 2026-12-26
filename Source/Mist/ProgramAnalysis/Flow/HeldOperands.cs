@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -47,7 +48,8 @@ internal static class HeldOperands
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
                 => Held(tuple.Elements, i => TakesElement(deconstruction.Targets[i], tuple.Elements[i])),
-            _ => [],
+            _ when IndexHandoffs.Repeated(node) is { } repeated => PurityJudge.DefinitionOf(repeated.Index.Type) is StructType ? [] : [([repeated.Index], 0, true)],
+            _ => Held(IndexHandoffs.OperandsOf(node), i => i == 0),
         };
     }
 

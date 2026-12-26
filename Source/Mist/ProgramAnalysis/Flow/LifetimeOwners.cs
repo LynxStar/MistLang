@@ -74,7 +74,8 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<Expression> HeldOperands => heldOperands;
 
-    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null)
+    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null,
+        Indexer? indexer = null)
     {
         var owners = new LifetimeOwners(tiers ?? LocalTiers.Current, guardCanFail ?? (arm => FlowGraphs.Shared.GraphOf(root).GuardCanFail(arm)));
 
@@ -135,6 +136,12 @@ internal sealed class LifetimeOwners
                     }
                 }
             }
+        }
+
+        foreach(var parameter in indexer?.ParametersList.Where(parameter => RelevantHandoffs.Follows(parameter, root)) ?? [])
+        {
+            _ = owners.aliasable.Add(parameter);
+            owners.Enter(parameter, root);
         }
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
@@ -224,7 +231,7 @@ internal sealed class LifetimeOwners
                     break;
 
                 case LambdaExpression lambda when !queried.Contains(lambda) && (lambda.Body ?? (object?)lambda.Result) is { } body:
-                    foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.IsRelevant(parameter.Type)
+                    foreach(var parameter in lambda.Parameters.Where(parameter => LocalLifetimes.EntersRelevant(parameter.Type)
                         && parameter is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }))
                     {
                         _ = owners.aliasable.Add(parameter);
@@ -381,7 +388,7 @@ internal sealed class LifetimeOwners
     {
         return owner switch
         {
-            LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
+            LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.EntersRelevant(local.Type) || TaskResult.Awaits(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type) || LocalLifetimes.IsRelevantSlot(field.Type),
             Property property => LocalLifetimes.IsRelevantSlot(property.Type),
@@ -394,7 +401,7 @@ internal sealed class LifetimeOwners
     {
         return owner switch
         {
-            LocalVariable local => LocalLifetimes.IsRelevant(local.Type),
+            LocalVariable local => LocalLifetimes.EntersRelevant(local.Type),
             Field field => LocalLifetimes.IsRelevantSlot(field.Type),
             Property property => LocalLifetimes.IsRelevantSlot(property.Type),
             _ => false,

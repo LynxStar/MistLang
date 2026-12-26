@@ -26,7 +26,7 @@ public static class CommandDiagnostics
     public static readonly MistDiagnostic UnknownPipeline = new(
         DiagnosticNumber.Mint("MIST0427"),
         Title: "Unknown compiler pipeline",
-        Template: "Unknown pipeline: '{pipeline}'. Valid pipelines: standard",
+        Template: "Unknown pipeline: '{pipeline}'. Valid pipelines: standard, staged",
         Description: "The command cannot proceed with this input. Correct the named argument or project setting and retry.",
         Category: DiagnosticCategory.Cfg,
         Policy: PolicyClass.Fixed,

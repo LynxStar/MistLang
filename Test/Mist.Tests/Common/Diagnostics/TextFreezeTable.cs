@@ -7,7 +7,7 @@ internal static class TextFreezeTable
     {
         ["CommandDiagnostics.MissingFlagValue"] = "Missing value for arg0 flag.",
         ["CommandDiagnostics.UnknownMode"] = "Unknown mode: 'arg0'. Valid modes: compile, lex",
-        ["CommandDiagnostics.UnknownPipeline"] = "Unknown pipeline: 'arg0'. Valid pipelines: standard",
+        ["CommandDiagnostics.UnknownPipeline"] = "Unknown pipeline: 'arg0'. Valid pipelines: standard, staged",
         ["CommandDiagnostics.UnknownPlatform"] = "Unknown platform: 'arg0'. Valid platforms: windows, linux, macos",
         ["CommandDiagnostics.UnknownFlag"] = "Unknown flag: arg0",
         ["CommandDiagnostics.ConflictingVerbosity"] = "The '--verbose' and '--quiet' flags are mutually exclusive.",
@@ -41,6 +41,7 @@ internal static class TextFreezeTable
         ["CommandDiagnostics.ProcessStartFailed"] = "Failed to start 'arg0' process.",
         ["CommandDiagnostics.ProcessLaunchFailed"] = "Failed to launch 'arg0': arg1",
         ["CommandDiagnostics.CommandOrProjectRequired"] = "Build options require a command or project folder. Use 'mist build' for the current directory.",
+        ["BackendDiagnostics.UnsupportedStagedConstruct"] = "The staged pipeline cannot emit arg0.",
         ["BackendDiagnostics.MissingIntrinsicEmissionTemplate"] = "No emission template found for intrinsic 'arg0' in backend 'CSharp'.",
         ["BackendDiagnostics.BuildError"] = "No C# source files found to compile.",
         ["BackendDiagnostics.CSharpError"] = "arg0",

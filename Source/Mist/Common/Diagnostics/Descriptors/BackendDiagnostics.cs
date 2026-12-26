@@ -4,6 +4,16 @@ namespace Mist.Common.Diagnostics;
 
 public static class BackendDiagnostics
 {
+    public static readonly MistDiagnostic UnsupportedStagedConstruct = new(
+        DiagnosticNumber.Mint("MIST0736"),
+        Title: "Unsupported staged construct",
+        Template: "The staged pipeline cannot emit {construct}.",
+        Description: "The staged pipeline stops at the first construct it cannot translate. Use the standard pipeline to compile this program.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("construct", SlotKind.Text)]);
+
     public static readonly MistDiagnostic MissingIntrinsicEmissionTemplate = new(
         DiagnosticNumber.Mint("MIST0001"),
         Title: "Missing intrinsic emission template",

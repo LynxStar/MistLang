@@ -2,123 +2,118 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-internal sealed class TupleReadBinding(TypeSubstitution closing)
+/// <summary>
+/// The types one binding of a body gives its numbered reads past an open pack. Several closings answer together
+/// only where they agree, which is what a tree that cannot branch needs.
+/// </summary>
+internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings, bool isOpaque = false)
 {
-    private readonly Dictionary<TuplePositionType, IMistType> reads = [];
+    private readonly List<(TuplePositionType Position, IMistType Type)> reads = [];
+
+    public int WrittenReads => reads.Count(read => !IsPacked(read.Position, read.Type));
+
+    public bool IsPartial => reads.Exists(read => read.Type is TuplePositionType);
 
     public static bool Open(TypeParameter parameter)
     {
         return parameter.IsPack && parameter.PackLength is null;
     }
 
-    public static bool NeedsClosing(SyntaxNode node)
+    public static bool NamesPosition(SyntaxNode node)
     {
         return (node is MemberAccessSuffixPostfixSuffixNode access && SpreadProjectionName.TryGetIndex("Item", access.Name.Lexeme, out _))
-            || node.Children().Any(NeedsClosing);
+            || node.Children().Any(NamesPosition);
+    }
+
+    public static IMistType Written(TuplePositionType position)
+    {
+        return position.Shape.ElementTypes.ElementAtOrDefault(position.Index) is { } written and not SpreadType ? written : position;
     }
 
     public IMistType Read(TuplePositionType position)
     {
-        if(Element(closing, position) is not { } element)
+        var type = Answer(position);
+        if(!reads.Exists(read => SamePosition(read.Position, position)))
+        {
+            reads.Add((position, type));
+        }
+
+        return type;
+    }
+
+    public bool Covers(TupleReadBinding other)
+    {
+        return reads.TrueForAll(read => TypeIdentity.Same(other.Answer(read.Position), read.Type)
+            || (read.Type is TuplePositionType && other.Answer(read.Position) is TuplePositionType));
+    }
+
+    public Expression? Condition(SyntaxNode node, BuilderContext context)
+    {
+        var type = context.Resolver.LookupWellKnown(WellKnownTypes.Type);
+        var boolean = context.Resolver.LookupWellKnown(WellKnownTypes.Boolean);
+        return reads.Where(read => read.Type is not TuplePositionType)
+            .Select(read => (Expression)new BinaryExpression(node,
+                new TypeLiteralExpression(node, read.Position, type), BinaryOperatorKind.Equal,
+                new TypeLiteralExpression(node, read.Type, type), boolean))
+            .Aggregate((Expression?)null, (tested, test) => tested is null ? test : new BinaryExpression(node, tested, BinaryOperatorKind.LogicalAnd, test, boolean));
+    }
+
+    private IMistType Answer(TuplePositionType position)
+    {
+        if(isOpaque)
         {
             return position;
         }
 
-        reads[position] = element;
-        return element;
+        var answers = closings.Select(closing => Element(closing, position)).OfType<IMistType>().ToList();
+        return answers.Count == 0 ? Written(position)
+            : answers.TrueForAll(answer => TypeIdentity.Same(answer, answers[0])) ? answers[0]
+            : position;
     }
 
-    private static IMistType? Element(TypeSubstitution receiver, TuplePositionType position)
+    private static IMistType? Element(TypeSubstitution closing, TuplePositionType position)
     {
-        var shape = (TupleType)receiver.Apply(position.Shape, interner: null);
-        return shape.ElementTypes.Count > position.Index
-            && !shape.ElementTypes.Take(position.Index + 1).Any(type => type is SpreadType)
-            && TypeParameterOccurrences.In(shape.ElementTypes[position.Index]).Count == 0
-                ? shape.ElementTypes[position.Index]
-                : null;
-    }
-
-    // Closings of equal width share a C# declaration, but overloads and inferred locals depend on the static types read.
-    public static void Bind(Method method, BuilderContext context)
-    {
-        var owner = method.TypeParametersList.Exists(Open) ? (object)method : method.DeclaringType!;
-        var remaining = Closings(owner, context, []).ToList();
-        var body = method.Body!;
-        Statement? branches = null;
-        do
+        var remaining = position.Index;
+        foreach(var element in position.Shape.ElementTypes)
         {
-            var binding = remaining.Count == 0 ? null : new TupleReadBinding(remaining[0]);
-            BodyBinder.BindDelegate(method, context, binding);
-            if(binding is null || binding.reads.Count == 0)
+            if(element is not SpreadType spread)
             {
-                return;
-            }
+                if(remaining-- == 0)
+                {
+                    return element;
+                }
 
-            remaining.RemoveAt(0);
-            _ = remaining.RemoveAll(other => binding.reads.All(pair => Element(other, pair.Key) is { } type && TypeIdentity.Same(type, pair.Value)));
-            if(branches is null && remaining.Count == 0)
-            {
-                return;
-            }
-
-            var branch = new Block(body.Node) { Statements = body.Statements };
-            branches = branches is null ? branch : new IfStatement(binding.Condition(body.Node, context), branch, branches);
-        }
-        while(remaining.Count > 0);
-
-        body.Statements = [branches];
-    }
-
-    private static IEnumerable<TypeSubstitution> Closings(object owner, BuilderContext context, HashSet<object> path)
-    {
-        if(!path.Add(owner))
-        {
-            yield break;
-        }
-
-        var model = context.ProgramModel;
-        var uses = owner is Method method
-            ? model.GenericCalls.All().Where(call => ReferenceEquals(call.Method, method))
-                .Select(call => TypeSubstitution.ForMethod(method, call.TypeArguments))
-            : model.TypeInterner.ConstructedTypes.Where(type => ReferenceEquals(type.Definition, owner))
-                .Select(TypeSubstitution.ForReceiver);
-        foreach(var use in uses.ToList())
-        {
-            var parameters = use.Bindings.Values.SelectMany(TypeParameterOccurrences.In).Distinct().ToList();
-            if(parameters.Count == 0)
-            {
-                yield return use;
                 continue;
             }
 
-            var parameter = parameters[0];
-            if(((object?)parameter.DeclaringMethod ?? parameter.DeclaringType) is not { } enclosing)
+            if(spread.Operand is not TypeParameter pack || closing.Bindings.GetValueOrDefault(pack) is not LiftedType { Value: TypePackValue held })
             {
-                continue;
+                return null;
             }
 
-            foreach(var outer in Closings(enclosing, context, path))
+            if(remaining < held.Elements.Length)
             {
-                yield return use.CloseArguments(outer, model.TypeInterner);
+                return held.Elements[remaining];
             }
+
+            remaining -= held.Elements.Length;
         }
 
-        _ = path.Remove(owner);
+        return null;
     }
 
-    private Expression Condition(SyntaxNode node, BuilderContext context)
+    private static bool IsPacked(TuplePositionType position, IMistType type)
     {
-        var type = context.Resolver.LookupWellKnown(WellKnownTypes.Type);
-        var boolean = context.Resolver.LookupWellKnown(WellKnownTypes.Boolean);
-        return reads.Select(pair => (Expression)new BinaryExpression(node,
-            new TypeLiteralExpression(node, pair.Key, type), BinaryOperatorKind.Equal,
-            new TypeLiteralExpression(node, pair.Value, type), boolean))
-            .Aggregate((left, right) => new BinaryExpression(node, left, BinaryOperatorKind.LogicalAnd, right, boolean));
+        return !position.Shape.ElementTypes.Any(element => ReferenceEquals(element, type));
+    }
+
+    private static bool SamePosition(TuplePositionType left, TuplePositionType right)
+    {
+        return left.Index == right.Index && TypeIdentity.Same(left.Shape, right.Shape);
     }
 }

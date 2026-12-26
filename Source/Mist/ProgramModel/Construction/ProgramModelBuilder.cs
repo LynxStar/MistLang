@@ -101,6 +101,7 @@ public sealed class ProgramModelBuilder
         MemberBinder.BindExtensions(
             programModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions),
             context);
+        context.TupleReads.Settle(context);
 
         return programModel;
     }

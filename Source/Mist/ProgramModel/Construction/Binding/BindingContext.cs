@@ -17,8 +17,6 @@ internal sealed class BindingContext
     /// </summary>
     public BodyScope Scope { get; set; }
 
-    public TupleReadBinding? TupleReads { get; init; }
-
     public IMistType? ReturnType { get; set; }
 
     public bool ReturnTypeIsFailed { get; set; }
@@ -167,7 +165,6 @@ internal sealed class BindingContext
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;
         EnclosingMethod = enclosing.EnclosingMethod;
-        TupleReads = enclosing.TupleReads;
         IsAsyncContext = enclosing.IsAsyncContext;
         InLambda = enclosing.InLambda;
     }

@@ -27,7 +27,7 @@ internal sealed class PropertyAccessor
     /// </summary>
     public MemberModifiers? OwnModifiers { get; init; }
 
-    public Block? Body { get; init; }
+    public Block? Body { get; internal set; }
 
     public LocalVariable? ValueParameter { get; internal set; }
 

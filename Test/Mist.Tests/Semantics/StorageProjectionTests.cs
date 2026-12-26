@@ -262,6 +262,7 @@ public sealed class StorageProjectionTests
         }
 
         MemberBinder.BindAll([bundle], f.Builder);
+        f.Builder.TupleReads.Settle(f.Builder);
 
         var choice = Assert.IsType<IfStatement>(Assert.Single(method.Body.Statements));
         var condition = Assert.IsType<BinaryExpression>(choice.Condition);
@@ -273,6 +274,77 @@ public sealed class StorageProjectionTests
             Assert.Same(overloads[index].ReturnType, local.Local.Type);
             var call = OverloadResolution.Select(overloads, [local.Initializer!], null, null, f.Built.Interner);
             Assert.Same(overloads[index], call.Selected);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGetterAnswersAClosingThatALaterTreeAdds(bool addsClosing)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var boolean = f.Built.Type("Boolean");
+        var octet = f.Built.Type("Byte");
+        var position = new TuplePositionType(new TupleType([new SpreadType(pack), boolean]), 1);
+        var (reading, constructing) = (getter(), getter());
+        close(octet);
+
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, bundle, block: null, boolean,
+            () => reading.ExpressionBody = new DefaultExpression(BindingFragments.At<BlockNode>(), f.Builder.TupleReads.Read(position))));
+        Assert.True(f.Builder.TupleReads.TryDefer(constructing, constructing, bundle, block: null, boolean, () => close(addsClosing ? boolean : octet)));
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        if(!addsClosing)
+        {
+            Assert.Same(octet, reading.ExpressionBody!.Type);
+            return;
+        }
+
+        var choice = Assert.IsType<IfStatement>(Assert.Single(reading.Body!.Statements));
+        Assert.Same(boolean, returned(choice.ThenBranch));
+        Assert.Same(octet, returned(Assert.IsType<Block>(choice.ElseBranch)));
+
+        void close(IMistType second)
+        {
+            _ = f.Built.Interner.GetOrCreateConstructedType(bundle,
+                [new LiftedType(f.Built.Type("Type"), new TypePackValue([f.Built.Type("Int32"), second]))]);
+        }
+
+        static PropertyAccessor getter()
+        {
+            return new PropertyAccessor
+            {
+                ExpressionBody = new UnresolvedExpression(BindingFragments.Expression(BindingFragments.Identifier("a"),
+                    new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item2") })),
+            };
+        }
+
+        static IMistType returned(Block branch)
+        {
+            return Assert.IsType<ReturnStatement>(Assert.Single(branch.Statements)).Value!.Type;
+        }
+    }
+
+    [Fact]
+    public void AReadAnswersTheWrittenElementOrTheOneItsClosingsShare()
+    {
+        var model = new HandBuiltModel();
+        var (bundle, pack, _) = Bundle();
+        var written = new TypeParameter("T", 1, bundle.Scope, bundle);
+        var position = new TuplePositionType(new TupleType([new SpreadType(pack), written]), 1);
+        var number = model.Type("Int32");
+        var text = model.Type("String");
+
+        Assert.Same(written, read([number]));
+        Assert.Same(text, read([number, text]));
+        Assert.Same(text, read([number, text], [text, text]));
+        Assert.Same(position, read([number, text], [number, number]));
+
+        IMistType read(params IMistType[][] closings)
+        {
+            return new TupleReadBinding([.. closings.Select(held =>
+                TypeSubstitution.ForParameters([pack], [new LiftedType(model.Type("Type"), new TypePackValue(held))]))]).Read(position);
         }
     }
 

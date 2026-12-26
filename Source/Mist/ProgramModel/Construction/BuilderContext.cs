@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
@@ -64,6 +65,8 @@ internal sealed class BuilderContext
     public AttributeBuilder Attributes { get; }
 
     public StorageWriteSummaries StorageWrites { get; } = new();
+
+    public DeferredTupleReads TupleReads { get; } = new();
 
     /// <summary>
     /// Collected in Phase 1 and judged by <see cref="UsingValidation"/>.

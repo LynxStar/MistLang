@@ -1439,6 +1439,10 @@ internal static partial class BodyEmitter
                 EmitCoalesce(coalesce, writer, diagnostics);
                 break;
 
+            case BinaryExpression binary when TuplePositionReads.Test(binary) is { } test:
+                writer.Append(test);
+                break;
+
             case BinaryExpression binary when BitwiseOperators.IsBinary(binary.OperatorKind):
                 writer.Append(RenderBitwise(binary, diagnostics));
                 break;
@@ -3530,11 +3534,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!memberAccess.IsConditional && memberAccess.Member is FieldResult { Field.Type: TuplePositionType position } && memberAccess.Type is not TuplePositionType)
+        if(TuplePositionReads.Retyped(memberAccess) is { } retyped)
         {
-            writer.Append($"(({TypeNameEmitter.Emit(memberAccess.Type)})(object)");
-            EmitTypedReceiver(memberAccess.Receiver, writer, diagnostics);
-            writer.Append($".{TupleType.PositionalName(position.Index + 1)})");
+            EmitRetyped(memberAccess, retyped, writer, diagnostics);
             return;
         }
 

@@ -41,6 +41,27 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Fact]
+    public void AReadTypedByOneClosingStaysAtItsPlaceAndAWrittenElementIsLeftAlone()
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var position = new TuplePositionType(tuple, 1);
+        var field = new FieldResult(new Field("Item2", position, default, default), tuple, []) { TuplePosition = (tuple, 1) };
+        var local = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var computed = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Whole", tuple, default) { DeclaringType = bag });
+
+        Assert.Equal("whole.Item2", read(1, local, number));
+        Assert.Contains("(in whole.Item2)", read(2, local, bag), StringComparison.Ordinal);
+        Assert.StartsWith("((Bag)(object)", read(2, computed, bag), StringComparison.Ordinal);
+
+        string read(int width, Expression receiver, StructType type)
+        {
+            using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
+            return BodyEmitter.Render(new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", type, member: field), new DiagnosticBag());
+        }
+    }
+
+    [Fact]
     public void AnElementIsOneLocationHoweverItIsNamed()
     {
         var whole = Access(Local("a"), pack);

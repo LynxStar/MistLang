@@ -128,7 +128,25 @@ internal static class ProgramAnalysisRunner
             [.. SourceTypes.ExtensionsOf(model)],
             model.TypeNamings.Namings);
 
-        Analyze(model, program, whole, nodesByRoot, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program, refinements, purity);
+        if(model.RepeatsTrees)
+        {
+            var findings = diagnostics.Withhold(analyzeProgram);
+            foreach(var finding in findings.Occurrences.DistinctBy(finding => (finding.Number, finding.Location, finding.Message)))
+            {
+                findings.Replay(finding);
+            }
+
+            findings.Discard();
+        }
+        else
+        {
+            analyzeProgram();
+        }
+
+        void analyzeProgram()
+        {
+            Analyze(model, program, whole, nodesByRoot, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program, refinements, purity);
+        }
 
         CloneDiagnostics.Run(
             clones,

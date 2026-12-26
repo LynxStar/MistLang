@@ -1,0 +1,17 @@
+namespace X { public class C { public string Name = "X.C"; } }
+namespace Y { public class C { public string Name = "Y.C"; } }
+
+namespace Probe
+{
+    public class Keep<T>
+    {
+        public T | int Value;
+        public Keep(T value) { this.Value = value; }
+        public bool HoldsNumber() { return Value is int; }
+    }
+    public class Program { public static void Main(string[] args) {
+        var a = new Keep<(X.C, string)>((new X.C(), "a"));
+        var b = new Keep<(Y.C, string)>((new Y.C(), "b"));
+        Console.WriteLine($"{a.HoldsNumber()} {b.HoldsNumber()}");
+    } }
+}

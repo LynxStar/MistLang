@@ -1,0 +1,4 @@
+name = "method"
+
+[global_usings]
+namespaces = ["Standard"]

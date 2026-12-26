@@ -1,0 +1,4 @@
+name = "tuple"
+
+[global_usings]
+namespaces = ["Standard"]

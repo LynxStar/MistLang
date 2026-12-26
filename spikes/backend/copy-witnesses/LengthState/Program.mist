@@ -1,0 +1,26 @@
+using Standard;
+
+namespace LengthState;
+
+public class Counter<T>
+{
+    public static int Hits;
+    public bool Is(unknown value) { return value is T; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Counter<int[2]>.Hits = 2;
+        Counter<int[3]>.Hits = 3;
+        Console.WriteLine(Counter<int[2]>.Hits);
+        Console.WriteLine(Counter<int[3]>.Hits);
+        unknown data = new int[2];
+        Console.WriteLine(new Counter<int[2]>().Is(data));
+        Console.WriteLine(new Counter<int[3]>().Is(data));
+        Console.WriteLine(data is int[3]);
+        Console.WriteLine(new Counter<int>().Is(7));
+        Console.WriteLine(new Counter<string>().Is(7));
+    }
+}

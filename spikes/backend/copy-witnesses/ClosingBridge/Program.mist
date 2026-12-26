@@ -1,0 +1,35 @@
+using Standard;
+
+namespace ClosingBridge;
+
+public class Ring<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Result
+{
+    public int Value = 7;
+}
+
+public class Check<T>
+{
+    public bool Is(unknown value) { return value is T; }
+    public static U Make<U>() where U : new() { return new U(); }
+}
+
+public class Program
+{
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        var check = new Check<Ring<n>>();
+        Console.WriteLine(check.Is(new Ring<n>()));
+        Console.WriteLine(check.Is("miss"));
+        Console.WriteLine(Check<Ring<n>>.Make<Result>().Value);
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(3);
+    }
+}

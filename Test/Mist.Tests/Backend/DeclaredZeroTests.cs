@@ -22,23 +22,18 @@ public sealed class DeclaredZeroTests
 
     private readonly StructType real = Intrinsic("Double");
 
-    [Fact]
-    public void SharedGenericStorageBoundsArgumentReadsByDepth()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedGenericStorageBoundsArgumentReadsByDepth(bool tupleArgument)
     {
         const int depth = 8;
         var current = HandBuiltModel.Struct("P0");
         var arguments = new CountingArguments(Parameter(current));
         _ = Slot(current, "Leaf", new ConstructedType(shapes.Box(isStruct: true), arguments));
-        for(var i = 1; i <= depth; i++)
-        {
-            var parent = HandBuiltModel.Struct($"P{i}");
-            var parameter = Parameter(parent);
-            _ = Slot(parent, "A", Construct(current, parameter));
-            _ = Slot(parent, "B", Construct(current, parameter));
-            current = parent;
-        }
+        var root = SharedChain(current, depth, integer, tupleArgument);
 
-        Assert.True(DeclaredZero.Holds(Construct(current, integer)));
+        Assert.True(DeclaredZero.Holds(root));
         Assert.InRange(arguments.Reads, 1, depth);
     }
 

@@ -32,36 +32,33 @@ public sealed class NestedRefinementStorageDefaultTests
         Assert.InRange(leaf.Reads, 1, depth + 3);
     }
 
-    [Fact]
-    public void SharedGenericStructDefaultsBoundLeafReadsByDepth()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedGenericStructDefaultsBoundLeafReadsByDepth(bool tupleArgument)
     {
         const int depth = 8;
         var shapes = new GenericDefaultShapes();
         var leaf = new CountingTuple([shapes.Integer, shapes.Integer]);
         var current = shapes.Box(isStruct: true, name: "P0");
         _ = Slot(current, "Counted", leaf);
-        for(var i = 1; i <= depth; i++)
-        {
-            var parent = HandBuiltModel.Struct($"P{i}");
-            var parameter = Parameter(parent);
-            _ = Slot(parent, "A", Construct(current, parameter));
-            _ = Slot(parent, "B", Construct(current, parameter));
-            current = parent;
-        }
+        var root = SharedChain(current, depth, shapes.Integer, tupleArgument);
 
-        Assert.True(StorageDefaults.HasDefault(Construct(current, shapes.Integer)));
+        Assert.True(StorageDefaults.HasDefault(root));
         Assert.InRange(leaf.Reads, 1, depth + 3);
     }
 
-    [Fact]
-    public void ASecondClosingMustAdmitItsOwnZero()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASecondClosingMustAdmitItsOwnZero(bool tupleArgument)
     {
         var shapes = new GenericDefaultShapes();
         var box = shapes.Box(isStruct: true);
         var positive = new HandBuiltRefinements().Refine(shapes.Integer, ComparisonKind.GreaterThan, 0L);
         var pair = HandBuiltModel.Struct("Pair");
-        _ = Slot(pair, "First", Construct(box, shapes.Integer));
-        _ = Slot(pair, "Second", Construct(box, positive));
+        _ = Slot(pair, "First", Construct(box, tupleArgument ? new TupleType([shapes.Integer, shapes.Integer]) : shapes.Integer));
+        _ = Slot(pair, "Second", Construct(box, tupleArgument ? new TupleType([shapes.Integer, positive]) : positive));
 
         Assert.False(StorageDefaults.HasDefault(pair));
     }

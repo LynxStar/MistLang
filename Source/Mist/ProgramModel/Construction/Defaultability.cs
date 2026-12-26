@@ -193,17 +193,63 @@ internal static class Defaultability
         return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType) ? NewtypeShape(type) : null;
     }
 
-    internal static IEqualityComparer<IMistType> ClosingComparer { get; } = EqualityComparer<IMistType>.Create(
-        SameClosing, type => ReferenceEqualityComparer.Instance.GetHashCode((type as ConstructedType)?.Definition ?? type));
+    internal static IEqualityComparer<IMistType> ClosingComparer { get; } = EqualityComparer<IMistType>.Create(SameClosing, ClosingHash);
 
     private static bool SameClosing(IMistType? left, IMistType? right)
     {
-        return ReferenceEquals(left, right)
-            || (left is ConstructedType first && right is ConstructedType second
-                && ReferenceEquals(first.Definition, second.Definition)
+        if(ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        return (left, right) switch
+        {
+            (ConstructedType first, ConstructedType second) => ReferenceEquals(first.Definition, second.Definition)
                 && first.ClrNonVectorArrayRank == second.ClrNonVectorArrayRank
                 && SameClosing(first.Enclosing, second.Enclosing)
-                && first.TypeArguments.SequenceEqual(second.TypeArguments, ClosingComparer));
+                && first.TypeArguments.SequenceEqual(second.TypeArguments, ClosingComparer),
+            (ITupleType first, ITupleType second) => first.ElementTypes.SequenceEqual(second.ElementTypes, ClosingComparer),
+            (UnionType first, UnionType second) => first.Constituents.SequenceEqual(second.Constituents, ClosingComparer),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure
+                && SameClosing(first.ClrDelegateType, second.ClrDelegateType)
+                && SameClosing(first.ReturnType, second.ReturnType)
+                && first.ParameterTypes.SequenceEqual(second.ParameterTypes, ClosingComparer),
+            (QualifiedType first, QualifiedType second) => first.Ownership == second.Ownership && SameClosing(first.ReferentType, second.ReferentType),
+            (SpreadType first, SpreadType second) => SameClosing(first.Operand, second.Operand),
+            (LiftedType { Value: TypePackValue a } first, LiftedType { Value: TypePackValue b } second)
+                => ReferenceEquals(first.Type, second.Type) && a.Elements.SequenceEqual(b.Elements, ClosingComparer),
+            _ => false,
+        };
+    }
+
+    private static int ClosingHash(IMistType? type)
+    {
+        return type switch
+        {
+            null => 0,
+            ConstructedType constructed => HashCode.Combine(
+                ReferenceEqualityComparer.Instance.GetHashCode(constructed.Definition), constructed.ClrNonVectorArrayRank,
+                ClosingHash(constructed.Enclosing), ArgumentsHash(constructed.TypeArguments)),
+            ITupleType tuple => ArgumentsHash(tuple.ElementTypes),
+            UnionType union => HashCode.Combine(typeof(UnionType), ArgumentsHash(union.Constituents)),
+            FunctionType function => HashCode.Combine(function.IsPure, ClosingHash(function.ClrDelegateType),
+                ClosingHash(function.ReturnType), ArgumentsHash(function.ParameterTypes)),
+            QualifiedType qualified => HashCode.Combine(qualified.Ownership, ClosingHash(qualified.ReferentType)),
+            SpreadType spread => HashCode.Combine(typeof(SpreadType), ClosingHash(spread.Operand)),
+            LiftedType { Value: TypePackValue pack } lifted => HashCode.Combine(ReferenceEqualityComparer.Instance.GetHashCode(lifted.Type), ArgumentsHash(pack.Elements)),
+            _ => ReferenceEqualityComparer.Instance.GetHashCode(type),
+        };
+    }
+
+    private static int ArgumentsHash(IReadOnlyList<IMistType> arguments)
+    {
+        var hash = new HashCode();
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            hash.Add(ClosingHash(arguments[i]));
+        }
+
+        return hash.ToHashCode();
     }
 
     private sealed class Synthesis

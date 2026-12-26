@@ -73,11 +73,6 @@ internal static class CensusRoots
             yield return "ref struct";
         }
 
-        if(declaration is ConcreteType { IsOwned: true })
-        {
-            yield return "owned type";
-        }
-
         if(declaration is AbstractType { OperatorsList.Count: > 0 })
         {
             yield return "abstract operator";

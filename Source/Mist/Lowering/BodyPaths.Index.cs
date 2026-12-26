@@ -405,7 +405,7 @@ internal sealed partial class BodyPaths
                 return Guarded(duties.Of(parameter, local.Type), parameter);
 
             case AssignmentExpression assignment when duties.Replaces(assignment, type, out var replaced):
-                var flag = replaced is null ? null : flags.GetValueOrDefault(replaced);
+                var flag = replaced is null || duties.ConstructionBefore(assignment) == ConstructionFact.Constructed ? null : flags.GetValueOrDefault(replaced);
                 return new Expected(null, flag, flag is not null);
 
             case Expression expression when duties.OfHeld(expression, type) is var owed and not LifetimeRelease.None:
@@ -475,6 +475,7 @@ internal sealed partial class BodyPaths
         return store.Value switch
         {
             Constant { Value: bool owned } => duties.Marks(store.Origin, owner, owned)
+                || (owned ? duties.StoresInto(store.Origin, owner) : duties.Delivers(store.Origin, owner))
                 || (owned && (duties.Rearms(store.Origin, owner) || duties.Fills(store.Origin, owner) || (ReferenceEquals(store.Origin, owner) && duties.Lends(owner))))
                 || (duties.Swapped(store.Origin, owner) is { } settled && settled.Holding == (owned ? Holding.Owned : Holding.Unowned)),
             LocalValue carried => duties.Swapped(store.Origin, owner) is { Source: { } source, Holding: Holding.Owned | Holding.Unowned }

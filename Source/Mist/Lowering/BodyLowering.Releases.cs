@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Lowering;
 
@@ -9,6 +10,8 @@ internal sealed partial class BodyLowering
     private readonly Dictionary<object, LoweredLocal> flags = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<InvocationExpression, List<Store>> gated = new(ReferenceEqualityComparer.Instance);
+
+    private readonly List<LoweredLocal> filled = [];
 
     private void HoldMember()
     {
@@ -34,17 +37,13 @@ internal sealed partial class BodyLowering
             HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == Holding.Owned);
         }
 
-        foreach(var field in duties.ReplacedFields)
+        var storage = self is null ? [] : duties.OfStorage().Reverse().ToList();
+        foreach(var field in duties.ReplacedFields.Where(field => !storage.Exists(slot => ReferenceEquals(slot.Slot.Member, field))))
         {
             _ = Flag(field, duties.FieldHeldOnEntry(field) == true);
         }
 
-        if(self is null)
-        {
-            return;
-        }
-
-        foreach(var (slot, _, release) in duties.OfStorage().Reverse())
+        foreach(var (slot, _, release) in storage)
         {
             var closed = Close(slot.Type);
             if(TaskResult.Awaits(closed))
@@ -54,8 +53,25 @@ internal sealed partial class BodyLowering
 
             _ = Supported(closed, "released storage");
             var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
-            HoldUntilExit(slot.Member, slot.Member, place, release, true);
+            HoldUntilExit(slot.Member, slot.Member, place, release, duties.FieldHeldOnEntry(slot.Member) ?? true);
+            if(method is Constructor && flags.TryGetValue(slot.Member, out var built))
+            {
+                filled.Add(built);
+            }
         }
+    }
+
+    private void Deliver(object origin)
+    {
+        foreach(var flag in filled)
+        {
+            Emit(new Store(origin, new LocalPlace(origin, flag), Answer(origin, false)));
+        }
+    }
+
+    private LoweredLocal? Filling(Place target)
+    {
+        return method is Constructor && target is MemberPlace member && OnSelf(member.Holder) && flags.TryGetValue(member.Member, out var flag) ? flag : null;
     }
 
     private LoweredLocal Flag(object owner, bool initial)
@@ -166,40 +182,76 @@ internal sealed partial class BodyLowering
         }
     }
 
+    /// <summary>
+    /// Whether the place already holds a value to end is the answer analysis gives for this assignment. Empty stores and
+    /// ends nothing, constructed ends the old value, and where the answer depends on the path the flag of the place is
+    /// tested before the old value is read, because a place that was never stored has no value to read.
+    /// </summary>
     private void Assign(AssignmentExpression assignment, Place target, Operand value)
     {
-        if(!duties.Replaces(assignment, target.Type, out var owner))
+        var before = duties.ConstructionBefore(assignment);
+        var flag = Filling(target);
+        if(before == ConstructionFact.Empty || !duties.Replaces(assignment, target.Type, out var owner))
         {
             Emit(new Store(assignment, target, value));
             Wrote(target);
+            if(flag is not null)
+            {
+                Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
+            }
+
             return;
         }
 
+        flag ??= owner is null ? null : flags.GetValueOrDefault(owner);
+        var guard = before == ConstructionFact.Constructed ? null : flag;
+        if(guard is null && before == ConstructionFact.PathDependent && KeepsItsStateBeside(target))
+        {
+            throw new UnsupportedConstructException("construction: a static field or an array element whose first store is known only at run time");
+        }
+
         var incoming = Capture(new Copy(assignment, value));
-        var old = Capture(new Read(assignment, target));
-        var guard = owner is null ? null : flags.GetValueOrDefault(owner);
         var during = Scope(assignment, () =>
         {
-            var place = new LocalPlace(assignment, old.Local);
-            if(ClassOf(target.Type) == TypeClass.Reference)
+            if(guard is null)
             {
-                var present = Hold(new Test(assignment, TestKind.IsPresent, old, null, Truth));
-                Emit(new Branch(assignment, present, Scope(assignment, () => End(assignment, place, guard)), null));
+                EndOld(assignment, target);
             }
             else
             {
-                End(assignment, place, guard);
+                Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(assignment, target)), null));
             }
         });
         var install = Scope(assignment, () =>
         {
             Emit(new Store(assignment, target, incoming));
             Wrote(target);
-            if(guard is not null)
+            if(flag is not null)
             {
-                Emit(new Store(assignment, new LocalPlace(assignment, guard), Answer(assignment, true)));
+                Emit(new Store(assignment, new LocalPlace(assignment, flag), Answer(assignment, true)));
             }
         });
         Emit(new OnExit(assignment, during, install));
+    }
+
+    private void EndOld(AssignmentExpression assignment, Place target)
+    {
+        var old = Capture(new Read(assignment, target));
+        var place = new LocalPlace(assignment, old.Local);
+        if(ClassOf(target.Type) == TypeClass.Reference)
+        {
+            var present = Hold(new Test(assignment, TestKind.IsPresent, old, null, Truth));
+            Emit(new Branch(assignment, present, Scope(assignment, () => Emit(Ending(assignment, place))), null));
+        }
+        else
+        {
+            Emit(Ending(assignment, place));
+        }
+    }
+
+    private bool KeepsItsStateBeside(Place target)
+    {
+        return ClassOf(target.Type) == TypeClass.Value && TypeClasses.OwesRelease(target.Type)
+            && target is ElementPlace or StaticPlace { Field.Initializer: null };
     }
 }

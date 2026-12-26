@@ -75,6 +75,11 @@ internal sealed partial class BodyLowering
             lowering.Check(lowering.LowerChain);
             lowering.Check(lowering.HoldMember);
             lowering.LowerStatements(body.Statements);
+            if(lowering.current is not [.., Return or Unreachable])
+            {
+                lowering.Deliver(body);
+            }
+
             if(method is MemberBody { Origin: MemberType })
             {
                 lowering.EndSteps(method, lowering.SelfHolder(method), routine: true);

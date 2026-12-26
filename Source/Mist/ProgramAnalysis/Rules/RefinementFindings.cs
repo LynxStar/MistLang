@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -191,6 +192,7 @@ internal static class RefinementFindings
             BinaryExpression { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo, Operator: null or { Modifiers.IsIntrinsic: true } } binary
                 => $"{(binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract ? Display(binary.Left) : Grouped(binary.Left))} {Arithmetic(binary.OperatorKind)} {(binary.OperatorKind == BinaryOperatorKind.Add ? Display(binary.Right) : Grouped(binary.Right))}",
             RangeExpression range => $"{(range.Start is { } start ? Display(start) : "")}..{(range.End is { } end ? Display(end) : "")}",
+            InvocationExpression { Node: AwaitExpressionUnaryNode } call when TaskResult.Dropped(call) is { } task => $"await {Grouped(task)}",
             InvocationExpression call => $"{(call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : Display(call.Receiver))}({Listed(call.Arguments)})",
             NewExpression created => $"new {TypeDisplay.Mist(created.Type)}({Listed(created.Arguments)})",
             ArrayCreationExpression creation => $"new {TypeDisplay.Mist(creation.ElementType)}[{Display(creation.Size)}]",

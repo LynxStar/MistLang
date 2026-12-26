@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -9,6 +10,24 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class RefinementDisplayTests
 {
+    [Theory]
+    [InlineData(true, "await Later(1)")]
+    [InlineData(false, "Later(1).Drop()")]
+    public void ATaskDropKeepsTheWrittenForm(bool awaited, string expected)
+    {
+        var h = new HandBuiltRefinements();
+        var task = new ClassType("Task<>", "Standard", null, null, null);
+        var result = new ConstructedType(task, [h.Int]);
+        var later = new Method("Later", result, [new Parameter("n", h.Int)], default);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), later),
+            [h.Literal(1L)], result, later, [h.Int]);
+        var drop = new Method("Drop", h.Int, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), call, "Drop", h.Int);
+        var completion = new InvocationExpression(awaited ? new AwaitExpressionUnaryNode() : HandBuiltModel.Node(), access, [], h.Int, drop, []);
+
+        Assert.Equal(expected, RefinementFindings.Display(completion));
+    }
+
     [Fact]
     public void ACallReadsAsItsCalleeAndArguments()
     {

@@ -24,6 +24,11 @@ internal static class TypeDisplay
         return Render(Read(type), spell is null ? null : (_, closing, ordinal) => closing is null ? null : spell(closing, ordinal));
     }
 
+    public static string Diagnostic(IMistType type)
+    {
+        return Render(Read(type), spell: null, diagnostic: true);
+    }
+
     public static string QualifiedMist(IMistType type, string? writtenArguments)
     {
         return Render(Read(type), spell: null, qualified: true, writtenArguments);
@@ -97,11 +102,11 @@ internal static class TypeDisplay
         return type is LiftedType { Value: not TypePackValue } lifted ? lifted.Type : type;
     }
 
-    private static string Render(IMistType type, Spelling? spell, bool qualified = false, string? writtenArguments = null)
+    private static string Render(IMistType type, Spelling? spell, bool qualified = false, string? writtenArguments = null, bool diagnostic = false)
     {
         string mist(IMistType inner)
         {
-            return Render(inner, spell, qualified);
+            return Render(inner, spell, qualified, diagnostic: diagnostic);
         }
 
         return type switch
@@ -117,10 +122,10 @@ internal static class TypeDisplay
             // the Standard.Array<,> it is represented by, and its second argument is a length
             // rather than a type -- so the general case would render `int[]` as `Array<int, int>`.
             ConstructedType array when IsArray(array) => $"{mist(array.TypeArguments[0])}{Rank(array, spell, mist)}",
-            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, spell, mist, writtenArguments)}",
+            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, spell, mist, writtenArguments, diagnostic)}",
             ConstructedType { Definition: DeclaredType definition } constructed when qualified =>
-                Qualify(definition, Segment(constructed, spell, mist, writtenArguments), mist),
-            ConstructedType constructed => Segment(constructed, spell, mist, writtenArguments),
+                Qualify(definition, Segment(constructed, spell, mist, writtenArguments, diagnostic), mist),
+            ConstructedType constructed => Segment(constructed, spell, mist, writtenArguments, diagnostic),
             UnionType union => string.Join(" | ", union.Constituents.Select(mist)),
             TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(mist))})",
             NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(mist))})",
@@ -237,7 +242,7 @@ internal static class TypeDisplay
         };
     }
 
-    private static string Segment(ConstructedType constructed, Spelling? spell, Func<IMistType, string> render, string? writtenArguments)
+    private static string Segment(ConstructedType constructed, Spelling? spell, Func<IMistType, string> render, string? writtenArguments, bool diagnostic)
     {
         if(constructed.Definition is ClassType { ProjectionSource: { } source } variant)
         {
@@ -252,6 +257,41 @@ internal static class TypeDisplay
         if(writtenArguments is not null)
         {
             return name + writtenArguments;
+        }
+
+        if(diagnostic && constructed.TypeArguments is [var element, UnknownType or (UnknownValueType and not RefinementArgument)]
+            && (constructed.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
+                || constructed.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName))
+        {
+            return $"{name}<{render(element)}>";
+        }
+
+        if(diagnostic && constructed.Definition is IHasTypeParameters { TypeParametersList: var parameters }
+            && constructed.TypeArguments.Any(argument => argument is LiftedType { Value: TypePackValue }))
+        {
+            var arguments = new List<string>();
+            for(var i = 0; i < constructed.TypeArguments.Count; i++)
+            {
+                var argument = constructed.TypeArguments[i];
+                if(argument is LiftedType { Value: TypePackValue pack })
+                {
+                    var items = pack.Elements.Select(render);
+                    if(parameters.Find(parameter => parameter.Ordinal == i)?.PackKind == TypePackKind.Unbracketed)
+                    {
+                        arguments.AddRange(items);
+                    }
+                    else
+                    {
+                        arguments.Add($"[{string.Join(", ", items)}]");
+                    }
+                }
+                else
+                {
+                    arguments.Add(IsSlot(constructed, i) ? Written(constructed, i, spell, render) : render(argument));
+                }
+            }
+
+            return $"{name}<{string.Join(", ", arguments)}>";
         }
 
         return constructed.TypeArguments.Count == 0

@@ -558,7 +558,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static IReadOnlyList<IMistType>? ElementInputs(TuplePattern tuple, IMistType input)
     {
-        return tuple.Constituent is { } constituent ? Elements(constituent)
+        return tuple.MatchesByElement ? [.. tuple.Elements.Select(_ => UnknownType.Instance)]
+            : tuple.Constituent is { } constituent ? Elements(constituent)
             : tuple.OpenPack is null ? PackTupleElements.Positions(Elements(input)) : Elements(tuple.NarrowedType);
     }
 

@@ -461,7 +461,7 @@ internal static partial class PatternBinder
         }
 
         return TupleFromElementPatterns(elements, context) is { } tested
-            ? new TuplePattern(node, elements, tested, tested, binding: null) { IsFailed = scrutineeFailed || elements.Any(element => element.IsFailed) }
+            ? new TuplePattern(node, elements, elements.Exists(LeavesOpen) ? UnknownType.Instance : tested, tested, binding: null) { IsFailed = scrutineeFailed || elements.Any(element => element.IsFailed) }
             : null
             ;
     }
@@ -602,22 +602,27 @@ internal static partial class PatternBinder
     /// The tuple type a pattern proves its scrutinee holds, read off what each element pattern narrows
     /// to. Null where any element narrows to nothing nameable, which is every element testing a VALUE
     /// rather than a type: <c>u is (0, 0)</c> on an <c>unknown</c> says the elements equal zero and not
-    /// which tuple holds them. DO NOT substitute <c>unknown</c> for the unnameable element to get an
-    /// answer -- the test would emit, compile, and never match, the runtime value being a tuple of ints
-    /// and not of objects.
+    /// which tuple holds them. An element that asks nothing of its value is <c>unknown</c> here, and the
+    /// pattern then matches by <see cref="TuplePattern.MatchesByElement"/>: a test for the tuple type named
+    /// would never match, the runtime value being a tuple of ints and not of objects.
     /// </summary>
     private static IMistType? TupleFromElementPatterns(List<Pattern> elements, BuilderContext context)
     {
         foreach(var element in elements)
         {
-            if(element.NarrowedType is UnknownType or ErrorType)
+            if(element.NarrowedType is ErrorType || (element.NarrowedType is UnknownType && !LeavesOpen(element)))
             {
                 return null;
             }
         }
 
         return context.ProgramModel.TypeInterner.GetOrCreateTupleType(
-            elements.ConvertAll(element => element.NarrowedType));
+            elements.ConvertAll(element => (element as TuplePattern)?.TestedType ?? element.NarrowedType));
+    }
+
+    private static bool LeavesOpen(Pattern element)
+    {
+        return element is { NarrowedType: UnknownType } and (TypeTestPattern or CatchAllPattern or TuplePattern { MatchesByElement: true });
     }
 
     /// <summary>

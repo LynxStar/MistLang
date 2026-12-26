@@ -54,7 +54,7 @@ internal static partial class UnknownLocationRelays
         var lent = Reached(call, method).Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
             .Where(each => each.Collected is not null || TypeParameterOccurrences.In(each.parameter.Type).Any(opened.Contains))
             .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(closing, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
-            .Where(each => IsRetried(each, method) || IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing)).ToList();
+            .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing)).ToList();
         if(lending is not null)
         {
             var received = Viewed((ClassType)lending.Owner!, (ConstructedType)DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type))!;

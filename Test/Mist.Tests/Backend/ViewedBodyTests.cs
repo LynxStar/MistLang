@@ -119,6 +119,45 @@ public sealed class ViewedBodyTests
         Assert.EndsWith("=> this.Look((T)item);", Emit(relay: true), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypedArgumentKeepsItsTypeForTheRuntimeBinderEvenWhenTheBodyHasACopy(bool isStatic)
+    {
+        var (look, unknownCall) = VoidLook(isStatic);
+        var arguments = unknownCall.Arguments.ToArray();
+        arguments[^1] = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("number", shape.Integer));
+        var typedCall = new InvocationExpression(HandBuiltModel.Node(), unknownCall.Receiver, arguments, look.ReturnType, look, parameterTypes: null);
+        using var bodies = ViewedBodies.Enter([unknownCall, typedCall], model.Interner);
+        using var relays = UnknownLocationRelays.Enter([unknownCall, typedCall]);
+
+        Assert.NotNull(ViewedBodies.Of(look));
+        Assert.True(UnknownLocationRelays.Of(unknownCall)!.Lends(look.ParametersList[^1]));
+        Assert.False(UnknownLocationRelays.Of(typedCall)?.Lends(look.ParametersList[^1]) ?? false);
+        if(isStatic)
+        {
+            var written = Emit(relay: true, (ClassType)look.DeclaringType!);
+            Assert.Contains("<U>(", written, StringComparison.Ordinal);
+            Assert.Contains("U item)", written, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ALentUnknownArgumentKeepsTheTypedArgumentInTheSameCallTyped()
+    {
+        var (look, original) = Look(item => new ReturnStatement(Text(item), shape.Text));
+        var other = new Parameter("other", element);
+        look.ParametersList.Add(other);
+        var number = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("number", shape.Integer));
+        var call = new InvocationExpression(HandBuiltModel.Node(), original.Receiver, [number, original.Arguments[0]], look.ReturnType, look, parameterTypes: null);
+        using var bodies = ViewedBodies.Enter([call], model.Interner);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.NotNull(ViewedBodies.Of(look));
+        Assert.Equal([other], UnknownLocationRelays.Of(call)!.Lent.Select(lent => lent.Parameter));
+        Assert.Contains("(T item, object other)", Emit(relay: true), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ACallOnAKnownClosingAddsNoBody()
     {

@@ -180,7 +180,7 @@ internal static partial class UnknownLocationRelays
             : reached.Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
                 .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(written, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
                 .Where(each => IsReadonlyLoan(each.Parameter, method)
-                    || IsRetried(each, method) || IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
+                    || IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
         var returned = UnknownReturns.Of(method.Modifiers, call.Type, access.IsConditional, method.ParametersList);
         return (lent.Count == 0 && returned == UnknownReturn.Declared && !isRivalled) || (written is null && call.DefaultClosing is not null) ? null
             : new UnknownLocationRelay(owner, method, written, lent, returned, "");
@@ -196,11 +196,6 @@ internal static partial class UnknownLocationRelays
         var unknown = owner.TypeParametersList.Select(parameter => (Parameter: parameter, Closed: closing.Apply(parameter, interner: null)))
             .Where(each => TypeParameterOccurrences.BearsUnknown(each.Closed)).ToList();
         return TypeSubstitution.ForParameters(unknown.ConvertAll(each => each.Parameter), unknown.ConvertAll(each => each.Closed));
-    }
-
-    private static bool IsRetried(LentParameter lent, Method method)
-    {
-        return ViewedBodies.Takes(lent.Parameter) && UnknownEntries.IsObject(lent.Viewed) && ViewedBodies.Of(method) is not null;
     }
 
     internal static bool IsEntered(IEnumerable<Expression> arguments, LentParameter lent, IMistType viewed, IMistType? closing)

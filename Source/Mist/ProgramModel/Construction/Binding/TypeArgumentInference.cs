@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -265,13 +266,23 @@ internal static class TypeArgumentInference
     /// The type arguments a DECLARED shape takes to become an actual one, or null when some
     /// parameter stayed open. Used where the only thing to unify against is a single type rather
     /// than an argument list -- an extension block's receiver, which is all a generic extension has
-    /// to learn its parameters from.
+    /// to learn its parameters from. A tuple's elements teach only a parameter set that nothing outside a
+    /// tuple closes, and never a method's arguments, where a generic overload that became applicable would
+    /// take calls another one answers.
     /// </summary>
     public static IReadOnlyList<IMistType>? Unify(
         IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters)
     {
         var bounds = NewBounds(parameters.Count);
         Match(declared, actual, parameters, bounds);
+
+        if(Closed(bounds) is { } closed)
+        {
+            return closed;
+        }
+
+        bounds = NewBounds(parameters.Count);
+        Match(declared, actual, parameters, bounds, readsTuples: true);
 
         return Closed(bounds);
     }
@@ -445,7 +456,7 @@ internal static class TypeArgumentInference
     private sealed record SlotReading(ISlotInference Slots, IOverload Method, Expression Argument, ConstructedType? Closing, int Ordinal, bool Nested = false, IMistType? Shown = null);
 
     private static void Match(
-        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null)
+        IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null, bool readsTuples = false)
     {
         if(declared is TypeParameter parameter)
         {
@@ -475,7 +486,7 @@ internal static class TypeArgumentInference
         {
             if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership)
             {
-                Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds);
+                Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds, readsTuples: readsTuples);
             }
 
             return;
@@ -486,7 +497,7 @@ internal static class TypeArgumentInference
         // about which type argument to learn.
         if(declared is RefinedType refined)
         {
-            Match(refined.BaseType, actual, parameters, bounds, reading);
+            Match(refined.BaseType, actual, parameters, bounds, reading, readsTuples);
             return;
         }
 
@@ -494,9 +505,14 @@ internal static class TypeArgumentInference
         {
             var given = OptionalUnion.InnerType(actual) ?? actual;
 
+            if(readsTuples && OptionalUnion.IsOptional(actual) && EmittedType.IsValue(given) && !EmittedType.IsValue(present))
+            {
+                given = actual;
+            }
+
             if(!OptionalUnion.IsVoid(given))
             {
-                Match(present, given, parameters, bounds, reading);
+                Match(present, given, parameters, bounds, reading, readsTuples);
             }
 
             return;
@@ -509,14 +525,24 @@ internal static class TypeArgumentInference
         if(DelegateShape.Of(declared) is { } declaredFunction && DelegateShape.Of(actual) is { } actualFunction)
         {
             var nested = reading is null ? null : reading with { Nested = true };
-            Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested);
+            Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested, readsTuples);
 
             if(declaredFunction.ParameterTypes.Count == actualFunction.ParameterTypes.Count)
             {
                 for(var i = 0; i < declaredFunction.ParameterTypes.Count; i++)
                 {
-                    Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested);
+                    Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested, readsTuples);
                 }
+            }
+
+            return;
+        }
+
+        if(readsTuples && declared is ITupleType pattern && actual is ITupleType tuple && pattern.ElementTypes.Count == tuple.ElementTypes.Count)
+        {
+            foreach(var (element, given) in pattern.ElementTypes.Zip(tuple.ElementTypes))
+            {
+                Match(element, given, parameters, bounds, readsTuples: true);
             }
 
             return;
@@ -539,7 +565,7 @@ internal static class TypeArgumentInference
         {
             Match(
                 declaredConstructed.TypeArguments[i], actualConstructed.TypeArguments[i], parameters, bounds,
-                reading is { Closing: null } top ? top with { Closing = actualConstructed, Ordinal = i } : reading is null ? null : reading with { Nested = true });
+                reading is { Closing: null } top ? top with { Closing = actualConstructed, Ordinal = i } : reading is null ? null : reading with { Nested = true }, readsTuples);
         }
     }
 

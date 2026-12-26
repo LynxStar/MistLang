@@ -49,6 +49,12 @@ internal static class ReceiverVariance
             return RefusesFunction(given, taken, isExact);
         }
 
+        if(from is ITupleType givenTuple && to is ITupleType takenTuple)
+        {
+            return givenTuple.ElementTypes.Count != takenTuple.ElementTypes.Count
+                || givenTuple.ElementTypes.Zip(takenTuple.ElementTypes).Any(pair => RefusesArgument(pair.First, pair.Second, isExact: true));
+        }
+
         if(Definition(from) is not { } source || Definition(to) is not { } target)
         {
             return false;

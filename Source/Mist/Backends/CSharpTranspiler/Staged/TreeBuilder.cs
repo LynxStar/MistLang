@@ -44,9 +44,19 @@ internal sealed partial class TreeBuilder(Representation representation)
     private CsMethod MethodOf(ClosedMember member)
     {
         var method = member.Signature.Key.Declaration;
+        if(member.Body.Self is { } self && Representation.Holds(self.Type) != Held.ByReference && Captures(member.Body.Block, self))
+        {
+            throw new UnsupportedConstructException($"a struct's own storage captured by a function value ({method.Name})");
+        }
+
         var signature = representation.Signatures[member.Signature.Key];
         return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
             Block(member.Body.Block), method is MemberBody { Origin: Property });
+    }
+
+    private static bool Captures(LoweredBlock block, LoweredLocal local)
+    {
+        return StepWalk.Functions(block).Any(function => function.Captures.Contains(local) || Captures(function.Block, local));
     }
 
     private CsLocal Local(LoweredLocal local)

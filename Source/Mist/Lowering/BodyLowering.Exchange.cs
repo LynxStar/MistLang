@@ -35,7 +35,8 @@ internal sealed partial class BodyLowering
     {
         _ = Supported(TypeOf(swap.Left), "swap slot");
         _ = Supported(TypeOf(swap.Right), "swap slot");
-        if(ExchangePlace(swap.Left) is not { } first || ExchangePlace(swap.Right) is not { } second)
+        if(ExchangePlace(swap.Left) is not { } named || Snapshot(named) is not Place first
+            || ExchangePlace(swap.Right) is not { } other || Snapshot(other) is not Place second)
         {
             throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
         }
@@ -57,7 +58,7 @@ internal sealed partial class BodyLowering
             {
                 Holding.Owned => Answer(swap, true),
                 Holding.Unowned => Answer(swap, false),
-                _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Capture(new Copy(swap, new LocalValue(swap, source))),
+                _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Snapshot(new LocalValue(swap, source)),
                 _ => throw new UnsupportedConstructException("swap: source ownership unavailable"),
             };
             changes.Add(new Store(swap, new LocalPlace(swap, target), held));

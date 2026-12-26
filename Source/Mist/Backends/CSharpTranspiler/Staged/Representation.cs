@@ -30,6 +30,7 @@ internal sealed record Representation(
             ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType => Held.ByValue,
+            Newtype or EnumType => throw new UnsupportedConstructException($"how a value of {type.Name} is held"),
             _ => TypeClasses.IsPrimitive(type) && !TypeClasses.Is(type, WellKnownTypes.String) ? Held.ByValue : Held.ByReference,
         };
     }

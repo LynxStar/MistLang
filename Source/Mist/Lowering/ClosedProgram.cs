@@ -194,6 +194,11 @@ internal sealed class CloseDeclarations(
 
         if(TypeClasses.Declaration(key.Owner) is AbstractType)
         {
+            if(method.ParametersList.Where((parameter, index) => Passings.Of(parameter, signature.Parameters[index]) != ArgumentPassing.Value).Any())
+            {
+                throw new UnsupportedConstructException($"a parameter passed by reference on a slot of an abstract ({method.Name})");
+            }
+
             signatures.Add(new SignatureOnly(signature, null));
             return;
         }

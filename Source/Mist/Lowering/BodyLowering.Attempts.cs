@@ -43,7 +43,7 @@ internal sealed partial class BodyLowering
         foreach(var (index, parameter) in method.ParametersList.Index())
         {
             var type = signature.ParameterTypes[index];
-            if(!Same(type, Close(parameter.Type)) || parameter.Modifier.IsRef || parameter.IsFlattened)
+            if(!Same(type, Close(parameter.Type)) || Passing(parameter, type) != ArgumentPassing.Value || parameter.IsFlattened)
             {
                 throw new UnsupportedConstructException("function reference requiring argument adaptation");
             }

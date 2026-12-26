@@ -234,7 +234,7 @@ internal sealed partial class BodyLowering
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
             var byReference = Passing(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i);
-            inputs.Add(ReadInput(arguments[i], slot, LendingConvention.ByLocation(parameters[i]), byReference));
+            inputs.Add(ReadInput(arguments[i], slot, byReference, !byReference && Passing(parameters[i], slot) != ArgumentPassing.Value));
             read?.Invoke(i, inputs[^1].Value);
         }
 
@@ -246,7 +246,7 @@ internal sealed partial class BodyLowering
 
     private readonly record struct CallInput(Operand Value, CloneExpression? Copy);
 
-    private CallInput ReadInput(Expression argument, IMistType slot, bool byLocation, bool byReference = false)
+    private CallInput ReadInput(Expression argument, IMistType slot, bool byReference = false, bool lent = false)
     {
         if(byReference)
         {
@@ -256,10 +256,14 @@ internal sealed partial class BodyLowering
         }
 
         var copy = argument as CloneExpression;
+        if(lent && copy is null && Same(TypeOf(argument), slot) && PlaceOf(argument) is { } storage)
+        {
+            MarkOwnership(argument, atArgument: true);
+            return new CallInput(Snapshot(storage), null);
+        }
+
         var operation = Entering(copy?.Source ?? argument, slot);
-        var value = byLocation && ClassOf(slot) == TypeClass.Reference
-            ? new LocalPlace(argument, Capture(operation).Local)
-            : Snapshot(Hold(operation));
+        var value = lent && copy is null ? new LocalPlace(argument, Capture(operation).Local) : Snapshot(Hold(operation));
         if(copy is null)
         {
             MarkOwnership(argument, atArgument: true);
@@ -287,7 +291,7 @@ internal sealed partial class BodyLowering
 
     private List<Operand> FunctionInputs(IEnumerable<Expression> arguments, FunctionType function)
     {
-        var inputs = arguments.Select((argument, index) => ReadInput(argument, Close(function.ParameterTypes[index]), false)).ToList();
+        var inputs = arguments.Select((argument, index) => ReadInput(argument, Close(function.ParameterTypes[index]))).ToList();
         return [.. inputs.Select(Transfer)];
     }
 
@@ -299,6 +303,13 @@ internal sealed partial class BodyLowering
             { IsRef: true } or { Direction: ByRefDirection.Ref } => ArgumentPassing.Reference,
             _ => ArgumentPassing.Value,
         };
+    }
+
+    private ArgumentPassing Passing(Parameter parameter, IMistType closed)
+    {
+        var passing = Passings.Of(parameter, closed);
+        return passing == Passing(parameter) || ClassOf(closed) == TypeClass.Value ? passing
+            : throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
     }
 
     private List<LoweredArgument> Passed(List<Operand> operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)

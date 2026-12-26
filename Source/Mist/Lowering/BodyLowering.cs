@@ -40,7 +40,11 @@ internal sealed partial class BodyLowering
 
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
         {
-            self = new LoweredLocal("this", facts.Receiver ?? Holder(owner), LoweredLocalKind.Self, owner);
+            var receiver = facts.Receiver ?? Holder(owner);
+            self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
+            {
+                Passing = ClassOf(receiver) == TypeClass.Reference ? ArgumentPassing.Value : ArgumentPassing.Reference,
+            };
         }
     }
 
@@ -61,14 +65,16 @@ internal sealed partial class BodyLowering
             lowering.Check(() => lowering.CheckParameter(parameter));
             var type = parameter.Type;
             lowering.Check(() => type = lowering.Close(parameter.Type));
-            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = Passing(parameter) };
+            var passing = Passing(parameter);
+            lowering.Check(() => passing = lowering.Passing(parameter, type));
+            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = passing };
             lowering.locals[parameter] = local;
             parameters.Add(local);
         }
 
         foreach(var slot in ValueClosings.Parameters(method, request.Closing))
         {
-            var local = new LoweredLocal(slot.Name, ValueClosings.Domain(slot), LoweredLocalKind.Parameter, slot);
+            var local = new LoweredLocal(slot.Name, ValueClosings.Domain(slot), LoweredLocalKind.ValueParameter, slot);
             lowering.locals.Add(slot, local);
             parameters.Add(local);
         }
@@ -310,13 +316,6 @@ internal sealed partial class BodyLowering
 
     private Operand Snapshot(Operand value)
     {
-        return value switch
-        {
-            LocalValue { Local.Kind: LoweredLocalKind.Parameter or LoweredLocalKind.Declared or LoweredLocalKind.Counter } =>
-                Capture(new Copy(value.Origin, value)),
-            MemberPlace member => new MemberPlace(member.Origin, Snapshot(member.Holder), member.Member, member.Type) { Storage = member.Storage },
-            PayloadPlace payload => new PayloadPlace(payload.Origin, (Place)Snapshot(payload.Optional), payload.Type),
-            _ => value,
-        };
+        return Reads.Settle(value, read => Capture(new Copy(read.Origin, read)));
     }
 }

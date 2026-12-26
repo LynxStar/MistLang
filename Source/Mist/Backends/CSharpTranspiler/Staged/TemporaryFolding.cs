@@ -215,7 +215,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
         return value switch
         {
             CsVariable read => read.Local.Type == type,
-            CsMember or CsElement or CsCall or CsNew or CsNotNull or CsIs => true,
+            CsThis or CsMember or CsElement or CsCall or CsNew or CsNotNull or CsIs => true,
             CsBinary or CsUnary or CsCast or CsConditional => !Constant(value),
             _ => false,
         };

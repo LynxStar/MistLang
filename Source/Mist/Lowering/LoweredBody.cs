@@ -24,6 +24,7 @@ internal enum LoweredLocalKind
 {
     Self,
     Parameter,
+    ValueParameter,
 
     Declared,
     Counter,

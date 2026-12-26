@@ -73,6 +73,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                 break;
 
             case Store store:
+                Written(store.Target, site);
                 Operand(store.Target, Use.Location, site);
                 Operand(store.Value, Use.Value, site);
                 break;
@@ -253,6 +254,18 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         {
             Closed(argument.Slot, $"an argument in {site}");
             Operand(argument.Value, argument.Passing == ArgumentPassing.Value ? Use.Value : Use.Location, site);
+            if(argument.Passing is ArgumentPassing.Reference or ArgumentPassing.Output)
+            {
+                Written(argument.Value, site);
+            }
+        }
+    }
+
+    private void Written(Operand target, string site)
+    {
+        if(target is LocalPlace { Local: { Kind: not LoweredLocalKind.Temporary } local } && Reads.Of(local) == ReadAnswer.Fixed)
+        {
+            report(BodyRule.SettledOperands, $"{site} can store to {local.Name}, whose reads are taken as fixed");
         }
     }
 

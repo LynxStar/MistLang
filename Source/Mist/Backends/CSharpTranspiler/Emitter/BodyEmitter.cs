@@ -100,6 +100,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        // Spike MIST-4560: off unless MIST_SPIKE_LOWERED_BODIES=1. An eligible body is lowered and printed whole; every
+        // other body falls through to the emission below, unchanged.
+        if(LoweredBodies.LoweredBodyPath.Enabled && LoweredBodies.LoweredBodyPath.TryEmit(method, body, writer, owner,
+            plain: spell is null && additionalParameterNames is null && !capturesContext && constructorExit is null && construction is null))
+        {
+            return;
+        }
+
         var previous = EnclosingType;
         var previousWriter = BodyWriter;
         var previousExit = activeConstructorExit;

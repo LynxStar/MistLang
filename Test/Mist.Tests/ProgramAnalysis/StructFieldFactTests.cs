@@ -87,6 +87,8 @@ public sealed class StructFieldFactTests
     [InlineData("from-end read")]
     [InlineData("from-end store")]
     [InlineData("from-end stored value")]
+    [InlineData("compound property target")]
+    [InlineData("compound indexer target")]
     public void AnImplicitCallOnAValueLocalKeepsAGuardOnlyWhenItWritesNothing(string scenario)
     {
         Assert.Empty(AfterImplicitCall(scenario, writes: false));
@@ -123,10 +125,11 @@ public sealed class StructFieldFactTests
         }
 
         var one = new ComparisonPattern(HandBuiltModel.Node(), h.Int, ComparisonKind.Equal, h.Literal(1L));
-        var count = getter("Count", writes && scenario != "list pattern element");
+        var writesElement = scenario is "list pattern element" or "compound indexer target";
+        var count = getter("Count", writes && !writesElement);
         var element = new Indexer(h.Int, [new Parameter("at", h.Int)], default)
         {
-            Getter = new PropertyAccessor { Body = body(writes && scenario == "list pattern element") },
+            Getter = new PropertyAccessor { Body = body(writes && writesElement) },
             Setter = new PropertyAccessor { IsAuto = true },
             DeclaringType = type,
         };
@@ -148,6 +151,11 @@ public sealed class StructFieldFactTests
         var pair = h.Built.Interner.GetOrCreateTupleType([type, h.Int]);
         var inner = new Property("Inner", type, default) { Getter = new PropertyAccessor { IsAuto = true }, DeclaringType = type };
         var increment = new CompoundAssignmentExpression(HandBuiltModel.Node(), x(), BinaryOperatorKind.Add, h.Literal(1L), field.Type, null, IncrementForm.Postfix) { ResultType = h.Int };
+        CompoundAssignmentExpression added(Expression target)
+        {
+            return new(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, increment, h.Int, null, IncrementForm.None) { ResultType = h.Int };
+        }
+
         Statement called = scenario switch
         {
             "property pattern" => Evaluate(test(reads(count, one))),
@@ -163,9 +171,11 @@ public sealed class StructFieldFactTests
             { GetEnumerator = new Method("GetEnumerator", h.Int, [], default) { Body = body(writes), DeclaringType = type } },
             "from-end read" => Evaluate(last()),
             "from-end store" => Evaluate(Assign(last(), h.Literal(3L))),
+            "compound property target" => Evaluate(added(new MemberAccessExpression(HandBuiltModel.Node(), Read(p.Local), count.Name, h.Int, member: new PropertyResult(count, type, [])))),
+            "compound indexer target" => Evaluate(added(new IndexExpression(HandBuiltModel.Node(), Read(p.Local), h.Literal(1L), h.Int) { Indexer = element })),
             _ => Evaluate(Assign(last(), increment)),
         };
-        Statement[] guarded = scenario == "from-end stored value" ? [called] : [called, Evaluate(increment)];
+        Statement[] guarded = scenario is "from-end stored value" or "compound property target" or "compound indexer target" ? [called] : [called, Evaluate(increment)];
         return h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(Give(p, Local(type, "input")), If(h.Binary(x(), BinaryOperatorKind.LessThan, h.Literal(5L)), guarded)));
     }
 }

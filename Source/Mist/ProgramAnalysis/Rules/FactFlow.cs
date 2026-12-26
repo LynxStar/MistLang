@@ -99,6 +99,8 @@ internal sealed partial class FactFlow(
                 return RemoveLocals(state, block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local));
 
             case { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression readingTarget }:
+                // The target's getter runs before the right operand, so the facts it may end cannot serve that operand.
+                state = effects.MayWrite(readingTarget.Target) ? ForgetStructReceiver(state, readingTarget.Target) : state;
                 return RememberCompoundPresence(state, readingTarget);
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:

@@ -211,7 +211,7 @@ internal sealed class OverloadNames : IDisposable
 
     private static string MarkerName(string kind, MemberType type, List<Parameter> parameters)
     {
-        var name = string.Join(Mark, [kind, Encoded(type.FullyQualifiedName), .. parameters.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+        var name = string.Join(Mark, [kind, Encoded(type.FullyQualifiedName), .. parameters.Select(parameter => Encoded(TypeDisplay.Structural(parameter.Type)))]);
         return $"{ConstructorConstraintInterfaces.Namespace}.{Mark}{name}";
     }
 
@@ -457,7 +457,7 @@ internal sealed class OverloadNames : IDisposable
 
         return method.ParametersList.Count == 0
             ? $"{name}{Mark}"
-            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Structural(parameter.Type)))]);
     }
 
     public static string Encoded(string spelled)

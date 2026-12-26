@@ -35,6 +35,17 @@ public sealed class DiagnosticTypeSpellingTests
     }
 
     [Fact]
+    public void MessageSpellingLeavesTheStructuralSpellingAlone()
+    {
+        var spelled = NestedBag();
+
+        Assert.Equal("Bag<Bag<int>>", TypeDisplay.Mist(spelled));
+        Assert.Equal("[Bag<int>]", TypeDisplay.Mist(Assert.Single(spelled.TypeArguments)));
+        Assert.Equal(["Bag<Bag<int>>"], TypeDisplay.Distinguished([spelled]));
+        Assert.Equal("Bag<[Bag>", TypeDisplay.Structural(spelled));
+    }
+
+    [Fact]
     public void QualifiedSignaturesQualifyPackElements()
     {
         Assert.Equal("Probe.Bag<Probe.Bag<int>>", TypeDisplay.QualifiedMist(NestedBag(), null));

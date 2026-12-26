@@ -48,7 +48,7 @@ internal static partial class PostfixBinder
         {
             return RetainReceiverFailure(receiver, context.Diagnostics, () =>
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
                 return new ErrorExpression(node, [receiver, .. bound]);
             }, bound);
         }

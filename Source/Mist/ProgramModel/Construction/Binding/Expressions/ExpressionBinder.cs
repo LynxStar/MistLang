@@ -398,7 +398,7 @@ internal static class ExpressionBinder
     {
         if(built is null || !built.Arguments.Any(PriorFailure.Of))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target, MistType.StripArity(target.Name)));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target));
         }
 
         return new ErrorExpression(node, built is null ? [] : [built]);

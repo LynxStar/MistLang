@@ -75,7 +75,7 @@ public sealed class PackTuplePatternBindingTests
 
     [Theory]
     [InlineData("fixed-pack", "The pattern spells 3 elements but '(TPair...)' holds 2, so this pattern can never match.")]
-    [InlineData("tuple", "The pattern spells 3 elements but '(Int32, String)' holds 2, so this pattern can never match.")]
+    [InlineData("tuple", "The pattern spells 3 elements but '(int, string)' holds 2, so this pattern can never match.")]
     public void AClosedWidthKeepsItsArityRefusal(string scrutinee, string message)
     {
         var fixedPack = new TypeParameter("TPair", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed, PackLength = 2 };

@@ -9,7 +9,7 @@ internal static class DiagnosticSnapshot
 {
     public static TypeValue Type(IMistType type)
     {
-        return Type(type, TypeDisplay.Diagnostic(type));
+        return Type(type, TypeDisplay.Mist(type));
     }
 
     public static TypeValue QualifiedType(IMistType type, string? writtenArguments)
@@ -25,7 +25,7 @@ internal static class DiagnosticSnapshot
     /// </summary>
     public static TypeValue Type(IMistType type, string spelling)
     {
-        return new TypeValue(TypeIdentity(type), HoldsCapture(type) || TypeDisplay.HoldsSlotRead(type) ? TypeDisplay.Diagnostic(type) : spelling);
+        return new TypeValue(TypeIdentity(type), HoldsCapture(type) || TypeDisplay.HoldsSlotRead(type) ? TypeDisplay.Mist(type) : spelling);
     }
 
     private static bool HoldsCapture(IMistType type)

@@ -441,14 +441,14 @@ internal static class StatementBinder
 
         if(initializer.Type is not ITupleType tuple)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionSourceNotATuple, node, null, DiagnosticSnapshot.Type(initializer.Type, initializer.Type.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionSourceNotATuple, node, null, DiagnosticSnapshot.Type(initializer.Type));
 
             return null;
         }
 
         if(tuple.ElementTypes.Count != targetCount)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type, initializer.Type.Name), new QuantityValue(tuple.ElementTypes.Count), new QuantityValue(targetCount));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type), new QuantityValue(tuple.ElementTypes.Count), new QuantityValue(targetCount));
 
             return null;
         }

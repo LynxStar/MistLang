@@ -119,7 +119,7 @@ internal sealed record NestedHolding(SlotCapture Own, bool Returned, string Elem
         {
             CapturedValue captured => captured.WrittenName,
             LiftedType lifted => lifted.Name,
-            _ => TypeDisplay.Diagnostic(argument),
+            _ => TypeDisplay.Mist(argument),
         };
     }
 }

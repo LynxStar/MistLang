@@ -192,6 +192,16 @@ public sealed class PurityPatternReadTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void ARefusedConstructorOfANestedPackIsNamedAsTheProgramWritesIt()
+    {
+        var finding = Assert.Single(new PurityFragments().ImpureNestedPackAllocation());
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Contains("call the constructor of 'Bag<Bag<int>>' from pure method", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ARefusedStaticInitializerNamesTheCompoundAssignmentOperatorAtItsCallSite()
     {
         var finding = Assert.Single(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: true));

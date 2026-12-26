@@ -178,9 +178,9 @@ internal static class OperatorSelection
 
     public static string Describe(ClosedOperator candidate)
     {
-        var parameters = string.Join(", ", candidate.ParameterTypes.Select(TypeDisplay.Diagnostic));
+        var parameters = string.Join(", ", candidate.ParameterTypes.Select(TypeDisplay.Mist));
 
-        return $"{TypeDisplay.Diagnostic(candidate.Owner)}.operator {candidate.Declaration.Symbol}({parameters})";
+        return $"{TypeDisplay.Mist(candidate.Owner)}.operator {candidate.Declaration.Symbol}({parameters})";
     }
 
     public static IReadOnlyList<string> DescribeTied(IReadOnlyList<ClosedOperator> tied)

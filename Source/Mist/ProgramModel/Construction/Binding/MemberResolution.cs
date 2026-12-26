@@ -202,7 +202,7 @@ internal static class MemberResolution
             ExtensionPropertyResult extension =>
                 [new SymbolValue($"{extension.Block.CarrierName}.{extension.Property.Name}", $"property '{extension.Block.NamespaceName}.{extension.Property.Name}'")],
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
-            TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
+            TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{TypeDisplay.QualifiedMist(type.Type, writtenArguments: null)}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
             VariableResult { Variable: { IsReceiver: true } receiver } =>
                 [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
@@ -219,7 +219,7 @@ internal static class MemberResolution
 
     private static string Qualified(IMistType? type, string memberName)
     {
-        return type is null ? memberName : $"{type.FullyQualifiedName}.{memberName}";
+        return type is null ? memberName : $"{TypeDisplay.QualifiedMist(type, writtenArguments: null)}.{memberName}";
     }
 
     public static bool AnswersMembers(IMistType type)

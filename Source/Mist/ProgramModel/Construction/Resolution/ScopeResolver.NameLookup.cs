@@ -148,7 +148,7 @@ internal sealed partial class ScopeResolver
             var arguments = typeArguments is null ? [] : BindInheritedTypeDiagnosticArguments(candidate.Type, typeArguments, scope, node);
             if(typeArguments is not null && writtenArguments is null && types.Count == 0)
             {
-                name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Diagnostic))}>";
+                name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>";
             }
 
             types.Add(SnapshotInheritedType(candidate, arguments, writtenArguments));

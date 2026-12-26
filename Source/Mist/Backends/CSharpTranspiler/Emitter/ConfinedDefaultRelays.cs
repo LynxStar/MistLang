@@ -104,7 +104,7 @@ internal static class ConfinedDefaultRelays
         if(ConfinedParts.Of(TypeNameEmitter.Closed(argument)).FirstOrDefault(part => !TypeNameEmitter.IsOpened(part)
             && (user is not MemberType owner || !UnionSpecialization.Admits(part, Accessibility.Private, owner))) is { } hidden)
         {
-            EmissionDiagnostics.RefuseOnce(BackendDiagnostics.ConfinedMemberUse, new NameValue(member), DiagnosticSnapshot.Type(type, type.Name), DiagnosticSnapshot.Type(hidden, hidden.Name));
+            EmissionDiagnostics.RefuseOnce(BackendDiagnostics.ConfinedMemberUse, new NameValue(member), DiagnosticSnapshot.Type(type, type.Name), DiagnosticSnapshot.Type(hidden));
         }
 
         return TypeNameEmitter.Emit(argument);

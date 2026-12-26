@@ -173,10 +173,10 @@ internal static class OverloadFailure
         {
             if(forResolution)
             {
-                return TypeDisplay.Mist(type);
+                return TypeDisplay.Structural(type);
             }
 
-            return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Diagnostic(type);
+            return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Mist(type);
         }
 
         var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => spell(parameter.Type)))})";

@@ -160,3 +160,144 @@ verification worktree.
   `ARetiredPipelineName_IsRefused`. `TextFreezeTests` uses the regenerated
   `TextFreezeTable` rows for the selector and the new diagnostic.
   Six existing backend test files only changed imports for shared helpers.
+
+## MIST-4581 — Closed generics and optionals
+
+At `9f0e7e152`, the staged run stopped at `MIST0736` on the generic
+`ValueHolder<>` declaration. With code revision `da1646a0e`, both pipelines
+print the same 11 lines (209 bytes) for `GenericOptionals`. The integer holder
+starts absent, holds 7, becomes absent again, then gives 3 through both the
+field and `Get()`. Coalescing gives 3 and 99. Interpolating absence prints
+`Void`. The string holder goes from absent to `hi` to absent.
+
+### Size and reach
+
+The table counts physical lines including blanks and an unterminated final
+line. Additions and deletions come from `git diff --numstat 9f0e7e152` for
+the two stage directories. Copied lines count as additions. Stage 2 includes
+`MethodKey` and `MemberBody`, stage 3 includes the step vocabulary, and
+stage 5 includes `OptionalStorage`. Tests and this report are separate.
+
+| Stage | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: |
+| 1. Analysis hand-off | 68 | 0 | 0 |
+| 2. Closed declarations | 312 | 185 | 51 |
+| 3. Body steps | 3,530 | 574 | 139 |
+| 4. Wait propagation | 49 | 6 | 7 |
+| 5. Representation | 171 | 114 | 12 |
+| 6. Wait safety | 18 | 1 | 1 |
+| 7. Tree, builder and walk | 322 | 36 | 14 |
+| 8. Tree cleanup | 98 | 6 | 1 |
+| 9. Names and printing | 284 | 17 | 2 |
+| **Total** | **4,852** | **939** | **227** |
+
+For `GenericOptionals` the staged path wrote **160 lines** of C# across
+three files, against **2,232 lines** across fifteen for standard. The files
+were `Program` (101), `ValueHolder__1` (33) and `RefHolder__2` (26).
+The closed queue contained nine project members including two constructors,
+plus one supplied method, `Standard.Console.WriteLine(String)`. A temporary
+trace of the queue's sets at exhaustion, removed before committing, also
+showed five direct Standard types (`Void`, `String`, `Int32`, `Console`,
+`Boolean`), one `Array<String, unknown>` and the two optional unions.
+No Standard declarations or support files were emitted. The frontend still
+analyzes Standard.
+
+### Why the contracts changed
+
+* **Stages 2 and 4.** A declaration alone conflates different receivers and
+  method arguments. `MethodKey` compares the declaring member by identity
+  and the closed owner and arguments structurally, including enclosing
+  constructions. The same key deduplicates body requests, indexes signatures
+  and carries waits back to callers. Fields and method signatures close
+  before lowering. Only concrete uses request generic copies.
+* **Stages 2 and 3.** A getter and an initializer can contain calls and
+  branches. Giving each an ordinary body lets the queue see those edges.
+  A field initializer uses a private static helper. A standalone getter
+  keeps the property as its identity. The sample actually has implicit
+  field defaults and an ordinary `Get()` method, so a separate scratch
+  probe exercised both explicit declaration forms.
+* **Stage 3.** I copied the optional and union steps, pattern and place
+  changes and Tier 1 fixtures from `origin/spike/backend-stage` at
+  `33b5e7b32`, adapting the dispatch and refusal paths to this branch.
+  The prototype gate and printer stayed behind. A branch keeps fallback
+  effects on the absent path. Interpolation needs the same control flow
+  because an absent value has its own text. A discarded, proven unwrap
+  has no effect. Its guard and any stores remain explicit.
+* **Stages 5 and 6.** A zero integer must survive an optional round trip.
+  The closed payload determines storage and its operations once. Stage 6
+  reads the waiting key's declaration to name a refusal. Its policy of
+  refusing waits is unchanged.
+* **Stages 7 to 9.** The tree carries constructed types, typed defaults,
+  null tests, getter blocks and initializer calls. Stage 8 joins adjacent
+  guards on the same temporary when the first has no else. This lets C#
+  see the pattern binding assigned before its use. The printer spells the
+  resulting tree in order. Stage 1's existing substitution input sufficed.
+
+### Four stopping results
+
+1. **Position, side channel or target constraint in lowering — none observed.**
+   Call targets carry closed keys. The `??` test places the fallback call
+   inside the absent arm. A scratch program printed `zero=0`, then
+   `fallback` once, then `absent=5`. Its two `Box` copies had three
+   `Echo` copies across four calls, printing `calls=2 s 3 4`. The compiler
+   folder contains no backend references or C# wording.
+2. **Printer orders work or release cannot be a step — none observed.**
+   The branches, payload reads, text conversion and stores precede
+   printing. The sample owes no release. Existing lifetime step tests
+   cover releases, with no end-to-end claim for suspending cleanup.
+3. **Reach pulls in most of Standard — no.** The trace above found only one
+   supplied call target and no Standard bodies.
+4. **Storage must be decided again — no.** Fields, parameters, results,
+   locals and temporaries share the selected type. Stage 5 supplies the
+   presence and payload operations for `Nullable<int>` and the bare string
+   reference. The tree builder uses those answers for patterns,
+   coalescing and interpolation.
+
+### Limits and AsyncDropChaining
+
+The lowering can express wider unions and a writable optional payload.
+The staged backend still refuses wider union storage and `PayloadPlace`.
+The getter subset excludes setters and backing storage. Initializers
+requiring an instance receiver, nested declarations, inherited dispatch
+and supplied generic methods remain outside this slice.
+
+I read `samples/AsyncDropChaining/Program.mist` without running it through
+the staged pipeline. It needs lambdas, function values, automatic waits
+for lambda results, and explicit `async` that keeps a task for scope exit.
+Wait propagation must include those calls and cleanup edges through
+`RunDemo` and `Main`. Task storage, liveness across waits and cleanup
+regions still need implementation. An uncaptured release result can
+continue from box to handle and end at a string. A captured handle
+transfers responsibility. An owned `Countdown?` result requires repeating
+the release until absence, twelve calls here, with no fixed expansion depth.
+
+### Verification for MIST-4581
+
+The final checks used SDK `10.0.113` on macOS arm64 with `taskpolicy -a`
+and `DOTNET_USE_POLLING_FILE_WATCHER=1`. The SDK pin was local to this
+worktree. The two explicit pipeline runs used `mist run` with `--quiet`.
+
+* Both pipelines exited 0 with empty stderr for `GenericOptionals` and
+  `HelloMist`. Each pair matched byte for byte. `HelloMist` still prints
+  31 lines (459 bytes) with 254 staged C# lines against 2,223 standard.
+* The two scratch programs also matched. The initializer and getter probe
+  printed `start=3` and `zero=0`. An unsupported function local exited 1
+  with one `MIST0736` naming `type: function (local)`, empty stdout and no
+  output directory.
+* `mist run samples/AllFeaturesV2 --pipeline standard --quiet` matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte, 3,863 lines and
+  112,314 bytes, exit 0 and empty stderr.
+* Searches of both stage directories found neither old namespace nor
+  `[ThreadStatic]`. The only static fields are two immutable name sets.
+  No standard emitter, driver, sample or baseline source changed.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0 with empty output
+  after converting the expression dispatcher to a switch expression.
+* The 22 new Tier 1 cases use hand-built inputs. Fifteen cover optional
+  and union steps, three cover keys, closure and waits, two cover storage,
+  and two cover joining guards. No new test runs the compiler.
+* `LEDGER_NO_BUILD=1 tools/test-ledger/run.sh Mist.slnx` ran `dotnet test`
+  on that build. All 39,358 cases passed across four assemblies in 126 s.
+  The final ledger is `TestResults/ledger/20261226-134737-5-eF0KDR/`.
+  Its TRX includes all 55 lowering and staged backend cases and the Tier 6
+  baseline test. The failure log is empty.

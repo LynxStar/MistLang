@@ -18,13 +18,13 @@ Stages 1–4 live in `Source/Mist/Lowering`. Stages 5–9 live in
 | Stage | Input | Output | Decision |
 | --- | --- | --- | --- |
 | 1. Analysis hand-off | Analyzed model and slot refinements | `AnalysisHandoff`, yielding a `BodyRequest` per reached method | Packages existing answers. No new language judgment. |
-| 2. Close declarations | Project assembly, entry selection, hand-off | `ClosedProgram` | Which types, fields and methods exist, which need bodies and which are supplied. Requests stage 3 once per new body. |
+| 2. Close declarations | Project assembly, entry selection, hand-off | `ClosedProgram` | Which types, fields and methods exist, which need bodies and which are supplied. Requests stage 3 once per closed body. |
 | 3. Lower one body | `BodyRequest` | `LoweredBody` with `BodyReferences` | Read order, places, temporaries, conversions, control flow and lifetime steps. Checks for open types and returns the edges for stage 2. |
-| 4. Find waits | `ClosedProgram` | `AnalyzedProgram` | Marks direct suspensions and propagates to callers until the set stops growing. |
+| 4. Find waits | `ClosedProgram` | `AnalyzedProgram` | Marks direct suspensions and propagates to closed callers until the set stops growing. |
 | 5. Choose storage | `AnalyzedProgram` | `Representation` | Chooses a C# type for each reached type and a signature for each method. All supported locals use the representation of their type. |
 | 6. Check wait safety | `Representation` | `WaitSafeProgram` | Only an empty waiting set passes today. Any wait is refused until values live across it can be checked. |
 | 7. Build the tree | `WaitSafeProgram` | `CsProgram` | Maps steps to C# nodes and preserves their order. |
-| 8. Legalize and simplify | `CsProgram` | Rewritten `CsProgram` | Hosts constructor delegation, checks expression statements, folds safe temporaries and simplifies loop tests. |
+| 8. Legalize and simplify | `CsProgram` | Rewritten `CsProgram` | Hosts constructor delegation, checks expression statements, joins repeated guards, folds safe temporaries and simplifies loop tests. |
 | 9. Name and print | Rewritten `CsProgram` | `Sources` | Chooses identifiers, imports and file names, then prints in tree order. Current nodes require no support files. |
 
 ## What one body receives
@@ -44,27 +44,31 @@ and the original bound nodes keep lifetime marks attached to the right owner.
 
 ## The closed program and its work queue
 
-`ClosedProgram` holds the selected entry method, an array of `ClosedType`s,
-the types used in signatures and steps, and a separate array of supplied
-methods. Each closed type carries its declaration, fields and `ClosedMember`s.
-Each closed member pairs a declaration with one lowered body. Constructors are
-methods. A supplied call has a signature and no emitted body.
+`ClosedProgram` holds an entry key, declarations, reached types and supplied
+signatures. Each `ClosedType` pairs a declaration with its concrete type,
+substituted fields and closed members. Each member has one `ClosedSignature`
+and one body. A supplied call has a signature alone.
 
-1. Enqueue the selected entry, then the fields, constructors and methods
-   declared by the project, including uncalled ones. An unused synthesized
-   clone conformance is outside those roots.
-2. Mark a method seen **before** requesting its body. This terminates recursive
-   calls. Follow the body's referenced types, fields and methods, including
-   constructor delegation. An intrinsic array reaches its element type.
-3. Stop when the queue is empty. Only the reached declarations cross into
-   representation selection. The frontend still analyzes Standard.
+1. Start from the entry and the project's non-generic declarations, including
+   uncalled non-generic methods, constructors and getters. The queue reaches generic
+   definitions only through concrete uses. An unused synthesized clone
+   conformance stays outside the roots.
+2. Use the model's structural closing comparer for types, including enclosing
+   constructions. A `MethodKey` adds the original declaration and ordered
+   method arguments. The queue, call edges, wait set and signature table all
+   use this key. Rebuilding an equivalent construction yields the same key.
+3. Mark each key seen before requesting a body. Apply the owner substitution
+   to fields and extend it with method arguments for parameters, result and
+   the body request. A getter uses its property as identity. An explicit
+   field initializer has a separate static body keyed by its field. Both
+   use ordinary return steps, preserving the original expressions.
+4. Follow closed owners and types in steps, calls, getters and constructor
+   delegation. Reach an array's element and a union's constituents. Stop
+   when the queue empties. The frontend still analyzes all of Standard.
 
-The current key is declaration identity. Every accepted project declaration
-is concrete and non-generic. The substitution is empty, and calls already
-carry their bound member. Generic declarations, inherited dispatch and
-top-level statements are refused. A generic implementation will need a key
-containing the declaration and the closed enclosing and method arguments.
-That same key must identify a call edge, its signature and its wait result.
+Each reached Mist construction and generic method gets a concrete copy.
+Nested declarations, inherited dispatch, top-level statements and supplied
+generic methods remain outside the emitted subset.
 
 ## The step vocabulary
 
@@ -77,7 +81,7 @@ through its declaration.
 | Layer | Kinds | Meaning |
 | --- | --- | --- |
 | Operand | `Constant`, `LocalValue`, `Place` | Already available. Constants carry a value, source text, unit or absence. |
-| Place | `LocalPlace`, `MemberPlace`, `StaticPlace`, `ElementPlace` | Storage. An element carries both evaluated array and index. A struct field can retain a place as its holder. |
+| Place | `LocalPlace`, `MemberPlace`, `StaticPlace`, `ElementPlace`, `PayloadPlace` | Storage. An element carries both evaluated array and index. A struct field can retain a place as its holder. |
 | Operation | `Copy`, `Read`, `StorageDefault`, `UnaryOperation`, `BinaryOperation`, `Convert`, `Test`, `Clone`, `Call`, `GetProperty`, `Construct`, `AllocateArray`, `ArrayLength` | Computes from operands. Calls carry the resolved method, receiver or holder, type arguments, argument slots and passing modes. No nested operations. |
 | Sequential step | `Declare`, `Store`, `Evaluate`, `DelegateConstruction` | Bind an operation, write a value, run for effects or call a sibling constructor. |
 | Control | `LoweredBlock`, `Branch`, `Loop`, `Break`, `Continue`, `Return`, `Unreachable` | Structured control. A loop repeats until a step leaves it. |
@@ -91,33 +95,52 @@ short-circuit logic branches before the right operand. Array iteration
 captures the array once, reads its length, tests a counter, reads the element,
 runs the body and increments. A break leaves before the increment.
 
+An optional uses `ConstantKind.Absent`, `Present`, `IsPresent`, `IsAbsent`
+and `Unwrap`. A pattern opens its subject only under the guard. Coalescing
+captures the left operand once and assigns a result temporary on both paths.
+Only the absent arm evaluates the fallback. Interpolation follows the same
+structure and writes `Void` on absence. Wider unions have steps for `Enter`,
+`Spread`, `Holds` and `Take`. The C# subset excludes storage for wider unions
+and writable optional payloads through `PayloadPlace`.
+
 The vocabulary includes prototype steps beyond the supported program.
 In particular, ownership can be expressed and tested as steps, while C#
-cleanup, general patterns, optional conversions and suspension are unfinished.
+cleanup, general patterns and suspension are unfinished.
 The final walk checks closed types and gathers dependencies. It does not yet
 prove definite assignment or exactly-once release on every path.
 
-## The C# tree and its boundary
+## Storage and the C# tree
 
-* **Types** are `CsNamed` (namespace and identifier), `CsArray` (element type)
-  or `CsVoid`. A signature records owner, name, result, staticness and parameter
-  types. A constructor has no result. Known array lengths share the same
-  vector representation.
+Stage 5 chooses one `OptionalStorage` per closed optional. For a struct,
+`Nullable<T>` uses construction, `HasValue` and `Value`. For a class, the
+reference passes through unchanged and `is not null` tests presence. Both
+use `default` of their selected storage type for absence. Stage 7 requests
+these operations from the chosen storage for every use. The printer only
+sees the resulting nodes.
+
+* **Types** are `CsNamed` (namespace and identifier), `CsConstructed`
+  (definition and arguments), `CsArray` (element type) or `CsVoid`. A signature
+  records owner, name, result, staticness and parameter types. A constructor
+  has no result. Known array lengths share the same vector representation.
 * **Declarations** form a `CsProgram` with a main type and files. A file holds
-  its declaration origin and a class or struct with fields and methods.
+  its declaration origin and a class or struct with fields, methods and
+  getters. A field can call its initializer body.
   Methods hold signatures, parameter identities, optional constructor
   initializers and blocks.
 * **Statements** are blocks, declarations, assignments, evaluations, branches,
   while loops, breaks, returns and delegation. **Expressions** are literals,
   receiver, variable, type name, member, element, new array, construction, call,
-  cast, unary and binary nodes. Operators are enum values. Text conversion
-  builds an invariant-culture call. No node stores a line of C#.
+  typed default, null test, cast, unary and binary nodes. Operators are enum
+  values. Text conversion builds an invariant-culture call. No node stores
+  a line of C#.
 * **Cleanup** counts uses by local identity through nested blocks. Only an
   initialized, single-use temporary immediately before its consumer can fold.
   Substitution accepts a direct read or the sole argument of a static call
   with no receiver evaluation. It never moves work into a repeated test.
-  A leading exit test inside a loop can become the loop condition.
-  Delegation moves to the initializer only when it is first.
+  Two adjacent branches testing the same single-assignment temporary can
+  share a guard if the first has no else. This keeps a pattern assignment
+  and its use on one path. A leading exit test inside a loop can become
+  the loop condition. Delegation moves to the initializer only when it is first.
 * **Printing** walks static type references for framework aliases and assigns
   distinct local names per method. Other names can be fully qualified. The
   supported tree uses only framework and project declarations. Future support

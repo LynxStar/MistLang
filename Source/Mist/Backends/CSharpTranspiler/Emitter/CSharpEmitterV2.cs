@@ -213,6 +213,11 @@ internal sealed partial class CSharpEmitterV2
         using var unionNames = UnionCarrierNames.Disambiguating(unions);
         using var unionCarriers = UnionCarriers.Enter(unions, EmittedSources.Types(model).OfType<ClassType>());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
+        if(UnionSpecialization.RefusesNames(model, diagnostics))
+        {
+            return null;
+        }
+
         using var chainGuards = ChainGuards.Enter(EmittedSources.Types(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);

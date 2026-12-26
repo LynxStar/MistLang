@@ -129,7 +129,7 @@ public sealed class UnionSpecializationBlockGetterTests
         var block = Block(keep);
         var parameter = block.TypeParametersList[0];
         var body = new PropertyAccessor();
-        var deep = new Property("Deep", integer, Public) { DeclaringBlock = block, DeclarationNode = HandBuiltModel.Node(), Getter = body };
+        var deep = new Property("DeeperThanTheTypeItIsReadFrom", integer, Public) { DeclaringBlock = block, DeclarationNode = HandBuiltModel.Node(), Getter = body };
         block.PropertiesList.Add(deep);
         body.ExpressionBody = Read(deep, Construct(keep, parameter));
         Run(Read(deep, integer));
@@ -139,7 +139,7 @@ public sealed class UnionSpecializationBlockGetterTests
 
         var error = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, error.Number);
-        Assert.Contains("'Deep'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("'DeeperThanTheTypeItIsReadFrom'", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("get_", error.Message, StringComparison.Ordinal);
     }
 

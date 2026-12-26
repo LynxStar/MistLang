@@ -282,9 +282,9 @@ public static class BackendDiagnostics
 
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
-        Title: "Unbounded union specialization",
-        Template: "The use '{use}' reaches an endlessly growing family of instantiations of '{declaration}'. The C# backend emits a union once per instantiation and this family has no end.",
-        Description: "A specialization cycle nests a type argument inside a larger type at the same parameter position, producing an endless family of union instantiations. The C# backend emits unions per instantiation and cannot list that family. Break the cycle of growing type arguments; the limit is the backend's, not the language's.",
+        Title: "Specialized name too long",
+        Template: "The use '{use}' needs a copy of '{declaration}' whose name is longer than the 1,023 bytes .NET allows. The C# backend writes one copy for each set of type arguments and spells them in its name, so types that keep growing always reach this limit.",
+        Description: "A declaration that holds a union over its type parameters is written once for each set of type arguments, and the name of each copy spells those arguments. The use needs a copy whose name is longer than the 1,023 bytes .NET allows for a type with its namespace or for a member. A family of types in which each instantiation needs a larger one always comes to this. End the family, for example with a constraint that stops holding, or shorten the type arguments; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

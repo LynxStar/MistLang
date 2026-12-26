@@ -40,6 +40,11 @@ internal sealed partial class UnionSpecialization
         return active is { unnamedCopies.Count: > 0 } plan ? plan.unnamedCopies.GetValueOrDefault((instance.Definition, SpelledName(instance)), instance) : instance;
     }
 
+    private static IReadOnlyList<IMistType> Unnamed(IReadOnlyList<IMistType> arguments)
+    {
+        return SharedCopies.Unnamed(arguments, new TypeInterner()) ?? arguments;
+    }
+
     private sealed class SharedCopies(TypeInterner interner)
     {
         private readonly TypeInterner apart = new();
@@ -71,7 +76,7 @@ internal sealed partial class UnionSpecialization
                 ? interner.GetOrCreateConstructedType(closing.Definition, arguments, closing.Enclosing, closing.ClrNonVectorArrayRank) : closing;
         }
 
-        private static IMistType[]? Unnamed(IReadOnlyList<IMistType> parts, TypeInterner interner)
+        public static IMistType[]? Unnamed(IReadOnlyList<IMistType> parts, TypeInterner interner)
         {
             IMistType[] unnamed = [.. parts.Select(part => Unnamed(part, interner))];
             return unnamed.SequenceEqual(parts, ReferenceEqualityComparer.Instance) ? null : unnamed;

@@ -20,7 +20,8 @@ internal sealed record SpecializationUse(
             _ => throw new InvalidOperationException(),
         };
         var node = model.ConstructorConstraintClosures.Closings
-            .FirstOrDefault(closing => ReferenceEquals(closing.Parameter, Parameter) && ReferenceEquals(closing.Argument, Argument))?.Node
+            .Where(closing => ReferenceEquals(closing.Parameter, Parameter) && ReferenceEquals(closing.Argument, Argument))
+            .MaxBy(closing => Arguments.Count(argument => closing.Closing.Bindings.Values.Contains(argument, ReferenceEqualityComparer.Instance)))?.Node
             ?? fallback;
         var use = new NameValue($"{name}<{string.Join(", ", Arguments.Select(WrittenArgument))}>");
         ReadOnlySpan<SlotValue> values = [symbol, use, .. details];

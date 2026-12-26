@@ -14,6 +14,8 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class UnionSpecializationGrowthTests
 {
+    private const int LongestName = 1023;
+
     private readonly HandBuiltModel built = new();
     private readonly ClassType owner = HandBuiltModel.Class("Program");
     private readonly ClassType wrapper = HandBuiltModel.Class("Wrap<>");
@@ -120,6 +122,108 @@ public sealed class UnionSpecializationGrowthTests
 
         Assert.Empty(diagnostics.Admitted);
         Assert.Equal([seed, seed, text], UnionSpecialization.InstancesOf(grow).Select(instance => instance.TypeArguments[0]));
+    }
+
+    [Fact]
+    public void AChainEndsWhereAConstraintBetweenItsArgumentsStopsHolding()
+    {
+        var marker = new AbstractType("Marker<>", "Probe", new Scope(null), null, null);
+        marker.TypeParametersList.Add(new TypeParameter("M", 0, marker.Scope, marker));
+        wrapper.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(marker, [wrapper.TypeParametersList[0]]));
+        _ = built.Model.RegisterType(marker);
+        var grow = Generic("Grow", 3);
+        var (t, u, v) = (grow.TypeParametersList[0], grow.TypeParametersList[1], grow.TypeParametersList[2]);
+        var condition = Condition(grow, t, new TypeConstraint(built.Interner.GetOrCreateConstructedType(marker, [u])));
+        var once = Wrap(built.Type("Int32"));
+        var twice = Wrap(once);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [twice, once, twice]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Wrap(condition), v, v]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal([twice, Wrap(twice), Wrap(Wrap(twice))], UnionSpecialization.InstancesOf(grow).Select(instance => instance.TypeArguments[0]));
+    }
+
+    [Fact]
+    public void AGrowingChainOfTwentyAdmittedSteps_Closes()
+    {
+        const int steps = 20;
+        var grow = Generic("Grow", steps + 3);
+        IReadOnlyList<TypeParameter> parameters = grow.TypeParametersList;
+        var condition = Condition(grow, parameters[0], new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        var text = built.Type("String");
+        var seed = HandBuiltModel.Struct("Seed");
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. Enumerable.Repeat(seed, steps), text, text, seed]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Skip(1).Take(steps), text, Wrap(parameters[^2]), condition]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(steps + 1, UnionSpecialization.InstancesOf(grow).Count);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(8, false)]
+    [InlineData(1, true)]
+    public void AnEndlessChain_IsFollowedToTheLongestNameWithoutFollowingEverySibling(int growing, bool reordering)
+    {
+        var grow = Generic("Grow", 8);
+        IReadOnlyList<TypeParameter> parameters = grow.TypeParametersList;
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Select(parameter => built.Type($"Type{parameter.Ordinal}"))]);
+        if(reordering)
+        {
+            _ = built.Interner.GetOrCreateConstructedType(grow, [parameters[1], parameters[0], .. parameters.Skip(2)]);
+            _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Skip(1), parameters[0]]);
+        }
+
+        foreach(var wrapped in parameters.Take(growing))
+        {
+            _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Select(parameter => ReferenceEquals(parameter, wrapped) ? Wrap(parameter) : parameter)]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+        var names = UnionSpecialization.InstancesOf(grow).Select(copy => $"{grow.NamespaceName}.{UnionSpecialization.Name(copy)}".Length).ToList();
+        Assert.InRange(names.Max(), LongestName - "Wrap<>".Length + 1, LongestName);
+        Assert.InRange(names.Count, 1, parameters.Count * LongestName / "Wrap<>".Length);
+    }
+
+    [Theory]
+    [InlineData(1023, false)]
+    [InlineData(1024, true)]
+    public void ACopyIsRefusedOnlyWhereItsNameWithItsNamespaceIsLongerThanDotNetAllows(int length, bool refused)
+    {
+        var grow = Generic("Grow", 1);
+        var argument = HandBuiltModel.Class(new string('A', length - $"{grow.NamespaceName}.Grow__{grow.NamespaceName}_".Length));
+        var closed = built.Interner.GetOrCreateConstructedType(grow, [argument]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(length, $"{grow.NamespaceName}.{UnionSpecialization.Name(closed)}".Length);
+        Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void LongTupleElementNames_AreRefusedOnlyWhereTheCopyKeepsThem(bool shared, bool refused)
+    {
+        var grow = Generic("Grow", 1);
+        var tuple = built.Interner.GetOrCreateTupleType([built.Type("Int32"), built.Type("String")]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [new NamedTupleType(tuple, [new string('a', 600), new string('b', 600)])]);
+        if(shared)
+        {
+            _ = built.Interner.GetOrCreateConstructedType(grow, [tuple]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(refused, UnionSpecialization.RefusesNames(built.Model, diagnostics));
+        Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
     }
 
     [Theory]
@@ -393,8 +497,22 @@ public sealed class UnionSpecializationGrowthTests
 
     private TypeParameter RequireStructForCheck(ClassType owner, TypeParameter parameter)
     {
+        return Condition(owner, parameter, new KeywordConstraint(TypeParameterConstraintKind.Struct));
+    }
+
+    private ClassType Generic(string name, int arity)
+    {
+        var type = HandBuiltModel.Class($"{name}<{new string(',', arity - 1)}>");
+        type.TypeParametersList.AddRange(Enumerable.Range(0, arity).Select(ordinal => new TypeParameter($"T{ordinal}", ordinal, type.Scope, type)));
+        _ = built.Model.RegisterType(type);
+        _ = Union(type.TypeParametersList[^1], built.Type("String"));
+        return type;
+    }
+
+    private TypeParameter Condition(ClassType owner, TypeParameter parameter, TypeParameterConstraint constraint)
+    {
         var condition = new TypeParameter(parameter.Name, parameter.Ordinal, owner.Scope, owner) { EnclosingParameter = parameter };
-        condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        condition.ConstraintsList.Add(constraint);
         var check = new Method("Check", built.Type("Int32"), [], new MemberModifiers()) { DeclaringType = owner };
         check.EnclosingConditions.Add(condition);
         owner.MethodsList.Add(check);

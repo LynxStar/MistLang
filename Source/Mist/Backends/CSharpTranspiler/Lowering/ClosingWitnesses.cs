@@ -126,6 +126,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics, ConstraintClosureMap? constructors = null)
     {
         var sensitivity = SlotSensitivity.Discover(model);
+        SpikeReport.Count("SlotSensitivity", sensitivity.Sensitive.Count);
         sensitivity.Report(EmittedSources.Bodies(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
         var roots = EmittedSources.Bodies(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();

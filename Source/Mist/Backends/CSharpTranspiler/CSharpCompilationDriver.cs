@@ -210,6 +210,7 @@ public sealed class CSharpCompilationDriver
             result = compilation.Emit(peStream);
         }
 
+        Lowering.SpikeReport.Inspect(compilation, result);
         var native = result.Diagnostics.Select(RoslynDiagnosticAdapter.Snapshot).ToImmutableArray();
         foreach(var occurrence in native)
         {

@@ -45,6 +45,7 @@ internal sealed class StampRepresentation : IDisposable
         var allocated = roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var managed = Decide(closings, SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0), allocated);
+        SpikeReport.Count("StampRepresentation", managed.Count);
         return Enter(managed, managed.Any(ClosingWitnesses.IsWitnessed) || closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
             .Any(fill => managed.Contains(fill.First) && KeepsWitness(fill.Second)));
     }

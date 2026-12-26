@@ -168,7 +168,7 @@ internal sealed partial class UnionSpecialization
             Reach(candidates.Where(candidate => copied.ContainsKey(candidate.Method) && views.AsksFrom(candidate.Method)).SelectMany(candidate => candidate.Calls), _ => true);
             foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
             {
-                if((specializeAll && candidate.Block.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter))) || refused.Contains(candidate.Method) || candidate.ProducesAbsence || views.Asks(candidate.Method) || reached.Contains(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
+                if((SpecializeAll && candidate.Block.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter))) || refused.Contains(candidate.Method) || candidate.ProducesAbsence || views.Asks(candidate.Method) || reached.Contains(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
                 {
                     copied.Add(candidate.Method, [.. candidate.Block.TypeParametersList, .. candidate.Method.TypeParametersList]);
                     _ = requiredMethods.Add(candidate.Method);

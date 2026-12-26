@@ -67,6 +67,7 @@ internal static class StampInstantiations
 
         foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null, admits)).Concat(declared))
         {
+            SpikeReport.Stamp(instance);
             var name = TypeNameEmitter.Emit(instance) + Owners(instance, open);
             _ = instances.TryAdd(keepsLengths ? $"{name}|{instance.FullyQualifiedName}" : name, (name, instance));
         }

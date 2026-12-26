@@ -24,5 +24,6 @@ public class Program
     public static void Main(string[] args)
     {
         Console.WriteLine(Read(1, "x"));
+        Console.WriteLine(Read(1));
     }
 }

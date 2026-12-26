@@ -713,7 +713,7 @@ internal sealed partial class UnionSpecialization
         }
 
         var requiredTypes = new HashSet<MemberType>(respelled);
-        if(specializeAll)
+        if(SpecializeAll)
         {
             SeedSourceCopies(model, requiredTypes, requiredMethods);
         }

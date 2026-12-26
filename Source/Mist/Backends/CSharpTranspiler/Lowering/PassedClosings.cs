@@ -183,6 +183,7 @@ internal sealed class PassedClosings : IDisposable
             }
         }
 
+        SpikeReport.Count("PassedClosings", foreign.Count);
         return foreign;
 
         bool add(TypeParameter parameter, IEnumerable<(IMistType, TypeParameter)> reaching)

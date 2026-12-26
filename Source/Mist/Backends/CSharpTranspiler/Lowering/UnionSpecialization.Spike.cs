@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -9,7 +10,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
-    private static readonly bool specializeAll = Environment.GetEnvironmentVariable("MIST_SPIKE_SPECIALIZE_ALL") == "1";
+    internal static bool SpecializeAll { get; } = Environment.GetEnvironmentVariable("MIST_SPIKE_SPECIALIZE_ALL") == "1";
+
+    internal static ILookup<Method, IReadOnlyList<IMistType>> ReportCalls(ProgramModelClass model)
+    {
+        return Calls(model, [.. active!.methods.Keys])
+            .ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => (IReadOnlyList<IMistType>)[.. call.BlockArguments, .. call.Arguments]);
+    }
 
     private static void SeedSourceCopies(ProgramModelClass model, HashSet<MemberType> declarations, HashSet<Method> members)
     {

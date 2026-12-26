@@ -85,6 +85,18 @@ internal static partial class TypeNameEmitter
             return SpellSpecialization(constructed, specializedName, Spelled(constructed, anchorsOnly: true));
         }
 
+        if(UnionSpecialization.SpecializeAll && constructed.Definition is AbstractType contract
+            && constructed.TypeArguments.Count > contract.TypeParametersList.Count && UnionSpecialization.Specializes(contract))
+        {
+            var arity = contract.TypeParametersList.Count;
+            var closing = new ConstructedType(contract, [.. constructed.TypeArguments.Take(arity)]);
+            if(UnionSpecialization.NameOf(closing) is { } copy)
+            {
+                var anchors = Spelled(closing, anchorsOnly: true);
+                return SpellSpecialization(closing, copy, [.. anchors, .. constructed.TypeArguments.Skip(arity).Select(Emit)]);
+            }
+        }
+
         // Asked after UnionSpecialization: a family emitted per instantiation has no per-width specialization to name.
         if(MonomorphReference.Emit(constructed, Emit,
             constructed.Definition is DeclaredType { DeclaringType: DeclaredType owner } ? Qualified(owner) : null) is { } specialized)

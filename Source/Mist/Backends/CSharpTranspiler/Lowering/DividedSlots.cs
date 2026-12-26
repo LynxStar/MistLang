@@ -44,6 +44,7 @@ internal static class DividedSlots
             }
         }
 
+        SpikeReport.Count("DividedSlots", divided.Count);
         return divided;
 
         bool divides(Method method, List<TypeParameter> reached)

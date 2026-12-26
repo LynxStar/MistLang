@@ -1,0 +1,28 @@
+using Standard;
+
+namespace RoutedDefault;
+
+public abstract IBound<A, N:ZeroOrPositiveInt>
+{
+    A Copy<T>(T value) where T : A
+    {
+        if (N == 1) { return value; }
+        return value;
+    }
+}
+
+public class Text<N:ZeroOrPositiveInt> : IBound<string, N> { }
+
+public class Program
+{
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        IBound<string, ZeroOrPositiveInt> text = new Text<n>();
+        Console.WriteLine(text.Copy<string>("a"));
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(3);
+    }
+}

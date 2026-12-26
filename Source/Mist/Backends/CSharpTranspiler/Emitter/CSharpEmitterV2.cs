@@ -69,7 +69,10 @@ internal sealed partial class CSharpEmitterV2
     public CompilerResult Emit()
     {
         diagnostics.Stage = PipelineStage.Backend;
-        if(Transpile() is not { } startup)
+        using var report = SpikeReport.Start();
+        var startup = Transpile();
+        report?.Split("emission");
+        if(startup is null)
         {
             return new CompilerResult(false, null, diagnostics.ToImmutableArray());
         }
@@ -93,6 +96,7 @@ internal sealed partial class CSharpEmitterV2
             runtimeIdentifiers: runtimeIdentifiers,
             runtimeAssets: runtimeAssets);
 
+        report?.Split("compile");
         if(!compileResult.Succeeded)
         {
             return new CompilerResult(false, null, diagnostics.ToImmutableArray(), compileResult.Native);
@@ -270,6 +274,7 @@ internal sealed partial class CSharpEmitterV2
         RuntimeFiles.Emit(outputDir, files);
         LocaleStartup.EmitFile(options, outputDir, files);
         files.Write(NamesInScope(), clrType, emittedFiles);
+        SpikeReport.Plan(model, monomorphs, variadicUses);
 
         var csprojContent = ProjectFileEmitter.Emit(options, carriesEntryPoint, startup.MainTypeName);
         var csprojPath = Path.Combine(outputDir, $"{options.ProjectName}.csproj");

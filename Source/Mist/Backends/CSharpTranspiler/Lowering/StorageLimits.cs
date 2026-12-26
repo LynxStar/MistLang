@@ -9,6 +9,7 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -185,6 +186,11 @@ internal sealed class StorageLimits(DiagnosticBag diagnostics)
         if(node is LocalDeclarationStatement { Local.DeclarationNode: { } at } local)
         {
             return ArrayElements(local.Local.Type).Select(element => (at, element, "an array element"));
+        }
+
+        if(node is TypeTestPattern test)
+        {
+            return ArrayElements(test.NarrowedType).Select(element => (test.Node, element, "an array element"));
         }
 
         if(node is not Expression expression)

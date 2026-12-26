@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -111,6 +112,22 @@ public sealed class StorageLimitsTests
         CheckBody(new LocalDeclarationStatement(local, HandBuiltModel.Literal(type)));
 
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(65535, false)]
+    [InlineData(70000, true)]
+    public void ATypeTestLoadsTheArrayItNames(int bytes, bool refused)
+    {
+        var built = new HandBuiltModel();
+        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [Packed(bytes)]);
+        var held = HandBuiltModel.Literal(new UnionType([array, built.Type("Int32")]));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), held, new TypeTestPattern(HandBuiltModel.Node(17), array, null), built.Type("Boolean"));
+
+        CheckBody(new ExpressionStatement(test));
+
+        Assert.Equal(refused ? [17] : [], diagnostics.ToImmutableArray().Select(finding => Assert.IsType<SourceRange>(finding.Location).Offset));
     }
 
     [Theory]

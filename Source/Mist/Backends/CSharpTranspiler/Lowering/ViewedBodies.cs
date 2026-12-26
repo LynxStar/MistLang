@@ -83,7 +83,7 @@ internal sealed class ViewedBodies : IDisposable
             : ("", method.Modifiers.IsStatic ? null : "this");
         var arguments = method.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)).Prepend(receiver).OfType<string>();
         var call = $"{holder}{IdentifierSpelling.Of(copy.Name)}({string.Join(", ", arguments)});";
-        return $"if (!({string.Join(" && ", tests)})) {{ {(OptionalUnion.IsVoid(method.ReturnType) ? $"{call} return;" : $"return {call}")} }}";
+        return $"if (!({string.Join(" && ", tests)})) {{ {(!AsyncPromotion.IsPromoted(method) && OptionalUnion.IsVoid(method.ReturnType) ? $"{call} return;" : $"return {call}")} }}";
     }
 
     public void Dispose()

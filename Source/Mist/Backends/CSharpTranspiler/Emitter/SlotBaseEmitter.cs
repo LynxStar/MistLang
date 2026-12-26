@@ -289,7 +289,7 @@ internal static partial class SlotBaseEmitter
 
                 var call = MethodCall(type, forward, method, reached);
                 return reached == "this" && Unfit(type, forward, method) is { } unfit
-                    ? $"{signature} {{ {unfit} {(OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}; }}"
+                    ? $"{signature} {{ {unfit} {(!AsyncPromotion.IsPromoted(method) && OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}; }}"
                     : $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
 
             case Indexer indexer:

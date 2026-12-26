@@ -249,7 +249,7 @@ internal static class UnknownClosingRelays
                 writer.WriteLine(declaration);
                 using var body = writer.Block();
                 writer.WriteLine(unfit);
-                writer.WriteLine($"{(OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}");
+                writer.WriteLine($"{(!AsyncPromotion.IsPromoted(method) && OptionalUnion.IsVoid(method.ReturnType) ? "" : "return ")}{call}");
                 return;
             }
 

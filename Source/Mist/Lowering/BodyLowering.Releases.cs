@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,6 +13,8 @@ namespace Mist.Lowering;
 internal sealed partial class BodyLowering
 {
     private readonly Dictionary<object, LoweredLocal> flags = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<InvocationExpression, List<Store>> gated = new(ReferenceEqualityComparer.Instance);
 
     private bool NeedsPlan(IMistType written, IMistType closed)
     {
@@ -65,7 +68,7 @@ internal sealed partial class BodyLowering
         {
             foreach(var field in plan.ReplacementFields)
             {
-                Flag(field, field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This);
+                _ = Flag(field, field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This);
             }
         }
 
@@ -87,6 +90,12 @@ internal sealed partial class BodyLowering
 
             if(release == LifetimeRelease.None)
             {
+                continue;
+            }
+
+            if(TaskResult.Awaits(closed))
+            {
+                Refuse("release: requires awaiting");
                 continue;
             }
 
@@ -149,7 +158,14 @@ internal sealed partial class BodyLowering
             return operation;
         }
 
-        var holds = plan.HoldsOperand(expression) && TypeClasses.OwesRelease(operation.Type);
+        if(loans.TryGetValue(expression, out var loan))
+        {
+            Emit(new Store(expression, new LocalPlace(expression, loan), Hold(operation)));
+            Emit(new Store(expression, new LocalPlace(expression, flags[expression]), Answer(expression, true)));
+            operation = new Copy(expression, new LocalValue(expression, loan));
+        }
+
+        var holds = !loans.ContainsKey(expression) && plan.HoldsOperand(expression) && TypeClasses.OwesRelease(operation.Type);
         var marks = plan.MarksAfter(expression);
         if(!holds && marks.Count == 0)
         {
@@ -188,13 +204,24 @@ internal sealed partial class BodyLowering
                 continue;
             }
 
-            if(mark.Gate is not null || mark.Choice is not null)
+            var update = new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned));
+            if(mark.Choice is not null)
             {
-                Refuse("release: handoff depends on the receiver or a selected argument");
-                continue;
+                Refuse("release: handoff depends on a selected argument");
             }
+            else if(mark.Gate is { } call)
+            {
+                if(!gated.TryGetValue(call, out var pending))
+                {
+                    gated.Add(call, pending = []);
+                }
 
-            Emit(new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned)));
+                pending.Add(update);
+            }
+            else
+            {
+                Emit(update);
+            }
         }
     }
 

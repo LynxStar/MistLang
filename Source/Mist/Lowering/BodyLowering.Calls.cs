@@ -94,6 +94,12 @@ internal sealed partial class BodyLowering
         var receiver = hasReceiver ? operands[0] : null;
         if(receiver is not null)
         {
+            if(gated.Remove(invocation, out var updates))
+            {
+                var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
+                Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
+            }
+
             Wrote(receiver);
         }
 

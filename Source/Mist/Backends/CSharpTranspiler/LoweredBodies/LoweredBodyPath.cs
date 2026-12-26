@@ -59,11 +59,13 @@ internal static partial class LoweredBodyPath
             : DropInsertion.StorageOwner(method, concrete);
         var lowered = BodyLowering.Lower(method, body, new LoweringFacts(
             FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, holder), FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone,
-            Copies ? copy.Closing : null, Copies ? ActiveCopy.IsDeclared : null, OwnedReceivers.Of(method)?.Owner, DropSynthesis.Droppable));
+            Copies ? copy.Closing : null, Copies ? ActiveCopy.IsDeclared : null, OwnedReceivers.Of(method)?.Owner, DropSynthesis.Droppable,
+            new TemporaryOwners(FreshReceivers.Within, LentValues.Within, LentValues.Initializing, LentValues.InitializerReceivers)));
         reasons.AddRange(lowered.Refusals);
+        var revisions = new List<string>();
         if(lowered is { Body: { } held, Plan: { } plan })
         {
-            CheckReleases(method, body, held.Block, holder, plan, reasons);
+            CheckReleases(method, body, held.Block, holder, plan, reasons, revisions);
         }
 
         string? text = null;
@@ -90,7 +92,7 @@ internal static partial class LoweredBodyPath
             reasons.Add("spike: outside the requested range");
         }
 
-        Record(method, body, taken, number, reasons, taken ? Steps(lowered.Body!.Block).OfType<Release>().Count() : 0, copy, lowered.Decided);
+        Record(method, body, taken, number, reasons, taken ? Steps(lowered.Body!.Block).OfType<Release>().Count() : 0, copy, lowered.Decided, revisions);
         if(taken)
         {
             writer.Append(text!);
@@ -145,7 +147,8 @@ internal static partial class LoweredBodyPath
         }
     }
 
-    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases, ActiveCopy copy, IReadOnlyList<string> decided)
+    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases, ActiveCopy copy,
+        IReadOnlyList<string> decided, List<string> revisions)
     {
         if(Report is null)
         {
@@ -173,7 +176,8 @@ internal static partial class LoweredBodyPath
             string.Join(" | ", reasons.Distinct(StringComparer.Ordinal)),
             releases,
             copy.Describe(),
-            string.Join(" | ", decided));
+            string.Join(" | ", decided),
+            string.Join(" | ", revisions));
         lock(Gate)
         {
             File.AppendAllText(Report, line + Environment.NewLine);

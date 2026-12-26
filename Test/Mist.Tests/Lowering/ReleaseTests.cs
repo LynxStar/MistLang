@@ -21,9 +21,9 @@ public sealed class ReleaseTests
         return new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
     }
 
-    private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null)
+    private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null, TemporaryOwners? temporaries = null)
     {
-        var facts = new LoweringFacts(new([]), () => plan, f.Boolean, closing: closing, ownedReceiver: receiver);
+        var facts = new LoweringFacts(new([]), () => plan, f.Boolean, closing: closing, ownedReceiver: receiver, temporaries: temporaries);
         var result = BodyLowering.Lower(method, method.Body!, facts);
         Assert.Empty(result.Refusals);
         return result.Body!.Block.Statements;
@@ -221,5 +221,75 @@ public sealed class ReleaseTests
         var replace = Assert.IsType<OnExit>(steps[^1]);
         Assert.True(replace.During.Statements is [Declare { Initial: Mist.Lowering.Test }, Branch { Then.Statements: [Release] }]);
         Assert.True(replace.Cleanup.Statements is [Store { Target: MemberPlace }]);
+    }
+
+    [Fact]
+    public void AnInitializerReceiverEndsAfterTheReadBeforeTheNextStatement()
+    {
+        var made = f.New(13);
+        var read = new Method("Read", f.Int32, [], default) { DeclaringType = f.Token };
+        var select = new MemberAccessExpression(Node(), made, read.Name, read.ReturnType);
+        var call = new InvocationExpression(Node(), select, [], f.Int32, read, []);
+        var id = LifetimeFragments.Declare(f.Local("id", f.Int32), call);
+        var method = f.Function("Temporary", Block(id, LifetimeFragments.Run(f.Call(f.Risky))));
+        var owners = new TemporaryOwners(_ => [], root => root == call ? [made] : [], _ => [made], _ => [made]);
+
+        var steps = Lower(method, Plan(), temporaries: owners);
+
+        Assert.True(steps is [Declare, LoweredBlock, Evaluate]);
+        var evaluation = Assert.IsType<LoweredBlock>(steps[1]);
+        var held = Assert.IsType<OnExit>(evaluation.Statements[^1]);
+        Assert.True(held.During.Statements is [Declare { Initial: Construct }, Store, Store { Value: Constant { Value: true } }, Declare { Initial: Call }, Store]);
+        Assert.True(held.Cleanup.Statements is [Branch { Then.Statements: [Release] }]);
+    }
+
+    [Fact]
+    public void AnAbsentReceiverLeavesTheArgumentOwnedByItsCaller()
+    {
+        var box = new Parameter("box", f.Box);
+        var token = LifetimeFragments.Owned("value", f.Token);
+        var argument = LifetimeFragments.Ref(token);
+        var call = f.CallOn(LifetimeFragments.Ref(box), false, argument);
+        var method = f.Function("Send", Block(LifetimeFragments.Run(call)), box, token);
+        var plan = Plan();
+        plan.Cover(token);
+        plan.Owe(token);
+        plan.Mark(argument, token, false, gate: call);
+
+        var steps = Lower(method, plan);
+
+        var held = Assert.IsType<OnExit>(steps[1]);
+        Assert.True(held.During.Statements is [Declare, Declare { Initial: Mist.Lowering.Test { Kind: TestKind.IsPresent } },
+            Branch { Then.Statements: [Store { Value: Constant { Value: false } }] }, Evaluate { Operation: Call }]);
+    }
+
+    [Fact]
+    public void AClosedReferenceBorrowLendsAPrivateSlot()
+    {
+        var token = LifetimeFragments.Owned("value", f.Token);
+        var borrow = LifetimeFragments.Owned("loan", f.Open(), OwnershipKind.Borrowed);
+        var lend = f.Function("Lend", Block(), borrow);
+        var callee = new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), f.Sink), lend.Name, f.Void);
+        var call = new InvocationExpression(Node(), callee, [LifetimeFragments.Ref(token)], f.Void, lend, [f.Token]);
+        var method = f.Function("Send", Block(LifetimeFragments.Run(call)), token);
+
+        var steps = Lower(method, Plan());
+
+        var copy = Assert.IsType<Declare>(steps[0]);
+        var argument = Assert.Single(Assert.IsType<Call>(Assert.IsType<Evaluate>(steps[1]).Operation).Arguments);
+        Assert.Equal(ArgumentPassing.Reference, argument.Passing);
+        Assert.Same(copy.Local, Assert.IsType<LocalPlace>(argument.Value).Local);
+    }
+
+    [Fact]
+    public void TakingAFieldInstallsItsStorageDefaultAndReturnsThePreviousValue()
+    {
+        var take = new ReplaceExpression(Node(), LifetimeFragments.Ref(f.First), new DefaultExpression(Node(), f.Token), f.Token, isTake: true);
+        var method = new Method("Take", f.Token, [], default) { DeclaringType = f.Holder, Body = Block(LifetimeFragments.Return(take)) };
+
+        var steps = Lower(method, Plan());
+
+        Assert.True(steps is [Declare { Initial: StorageDefault }, Declare { Initial: Read }, Store, Return]);
+        Assert.Same(Assert.IsType<Declare>(steps[1]).Local, Assert.IsType<LocalValue>(Assert.IsType<Return>(steps[^1]).Value).Local);
     }
 }

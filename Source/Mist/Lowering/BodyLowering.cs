@@ -16,7 +16,8 @@ namespace Mist.Lowering;
 /// </summary>
 internal sealed class LoweringFacts(
     CloneDerivation clones, Func<LifetimePlan>? plan = null, IMistType? truth = null, int milestone = 3, TypeSubstitution? closing = null,
-    Func<ConstructedType, bool>? copied = null, object? ownedReceiver = null, Func<IMistType, bool>? droppable = null)
+    Func<ConstructedType, bool>? copied = null, object? ownedReceiver = null, Func<IMistType, bool>? droppable = null,
+    TemporaryOwners? temporaries = null)
 {
     /// <summary>
     /// The type arguments of the body being lowered: what each type parameter in scope stands for in the copy this
@@ -24,6 +25,8 @@ internal sealed class LoweringFacts(
     /// so nothing on a lowered node still names a parameter it binds.
     /// </summary>
     public TypeSubstitution Closing { get; } = closing ?? TypeSubstitution.Empty;
+
+    public TemporaryOwners? Temporaries { get; } = temporaries;
 
     public object? OwnedReceiver { get; } = ownedReceiver;
 

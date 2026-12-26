@@ -228,7 +228,9 @@ internal sealed partial class BodyLowering
         }
 
         _ = Supported(target.Type, "assigned place");
-        var evaluated = new List<Evaluated> { Mark(target), Mark(taken is null ? Hold(Entering(assignment.Value, target.Type)) : Converted(taken, taken.Type, target.Type, assignment.Value)) };
+        var evaluated = new List<Evaluated> { Mark(target) };
+        var incoming = taken is null ? Hold(Entering(assignment.Value, target.Type)) : Converted(taken, taken.Type, target.Type, assignment.Value);
+        evaluated.Add(Mark(incoming));
         var operands = Settle(evaluated);
         Assign(assignment, (Place)operands[0], operands[1]);
         return new Copy(assignment, operands[1]);

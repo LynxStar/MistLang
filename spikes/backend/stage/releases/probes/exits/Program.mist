@@ -8,6 +8,8 @@ public linear class Token
     public Token(int id) { Id = id; }
     public void Drop() { Console.WriteLine($"drop {Id}"); }
 
+    public int Read() { return Id; }
+
     public void Finish(owned Token other) with owned
     {
         Console.WriteLine($"finish {Id} and {other.Id}");
@@ -62,6 +64,12 @@ public class Program
         return fallback;
     }
 
+    static void Temporary()
+    {
+        var id = new Token(13).Read();
+        Console.WriteLine($"read {id}");
+    }
+
     public static void Main()
     {
         { var pair = new Pair(false); }
@@ -72,5 +80,6 @@ public class Program
         var last = new Token(9);
         last.Finish(new Token(10));
         Send(new Token(11), new Token(12), 1);
+        Temporary();
     }
 }

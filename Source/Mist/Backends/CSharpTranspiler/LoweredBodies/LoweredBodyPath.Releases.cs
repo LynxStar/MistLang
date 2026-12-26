@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.LoweredBodies;
 
 internal static partial class LoweredBodyPath
 {
-    private static void CheckReleases(Method method, Block body, LoweredBlock lowered, ConcreteType? holder, LifetimePlan plan, List<string> reasons)
+    private static void CheckReleases(Method method, Block body, LoweredBlock lowered, ConcreteType? holder, LifetimePlan plan,
+        List<string> reasons, List<string> revisions)
     {
         var held = new Dictionary<object, LifetimeRelease>(ReferenceEqualityComparer.Instance);
         var declarations = new List<Declare>();
@@ -50,6 +51,11 @@ internal static partial class LoweredBodyPath
         {
             var declaration = (LocalDeclarationStatement)local.Origin!;
             var expected = DropInsertion.ReleaseOf(declaration, plan);
+            if(plan.ReleaseOf(declaration) != expected)
+            {
+                revisions.Add($"local {declaration.Local.Name}: {plan.ReleaseOf(declaration)} to {expected}");
+            }
+
             if(expected != plan.ReleaseOf(declaration) || held.GetValueOrDefault(declaration) != (DropInsertion.Releases(local.Local.Type) ? expected : LifetimeRelease.None))
             {
                 reasons.Add($"backend: release disagreement for local {declaration.Local.Name}");
@@ -60,6 +66,11 @@ internal static partial class LoweredBodyPath
         foreach(var parameter in method.ParametersList)
         {
             var expected = parameters.Find(item => ReferenceEquals(item.Parameter, parameter)).Release;
+            if(plan.ReleaseOf(parameter) != expected)
+            {
+                revisions.Add($"parameter {parameter.Name}: {plan.ReleaseOf(parameter)} to {expected}");
+            }
+
             if(!DropInsertion.Releases(TypeNameEmitter.Closed(parameter.Type)))
             {
                 expected = LifetimeRelease.None;
@@ -72,6 +83,14 @@ internal static partial class LoweredBodyPath
         }
 
         var storage = holder is null ? [] : DropInsertion.ReleasedStorage(method, holder, plan);
+        foreach(var (slot, release) in storage)
+        {
+            if(plan.ReleaseOf(slot.Member) != release)
+            {
+                revisions.Add($"storage {slot.Name}: {plan.ReleaseOf(slot.Member)} to {release}");
+            }
+        }
+
         if(storage.Any(item => held.GetValueOrDefault(item.Slot.Member) != item.Release) || held.Keys.Count(key => key is Field or Property) != storage.Count)
         {
             reasons.Add("backend: release disagreement for storage");

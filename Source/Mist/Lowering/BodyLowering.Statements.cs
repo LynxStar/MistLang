@@ -46,7 +46,7 @@ internal sealed partial class BodyLowering
                 break;
 
             case ExpressionStatement expression:
-                Discard(expression.Expression);
+                WithLoans(expression.Expression, PrepareLoans(expression.Expression), () => Discard(expression.Expression));
                 break;
 
             case IfStatement branch:
@@ -88,12 +88,11 @@ internal sealed partial class BodyLowering
         }
 
         var local = LocalOf(declaration.Local);
-        var initial = declaration.Initializer is null ? null : Entering(declaration.Initializer, local.Type);
-        Emit(new Declare(declaration, local, initial));
+        Initialize(declaration, local);
         if(NeedsPlan(declaration.Local.Type, local.Type))
         {
             var release = ClosedRelease(local.Type, Lifetimes.ReleaseOf(declaration), declaration.Local.Type);
-            HoldUntilExit(declaration, declaration.Local, new LocalPlace(declaration, local), release, initial is not null);
+            HoldUntilExit(declaration, declaration.Local, new LocalPlace(declaration, local), release, declaration.Initializer is not null);
         }
     }
 
@@ -132,7 +131,7 @@ internal sealed partial class BodyLowering
         var contained = Scope(branch, () =>
         {
             var settled = decided.Count;
-            var condition = Value(branch.Condition);
+            var condition = Condition(branch.Condition, repeated: false);
             var closed = decided.Count > settled && condition is Constant { Value: bool };
             if(closed)
             {
@@ -180,7 +179,7 @@ internal sealed partial class BodyLowering
 
         var body = Scope(loop, () =>
         {
-            var condition = Value(loop.Condition);
+            var condition = Condition(loop.Condition, repeated: true);
             Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
             Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
         });
@@ -203,14 +202,14 @@ internal sealed partial class BodyLowering
             {
                 if(loop.Condition is not null)
                 {
-                    var condition = Value(loop.Condition);
+                    var condition = Condition(loop.Condition, repeated: true);
                     Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
                 }
 
                 Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
                 if(loop.Iterator is not null)
                 {
-                    Discard(loop.Iterator);
+                    WithLoans(loop.Iterator, PrepareLoans(loop.Iterator, repeated: true), () => Discard(loop.Iterator));
                 }
             });
 
@@ -243,6 +242,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
+        Reserve(PrepareLoans(returned.Value));
         if(OptionalUnionIsUnit(TypeOf(returned.Value)))
         {
             Discard(returned.Value);

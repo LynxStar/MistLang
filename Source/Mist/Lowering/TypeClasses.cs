@@ -118,6 +118,13 @@ internal static partial class TypeClasses
             ? array.TypeArguments[0] : null;
     }
 
+    public static bool FlatCopy(IMistType type)
+    {
+        return Unaliased(type) is ClassType { IsOwned: true, BaseType: null, DerivedClone: not null, SynthesizedDrop: null } owner
+            && !OwesRelease(type) && owner.FieldsList.All(field => field.Modifiers.IsStatic || IsPrimitive(field.Type))
+            && owner.PropertiesList.All(property => !property.UsesBackingField && property.Getter is not { IsAuto: true });
+    }
+
     public static bool IsOwned(IMistType type, CloneDerivation clones)
     {
         var unaliased = Unaliased(type);

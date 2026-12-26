@@ -136,6 +136,12 @@ internal sealed partial class BodyLowering
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
                 when facts.Closing.Apply(slot, interner: null) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type) =>
                 new Copy(expression, new Constant(expression, closed.Value, closed.Type)),
+            MemberAccessExpression { MemberName: "Length" } length when TypeClasses.ArrayElement(TypeOf(length.Receiver)) is not null =>
+                new ArrayLength(length, Value(length.Receiver), type),
+            MemberAccessExpression access when ResultTypes.IsPayload(access.Member) =>
+                new Convert(access, ConvertKind.ResultValue, Value(access.Receiver), type),
+            MemberAccessExpression access when ResultTypes.IsTag(access.Member) =>
+                new Convert(access, ConvertKind.ResultTag, Value(access.Receiver), type),
             FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
                 new Read(expression, place),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
@@ -146,13 +152,23 @@ internal sealed partial class BodyLowering
             AssignmentExpression assignment => LowerAssignment(assignment),
             CompoundAssignmentExpression compound => LowerCompound(compound),
             InvocationExpression invocation => LowerInvocation(invocation),
+            FunctionReferenceExpression reference => LowerReference(reference),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
             ArrayCreationExpression { Captures.Count: 0 } array when TypeClasses.ArrayElement(type) is { } element =>
                 new AllocateArray(array, element, Value(array.Size), type),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
+            IndexExpression { Indexer: { } getter, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
+                Indexed(index, getter, Snapshot(Value(index.Receiver)), Value(index.Index), type),
+            DefaultExpression { Captures.Count: 0 } initial when ClassOf(type) == TypeClass.Reference
+                && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
+                && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),
+            CastExpression { Operator: { } op, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
+                ConversionCall(cast, cast.Operand, op, slot, cast.OperatorClosing),
+            ImplicitConversionExpression { Operator: { } op, ParameterType: { } slot } conversion =>
+                ConversionCall(conversion, conversion.Operand, op, slot, conversion.OperatorClosing),
             ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(widened.Operand, type),
             CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
                 when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)) =>
@@ -206,9 +222,9 @@ internal sealed partial class BodyLowering
         {
             var holder = binary.OperatorClosing.EnclosingInstantiation(owner, interner: null);
             var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
-            var arguments = new List<Evaluated>();
+            var arguments = new List<Operand>();
             LowerArguments([binary.Left, binary.Right], op.ParametersList, binary.ParameterTypes, [], arguments, Parameterized(op));
-            return new Call(binary, key, null, Passed(Settle(arguments), 0, op.ParametersList, binary.ParameterTypes), type);
+            return new Call(binary, key, null, Passed(arguments, 0, op.ParametersList, binary.ParameterTypes), type);
         }
 
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)
@@ -216,7 +232,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("operator: declared operator");
         }
 
-        if(!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right)))
+        var joins = TypeClasses.Is(type, WellKnownTypes.String)
+            && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate;
+        if(!joins && (!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right))))
         {
             throw new UnsupportedConstructException("operator: built-in operator over a non-primitive");
         }
@@ -231,9 +249,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("operator: bitwise");
         }
 
-        var joins = TypeClasses.Is(type, WellKnownTypes.String)
-            && binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate;
-        var evaluated = new List<Evaluated>(2);
+        var evaluated = new List<Operand>(2);
         foreach(var (operand, index) in new[] { (binary.Left, 0), (binary.Right, 1) })
         {
             var value = Value(operand);
@@ -246,11 +262,10 @@ internal sealed partial class BodyLowering
                 value = Converted(value, TypeOf(operand), Close(parameter), operand);
             }
 
-            evaluated.Add(Mark(value));
+            evaluated.Add(Snapshot(value));
         }
 
-        var operands = Settle(evaluated);
-        return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, operands[0], operands[1], type);
+        return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, evaluated[0], evaluated[1], type);
     }
 
     private Operation LowerShortCircuit(BinaryExpression binary)
@@ -284,10 +299,10 @@ internal sealed partial class BodyLowering
     private Operation LowerInterpolation(InterpolatedStringExpression interpolated)
     {
         var type = TypeOf(interpolated);
-        var evaluated = new List<Evaluated>();
+        var evaluated = new List<Operand>();
         foreach(var part in interpolated.Parts)
         {
-            evaluated.Add(Mark(part switch
+            evaluated.Add(Snapshot(part switch
             {
                 InterpolatedStringText text => new Constant(interpolated, text.Text, type, ConstantKind.SourceText),
                 InterpolatedStringHole hole => Text(Value(hole.Expression), hole.Expression, type),
@@ -296,7 +311,7 @@ internal sealed partial class BodyLowering
         }
 
         Operand? joined = null;
-        foreach(var next in Settle(evaluated))
+        foreach(var next in evaluated)
         {
             joined = joined is null
                 ? next

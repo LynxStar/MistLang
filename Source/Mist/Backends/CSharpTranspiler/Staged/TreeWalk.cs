@@ -14,6 +14,7 @@ internal static class TreeWalk
             CsIf branch => Visit(branch.Condition).Concat(Expressions(branch.Then)).Concat(Expressions(branch.Else)),
             CsWhile loop => Visit(loop.Condition).Concat(Expressions(loop.Body)),
             CsReturn returned => Visit(returned.Value),
+            CsCatch attempt => Expressions(attempt.Body).Concat(Expressions(attempt.Handler)),
             CsTry guarded => Expressions(guarded.Body).Concat(Expressions(guarded.Finally)),
             CsDelegation chain => chain.Arguments.SelectMany(Visit),
             _ => throw new InvalidOperationException(statement.GetType().Name),
@@ -30,6 +31,7 @@ internal static class TreeWalk
         var children = expression switch
         {
             CsLiteral or CsDefault or CsVariable or CsThis or CsTypeName => [],
+            CsIs check => Visit(check.Value),
             CsNotNull test => Visit(test.Value),
             CsAwait wait => Visit(wait.Work),
             CsLambda lambda => Expressions(lambda.Body),

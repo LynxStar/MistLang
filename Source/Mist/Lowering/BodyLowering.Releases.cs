@@ -171,7 +171,6 @@ internal sealed partial class BodyLowering
         if(!duties.Replaces(assignment, target.Type, out var owner))
         {
             Emit(new Store(assignment, target, value));
-            Wrote(target);
             return;
         }
 
@@ -194,7 +193,6 @@ internal sealed partial class BodyLowering
         var install = Scope(assignment, () =>
         {
             Emit(new Store(assignment, target, incoming));
-            Wrote(target);
             if(guard is not null)
             {
                 Emit(new Store(assignment, new LocalPlace(assignment, guard), Answer(assignment, true)));

@@ -109,6 +109,10 @@ internal enum ConvertKind
     Number,
 
     Text,
+
+    ResultValue,
+
+    ResultTag,
 }
 
 internal sealed class Convert(object? origin, ConvertKind kind, Operand value, IMistType type) : Operation(origin, type)

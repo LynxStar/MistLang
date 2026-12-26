@@ -21,6 +21,8 @@ internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public CsSignature? Copy { get; init; }
+
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
         var kind = type.Declaration switch
@@ -44,6 +46,12 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
 
         var forwards = type.Table.Bindings.Select(binding => new Forwarder(signatures[binding.Slot], signatures[binding.Target],
             binding.Slot.Declaration is MemberBody { Origin: Property }));
-        return new TypeLayout(kind, [.. type.Table.Contracts.Select(contract => (CsNamed)represent(contract))], [.. forwards], conversions.ToImmutable());
+        var bases = type.Table.Contracts.Select(contract => (CsNamed)represent(contract));
+        if(type.Declaration is ClassType { BaseType: { } parent })
+        {
+            bases = bases.Prepend((CsNamed)represent(parent));
+        }
+
+        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable());
     }
 }

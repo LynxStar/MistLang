@@ -8,10 +8,34 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Lowering;
 
-internal sealed class MemberBody(object origin, string name, IMistType result, MemberModifiers modifiers)
-    : Method(name, result, [], modifiers)
+internal sealed class MemberBody(object origin, string name, IMistType result, MemberModifiers modifiers, List<Parameter>? parameters = null)
+    : Method(name, result, parameters ?? [], modifiers)
 {
     public object Origin { get; } = origin;
+
+    public static bool Supports(Indexer indexer)
+    {
+        return indexer is
+        {
+            IsSupplied: false, Getter.IsAuto: false, Setter: null, ParametersList.Count: 1,
+            Modifiers.IsStatic: false, DeclaringType: ClassType
+        };
+    }
+
+    public static MethodKey Index(Indexer indexer, IMistType owner)
+    {
+        if(!Supports(indexer))
+        {
+            throw new UnsupportedConstructException("indexer without a standalone getter");
+        }
+
+        var method = new MemberBody(indexer, "GetItem", indexer.Type, indexer.Modifiers, indexer.ParametersList)
+        {
+            DeclaringType = indexer.DeclaringType,
+            Body = indexer.Getter!.Body ?? Returning(indexer.Getter.ExpressionBody, indexer.Type, "indexer"),
+        };
+        return new MethodKey(method, TypeClasses.Unaliased(owner), []);
+    }
 
     public static MethodKey Getter(Property property, IMistType owner)
     {

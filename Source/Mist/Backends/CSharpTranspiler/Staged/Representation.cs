@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -120,7 +121,7 @@ internal sealed record Representation(
             var key = signature.Key;
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
-            var name = copy || !key.Arguments.IsEmpty || method is Operator or MemberBody { Origin: Field or PropertyAccessor or MemberType }
+            var name = copy || !key.Arguments.IsEmpty || method is Operator or CastOperator or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);
@@ -129,7 +130,14 @@ internal sealed record Representation(
                 method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)], waits);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
-            type => TypeLayout.Choose(type, typeOf, signatures), Defaultability.ClosingComparer);
+            type =>
+            {
+                var layout = TypeLayout.Choose(type, typeOf, signatures);
+                var owner = (CsNamed)typeOf(type.Type);
+                return TypeClasses.FlatCopy(type.Type)
+                    ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
+                    : layout;
+            }, Defaultability.ClosingComparer);
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
             functions.ToImmutableDictionary(functions.Comparer), layouts);
     }
@@ -149,6 +157,22 @@ internal sealed record Representation(
         if(TypeClasses.Awaited(type) is { } awaited)
         {
             return TaskStorage.Of(represent(awaited)).Type;
+        }
+
+        if(ResultTypes.Of(type) is { } result && TypeClasses.IsPrimitive(result.Success) && result.Error is ClassType)
+        {
+            return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
+        }
+
+        if(type is UnionType { Constituents.Count: 2 } union && union.Constituents.Any(TypeClasses.IsPrimitive)
+            && union.Constituents.Any(part => part is ClassType && !TypeClasses.IsPrimitive(part)))
+        {
+            return new CsNamed("System", "Object");
+        }
+
+        if(type is MemberType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null, TypeParametersList.Count: 0 } supplied)
+        {
+            return new CsNamed(supplied.NamespaceName, supplied.Name);
         }
 
         if(ClrSpelling.MetadataName(type) is { } metadata && !metadata.Contains('`'))

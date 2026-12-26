@@ -248,8 +248,8 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"assignment: coalescing into {Describe(target.Type)}");
         }
 
-        var evaluated = new List<Evaluated> { Mark(target) };
-        var before = Hold(new Read(assignment.Target, target));
+        var place = (Place)Snapshot(target);
+        var before = Hold(new Read(assignment.Target, place));
         var after = Temporary(target.Type, assignment);
         var result = new LocalPlace(assignment, after);
         Emit(new Declare(assignment, after, null));
@@ -257,9 +257,7 @@ internal sealed partial class BodyLowering
         var filled = Scope(assignment.Value, () =>
         {
             var value = Hold(Entering(assignment.Value, target.Type));
-            var place = (Place)Settle(evaluated)[0];
             Emit(new Store(assignment, place, value));
-            Wrote(place);
             Emit(new Store(assignment, result, value));
         });
         Emit(new Branch(assignment, absent, filled, Scope(assignment, () => Emit(new Store(assignment, result, before)))));

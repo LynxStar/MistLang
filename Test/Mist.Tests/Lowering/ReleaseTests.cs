@@ -287,7 +287,7 @@ public sealed class ReleaseTests
         var steps = Lower(method, plan);
 
         var held = Assert.IsType<OnExit>(steps[1]);
-        Assert.True(held.During.Statements is [Declare, Declare { Initial: Test { Kind: TestKind.IsPresent } },
+        Assert.True(held.During.Statements is [Declare { Initial: Copy }, Declare { Initial: Copy }, Declare { Initial: Test { Kind: TestKind.IsPresent } },
             Branch { Then.Statements: [Store { Value: Constant { Value: false } }] }, Evaluate { Operation: Call }]);
     }
 

@@ -31,6 +31,13 @@ internal sealed partial class TreeBuilder
             Getter: forward.Getter, Implements: forward.Slot.Owner);
     }
 
+    private static CsMethod CopyMethod(CsSignature signature)
+    {
+        var copy = new CsCall(new CsMember(new CsThis(), "MemberwiseClone"), []);
+        var body = new CsBlock([new CsReturn(new CsCast(signature.Owner, copy))]);
+        return new CsMethod(Accessibility.Internal, signature, [], null, body);
+    }
+
     private static CsMethod ConvertToBase(CsNamed owner, BaseConversion conversion)
     {
         var signature = new CsSignature(owner, "op_Implicit", conversion.Destination, true, [owner]);

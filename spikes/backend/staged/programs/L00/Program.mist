@@ -1,0 +1,52 @@
+public class Runner
+{
+    func<int> body;
+
+    public Runner(func<int> body)
+    {
+        this.body = body;
+    }
+
+    public int Go()
+    {
+        return body();
+    }
+
+    public static explicit operator int(Runner r)
+    {
+        return r.Go();
+    }
+}
+
+public class Program
+{
+    static string ByCall()
+    {
+        var x = 1;
+        var r = new Runner(() => { x = 2; return 5; });
+        return (x, r.Go()) switch
+        {
+            (1, 5) => "read before",
+            (2, 5) => "read after",
+            _ => "other",
+        };
+    }
+
+    static string ByConversion()
+    {
+        var x = 1;
+        var r = new Runner(() => { x = 2; return 5; });
+        return (x, (int)r) switch
+        {
+            (1, 5) => "read before",
+            (2, 5) => "read after",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"method call: {ByCall()}");
+        Console.WriteLine($"conversion:  {ByConversion()}");
+    }
+}

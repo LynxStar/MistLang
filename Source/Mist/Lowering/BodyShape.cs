@@ -180,6 +180,15 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
                 Arguments(call.Arguments, site);
                 break;
 
+            case Attempt attempt:
+                Operand(attempt.Function, Use.Value, site);
+                foreach(var argument in attempt.Arguments)
+                {
+                    Operand(argument, Use.Value, site);
+                }
+
+                break;
+
             case Invoke invoke:
                 Operand(invoke.Function, Use.Value, site);
                 Arguments(invoke.Arguments, site);

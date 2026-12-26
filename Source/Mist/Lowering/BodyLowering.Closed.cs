@@ -169,6 +169,15 @@ internal sealed partial class BodyLowering
                 CheckClosed(clone.Value);
                 break;
 
+            case Attempt attempt:
+                CheckClosed(attempt.Function);
+                foreach(var argument in attempt.Arguments)
+                {
+                    CheckClosed(argument);
+                }
+
+                break;
+
             case Invoke invoke:
                 CheckClosed(invoke.Function);
                 foreach(var argument in invoke.Arguments)

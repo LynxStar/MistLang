@@ -17,15 +17,11 @@ internal sealed partial class BodyLowering
 
     private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<LoweredLocal, int> lastWrite = [];
-
     private readonly ReleaseDuties duties;
 
     private readonly LoweredLocal? self;
 
     private List<LoweredStatement> current = [];
-
-    private int clock;
 
     private int temporaries;
 
@@ -188,6 +184,12 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
+        if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
+            && TypeClasses.ArrayElement(Close(length.Receiver.Type)) is not null)
+        {
+            return facts.Integer;
+        }
+
         return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
     }
 
@@ -230,7 +232,6 @@ internal sealed partial class BodyLowering
     private void Emit(LoweredStatement statement)
     {
         current.Add(statement);
-        clock++;
     }
 
     private LoweredBlock Scope(object? origin, Action fill)
@@ -273,26 +274,7 @@ internal sealed partial class BodyLowering
         return new LocalValue(operation.Origin, temporary);
     }
 
-    private void Wrote(Operand target)
-    {
-        if(target is Place { Root: { } root })
-        {
-            lastWrite[root] = ++clock;
-        }
-    }
-
     private LoweredLocal LocalOf(LocalVariable local)
-    {
-        var found = Named(local);
-        if(inner?.Contains(found) == false)
-        {
-            _ = shared.Add(found);
-        }
-
-        return found;
-    }
-
-    private LoweredLocal Named(LocalVariable local)
     {
         if(local.Parameter is { } parameter && locals.TryGetValue(parameter, out var declared))
         {
@@ -315,72 +297,20 @@ internal sealed partial class BodyLowering
             _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local);
             locals[local] = found;
-            _ = inner?.Add(found);
         }
 
         return found;
     }
 
-    private readonly record struct Evaluated(Operand Operand, List<LoweredStatement> Block, int Index, int Clock);
-
-    private Evaluated Mark(Operand operand)
+    private Operand Snapshot(Operand value)
     {
-        return new Evaluated(operand, current, current.Count, clock);
-    }
-
-    private Operand[] Settle(List<Evaluated> evaluated)
-    {
-        var settled = new Operand[evaluated.Count];
-        for(var i = 0; i < evaluated.Count; i++)
+        return value switch
         {
-            var at = evaluated[i];
-            settled[i] = at.Operand;
-            var inserted = 0;
-            while(Unsettled(settled[i], at.Clock) is { } read)
-            {
-                var temporary = Temporary(read.Type, read.Origin);
-                at.Block.Insert(at.Index + inserted++, new Declare(read.Origin, temporary, new Copy(read.Origin, read)));
-                settled[i] = Rebased(settled[i], read, new LocalValue(read.Origin, temporary));
-            }
-
-            if(inserted == 0)
-            {
-                continue;
-            }
-
-            for(var later = i + 1; later < evaluated.Count; later++)
-            {
-                if(ReferenceEquals(evaluated[later].Block, at.Block) && evaluated[later].Index >= at.Index)
-                {
-                    evaluated[later] = evaluated[later] with { Index = evaluated[later].Index + inserted };
-                }
-            }
-        }
-
-        return settled;
-    }
-
-    private LocalValue? Unsettled(Operand operand, int since)
-    {
-        return operand switch
-        {
-            LocalValue { Local.IsTemporary: false } read when lastWrite.GetValueOrDefault(read.Local) > since => read,
-            MemberPlace member => Unsettled(member.Holder, since),
-            PayloadPlace payload => Unsettled(payload.Optional, since),
-            ElementPlace element => Unsettled(element.Holder, since) ?? Unsettled(element.Index, since),
-            _ => null,
-        };
-    }
-
-    private static Operand Rebased(Operand operand, LocalValue read, LocalValue captured)
-    {
-        return operand switch
-        {
-            _ when ReferenceEquals(operand, read) => captured,
-            MemberPlace member => new MemberPlace(member.Origin, Rebased(member.Holder, read, captured), member.Member, member.Type) { Storage = member.Storage },
-            PayloadPlace payload => new PayloadPlace(payload.Origin, (Place)Rebased(payload.Optional, read, captured), payload.Type),
-            ElementPlace element => new ElementPlace(element.Origin, Rebased(element.Holder, read, captured), Rebased(element.Index, read, captured), element.Type),
-            _ => operand,
+            LocalValue { Local.Kind: LoweredLocalKind.Parameter or LoweredLocalKind.Declared or LoweredLocalKind.Counter } =>
+                Capture(new Copy(value.Origin, value)),
+            MemberPlace member => new MemberPlace(member.Origin, Snapshot(member.Holder), member.Member, member.Type) { Storage = member.Storage },
+            PayloadPlace payload => new PayloadPlace(payload.Origin, (Place)Snapshot(payload.Optional), payload.Type),
+            _ => value,
         };
     }
 }

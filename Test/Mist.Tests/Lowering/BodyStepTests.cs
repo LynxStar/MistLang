@@ -72,9 +72,10 @@ public sealed class BodyStepTests
         var body = Block(LifetimeFragments.Declare(local, create), LifetimeFragments.Declare(index, Literal(f.Int32, 0)), LifetimeFragments.Run(write));
         var steps = Lower(f.Function("Set", body)).Block.Statements;
 
-        Assert.True(steps is [Declare { Initial: AllocateArray }, Declare, Declare { Initial: Copy }, Store, Store]);
+        Assert.True(steps is [Declare { Initial: AllocateArray }, Declare, Declare { Initial: Copy }, Declare { Initial: Copy }, Store, Store]);
         var element = Assert.IsType<ElementPlace>(Assert.IsType<Store>(steps[^1]).Target);
-        Assert.Same(Assert.IsType<Declare>(steps[2]).Local, Assert.IsType<LocalValue>(element.Index).Local);
+        Assert.Same(Assert.IsType<Declare>(steps[2]).Local, Assert.IsType<LocalValue>(element.Holder).Local);
+        Assert.Same(Assert.IsType<Declare>(steps[3]).Local, Assert.IsType<LocalValue>(element.Index).Local);
     }
 
     [Fact]

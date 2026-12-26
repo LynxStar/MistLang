@@ -975,3 +975,299 @@ is installed here.
   `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`
   and has no C# wording. The static fields are three immutable sets and
   arrays in the lowering and one immutable type name in stage 5.
+
+## MIST-4589 — Evaluation order in six programs
+
+All six programs print the expected answers after stage 8. No stopping
+result occurred. The inputs and [RESULTS.md](programs/RESULTS.md) are
+copies from `spikes/backend/probes` at `654c3e6b5246`. I used its Expected
+column as the oracle and ran both selectors with `mist run <path> --quiet`.
+Each row below gives the output following the printed label, in order.
+For L01 the two headings end in `, whose initializer throws first:` and
+the indented lines are separated here by a line break.
+
+| Program and label | Expected | Standard | Staged |
+| --- | --- | --- | --- |
+| L00 method call | read before | read before | read before |
+| L00 conversion | read before | read after | read before |
+| L01 new Counter() | threw: True | threw: True | threw: True |
+| L01 default(Counter) | threw: True | bump ran<br>threw: True | threw: True |
+| L02 property read | N 1, matched True | N 1, matched True | N 1, matched True |
+| L02 property pattern | N 1, matched True | N 0, matched True | N 1, matched True |
+| L03 ToString call | read before | read before | read before |
+| L03 interpolation | read before | read after | read before |
+| L03 concatenation | read before | read after | read before |
+| L05 switch over class | one, reads 1 | one, reads 1 | one, reads 1 |
+| L05 switch over abstract | one, reads 1 | one, reads 1 | one, reads 1 |
+| L05 tuple over class | read before | read before | read before |
+| L05 tuple over abstract | read before | read after | read before |
+| L06 Count read | read before | read before | read before |
+| L06 list pattern | read before | read after | read before |
+
+At `6aa37229a` staged refused L00 (declared operator on Runner), L01 and
+L02 (owned type on Box), L03 (class inheritance on Probe) and L06 (indexer
+on Bag) with `MIST0736`. L05 already got the tuples right but printed
+`other, reads 2` for both switches. Standard stdout for all six remained
+byte-identical to the starting revision. No additional standard defects
+surfaced.
+
+### What the steps express
+
+The [contract changes](STAGES.md#mist-4589-contract-changes-for-evaluation-order)
+make a read final when it happens. A write clock on visible locals could
+not describe what happens inside a call. Stage 3 now uses `Snapshot` for
+the mutable values in an input sequence, including values identifying a
+place. A place itself retains its identity. Constants, the current receiver
+and temporary values already have their meaning fixed. The old `Mark`,
+`Settle` and disturbance tracking are gone.
+
+| Form added or extended | Inputs and operation in evaluation order |
+| --- | --- |
+| Tuple switch | Evaluate elements left to right, then test arms in order. Test components until failure, then on success run the guard and only the selected body. The existing tuple decomposition uses the same snapshot as other sequences. |
+| Declared explicit or implicit conversion | Read the input, transfer it to the selected operator parameter, then `Call` the closed static method. |
+| Ordinary or function call with an inserted copy | Read receiver or function, then written inputs including their conversions in source order. Transfer inputs in parameter order, performing any `Clone` on the saved reference, then call. `CallInput` keeps the operand and copy obligation together. |
+| Class default | For a Mist reference class without an explicit instance constructor, `Construct` with no arguments. The field initializer evaluates its size then `AllocateArray`. An array length read evaluates its receiver then `ArrayLength`. |
+| Property test and switch | Evaluate the subject. For each demanded member read the field or run `GetProperty` on that subject, then test the result. Concrete and abstract access use the resolved slot. |
+| Indexer and fixed list | A direct read evaluates receiver, index, then getter call. A list evaluates its subject once, reads Count or array length, then tests equality with the required size. Each success enables the next index in ascending order, getter call or element read, then subpattern. |
+| Interpolation and string addition | Read parts from left to right, converting each non-string value to text at that input, then join. The supplied base and its virtual slot let the program's override run. |
+| Static function reference | `MakeFunction` with a body that passes the parameters in order to the selected static method, then returns its result. |
+| Synchronous caught call | Evaluate the function and inputs, then `Attempt` invokes them under protection. Read the resulting tag or payload with `Convert`. `Holds` tests the payload and `Take` extracts it under its guard. |
+
+Two distinctions matter. Saving a reference fixes *which object* will be
+copied. The copy reads the object's fields at transfer. Thus L02's getter
+runs before the copy and L01's construction can throw before the next
+input runs. Release steps still come from the ownership plan. Neither
+Box owes a release. The implementation admits compiler-derived flat
+copies of classes with primitive fields and no release duty.
+
+The [switch requirements](../../../specs/switch-expressions/requirements.md)
+8.5–8.7 define one observation per resolved property path. Repeating the
+getter changes the answer even with perfectly ordered inputs. The
+switch subject carries a tree of repeated paths. Each has explicit value
+and ready locals. The first demand observes the member, even when that
+arm goes on to fail. Later tests reuse that observation. Tuple positions
+remain independent. An unrelated access reads the property afresh.
+
+### Scope by stage
+
+Lines from `git diff --numstat 6aa37229a 8c226686d -- Source Test`.
+The step walk and type helpers count with stage 3, the tree and its walk
+with stage 7. The check is counted separately.
+
+| Stage | Added | Removed | Responsibility |
+| --- | ---: | ---: | --- |
+| 1 | 5 | 0 | Pass the supplied base's slot fills through analysis |
+| 2 | 57 | 11 | Reach declarations, closed constituents, operator and indexer keys, preserve supplied owners |
+| 3 | 388 | 234 | Input sequences, patterns, calls and operation vocabulary |
+| Check | 10 | 0 | Shape and path indexing for `Attempt` |
+| 4 | 0 | 0 | Unchanged |
+| 5 | 35 | 3 | Flat copy representation, primitive success and exception storage, payload union |
+| 6 | 0 | 0 | Unchanged |
+| 7 | 55 | 2 | Typed memberwise copy, overrides, caught invocation in a function, payload test |
+| 8 | 0 | 0 | Unchanged |
+| 9 | 8 | 1 | Base, override, catch and type test syntax |
+| Tests | 276 | 3 | Hand-built inputs and step checks |
+
+`Attempt` is the only new operation kind. Its function and arguments
+are value positions. The walk, closure and body checks visit them and
+require defined values. The check retains the throwing path because
+packaging the result may fail. `ResultTag` and `ResultValue` use the
+single-input `Convert` row. The result representation here covers
+primitive success and a class error. Waiting catch, general unions,
+deep ownership and construction tracking, Mist class inheritance, list
+slices and more general indexers remain outside this slice.
+
+### What stage 8 did
+
+For a direct comparison I printed the tree on entry to `TreeCleanup.Run`
+with `SourcePrinter.Print` in a temporary diagnostic build. I diffed those
+files against normal `out/*.g.cs` and repeated the comparison after
+removing the instrumentation. The changes were identical. Numbers below
+are the suffixes of `t` locals within the named method, including its
+lambdas. Ranges include both ends. Methods on the same row have identical
+sets. Methods with no temporaries are omitted.
+
+| Program | Method | Folded | Kept |
+| --- | --- | --- | --- |
+| L00 | Main | 2, 4 | 1, 3 |
+| | ByCall | 8, 11 | 1–7, 9, 10 |
+| | ByConversion | 3, 8, 11 | 1, 2, 4–7, 9, 10 |
+| | Runner.Go, Runner.op_Explicit_Int32__1 | 2 | 1 |
+| L01 | Counter.Initialize_Items__1 | 1, 2 | none |
+| | Main | 1, 7, 8, 14 | 2–6, 9–13 |
+| | Keep | 6 | 1–5 |
+| | Suspect, Control | 5 | 1–4 |
+| | RunSuspect, RunControl | 1, 2 | none |
+| L02 | Box.Next | 3 | 1, 2 |
+| | Main | 1, 3, 4, 6 | 2, 5 |
+| | Keep, ByPattern | 6 | 1–5 |
+| | ByRead | 5 | 1–4 |
+| L03 | Probe.ToString | 4 | 1–3 |
+| | Main | 2, 4, 6 | 1, 3, 5 |
+| | ByCall | 11, 17 | 1–10, 12–16 |
+| | ByInterpolation | 7, 10 | 1–6, 8, 9 |
+| | ByConcatenation | 8, 11 | 1–7, 9, 10 |
+| L05 | Caller.Next | 2 | 1 |
+| | Probe.Next | 3 | 1, 2 |
+| | Main | 1, 7, 8, 14, 16, 18 | 2–6, 9–13, 15, 17 |
+| | ByClass, ByAbstract | 5–10 | 1–4 |
+| | TupleOverAbstract | 10, 13 | 1–9, 11, 12 |
+| | TupleOverClass | 9, 12 | 1–8, 10, 11 |
+| L06 | Bag.Count | 2 | 1 |
+| | Main | 2, 4 | 1, 3 |
+| | ByCount | 8, 11 | 1–7, 9, 10 |
+| | ByListPattern | 8, 12, 15 | 1–7, 9–11, 13, 14 |
+
+An initialized temporary with one use can fold into its immediate
+consumer when `Substitute` accepts that tree shape. This explains the
+last join in each `WriteLine`, returned calls and comparisons assigned
+directly to a branch result. Shared reads and values spanning another
+statement stay. Branch results with separate assignments lack a single
+initializer. Some retained names are conservative. For example the pass
+doesn't push inputs into a binary expression, a constructor argument or
+a multi-argument call. The following excerpts show the relevant lines,
+with intervening branches omitted where indicated.
+
+**L00.** In `ByConversion` the operator input `t3` goes directly into the
+single-input static call. The earlier `x` must survive the call and both
+arm tests. The first arm's comparison `t8` folds into the store to `t7`.
+
+```csharp
+int t2 = x;
+int t4 = global::L00.Runner.op_Explicit_Int32__1(r);
+// First arm
+t7 = (t4 == 5);
+```
+
+**L01.** The initializer folds to `return new int[2147483647];`.
+Construction still has to precede `Bump`. The call to `Keep` folds into
+the return in both `Suspect` and `Control`. Its argument positions alone
+would put the copy ahead of `Bump` if both were inlined. The function
+invocations inside the reference lambdas fold into returns while the
+function values stay outside the protected invocation.
+
+```csharp
+global::L01.Counter t1 = new global::L01.Counter();
+global::L01.Box t2 = box;
+int t3 = global::L01.Program.Bump();
+global::L01.Box t4 = t2.Copy__3();
+return global::L01.Program.Keep(t1, t4, t3);
+```
+
+**L02.** In `ByPattern` the first reference spans the getter and its
+test. The second names the pattern subject. The copy stays after the
+getter and only the final call folds into the return.
+
+```csharp
+global::L02.Box t1 = box;
+global::L02.Box t2 = box;
+int t3 = t2.Next;
+bool t4 = (t3 == 1);
+global::L02.Box t5 = t1.Copy__2();
+return global::L02.Program.Keep(t5, t4);
+```
+
+**L03.** Both formatting paths retain `n` before the user conversion.
+The concatenation result is shared by arm tests. The comparisons fold
+into branch stores. Interpolation compares `t3` directly, and the
+explicit call also retains the optional test and extraction.
+
+```csharp
+int t2 = n;
+string t3 = Convert.ToString(probe, CultureInfo.InvariantCulture);
+string t4 = ("" + t3);
+// First arm of ByConcatenation
+t7 = (t4 == "p5");
+```
+
+**L05.** In each plain switch the negations and comparisons fold into
+conditions and the getter folds into the guarded assignment. The subject,
+result, shared value and ready flag remain. The second arm repeats the
+guard, so the second getter site is skipped. In `TupleOverAbstract` the
+first read survives the dispatch, just as `t2` does in `TupleOverClass`.
+Only the final comparisons fold into the tuple branch stores.
+
+```csharp
+if ((!t4))
+{
+    t3 = t1.Next;
+    t4 = true;
+}
+if ((t3 == 2))
+```
+
+```csharp
+int t3 = n;
+global::L05.IProbe t4 = p;
+int t5 = t4.Next;
+```
+
+**L06.** The first read survives Count in both methods. The list subject
+feeds Count and the indexer. The element read stays under the length
+guard. The comparison `t8` folds into the assignment there, and `t12`
+and `t15` fold into later branch stores.
+
+```csharp
+int t2 = n;
+global::L06.Bag t3 = bag;
+int t4 = t3.Count;
+bool t5 = (t4 == 1);
+bool t6;
+if (t5)
+{
+    int t7 = t3.GetItem__1(0);
+    t6 = (t7 == 7);
+}
+```
+
+### Stopping results
+
+1. **No form needed a private ordering rule.** I searched additions in
+   `git diff 6aa37229a 8c226686d -- Source` case-insensitively for
+   `MayRun|CanRun|RunsCode|IsStable|Disturb|Effect|lastWrite|Settle|CanThrow|MayThrow`
+   and found none. I also reviewed the added predicates, the `Snapshot`
+   sites and the call and pattern walks. No input inspects later forms
+   to decide whether to save a read. The repeated-path test determines
+   which member reads denote one observation. It does not classify getters
+   by their effects.
+2. **No expression position, side table of values or target restriction
+   was needed.** Operands, transfers and branch locals carry the values.
+   The observation tree belongs to the subject during lowering and the
+   steps contain all its storage. Stages 5 and 7 choose the representation
+   and the protected call. Searching both stage folders for
+   `Mist.Backends.CSharpTranspiler.(Emitter|Lowering)|ThreadStatic`
+   and the lowering folder for `C#|CSharp|Mist.Backends` gave no hits.
+   There are no new static fields or changes to the standard emitter.
+   Unsupported forms still refuse the whole program.
+3. **Folding worked from the tree alone.** The stage 8 diff is empty.
+   The tree walk visits both sides of the new catch. The comparisons
+   above show actual substitutions in every program, including calls
+   and allocation. All six expected answers came from the folded output.
+
+### Verification for MIST-4589
+
+* With `MIST_STAGED_CENSUS` the six builds lowered 6, 9, 6, 6, 9 and
+  6 bodies respectively. All 42 passed the check. Nested functions are
+  checked within their enclosing bodies. The twelve runs of the six
+  programs under both selectors exited 0 with empty stderr.
+* The nine earlier programs still match byte for byte under both selectors.
+  They are `HelloMist`, `GenericOptionals`, `AsyncDropChaining`,
+  `StructInheritance`, `AbstractTypes`, `InheritedDefault`,
+  `ChosenPlaceAcrossWait`, `PlacesAcrossWaits` and `CleanupThatWaits`.
+* Three runs still emit only one `MIST0736` apiece. `StructMemberThatWaits`
+  names `a struct's own storage used by its member that waits (AddSlow)`,
+  `WaitInGetter` names `wait in a getter (Current)` and
+  `WaitingFunctionToSuppliedCode` names `a function value that waits handed
+  to supplied code (For)`.
+* Thirteen additional Tier 1 cases use hand-built inputs. Twelve in
+  `OperandOrderTests` inspect steps and one in `BodyCheckStepKindTests`
+  checks both missing inputs to `Attempt`. The indexed store and gated
+  ownership tests now account for explicit input reads. No new test
+  compiles a program.
+* On SDK 10.0.113, `dotnet build Mist.slnx` reported zero warnings and
+  errors, `dotnet format Mist.slnx --verify-no-changes` exited 0 and
+  `dotnet test Mist.slnx` passed all 39,457 tests across four assemblies
+  on source revision `8c226686d`.
+* Standard `AllFeaturesV2` exited 0 with empty stderr. Its 3,863 lines
+  (112,314 bytes) matched `samples/__baselines__/AllFeaturesV2.out`
+  byte for byte.

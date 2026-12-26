@@ -28,7 +28,7 @@ internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, b
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
-    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false);
+    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false, bool Override = false);
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
@@ -57,6 +57,8 @@ internal sealed record CsBreak : CsStatement;
 
 internal sealed record CsTry(CsBlock Body, CsBlock Finally) : CsStatement;
 
+internal sealed record CsCatch(CsBlock Body, CsLocal Error, CsBlock Handler) : CsStatement;
+
 internal sealed record CsReturn(CsExpression? Value) : CsStatement;
 
 internal sealed record CsDelegation(CsSignature Target, ImmutableArray<CsExpression> Arguments) : CsStatement;
@@ -66,6 +68,8 @@ internal abstract record CsExpression;
 internal sealed record CsLiteral(object Value, CsType Type) : CsExpression;
 
 internal sealed record CsDefault(CsType Type) : CsExpression;
+
+internal sealed record CsIs(CsExpression Value, CsType Type) : CsExpression;
 
 internal sealed record CsNotNull(CsExpression Value) : CsExpression;
 

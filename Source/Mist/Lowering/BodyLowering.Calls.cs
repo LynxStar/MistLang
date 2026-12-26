@@ -173,7 +173,7 @@ internal sealed partial class BodyLowering
             Refuse("construction: initializer block");
         }
 
-        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.IsLeftToCSharp || creation.ContextTypes.Count > 0)
+        if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }

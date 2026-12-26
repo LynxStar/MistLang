@@ -306,6 +306,11 @@ internal sealed partial class LoweredBodyPrinter
             Refuse("printer: construction the backend routes through a factory, marker or tracker");
         }
 
+        if(construct.Origin is NewExpression { IsLeftToCSharp: true })
+        {
+            Refuse("printer: construction whose constructor the backend picks");
+        }
+
         if(constructor is null && ConstructionLowering.TracksStructFields(type))
         {
             Refuse("printer: tracked struct construction");

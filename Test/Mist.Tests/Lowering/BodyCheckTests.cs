@@ -113,6 +113,29 @@ public sealed class BodyCheckTests
         Assert.Empty(Findings(body, Owing()));
     }
 
+    [Theory]
+    [InlineData("where its scope ends")]
+    [InlineData("when a step returns")]
+    [InlineData("when a step breaks out of the loop")]
+    [InlineData("when a step continues the loop")]
+    [InlineData("when a step throws")]
+    public void EachWayOutOfTheScopeOwesTheRelease(string way)
+    {
+        LoweredStatement? leaves = way switch
+        {
+            "when a step returns" => When(new Return(null, null)),
+            "when a step breaks out of the loop" => When(new Break(null)),
+            "when a step continues the loop" => When(new Continue(null)),
+            "when a step throws" => Risked(),
+            _ => null,
+        };
+        var skipping = leaves is null ? Steps(Made(), When(Ends())) : Steps(Made(), leaves, Ends());
+        var covering = Steps(Made(), new OnExit(held, leaves is null ? Steps() : Steps(leaves), Steps(Ends())));
+
+        Breaks(BodyRule.ReleasedExactlyOnce, $"a is not released {way}", Findings(Steps(new Loop(null, Steps(skipping, new Break(null)))), Owing()));
+        Assert.Empty(Findings(Steps(new Loop(null, Steps(covering, new Break(null)))), Owing()));
+    }
+
     [Fact]
     public void AFlaggedReleaseCountsWhenThePathThatHandsTheValueOnClearsTheFlag()
     {

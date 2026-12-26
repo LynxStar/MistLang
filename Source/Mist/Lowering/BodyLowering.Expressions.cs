@@ -113,99 +113,50 @@ internal sealed partial class BodyLowering
 
     private Operation LowerOperation(Expression expression, IMistType type)
     {
-        switch(expression)
+        return expression switch
         {
-            case LiteralExpression { Value: not null } literal:
-                return new Copy(literal, new Constant(literal, literal.Value, type));
-
-            case LocalReferenceExpression { IsNarrowed: true } narrowed:
-                return LowerNarrowed(narrowed);
-
-            case LocalReferenceExpression local:
-                return new Copy(local, new LocalValue(local, LocalOf(local.Local)));
-
-            case VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional:
-                return new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent));
-
-            case VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type):
-                return new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit));
-
-            case VoidLiteralExpression { Reading: VoidReading.Absence }:
-                throw new UnsupportedConstructException("absence: in a union wider than an optional");
-
-            case CoalesceExpression coalesce:
-                return LowerCoalesce(coalesce);
-
-            case MemberAccessExpression { IsConditional: true } conditional:
-                return LowerConditionalRead(conditional);
-
-            case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional:
-                return LowerConditionalCall(conditional);
-
-            case ThisExpression when self is not null:
-                return new Copy(expression, new LocalValue(expression, self));
-
-            case TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
-                when facts.Closing.Apply(slot, interner: null) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type):
-                return new Copy(expression, new Constant(expression, closed.Value, closed.Type));
-
-            case FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place:
-                return new Read(expression, place);
-
-            case PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver):
-                return LowerGetter(expression, property, receiver);
-
-            case UnaryExpression unary:
-                return LowerUnary(unary);
-
-            case BinaryExpression binary:
-                return LowerBinary(binary);
-
-            case ReplaceExpression replace:
-                return LowerReplace(replace);
-
-            case AssignmentExpression assignment:
-                return LowerAssignment(assignment);
-
-            case CompoundAssignmentExpression compound:
-                return LowerCompound(compound);
-
-            case InvocationExpression invocation:
-                return LowerInvocation(invocation);
-
-            case ArrayCreationExpression { Captures.Count: 0 } array when TypeClasses.ArrayElement(type) is { } element:
-                return new AllocateArray(array, element, Value(array.Size), type);
-
-            case IndexExpression index when PlaceOf(index) is { } elementPlace:
-                return new Read(index, elementPlace);
-
-            case NewExpression creation:
-                return LowerNew(creation);
-
-            case InterpolatedStringExpression interpolated:
-                return LowerInterpolation(interpolated);
-
-            case ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened:
-                return Entering(widened.Operand, type);
-
-            case CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
-                when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)):
-                return Same(TypeOf(cast.Operand), type)
+            LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
+            LocalReferenceExpression { IsNarrowed: true } narrowed => LowerNarrowed(narrowed),
+            LocalReferenceExpression local => new Copy(local, new LocalValue(local, LocalOf(local.Local))),
+            VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional =>
+                new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent)),
+            VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type) =>
+                new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit)),
+            VoidLiteralExpression { Reading: VoidReading.Absence } =>
+                throw new UnsupportedConstructException("absence: in a union wider than an optional"),
+            CoalesceExpression coalesce => LowerCoalesce(coalesce),
+            MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(conditional),
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
+            ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),
+            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
+                when facts.Closing.Apply(slot, interner: null) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type) =>
+                new Copy(expression, new Constant(expression, closed.Value, closed.Type)),
+            FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
+                new Read(expression, place),
+            PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
+                LowerGetter(expression, property, receiver),
+            UnaryExpression unary => LowerUnary(unary),
+            BinaryExpression binary => LowerBinary(binary),
+            ReplaceExpression replace => LowerReplace(replace),
+            AssignmentExpression assignment => LowerAssignment(assignment),
+            CompoundAssignmentExpression compound => LowerCompound(compound),
+            InvocationExpression invocation => LowerInvocation(invocation),
+            ArrayCreationExpression { Captures.Count: 0 } array when TypeClasses.ArrayElement(type) is { } element =>
+                new AllocateArray(array, element, Value(array.Size), type),
+            IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
+            NewExpression creation => LowerNew(creation),
+            InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),
+            ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(widened.Operand, type),
+            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
+                when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)) =>
+                Same(TypeOf(cast.Operand), type)
                     ? Lower(cast.Operand)
-                    : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type);
-
-            case IsPatternExpression test:
-                return LowerIsPattern(test);
-
-            case SwitchExpression selection:
-                return LowerSwitch(selection);
-
-            case MemberAccessExpression access:
-                throw new UnsupportedConstructException(DescribeAccess(access));
-
-            default:
-                throw new UnsupportedConstructException($"expression: {expression.GetType().Name}");
-        }
+                    : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type),
+            IsPatternExpression test => LowerIsPattern(test),
+            SwitchExpression selection => LowerSwitch(selection),
+            MemberAccessExpression access => throw new UnsupportedConstructException(DescribeAccess(access)),
+            _ => throw new UnsupportedConstructException($"expression: {expression.GetType().Name}"),
+        };
     }
 
     private static string DescribeAccess(MemberAccessExpression access)

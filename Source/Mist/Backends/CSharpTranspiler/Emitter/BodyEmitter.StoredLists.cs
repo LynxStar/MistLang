@@ -38,6 +38,18 @@ internal static partial class BodyEmitter
             ConvertedReceivers.Of(invocation.Method, callee.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, callee.Receiver));
     }
 
+    private static string ElementRead(LocalReferenceExpression read, ConstructionLowering.ElementRead element, DiagnosticBag diagnostics)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        var value = LocalRead(read);
+        if(element.IsHeld)
+        {
+            return $"{runtime}.{ConstructionLowering.LendingElement}({value}{(element.Source is null ? "" : $", {Render(element.Source, diagnostics)}")})";
+        }
+
+        return element.Marked.Aggregate(value, (later, marked) => $"{runtime}.{ConstructionLowering.LaterElement}({later}, {Render(marked, diagnostics)})");
+    }
+
     private static void EmitListStore(AssignmentExpression assignment, IndexExpression target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitListReceiver(StoredLists.Storage(target.Receiver.Type)!, target.Receiver, conditional: false, writer, diagnostics);

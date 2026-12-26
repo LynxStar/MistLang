@@ -8,7 +8,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -23,6 +23,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A lambda nested in a tree cannot declare the state of an element it passes on, so the state is recorded on the reference. The
 /// read passed to Mist code records it, which leaves <c>Any</c> and the rest of the predicate visible to query providers. Where
 /// asking the source again could run code or find another sequence, or CLR code may hand the element back to Mist, <c>Any</c> itself records it.
+/// A <c>System.Linq</c> operator that always returns a lazy sequence lends nothing, so <c>Any</c> over it stays as written.
+/// The same object can arrive again through such a sequence, so a held element in scope is recorded before any other element is read.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -31,6 +33,8 @@ internal static partial class ConstructionLowering
     public const string MarkingAny = "ǀAnyHeld";
 
     public const string LendingElement = "ǀHeld";
+
+    public const string LaterElement = "ǀAfter";
 
     [ThreadStatic]
     private static HashSet<LambdaExpression>? queriedLambdas;
@@ -42,7 +46,9 @@ internal static partial class ConstructionLowering
     private static HashSet<LocalVariable>? renamedElements;
 
     [ThreadStatic]
-    private static Dictionary<Expression, Expression?>? elementReads;
+    private static Dictionary<Expression, ElementRead>? elementReads;
+
+    internal sealed record ElementRead(bool IsHeld, Expression? Source, List<LocalReferenceExpression> Marked);
 
     [field: ThreadStatic]
     public static bool WithinQuery { get; private set; }
@@ -86,10 +92,9 @@ internal static partial class ConstructionLowering
         return WithinQuery && call.Arguments is [.., LambdaExpression { Parameters: [var element] }] && renamedElements!.Contains(element);
     }
 
-    public static bool IsElementRead(Expression value, out Expression? source)
+    public static ElementRead? ReadOf(Expression value)
     {
-        source = null;
-        return WithinQuery && elementReads!.TryGetValue(value, out source);
+        return WithinQuery ? elementReads!.GetValueOrDefault(value) : null;
     }
 
     private static IMistType? Lent(Method? method, IMistType predicate)
@@ -100,13 +105,20 @@ internal static partial class ConstructionLowering
 
     private static IMistType? AnyPredicate(Method? method, IMistType predicate)
     {
-        var declared = method switch
-        {
-            { Name: "Any", DeclaringType.FullyQualifiedName: "System.Linq.Enumerable", ParametersList.Count: 2 } => true,
-            { Name: "Any", ReceiverBlock: { DeclarationNode: null, NamespaceName: "System.Linq", CarrierName: "Enumerable" }, ParametersList.Count: 1 } => true,
-            _ => false,
-        };
+        var declared = method is { Name: "Any" } && IsEnumerable(method) && method.ParametersList.Count == (method.ReceiverBlock is null ? 2 : 1);
         return declared && DelegateShape.Of(predicate)?.ParameterTypes is [var element] ? TypeNameEmitter.Closed(element) : null;
+    }
+
+    private static bool IsEnumerable(Method method)
+    {
+        return method is { DeclaringType.FullyQualifiedName: "System.Linq.Enumerable" }
+            or { ReceiverBlock: { DeclarationNode: null, NamespaceName: "System.Linq", CarrierName: "Enumerable" } };
+    }
+
+    private static bool IsLazy(Expression source)
+    {
+        return Operands.Unwrapped(source) is InvocationExpression { Method: { } method } && IsEnumerable(method)
+            && method.Name is "Where" or "Select" or "SelectMany" or "OfType" or "OrderBy" or "OrderByDescending" or "ThenBy" or "ThenByDescending";
     }
 
     private static void DiscoverLentElements(IReadOnlyList<object> nodes)
@@ -131,9 +143,10 @@ internal static partial class ConstructionLowering
     {
         markedElements = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         renamedElements = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-        elementReads = new Dictionary<Expression, Expression?>(ReferenceEqualityComparer.Instance);
+        elementReads = new Dictionary<Expression, ElementRead>(ReferenceEqualityComparer.Instance);
         var isCalledBack = new Lazy<bool>(() => MayHandBack(model, nodes));
         var writes = new Lazy<ILookup<object, Expression?>>(() => SlotWrites(model));
+        var held = new List<(LocalReferenceExpression Read, IReadOnlyList<object> Scope)>();
         foreach(var call in nodes.OfType<InvocationExpression>())
         {
             if(call is not { Arguments: [.., LambdaExpression { Parameters: [var element] } lambda], ParameterTypes: [.., var predicate] }
@@ -151,6 +164,11 @@ internal static partial class ConstructionLowering
 
             _ = markedElements.Add(element);
             var source = call.Arguments is [var sequence, _] ? sequence : Operands.ReceiverOf(call);
+            if(source is not null && IsLazy(source))
+            {
+                continue;
+            }
+
             var holds = source is not null && (HoldsElements(source.Type, element.Type) || HoldsElements(Operands.Unwrapped(source).Type, element.Type));
             var reads = passed.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
                 .Where(read => ReferenceEquals(aliasReads!.GetValueOrDefault(read), element)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
@@ -160,23 +178,38 @@ internal static partial class ConstructionLowering
                 continue;
             }
 
-            foreach(var read in reads)
+            foreach(var read in reads.Cast<LocalReferenceExpression>())
             {
-                elementReads[(Expression)read] = holds ? null : source;
+                elementReads[read] = new ElementRead(IsHeld: true, holds ? null : source, []);
+            }
+
+            held.Add(((LocalReferenceExpression)reads.First(), nested));
+        }
+
+        foreach(var (marked, scope) in held)
+        {
+            foreach(var read in scope.SelectMany(MistArguments).SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
+                .Where(read => aliasReads!.GetValueOrDefault(read) is { } source && FlagOf(source) is null).Distinct())
+            {
+                _ = elementReads.TryAdd(read, new ElementRead(IsHeld: false, Source: null, []));
+                if(elementReads[read] is { IsHeld: false, Marked: var earlier })
+                {
+                    earlier.Add(marked);
+                }
             }
         }
     }
 
     private static bool NeedsMarkFirst(IReadOnlyList<object> nodes, LocalVariable element, HashSet<object> reads, Lazy<bool> isCalledBack)
     {
-        var receivers = nodes.Select(node => node switch
+        if(nodes.Any(RunsCapturedSequence))
         {
-            MemberAccessExpression access => [access.Receiver],
-            BinaryExpression { Operator: null } comparison => [Operands.Unwrapped(comparison.Left), Operands.Unwrapped(comparison.Right)],
-            _ => (IReadOnlyList<Expression>)[],
-        }).SelectMany(operands => operands).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+            return true;
+        }
+
+        var inspected = nodes.SelectMany(Inspected).SelectMany(Operands.Selected).ToHashSet<object>(ReferenceEqualityComparer.Instance);
         var others = nodes.OfType<LocalReferenceExpression>()
-            .Where(read => ReferenceEquals(read.Local, element) && !reads.Contains(read) && !receivers.Contains(read)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+            .Where(read => ReferenceEquals(read.Local, element) && !reads.Contains(read) && !inspected.Contains(read)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
         if(others.Count == 0)
         {
             return false;
@@ -184,6 +217,40 @@ internal static partial class ConstructionLowering
 
         others.ExceptWith(nodes.OfType<InvocationExpression>().Where(call => MistArguments(call).Count == 0).SelectMany(call => call.Arguments).Select(Operands.Unwrapped));
         return others.Count > 0 || isCalledBack.Value;
+    }
+
+    private static bool RunsCapturedSequence(object node)
+    {
+        return node is InvocationExpression { Method: { } method } call && IsEnumerable(method)
+            && (method.ReceiverBlock is null ? call.Arguments.FirstOrDefault() : Operands.ReceiverOf(call)) is { } source && IsCaptured(source)
+            && EnumerableElement.Of(source.Type) is { } element && PassesAliases(element) && !HoldsElements(source.Type, element);
+    }
+
+    private static bool IsCaptured(Expression source)
+    {
+        return Operands.Unwrapped(source) switch
+        {
+            LocalReferenceExpression { Local: var local } => !queriedLambdas!.Any(lambda => lambda.Parameters.Contains(local)),
+            MemberAccessExpression access => IsCaptured(access.Receiver),
+            FieldReferenceExpression or PropertyReferenceExpression or ThisExpression or TypeReferenceExpression => true,
+            _ => false,
+        };
+    }
+
+    private static IReadOnlyList<Expression> Inspected(object node)
+    {
+        return node switch
+        {
+            MemberAccessExpression access => [access.Receiver],
+            BinaryExpression { Operator: null } comparison => [comparison.Left, comparison.Right],
+            IsPatternExpression test when BodyWalker.DescendantsAndSelf(test.Pattern).All(StaysInTest) => [test.Scrutinee],
+            _ => [],
+        };
+    }
+
+    private static bool StaysInTest(object part)
+    {
+        return part is not Pattern pattern || pattern is TypeTestPattern { Binding: null, Refinement: null } or NegatedPattern or ComparisonPattern;
     }
 
     private static bool MayHandBack(ProgramModel.Model.ProgramModel model, IReadOnlyList<object> nodes)
@@ -227,62 +294,6 @@ internal static partial class ConstructionLowering
                 reached.Type is ConstructedType { TypeArguments: [var held] } && TypeIdentity.Same(held, element),
             _ => false,
         });
-    }
-
-    private static bool IsRepeatable(Expression source, IMistType element, ILookup<object, Expression?> writes)
-    {
-        return ReadsStorage(source, writes, value => value is not null
-            && (HoldsElements(value.Type, element) || HoldsElements(Operands.Unwrapped(value).Type, element)));
-    }
-
-    private static bool ReadsStorage(Expression source, ILookup<object, Expression?> writes, Func<Expression?, bool> mayStore)
-    {
-        var read = Operands.Unwrapped(source);
-        var isStored = read switch
-        {
-            LocalReferenceExpression or ThisExpression or TypeReferenceExpression or FieldReferenceExpression => true,
-            PropertyReferenceExpression { Property: var property } => IsAutomatic(property),
-            MemberAccessExpression { IsConditional: false, Member: FieldResult } => true,
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property: var property } } => IsAutomatic(property),
-            _ => false,
-        };
-        return isStored && (StorageOf(read) is not { } slot || writes[slot].All(mayStore))
-            && (read is not MemberAccessExpression access || ReadsStorage(access.Receiver, writes, _ => false));
-    }
-
-    private static object? StorageOf(Expression target)
-    {
-        return Operands.Unwrapped(target) switch
-        {
-            LocalReferenceExpression { Local: var local } => (object?)local.Parameter ?? local,
-            FieldReferenceExpression { Field: var field } => field,
-            PropertyReferenceExpression { Property: var property } => property,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => field,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => property,
-            _ => null,
-        };
-    }
-
-    private static ILookup<object, Expression?> SlotWrites(ProgramModel.Model.ProgramModel model)
-    {
-        return EmittedSources.Bodies(model).SelectMany(body => body.Member is Constructor
-                ? BodyWalker.DescendantsAndSelf(body.Root).OfType<LambdaExpression>().SelectMany(BodyWalker.DescendantsAndSelf)
-                : BodyWalker.DescendantsAndSelf(body.Root))
-            .SelectMany(Writes).Select(write => (Slot: StorageOf(write.Target), write.Value)).Where(write => write.Slot is not null)
-            .ToLookup(write => write.Slot!, write => write.Value, ReferenceEqualityComparer.Instance);
-    }
-
-    private static IEnumerable<(Expression Target, Expression? Value)> Writes(object node)
-    {
-        return node switch
-        {
-            AssignmentExpression assignment => [(assignment.Target, assignment.Value)],
-            ReplaceExpression replacement => [(replacement.Slot, replacement.Value)],
-            SwapExpression swap => [(swap.Left, null), (swap.Right, null)],
-            InvocationExpression { Parameters: { } parameters } call => call.Arguments.Zip(parameters)
-                .Where(passed => passed.Second.Modifier.IsRef).Select(passed => (passed.First, (Expression?)null)),
-            _ => [],
-        };
     }
 
     private static IReadOnlyList<Expression> MistArguments(object node)
@@ -331,6 +342,7 @@ internal static partial class ConstructionLowering
         writer.WriteBlankLine();
         writer.WriteLine($"public static T {LendingElement}<T>(T item) => PassToClr(Read(item, false)).Value;");
         writer.WriteLine($"public static T {LendingElement}<T>(T item, {sequence}<T> source) => source is null || HoldsElements(source) ? {LendingElement}(item) : item;");
+        writer.WriteLine($"public static T {LaterElement}<T, TMarked>(T item, TMarked marked) => item;");
         writer.WriteLine($"private static bool HoldsElements<T>({sequence}<T> source) => source is {TypeNames.Of("System.Collections.Generic.ICollection")}<T> or {TypeNames.Of("System.Collections.Generic.IReadOnlyCollection")}<T> or {TypeNames.Of("System.Collections.ICollection")};");
         writer.WriteBlankLine();
         writer.WriteLine($"public static T Within<T>({function}<Call, T> call) => call(Call.Create());");

@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -242,6 +243,158 @@ public sealed class SequenceLendingEmissionTests
 
         Assert.Contains("MistConstruction.Begin(out var ", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("Within", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, "test(MistConstruction.ǀHeld(held, box.Items))")]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, "test(MistConstruction.ǀHeld(held, box.Items))")]
+    [InlineData(true, true, null)]
+    public void AWriteThroughAnAbstractPropertyReachesThePropertyThatAnswersIt(bool isGeneric, bool isLazy, string? passed)
+    {
+        var slots = new AbstractType(isGeneric ? "Slots<>" : "Slots", "Probe", new Scope(null), null, null) { Assembly = f.Sink.Assembly };
+        IMistType stored = sequence;
+        MistType conformed = slots;
+        if(isGeneric)
+        {
+            slots.TypeParametersList.Add(new TypeParameter("T", 0, slots.Scope, slots));
+            (stored, conformed) = (slots.TypeParametersList[0], new ConstructedType(slots, [sequence]));
+        }
+
+        var slot = Items(slots, stored);
+        slots.PropertiesList.Add(slot);
+        f.Box.BaseAbstractTypes.Add(conformed);
+        var items = Items(f.Box, sequence);
+
+        AssertAsked(passed, Gated(sequence, isStatic: false, isDelegate: true, Read(f.Local("box", f.Box), items), Write(Read(f.Local("slots", conformed), slot), isLazy)));
+    }
+
+    [Theory]
+    [InlineData(true, false, "test(MistConstruction.ǀHeld(held, box.Items))")]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, null)]
+    public void AConstructorsWriteCountsUnlessItInitializesItsOwnObject(bool isOwn, bool isDeferred, string? passed)
+    {
+        var items = Items(f.Box, sequence);
+        Expression target = isOwn ? new PropertyReferenceExpression(HandBuiltModel.Node(), items) : Read(f.Local("other", f.Box), items);
+        var write = Run(Write(target, isLazy: true));
+        f.Box.ConstructorsList.Add(new Constructor("Box", f.Box, [], default)
+        {
+            DeclaringType = f.Box,
+            Body = isDeferred ? HandBuiltModel.Block(Run(f.Lambda(HandBuiltModel.Block(write)))) : HandBuiltModel.Block(write),
+        });
+
+        AssertAsked(passed, Gated(sequence, isStatic: false, isDelegate: true, Read(f.Local("box", f.Box), items)));
+    }
+
+    [Theory]
+    [InlineData("type", true)]
+    [InlineData("not type", true)]
+    [InlineData("cast", true)]
+    [InlineData("comparison", true)]
+    [InlineData("operator", false)]
+    [InlineData("conversion", false)]
+    public void ATestOrBuiltInCastBesideTheGatedCallLeavesTheElementUnmarked(string use, bool staysPlain)
+    {
+        var node = HandBuiltModel.Node();
+        var held = f.Local("held", f.Shared);
+        var type = new TypeTestPattern(node, f.Shared, binding: null);
+        var conversion = HandBuiltModel.Conversion(f.Shared, f.Shared, f.Plain);
+        var cast = new CastExpression(node, Ref(held), f.Plain, use == "conversion" ? [new ConversionFunction(conversion, f.Shared, f.Plain)] : [], f.Plain);
+        Expression used = use switch
+        {
+            "type" => new IsPatternExpression(node, Ref(held), type, f.Boolean),
+            "not type" => new IsPatternExpression(node, Ref(held), new NegatedPattern(node, f.Shared, type), f.Boolean),
+            "cast" or "conversion" => new MemberAccessExpression(node, cast, "Ready", f.Boolean),
+            _ => new BinaryExpression(node, cast, BinaryOperatorKind.Equal, Ref(f.Local("known", f.Plain)), f.Boolean)
+            {
+                Operator = use == "operator" ? new Operator(OperatorKind.EqualEqual, f.Boolean, [new Parameter("a", f.Plain), new Parameter("b", f.Plain)], default) { DeclaringType = f.Plain } : null,
+            },
+        };
+
+        var emitted = Emit(Nested(Collection("List", f.Shared), held, new BinaryExpression(node, used, BinaryOperatorKind.LogicalAnd, Passing(isDelegate: true, Ref(held)), f.Boolean)));
+
+        AssertAsked(staysPlain ? "test(MistConstruction.ǀHeld(held))" : null, emitted);
+    }
+
+    [Theory]
+    [InlineData("Where", true)]
+    [InlineData("OrderBy", true)]
+    [InlineData("OfType", true)]
+    [InlineData("Cast", false)]
+    public void AnAnyOverAnOperatorThatIsAlwaysLazyStaysOnEnumerable(string name, bool isLazy)
+    {
+        var made = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Source(sequence), name, sequence),
+            [], sequence, Any(f.Shared, name), []);
+
+        var emitted = Gated(sequence, isStatic: false, isDelegate: true, made);
+
+        Assert.DoesNotContain("ǀHeld", emitted, StringComparison.Ordinal);
+        AssertAsked(isLazy ? "test(held)" : null, emitted);
+    }
+
+    [Fact]
+    public void AHeldElementIsMarkedBeforeAnotherElementIsRead()
+    {
+        var other = f.Local("other", f.Shared);
+        var held = f.Local("held", f.Shared);
+        var both = new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("both", new FunctionType([f.Shared, f.Shared], f.Boolean))), [Ref(other), Ref(held)], f.Boolean, null, null);
+
+        var emitted = Emit(Call(Any(f.Shared), query, Lambda(other, Call(Any(f.Shared), Collection("List", f.Shared), Lambda(held, both)))));
+
+        Assert.Contains("both(MistConstruction.ǀAfter(other, MistConstruction.ǀHeld(held)), MistConstruction.ǀHeld(held))", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACapturedLazySequenceBesideTheGatedCallMarksTheElementFirst(bool isLazy)
+    {
+        var held = f.Local("held", f.Shared);
+        var enumerable = Sequence("Standard", "IEnumerable<>");
+        enumerable.TypeParametersList.Add(new TypeParameter("T", 0, enumerable.Scope, enumerable));
+        var known = Call(Any(f.Shared), isLazy ? new ConstructedType(enumerable, [f.Shared]) : Collection("List", f.Shared), Lambda(f.Local("item", f.Shared), f.Condition()));
+        var found = new BinaryExpression(HandBuiltModel.Node(), known, BinaryOperatorKind.LogicalAnd, Passing(isDelegate: true, Ref(held)), f.Boolean);
+
+        AssertAsked(isLazy ? null : "test(MistConstruction.ǀHeld(held))", Emit(Nested(Collection("List", f.Shared), held, found)));
+    }
+
+    private static void AssertAsked(string? passed, string emitted)
+    {
+        Assert.Equal(passed is null, emitted.Contains("ǀAnyHeld", StringComparison.Ordinal));
+        Assert.Contains(passed ?? "test(held)", emitted, StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Nested(IMistType source, LocalVariable held, Expression predicate)
+    {
+        return Call(Any(f.Plain), query, Lambda(f.Local("item", f.Plain), Call(Any(f.Shared), source, Lambda(held, predicate))));
+    }
+
+    private AssignmentExpression Write(Expression target, bool isLazy)
+    {
+        return new AssignmentExpression(HandBuiltModel.Node(), target, Source(isLazy ? sequence : Collection("List", f.Shared)), sequence);
+    }
+
+    private static MemberAccessExpression Read(LocalVariable owner, Property property)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), Ref(owner), property.Name, property.Type, member: new PropertyResult(property, property.DeclaringType!, []));
+    }
+
+    private Property Items(MemberType owner, IMistType type)
+    {
+        var items = new Property("Items", type, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public, IsAuto = true },
+            Setter = new PropertyAccessor { Accessibility = Accessibility.Public, IsAuto = true },
+        };
+        if(ReferenceEquals(owner, f.Box))
+        {
+            f.Box.PropertiesList.Add(items);
+            f.AddSourceTypes(f.Box);
+        }
+
+        return items;
     }
 
     private string Gated(IMistType source, bool isStatic, bool isDelegate, Expression? made = null, params Expression[] others)

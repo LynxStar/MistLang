@@ -1978,9 +1978,8 @@ internal static partial class BodyEmitter
                 writer.Append($"/* unresolved method group: {methodGroup.MemberName} */");
                 break;
 
-            case LocalReferenceExpression localRef when ConstructionLowering.IsElementRead(localRef, out var source):
-                writer.Append($"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingElement}({LocalRead(localRef)}");
-                writer.Append(source is null ? ")" : $", {Render(source, diagnostics)})");
+            case LocalReferenceExpression localRef when ConstructionLowering.ReadOf(localRef) is { } element:
+                writer.Append(ElementRead(localRef, element, diagnostics));
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):

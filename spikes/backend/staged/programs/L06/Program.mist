@@ -1,0 +1,58 @@
+public class Bag
+{
+    func<int> body;
+
+    public Bag(func<int> body)
+    {
+        this.body = body;
+    }
+
+    public int Count
+    {
+        get
+        {
+            return body();
+        }
+    }
+
+    public int this[int index]
+    {
+        get
+        {
+            return 7;
+        }
+    }
+}
+
+public class Program
+{
+    static string ByCount()
+    {
+        var n = 0;
+        var bag = new Bag(() => { n = 1; return 1; });
+        return (n, bag.Count == 1) switch
+        {
+            (0, true) => "read before",
+            (1, true) => "read after",
+            _ => "other",
+        };
+    }
+
+    static string ByListPattern()
+    {
+        var n = 0;
+        var bag = new Bag(() => { n = 1; return 1; });
+        return (n, bag is [7]) switch
+        {
+            (0, true) => "read before",
+            (1, true) => "read after",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"Count read:   {ByCount()}");
+        Console.WriteLine($"list pattern: {ByListPattern()}");
+    }
+}

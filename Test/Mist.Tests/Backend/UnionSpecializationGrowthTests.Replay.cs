@@ -4,8 +4,10 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -214,6 +216,50 @@ public sealed partial class UnionSpecializationGrowthTests
         var afterDiscovery = UnionSpecialization.InstancesOf(grow).Count(copy => UnionSpecialization.Name(copy).Length > LongestName / 2);
         var rounds = LongestName / ("Wrap<>".Length + "Other<>".Length);
         Assert.InRange(afterDiscovery, 1, rounds * p.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMethodLoopReplaysOnTheReceiverThatAdmitsIt_InEitherOrder(bool admittedFirst)
+    {
+        var box = Generic("Box", 1);
+        var unit = new CompilationUnit { SourcePath = "box.mist" };
+        unit.Types.Add(box);
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        IMistType seed = HandBuiltModel.Struct("Seed");
+        var text = built.Type("String");
+        _ = built.Interner.GetOrCreateConstructedType(box, [admittedFirst ? seed : text]);
+        _ = built.Interner.GetOrCreateConstructedType(box, [admittedFirst ? text : seed]);
+
+        var body = HandBuiltModel.Block();
+        var grow = new Method("Grow", built.Type("Void"), [], new MemberModifiers())
+        {
+            DeclaringType = box,
+            Scope = new Scope(box.Scope),
+            DeclarationNode = DeclarationFragments.At<MethodDeclarationNode>(25),
+            Body = body,
+        };
+        box.MethodsList.Add(grow);
+        grow.EnclosingConditions.Add(RequireStructForCheck(box, box.TypeParametersList[0]));
+        var a = new TypeParameter("A", 0, grow.Scope, null) { DeclaringMethod = grow };
+        var b = new TypeParameter("B", 1, grow.Scope, null) { DeclaringMethod = grow };
+        grow.TypeParametersList.AddRange([a, b]);
+        _ = Union(a, text);
+        Call(grow, HandBuiltModel.Class(new string('X', LongestName - 120)), text);
+        body.Statements = [recur(b, a), recur(Wrap(a), b)];
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+        Assert.DoesNotContain(UnionSpecialization.InstancesOf(grow), arguments => arguments[1] is ConstructedType);
+
+        ExpressionStatement recur(params IMistType[] arguments)
+        {
+            Call(grow, arguments);
+            return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(),
+                new MethodReferenceExpression(HandBuiltModel.Node(), grow, arguments), [], grow.ReturnType, grow, null));
+        }
     }
 
     [Theory]

@@ -18,7 +18,8 @@ internal sealed partial class UnionSpecialization
         DispatchedMethods dispatched, CarriedParameters carried, Dictionary<TypeParameter, MemberType> typeOwners)
     {
         var interner = model.TypeInterner;
-        var seen = new Dictionary<(IHasTypeParameters Declaration, string Name), Unit?>();
+        var typeUnits = new Dictionary<(MemberType Declaration, string Name), Unit>();
+        var methodUnits = new Dictionary<(Method Declaration, string Name), List<Unit>>();
         var sharing = new SharedCopies(interner);
         var units = new Queue<Unit>();
         var conditions = new MemberConditions();
@@ -71,7 +72,7 @@ internal sealed partial class UnionSpecialization
             }
 
             var key = (definition, InstanceKey(closing));
-            if(seen.TryGetValue(key, out var known))
+            if(typeUnits.TryGetValue(key, out var known))
             {
                 return known;
             }
@@ -86,7 +87,7 @@ internal sealed partial class UnionSpecialization
 
             var substitution = TypeSubstitution.ForReceiver(candidate);
             var unit = new Unit(substitution, definition);
-            seen.Add(key, unit);
+            typeUnits.Add(key, unit);
             units.Enqueue(unit);
 
             foreach(var method in definition.MethodsList)
@@ -96,7 +97,7 @@ internal sealed partial class UnionSpecialization
                     var combined = new Unit(substitution.Extend(TypeSubstitution.ForMethod(method, arguments)), definition, method);
                     units.Enqueue(combined);
                     var methodKey = (method, Name(method.Name, arguments));
-                    seen[methodKey] ??= combined;
+                    methodUnits[methodKey].Add(combined);
                 }
             }
 
@@ -108,18 +109,18 @@ internal sealed partial class UnionSpecialization
             return unit;
         }
 
-        Unit? admitMethod(Method method, IReadOnlyList<IMistType> closing, NameCheck check = NameCheck.Admission)
+        IReadOnlyList<Unit> admitMethod(Method method, IReadOnlyList<IMistType> closing, NameCheck check = NameCheck.Admission)
         {
             var parameters = blocks.ParametersOf(method);
             if(!methods.TryGetValue(method, out var list) || openIn(method, closing).Any()
                 || limit.Refuses(method, parameters, closing, TypeSubstitution.Empty, isSettled: true, _ => true, check))
             {
-                return null;
+                return [];
             }
 
             var arguments = Normalized(parameters, closing);
             var key = (method, Name(method.Name, arguments));
-            if(seen.TryGetValue(key, out var known))
+            if(methodUnits.TryGetValue(key, out var known))
             {
                 return known;
             }
@@ -127,24 +128,25 @@ internal sealed partial class UnionSpecialization
             list.Add(arguments);
 
             var own = TypeSubstitution.ForParameters(parameters, arguments);
-            Unit? first = null;
+            var copies = new List<Unit>();
             if(method.DeclaringType is MemberType declaring && types.TryGetValue(declaring, out var instances))
             {
                 foreach(var instance in instances)
                 {
                     var combined = new Unit(TypeSubstitution.ForReceiver(instance).Extend(own), declaring, method);
                     units.Enqueue(combined);
-                    first ??= combined;
+                    copies.Add(combined);
                 }
             }
             else
             {
-                first = new Unit(own, method);
-                units.Enqueue(first);
+                var unit = new Unit(own, method);
+                units.Enqueue(unit);
+                copies.Add(unit);
             }
 
-            seen.Add(key, first);
-            return first;
+            methodUnits.Add(key, copies);
+            return copies;
         }
 
         // A closing found later can emit the member that writes a construction no emitted member wrote before it.
@@ -179,25 +181,29 @@ internal sealed partial class UnionSpecialization
             _ = visit(units.Dequeue(), null);
         }
 
-        void replay(Unit start, IReadOnlyList<object> loop)
+        void replay(IReadOnlyList<Unit> starts, IReadOnlyList<object> loop)
         {
-            var visited = new HashSet<Unit>(ReferenceEqualityComparer.Instance);
-            var current = start;
-            while(visited.Add(current))
+            var visited = new HashSet<(Unit, int)>();
+            var pending = new Stack<(Unit Unit, int Step)>();
+            push(starts, 0);
+            while(!limit.IsPassed && pending.TryPop(out var current))
             {
-                foreach(var step in loop)
+                if(visited.Add(current) && visit(current.Unit, loop[current.Step]) is { } next)
                 {
-                    if(limit.IsPassed || visit(current, step) is not { } next)
-                    {
-                        return;
-                    }
+                    push(next, (current.Step + 1) % loop.Count);
+                }
+            }
 
-                    current = next;
+            void push(IReadOnlyList<Unit> copies, int step)
+            {
+                for(var i = copies.Count - 1; i >= 0; i--)
+                {
+                    pending.Push((copies[i], step));
                 }
             }
         }
 
-        Unit? visit(Unit unit, object? only)
+        IReadOnlyList<Unit>? visit(Unit unit, object? only)
         {
             var (substitution, owner, methodOwner) = unit;
             var preview = only is null ? NameCheck.Preview : NameCheck.Replay;
@@ -205,14 +211,15 @@ internal sealed partial class UnionSpecialization
             HashSet<TypeParameter> sources = [.. blocks.ParametersOf(owner), .. methodOwner?.TypeParametersList ?? []];
             var states = only is null ? growth.States(owner, blocks.ParametersOf(owner), methodOwner, substitution) : null;
 
-            void check(Unit next, object written, IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments)
+            void check(IReadOnlyList<Unit> next, object written, IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments)
             {
-                if(states is null)
+                if(states is null || next.Count == 0)
                 {
                     return;
                 }
 
-                foreach(var loop in growth.Loops(written, declaration, arguments, next.Substitution, substitution, states, blocks.ParametersOf(declaration)))
+                // Method copies share the same parameter widths, but each receiver can admit different steps during replay.
+                foreach(var loop in growth.Loops(written, declaration, arguments, next[0].Substitution, substitution, states, blocks.ParametersOf(declaration)))
                 {
                     replay(next, loop);
                     if(limit.IsPassed)
@@ -284,12 +291,12 @@ internal sealed partial class UnionSpecialization
                     var next = admitType(closed, admission);
                     if(only is not null || limit.IsPassed)
                     {
-                        return next;
+                        return next is null ? null : [next];
                     }
 
                     if(isOpen && next is not null)
                     {
-                        check(next, constructed, next.Owner, constructed.TypeArguments);
+                        check([next], constructed, next.Owner, constructed.TypeArguments);
                         if(limit.IsPassed)
                         {
                             return null;
@@ -320,13 +327,10 @@ internal sealed partial class UnionSpecialization
                             return next;
                         }
 
-                        if(next is not null)
+                        check(next, call, method, arguments);
+                        if(limit.IsPassed)
                         {
-                            check(next, call, method, arguments);
-                            if(limit.IsPassed)
-                            {
-                                return null;
-                            }
+                            return null;
                         }
                     }
                 }

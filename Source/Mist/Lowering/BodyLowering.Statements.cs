@@ -91,7 +91,7 @@ internal sealed partial class BodyLowering
 
         var release = LifetimeRelease.None;
         var type = Close(declaration.Local.Type);
-        var varies = TypeParameterOccurrences.In(declaration.Local.Type).Count > 0;
+        var varies = TypeParameterOccurrences.In(declaration.Local.Type).Count > 0 && ClassOf(type) != TypeClass.Unsupported;
         if(varies && !Owned(type) && facts.Plan is not null && Lifetimes.ReleaseOf(declaration) != LifetimeRelease.None)
         {
             Decide("release: owed by other type arguments, not by these");
@@ -99,13 +99,18 @@ internal sealed partial class BodyLowering
 
         if(Owned(type))
         {
-            if(varies)
+            _ = ownedLocals.Add(declaration.Local);
+            release = Lifetimes.ReleaseOf(declaration);
+            if(varies && release != LifetimeRelease.None && !TypeClasses.OwesRelease(type))
+            {
+                Decide("release: the plan owes one for some type arguments, and these let the value be forgotten");
+                release = LifetimeRelease.None;
+            }
+            else if(varies && release != LifetimeRelease.None)
             {
                 Decide("release: owed because of the type arguments");
             }
 
-            _ = ownedLocals.Add(declaration.Local);
-            release = Lifetimes.ReleaseOf(declaration);
             if(release == LifetimeRelease.Guarded)
             {
                 Refuse("release: guarded, the local gives its value away on some paths only");

@@ -142,6 +142,11 @@ internal static class TypeClasses
             && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
     }
 
+    public static bool OwesRelease(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(Unaliased(type)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+    }
+
     /// <summary>
     /// Whether the type's values may be shared and must still be released, which the spike does not follow.
     /// </summary>
@@ -174,6 +179,11 @@ internal static class TypeClasses
         if(constructed.Definition is not (ClassType or StructType or AbstractType))
         {
             return "type: constructed generic";
+        }
+
+        if(constructed.Definition is MemberType { IsSupplied: true } or MemberType { DeclarationNode: null })
+        {
+            return "type: constructed generic the target supplies";
         }
 
         return copied?.Invoke(constructed) == true ? null : "type: constructed generic that stays shared";

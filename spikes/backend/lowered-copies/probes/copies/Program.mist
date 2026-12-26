@@ -1,0 +1,239 @@
+using Standard;
+
+namespace CopyProbe;
+
+public affine class Ticket
+{
+    public int Id;
+    public Ticket(int id)
+    {
+        Id = id;
+        Console.WriteLine($"  open ticket {id}");
+    }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop ticket {Id}");
+    }
+}
+
+public affine class Plain
+{
+    public int Id;
+    public Plain(int id)
+    {
+        Id = id;
+    }
+}
+
+public linear class Seal
+{
+    public int Id;
+    public Seal(int id)
+    {
+        Id = id;
+        Console.WriteLine($"  open seal {id}");
+    }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop seal {Id}");
+    }
+}
+
+public linear class Bond
+{
+    public int Id;
+    public Bond(int id)
+    {
+        Id = id;
+        Console.WriteLine($"  open bond {id}");
+    }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop bond {Id}");
+    }
+}
+
+public class Booth
+{
+    public static owned T Issue<T>(int id) where T : affine, new(int)
+    {
+        return new T(id);
+    }
+
+    public static owned T Strike<T>(int id) where T : linear, new(int)
+    {
+        return new T(id);
+    }
+
+    public static int Forget<T>(int id) where T : affine, new(int)
+    {
+        var held = Booth.Issue<T>(id);
+        Console.WriteLine($"  forgetting {id}");
+        return id + 1;
+    }
+
+    public static int Keep<T>(int id) where T : linear, new(int)
+    {
+        var held = Booth.Strike<T>(id);
+        Console.WriteLine($"  keeping {id}");
+        if(id > 10)
+        {
+            var second = Booth.Strike<T>(id + 100);
+            Console.WriteLine("  leaving early");
+            return id;
+        }
+
+        return id + 1;
+    }
+
+    public static int Direct(int id)
+    {
+        var held = new Ticket(id);
+        Console.WriteLine($"  direct {id}");
+        return id + 1;
+    }
+}
+
+public class Box<T>
+{
+    private T item;
+    private int reads;
+
+    public Box(T item)
+    {
+        this.item = item;
+        this.reads = 0;
+    }
+
+    public T Get()
+    {
+        this.reads = this.reads + 1;
+        return this.item;
+    }
+
+    public int Reads()
+    {
+        return this.reads;
+    }
+
+    public string Show()
+    {
+        return $"box({this.item})";
+    }
+
+    public Box<T> Again()
+    {
+        return new Box<T>(this.item);
+    }
+
+    public static Box<T> Of(T item)
+    {
+        return new Box<T>(item);
+    }
+
+    public static string Kind()
+    {
+        return "box";
+    }
+
+    public string Both()
+    {
+        var copy = Box<T>.Of(this.item);
+        return copy.Show() + " and " + Box<T>.Kind();
+    }
+}
+
+public class Fixed<T, N:int>
+{
+    private T fill;
+
+    public Fixed(T fill)
+    {
+        this.fill = fill;
+    }
+
+    public int Size()
+    {
+        return N;
+    }
+
+    public int Twice()
+    {
+        var size = N;
+        return size + N;
+    }
+
+    public string Show()
+    {
+        return $"fixed {N} of {this.fill}";
+    }
+}
+
+public class Tools
+{
+    public static T Same<T>(T value)
+    {
+        return value;
+    }
+
+    public static string Twice<T>(T value)
+    {
+        var first = Tools.Same<T>(value);
+        var second = Tools.Same<T>(first);
+        return $"{first} {second}";
+    }
+
+    public static Box<T> Wrap<T>(T value)
+    {
+        var box = new Box<T>(value);
+        return box.Again();
+    }
+
+    public static string Deep<T>(T value)
+    {
+        var outer = new Box<Box<T>>(new Box<T>(value));
+        var inner = outer.Get();
+        return inner.Show();
+    }
+
+    public static string Which<T>(T value)
+    {
+        return value switch
+        {
+            int n => $"int {n + 1}",
+            string s => "text " + s,
+            var other => "other",
+        };
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("release by closing");
+        Console.WriteLine($"  ticket {Booth.Forget<Ticket>(1)}");
+        Console.WriteLine($"  plain {Booth.Forget<Plain>(2)}");
+        Console.WriteLine($"  seal {Booth.Keep<Seal>(3)}");
+        Console.WriteLine($"  bond {Booth.Keep<Bond>(14)}");
+        Console.WriteLine($"  direct {Booth.Direct(5)}");
+
+        Console.WriteLine("members of a generic type");
+        var numbers = new Box<int>(41);
+        var words = Box<string>.Of("word");
+        Console.WriteLine($"  {numbers.Get() + 1} {numbers.Reads()} {numbers.Show()} {numbers.Again().Show()} {numbers.Both()}");
+        Console.WriteLine($"  {words.Get()} {words.Reads()} {words.Show()} {words.Again().Show()} {words.Both()}");
+
+        Console.WriteLine("value parameters");
+        var three = new Fixed<int, 3>(7);
+        var five = new Fixed<string, 5>("x");
+        Console.WriteLine($"  {three.Size()} {three.Twice()} {three.Show()}");
+        Console.WriteLine($"  {five.Size()} {five.Twice()} {five.Show()}");
+
+        Console.WriteLine("generic methods");
+        Console.WriteLine($"  {Tools.Twice<int>(4)} | {Tools.Twice<string>("four")}");
+        Console.WriteLine($"  {Tools.Wrap<int>(8).Show()} | {Tools.Wrap<string>("eight").Show()}");
+        Console.WriteLine($"  {Tools.Deep<int>(9)} | {Tools.Deep<string>("nine")}");
+        Console.WriteLine($"  {Tools.Which<int>(1)} | {Tools.Which<string>("one")} | {Tools.Which<bool>(true)}");
+    }
+}

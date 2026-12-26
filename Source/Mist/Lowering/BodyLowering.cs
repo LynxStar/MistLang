@@ -262,7 +262,10 @@ internal sealed partial class BodyLowering
 
     private void Decide(string what)
     {
-        decided.Add(what);
+        if(facts.Closing.Bindings.Count > 0)
+        {
+            decided.Add(what);
+        }
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)

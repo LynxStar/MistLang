@@ -1,0 +1,31 @@
+release by closing
+  open ticket 1
+  forgetting 1
+  ticket 2
+  forgetting 2
+  plain 3
+  open seal 3
+  keeping 3
+  drop seal 3
+  seal 4
+  open bond 14
+  keeping 14
+  open bond 114
+  leaving early
+  drop bond 114
+  drop bond 14
+  bond 14
+  open ticket 5
+  direct 5
+  direct 6
+members of a generic type
+  42 1 box(41) box(41) box(41) and box
+  word 1 box(word) box(word) box(word) and box
+value parameters
+  3 6 fixed 3 of 7
+  5 10 fixed 5 of x
+generic methods
+  4 4 | four four
+  box(8) | box(eight)
+  box(9) | box(nine)
+  int 2 | text one | other

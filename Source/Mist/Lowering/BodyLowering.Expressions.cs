@@ -138,6 +138,11 @@ internal sealed partial class BodyLowering
             case ThisExpression when self is not null:
                 return new Copy(expression, new LocalValue(expression, self));
 
+            case TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
+                when facts.Closing.Apply(slot, interner: null) is LiftedType { Value: long or ulong or bool or char } closed && TypeClasses.IsPrimitive(closed.Type):
+                Decide("value: a value parameter read as the constant these type arguments give it");
+                return new Copy(expression, new Constant(expression, closed.Value, closed.Type));
+
             case FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place:
                 return new Read(expression, place);
 

@@ -83,6 +83,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
         }
 
+        var writer = hasReceiver && OnSelf(evaluated[0].Operand) ? facts.Writer : null;
         var result = yields ?? TypeOf(invocation);
         LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee));
 
@@ -100,16 +101,14 @@ internal sealed partial class BodyLowering
         }
 
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        var selected = callee.DefaultDeclaration ?? callee;
-        var target = OnSelf(receiver) && facts.Writer is { } writer
-            ? writer.Resolve(selected, owner, [.. typeArguments.Select(TypeClasses.Unaliased)])
-            : new MethodKey(selected, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var target = MemberTable.Resolve(selected, writer);
         return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
     }
 
     private bool OnSelf(Operand? receiver)
     {
-        return receiver is LocalPlace place && place.Local == self || receiver is LocalValue value && value.Local == self;
+        return (receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self);
     }
 
     private static bool Parameterized(Method callee)
@@ -141,11 +140,14 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("call: local function");
         }
-        else if(callee.DeclaringType is AbstractType && (callee.Modifiers.IsStatic || named is MemberAccessExpression { Receiver.Type: TypeParameter }))
+        else if(callee.DeclaringType is AbstractType && named is MemberAccessExpression accessThrough
+            && TypeClasses.Unaliased(accessThrough.Receiver.Type) is TypeParameter)
         {
-            throw new UnsupportedConstructException(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
-                ? "call: member of a constraint through a type parameter, not resolved for the closed type"
-                : "call: member of an abstract");
+            throw new UnsupportedConstructException("call: member of a constraint through a type parameter");
+        }
+        else if(callee is { DeclaringType: AbstractType, Modifiers.IsStatic: true })
+        {
+            throw new UnsupportedConstructException("call: static member of an abstract");
         }
         else if(callee.Modifiers.IsStatic)
         {

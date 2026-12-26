@@ -235,7 +235,7 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             }
         }
 
-        if(type is ConstructedType || declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty)
+        if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty)
         {
             ReachMembers(table);
         }
@@ -253,7 +253,13 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
     {
         if(declaration is AbstractType contract)
         {
-            if(contract.MethodsList.Exists(method => method.Modifiers.IsStatic || method.TypeParametersList.Count > 0))
+            if(contract.TypeParametersList.Count > 0)
+            {
+                throw new UnsupportedConstructException($"generic abstract {type.Name}");
+            }
+
+            if(contract.MethodsList.Exists(method => method.Modifiers.IsStatic || method.TypeParametersList.Count > 0)
+                || contract.PropertiesList.Exists(property => property.Modifiers.IsStatic))
             {
                 throw new UnsupportedConstructException($"static or generic slot on {type.Name}");
             }
@@ -273,6 +279,10 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
             Reach(ancestor);
             parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
+            if(parent.Fields.Any(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is not null))
+            {
+                throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");
+            }
         }
 
         return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent));

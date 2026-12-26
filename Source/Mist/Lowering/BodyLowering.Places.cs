@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -78,8 +77,13 @@ internal sealed partial class BodyLowering
 
     private static bool Declares(IMistType holder, MemberType? declaring)
     {
-        return declaring is not null && (Enclosing(declaring).Count == 0 || ReferenceEquals(TypeClasses.Declaration(holder), declaring)
-            || ConversionRelation.Bases(holder).Any(parent => Declares(parent, declaring)));
+        var owner = TypeClasses.Declaration(holder);
+        while(owner is StructType { BaseType: { } parent } && owner != declaring)
+        {
+            owner = TypeClasses.Declaration(parent);
+        }
+
+        return declaring is not null && (Enclosing(declaring).Count == 0 || owner == declaring);
     }
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
@@ -133,7 +137,8 @@ internal sealed partial class BodyLowering
         var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
-            return new GetProperty(read, property, null, type, StaticHolder(property.DeclaringType!, receiver, "access"));
+            var owner = StaticHolder(property.DeclaringType!, receiver, "access");
+            return new GetProperty(read, MemberBody.Getter(property, owner), null, type);
         }
 
         if(receiver is null && self is null)
@@ -148,13 +153,13 @@ internal sealed partial class BodyLowering
 
         var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
         Wrote(holder);
-        if(OnSelf(holder) && facts.Writer is { } writer && property.DeclaringType is AbstractType contract)
-        {
-            var key = writer.Resolve(MemberBody.Getter(property, contract).Declaration, holder.Type, []);
-            property = (Property)((MemberBody)key.Declaration).Origin;
-        }
+        return GetterCall(read, property, holder, type);
+    }
 
-        return new GetProperty(read, property, holder, type);
+    private GetProperty GetterCall(object origin, Property property, Operand holder, IMistType type)
+    {
+        var target = MemberTable.Resolve(MemberBody.Getter(property, holder.Type), OnSelf(holder) ? facts.Writer : null);
+        return new GetProperty(origin, target, holder, type);
     }
 
     private static bool Static(object member)

@@ -53,7 +53,7 @@ public sealed class InheritedMemberTests
     }
 
     [Fact]
-    public void OnlyInstanceFieldsAreInheritedAndTheParentClosingIsPreserved()
+    public void InheritedInstanceFieldsPrecedeLocalFieldsAndExcludeStaticStorage()
     {
         var value = new Field("Value", model.Type("Int32"), default, default) { DeclaringType = root };
         var shared = new Field("Shared", value.Type, default, new MemberModifiers { IsStatic = true }) { DeclaringType = root };
@@ -132,7 +132,18 @@ public sealed class InheritedMemberTests
         var answer = new Method("Name", label.ReturnType, [], default) { DeclaringType = root };
         var writer = new MemberTable(root, null, [], [], [contract], [new(MethodKey.Plain(slot), MethodKey.Plain(answer))]);
 
-        Assert.Equal(new MethodKey(answer, leaf, []), writer.Resolve(slot, leaf, []));
+        Assert.Equal(new MethodKey(answer, leaf, []), MemberTable.Resolve(new MethodKey(slot, leaf, []), writer));
+    }
+
+    [Fact]
+    public void CallThroughAChildAbstractNamesTheSlotWhereItWasDeclared()
+    {
+        var child = new AbstractType("IChild", "Probe", null, null, null);
+        child.BaseAbstractTypes.Add(contract);
+
+        var target = MemberTable.Resolve(new MethodKey(label, child, []), writer: null);
+
+        Assert.Equal(MethodKey.Plain(label), target);
     }
 
     private LoweredBody Lower(Method method, MemberTable writer, InvocationExpression invocation)

@@ -54,9 +54,15 @@ internal sealed record MemberTable(
 
     public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent)
     {
-        var fillers = new Lazy<List<ConformanceAnalyzer.Filler>>(() => ConformanceAnalyzer.Fillers(owner).ToList());
+        var contracts = ContractsOf(declaration).Concat(parent?.Contracts ?? []).ToArray();
+        if(contracts.Length == 0)
+        {
+            yield break;
+        }
+
+        var fillers = ConformanceAnalyzer.Fillers(owner).ToList();
         var seen = new HashSet<AbstractType>();
-        foreach(var contract in ContractsOf(declaration).Concat(parent?.Contracts ?? []))
+        foreach(var contract in contracts)
         {
             var mapping = declaration.ConformancesList.Find(item => item.AbstractType == contract);
             foreach(var binding in bind((AbstractType)contract, mapping))
@@ -74,14 +80,14 @@ internal sealed record MemberTable(
 
             foreach(var slot in contract.MethodsList)
             {
-                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers.Value, mapping, interner: null, receiver: owner);
+                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
                 var target = answer?.Member ?? (slot.Body is not null ? slot : throw new UnsupportedConstructException($"unfilled slot {slot.Name}"));
                 yield return new SlotBinding(MethodKey.Plain(slot), new MethodKey(target, owner, []));
             }
 
             foreach(var slot in contract.PropertiesList)
             {
-                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers.Value, mapping, interner: null, receiver: owner);
+                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
                 var target = answer?.Member ?? slot;
                 yield return new SlotBinding(MemberBody.Getter(slot, contract), MemberBody.Getter(target, owner));
             }
@@ -96,6 +102,7 @@ internal sealed record MemberTable(
         }
     }
 
+    // A default keeps the slot answers of the first concrete type that took its body.
     public MemberTable Writer(Method method)
     {
         if(Base is not null && (method.DeclaringType is AbstractType
@@ -108,16 +115,26 @@ internal sealed record MemberTable(
         return this;
     }
 
-    public MethodKey Resolve(Method selected, IMistType receiver, ImmutableArray<IMistType> arguments)
+    public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
-        if(selected.DeclaringType is AbstractType)
+        if(selected.Declaration.DeclaringType is not AbstractType contract)
         {
-            var slot = MethodKey.Plain(selected);
-            var binding = Bindings.FirstOrDefault(item => item.Slot == slot)
-                ?? throw new UnsupportedConstructException($"unresolved slot {selected.Name}");
-            return binding.Target with { Owner = receiver, Arguments = arguments };
+            return selected;
         }
 
-        return new MethodKey(selected, receiver, arguments);
+        var slot = selected with { Owner = contract };
+        if(TypeClasses.Declaration(selected.Owner) is AbstractType)
+        {
+            return slot;
+        }
+
+        if(writer is null)
+        {
+            return selected;
+        }
+
+        var binding = writer.Bindings.FirstOrDefault(item => item.Slot == slot)
+            ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
+        return binding.Target with { Owner = selected.Owner };
     }
 }

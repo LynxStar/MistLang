@@ -41,7 +41,7 @@ internal sealed record Representation(
             var name = item.Type is ConstructedType ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             reserved.UnionWith(declaration.MethodsList.Select(method => method.Name));
-            reserved.UnionWith(item.Table.Fields.Select(field => field.Declaration.Name));
+            reserved.UnionWith(item.Fields.Select(field => field.Declaration.Name));
             reserved.UnionWith(declaration.PropertiesList.Select(property => property.Name));
         }
 

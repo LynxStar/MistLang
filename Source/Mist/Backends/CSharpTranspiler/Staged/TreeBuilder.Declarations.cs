@@ -12,7 +12,7 @@ internal sealed partial class TreeBuilder
         var key = member.Signature.Key;
         var signature = representation.Signatures[key];
         var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;
-        return new CsMethod(Accessibility.Public, signature, Parameters(signature), null, new CsBlock([]),
+        return new CsMethod(key.Declaration.Modifiers.Accessibility, signature, Parameters(signature), null, new CsBlock([]),
             Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial);
     }
 

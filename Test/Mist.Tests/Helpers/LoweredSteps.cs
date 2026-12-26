@@ -67,7 +67,7 @@ internal static class LoweredSteps
             Test { Tested: null } test => $"{test.Kind}({Operand(test.Value)})",
             Test test => $"{test.Kind}({Operand(test.Value)}, {test.Tested!.Name})",
             Call call => $"call {Receiver(call.Receiver)}{call.Target.Declaration.Name}({string.Join(", ", call.Arguments.Select(argument => Operand(argument.Value)))})",
-            GetProperty get => $"get {Receiver(get.Receiver)}{get.Property.Name}",
+            GetProperty get => $"get {Receiver(get.Receiver)}{get.Target.Declaration.Name}",
             BinaryOperation binary => $"{Operand(binary.Left)} {binary.Kind} {Operand(binary.Right)}",
             UnaryOperation unary => $"{unary.Kind} {Operand(unary.Operand)}",
             _ => operation.GetType().Name,

@@ -9,11 +9,13 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
 /// The types one binding of a body gives its numbered reads past an open pack. Several closings answer together
-/// only where they agree, which is what a tree that cannot branch needs.
+/// only where they agree, which is what a tree that cannot branch needs. A position named untyped has no type in any.
 /// </summary>
-internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings, bool isOpaque = false)
+internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings, IReadOnlyList<TuplePositionType>? untyped = null)
 {
     private readonly List<(TuplePositionType Position, IMistType Type)> reads = [];
+
+    public IEnumerable<(TuplePositionType Position, int Size)> Sizes => reads.Select(read => (read.Position, Size(read.Type)));
 
     public int WrittenReads => reads.Count(read => !IsPacked(read.Position, read.Type));
 
@@ -65,7 +67,7 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     private IMistType Answer(TuplePositionType position)
     {
-        if(isOpaque)
+        if(untyped?.Any(other => SamePosition(other, position)) == true)
         {
             return position;
         }
@@ -76,7 +78,10 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
             : position;
     }
 
-    private static IMistType? Element(TypeSubstitution closing, TuplePositionType position)
+    /// <summary>
+    /// The element a closing puts at a position: the position itself where the closing does not say, null where it has none.
+    /// </summary>
+    public static IMistType? Element(TypeSubstitution closing, TuplePositionType position)
     {
         var remaining = position.Index;
         foreach(var element in position.Shape.ElementTypes)
@@ -96,9 +101,14 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
                 return null;
             }
 
+            if(held.Elements.Take(remaining + 1).Any(within => within is SpreadType))
+            {
+                return position;
+            }
+
             if(remaining < held.Elements.Length)
             {
-                return held.Elements[remaining];
+                return TypeParameterOccurrences.Mentions(held.Elements[remaining], PackClosings.Unknown) ? position : held.Elements[remaining];
             }
 
             remaining -= held.Elements.Length;
@@ -112,7 +122,23 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
         return !position.Shape.ElementTypes.Any(element => ReferenceEquals(element, type));
     }
 
-    private static bool SamePosition(TuplePositionType left, TuplePositionType right)
+    private static int Size(IMistType type)
+    {
+        return 1 + (type switch
+        {
+            ConstructedType constructed => constructed.Enclosing is { } enclosing ? constructed.TypeArguments.Append(enclosing) : constructed.TypeArguments,
+            ITupleType tuple => tuple.ElementTypes,
+            UnionType union => union.Constituents,
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType),
+            AnonymousType anonymous => anonymous.Fields.Select(field => field.Type),
+            LiftedType { Value: TypePackValue pack } => pack.Elements,
+            IQualifiedType qualified => [qualified.ReferentType],
+            RefinedType refined => [refined.BaseType],
+            _ => [],
+        }).Sum(Size);
+    }
+
+    public static bool SamePosition(TuplePositionType left, TuplePositionType right)
     {
         return left.Index == right.Index && TypeIdentity.Same(left.Shape, right.Shape);
     }

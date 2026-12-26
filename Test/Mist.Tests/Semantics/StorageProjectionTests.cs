@@ -327,6 +327,172 @@ public sealed class StorageProjectionTests
     }
 
     [Fact]
+    public void EveryFiniteClosingReachesTheReadHoweverManyThereAre()
+    {
+        var f = new BindingFragments();
+        var (bundle, _, _) = Bundle();
+        var (caller, first, second) = Caller();
+        var boolean = f.Built.Type("Boolean");
+        var octet = f.Built.Type("Byte");
+        close(f.Built.Type("Int32"), second);
+        for(var index = 0; index < 200; index++)
+        {
+            _ = f.Built.Interner.GetOrCreateConstructedType(caller, [HandBuiltModel.Class($"K{index}"), octet]);
+        }
+
+        _ = f.Built.Interner.GetOrCreateConstructedType(caller, [f.Built.Type("Int32"), boolean]);
+
+        Assert.Equal([octet, boolean], Reads(f, bundle, new TupleType([new SpreadType(bundle.TypeParametersList[0]), boolean]), 1));
+
+        close(first, boolean);
+        Assert.Equal(201, Reads(f, bundle, new TupleType([new SpreadType(bundle.TypeParametersList[0]), boolean]), 0).Count);
+
+        void close(params IMistType[] elements)
+        {
+            Close(f, bundle, elements);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void ATypeThatForwardingNestsWithoutEndIsKnownOnlyWhereItIsNotRead(int index, bool isKnown)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var (caller, first, second) = Caller();
+        var boolean = f.Built.Type("Boolean");
+        Close(f, bundle, [first, boolean, second]);
+        _ = f.Built.Interner.GetOrCreateConstructedType(caller, [f.Built.Type("Int32"), boolean]);
+        _ = f.Built.Interner.GetOrCreateConstructedType(caller, [f.Built.Interner.GetOrCreateTupleType([first, second]), first]);
+
+        var reads = Reads(f, bundle, new TupleType([new SpreadType(pack), boolean]), index);
+
+        Assert.Equal(isKnown, reads.TrueForAll(type => ReferenceEquals(type, boolean)));
+        Assert.Equal(isKnown, !reads.Exists(type => type is TuplePositionType));
+    }
+
+    [Fact]
+    public void AReadThatKeepsBuildingItsOwnLargerClosingLosesItsType()
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        Close(f, bundle, [f.Built.Type("Int32")]);
+
+        var reading = Settled(f, bundle, pack, read => Close(f, bundle, [f.Built.Interner.GetOrCreateTupleType([read, read])]));
+
+        _ = Assert.IsType<TuplePositionType>(reading.ExpressionBody!.Type);
+    }
+
+    [Theory]
+    [InlineData(64, false)]
+    [InlineData(65, true)]
+    public void ManyClosingsShareOneTreeThatNeedsNoElementType(int closings, bool isShared)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        for(var index = 0; index < closings; index++)
+        {
+            Close(f, bundle, [HandBuiltModel.Class($"K{index}")]);
+        }
+
+        var reading = Settled(f, bundle, pack, static _ => { });
+
+        Assert.Equal(isShared, reading.Body is null);
+        Assert.Equal(isShared, reading.ExpressionBody?.Type is TuplePositionType);
+    }
+
+    [Fact]
+    public void ManyBranchesNestNoDeeperThanTheirSquareRoot()
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        for(var index = 0; index < 100; index++)
+        {
+            Close(f, bundle, [HandBuiltModel.Class($"K{index}")]);
+        }
+
+        var reading = Settled(f, bundle, pack, read =>
+        {
+            if(read is TuplePositionType)
+            {
+                f.Builder.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PackElementOfUnknownType, BindingFragments.At<BlockNode>(), null, new NameValue("Item1"), new NameValue("Ts"));
+            }
+        });
+
+        var (types, depth) = branches(Assert.Single(reading.Body!.Statements));
+        Assert.Equal(100, types.Distinct().Count());
+        Assert.Equal(18, depth);
+
+        static (List<IMistType> Types, int Depth) branches(Statement statement)
+        {
+            if(statement is IfStatement choice)
+            {
+                var (then, otherwise) = (branches(choice.ThenBranch), branches(choice.ElseBranch!));
+                return ([.. then.Types, .. otherwise.Types], 1 + Math.Max(then.Depth, otherwise.Depth));
+            }
+
+            return statement is Block { Statements: [var only] } ? branches(only) : ([Assert.IsType<ReturnStatement>(statement).Value!.Type], 0);
+        }
+    }
+
+    private static PropertyAccessor Settled(BindingFragments f, StructType bundle, TypeParameter pack, Action<IMistType> use)
+    {
+        var boolean = f.Built.Type("Boolean");
+        var position = new TuplePositionType(new TupleType([new SpreadType(pack), boolean]), 0);
+        var reading = new PropertyAccessor
+        {
+            ExpressionBody = new UnresolvedExpression(BindingFragments.Expression(BindingFragments.Identifier("a"),
+                new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item1") })),
+        };
+
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, bundle, block: null, boolean, () =>
+        {
+            var read = f.Builder.TupleReads.Read(position);
+            use(read);
+            reading.ExpressionBody = new DefaultExpression(BindingFragments.At<BlockNode>(), read);
+        }));
+        f.Builder.TupleReads.Settle(f.Builder);
+        return reading;
+    }
+
+    [Fact]
+    public void AClosingBuiltFromAnUntypedReadHoldsEveryElementThatReadCanAnswer()
+    {
+        var f = new BindingFragments();
+        var (source, pack, _) = Bundle();
+        var (target, held, _) = Bundle();
+        var boolean = f.Built.Type("Boolean");
+        var octet = f.Built.Type("Byte");
+        Close(f, source, [octet]);
+        Close(f, source, [boolean]);
+        Close(f, target, [new TuplePositionType(new TupleType([new SpreadType(pack), boolean]), 0)]);
+
+        Assert.Equal([octet, boolean], Reads(f, target, new TupleType([new SpreadType(held), boolean]), 0));
+    }
+
+    private static List<IMistType> Reads(BindingFragments f, StructType bundle, TupleType tuple, int index)
+    {
+        var closings = new PackClosings(f.Built.Model, [bundle.TypeParametersList], answersSlots: false);
+        return [.. closings.Of([bundle.TypeParametersList]).Select(closing => new TupleReadBinding([closing]).Read(new TuplePositionType(tuple, index))).Distinct()];
+    }
+
+    private static void Close(BindingFragments f, StructType bundle, IReadOnlyList<IMistType> elements)
+    {
+        _ = f.Built.Interner.GetOrCreateConstructedType(bundle, [new LiftedType(f.Built.Type("Type"), new TypePackValue(elements))]);
+    }
+
+    private static (StructType Caller, TypeParameter First, TypeParameter Second) Caller()
+    {
+        var caller = HandBuiltModel.Struct("Caller");
+        var first = new TypeParameter("T", 0, caller.Scope, caller);
+        var second = new TypeParameter("U", 1, caller.Scope, caller);
+        caller.TypeParametersList.AddRange([first, second]);
+        return (caller, first, second);
+    }
+
+    [Fact]
     public void AReadAnswersTheWrittenElementOrTheOneItsClosingsShare()
     {
         var model = new HandBuiltModel();

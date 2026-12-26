@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
-using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -19,14 +18,30 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// Closings of equal width share a C# declaration, so a tree whose reads differ between them becomes a branch for each,
 /// a written element tested before a packed one because only its spelling tells the two apart. A tree that is no body cannot
 /// branch: an element its closings disagree on has no type there, and may be shown or copied but not choose an overload.
+/// Nor has a position whose own reads keep building closings with a larger element for it.
 /// </summary>
 internal sealed class DeferredTupleReads
 {
-    private const int Limit = 4096;
+    private const int GrowingPasses = 3;
+
+    private const int FlatBranches = 64;
+
+    private const int GrowingSize = 64;
 
     private readonly List<Site> sites = [];
 
     private TupleReadBinding? current;
+
+    private sealed class Growth(TuplePositionType position)
+    {
+        public TuplePositionType Position { get; } = position;
+
+        public int Largest { get; set; }
+
+        public int Total { get; set; }
+
+        public int Passes { get; set; }
+    }
 
     private sealed record Variant(TupleReadBinding Reads, object? Tree, Withheld Diagnostics);
 
@@ -37,7 +52,13 @@ internal sealed class DeferredTupleReads
 
         public bool IsClosed { get; set; }
 
+        public bool NeedsTypes { get; set; }
+
         public List<Variant> Variants { get; } = [];
+
+        public List<Growth> Growing { get; } = [];
+
+        public List<TuplePositionType> Untyped { get; } = [];
     }
 
     public IMistType Read(TuplePositionType position)
@@ -141,18 +162,17 @@ internal sealed class DeferredTupleReads
 
         foreach(var site in sites)
         {
-            if(site.Place is not null && site.Declarations.Any(closings.IsPartial))
-            {
-                Bind(site, new TupleReadBinding([], isOpaque: true), context);
-            }
-
             Place(site, context);
         }
 
         Report(context);
         foreach(var tree in sites.SelectMany(site => site.Variants).Where(variant => variant.Reads.IsPartial).Select(variant => variant.Tree).OfType<object>())
         {
-            RefuseUntypedChoices(tree, context.Diagnostics);
+            foreach(var (node, position) in UntypedChoices(tree, projected: false))
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PackElementOfUnknownType, node, null, new NameValue(position.Name),
+                    new NameValue(position.Shape.ElementTypes.OfType<SpreadType>().First().Operand.Name));
+            }
         }
 
         foreach(var site in sites)
@@ -174,10 +194,11 @@ internal sealed class DeferredTupleReads
 
     private bool Extend(Site site, PackClosings closings, BuilderContext context)
     {
+        var bound = site.Variants.Count;
         var grew = false;
-        foreach(var closing in closings.Of(site.Declarations).Take(Limit))
+        foreach(var closing in closings.Of(site.Declarations))
         {
-            var reads = new TupleReadBinding([closing]);
+            var reads = new TupleReadBinding([closing], site.Untyped);
             if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
             {
                 continue;
@@ -186,19 +207,57 @@ internal sealed class DeferredTupleReads
             if(!site.IsClosed)
             {
                 site.Variants.Clear();
+                bound = 0;
                 site.IsClosed = closing.Bindings.Count > 0;
             }
 
             Bind(site, reads, context);
             grew = true;
+            if(site.Variants.Count > FlatBranches && !site.NeedsTypes)
+            {
+                ShareTree(site, closing, context);
+            }
+        }
+
+        if(FindEndless(site, site.Variants.Skip(bound)))
+        {
+            site.Variants.Clear();
         }
 
         return grew;
     }
 
+    private static bool FindEndless(Site site, IEnumerable<Variant> added)
+    {
+        var known = site.Untyped.Count;
+        var sizes = added.SelectMany(variant => variant.Reads.Sizes).ToList();
+        foreach(var growth in site.Growing)
+        {
+            var read = sizes.Where(read => TupleReadBinding.SamePosition(read.Position, growth.Position)).Select(read => read.Size).ToList();
+            growth.Total += read.Sum();
+            if(read.Count == 0 || read.Max() <= growth.Largest)
+            {
+                continue;
+            }
+
+            growth.Largest = read.Max();
+            if(++growth.Passes >= GrowingPasses && growth.Total > GrowingSize)
+            {
+                site.Untyped.Add(growth.Position);
+            }
+        }
+
+        foreach(var read in sizes.OrderByDescending(read => read.Size).Where(read => !site.Growing.Exists(growth => TupleReadBinding.SamePosition(read.Position, growth.Position))))
+        {
+            site.Growing.Add(new Growth(read.Position) { Largest = read.Size });
+        }
+
+        return site.Untyped.Count > known;
+    }
+
     private bool Agree(Site site, PackClosings closings, BuilderContext context)
     {
-        var reads = new TupleReadBinding([.. closings.Of(site.Declarations).Take(Limit)]);
+        var reads = new TupleReadBinding([.. closings.Of(site.Declarations)]);
         if(site.Variants.Exists(variant => variant.Reads.Covers(reads)))
         {
             return false;
@@ -238,16 +297,26 @@ internal sealed class DeferredTupleReads
             return;
         }
 
-        Statement? joined = null;
-        foreach(var variant in site.Variants.OrderBy(variant => variant.Reads.IsPartial).ThenByDescending(variant => variant.Reads.WrittenReads).Reverse())
+        var node = site.Node as BlockNode ?? new BlockNode();
+        var branches = site.Variants.OrderBy(variant => variant.Reads.IsPartial).ThenByDescending(variant => variant.Reads.WrittenReads)
+            .Select(variant => (Condition: variant.Reads.Condition(site.Node, context), Branch: new Block(node) { Statements = Statements(variant.Tree, site.Result) })).ToList();
+        if(branches.Count > FlatBranches)
         {
-            var node = site.Node as BlockNode ?? new BlockNode();
-            var branch = new Block(node) { Statements = Statements(variant.Tree, site.Result) };
-            joined = joined is null || variant.Reads.Condition(site.Node, context) is not { } condition ? branch : new IfStatement(condition, branch, joined);
+            var boolean = context.Resolver.LookupWellKnown(WellKnownTypes.Boolean);
+            branches = [.. branches.Chunk((int)Math.Sqrt(branches.Count)).Select(chunk => (
+                Condition: chunk.Select(branch => branch.Condition).Aggregate((tested, test) => tested is null || test is null ? null
+                    : new BinaryExpression(site.Node, tested, BinaryOperatorKind.LogicalOr, test, boolean)),
+                Branch: new Block(node) { Statements = [Joined(chunk)] }))];
         }
 
         context.ProgramModel.RepeatsTrees = true;
-        place((IReadOnlyList<Statement>)[joined!]);
+        place((IReadOnlyList<Statement>)[Joined(branches)]);
+    }
+
+    private static Statement Joined(IEnumerable<(Expression? Condition, Block Branch)> branches)
+    {
+        return branches.Reverse().Aggregate((Statement?)null, (joined, tested) =>
+            joined is null || tested.Condition is null ? tested.Branch : new IfStatement(tested.Condition, tested.Branch, joined))!;
     }
 
     private static IReadOnlyList<Statement> Statements(object? tree, IMistType? result)
@@ -281,9 +350,9 @@ internal sealed class DeferredTupleReads
         CloneDiagnostics.Run(sites.Select(CloneOf).OfType<ConcreteType>().Distinct(), clone => replay(sites.Where(site => ReferenceEquals(CloneOf(site), clone))), bag);
     }
 
-    private static void RefuseUntypedChoices(object tree, DiagnosticBag diagnostics)
+    private static IEnumerable<(SyntaxNode Node, TuplePositionType Position)> UntypedChoices(object? tree, bool projected)
     {
-        var trees = tree as IEnumerable<object> ?? [tree];
+        var trees = tree as IEnumerable<object> ?? (tree is null ? [] : [tree]);
         foreach(var node in trees.SelectMany(BodyWalker.DescendantsAndSelf))
         {
             var chosen = node switch
@@ -295,20 +364,56 @@ internal sealed class DeferredTupleReads
             var arguments = (node as InvocationExpression)?.Arguments ?? (node as NewExpression)?.Arguments ?? [];
             var overloads = chosen is Constructor ? (chosen.DeclaringType as ConcreteType)?.ConstructorsList.Count
                 : chosen?.DeclaringType?.MethodsList.Count(method => method.Name == chosen.Name);
-            if(overloads is null or < 2 || chosen!.Modifiers is { IsClrProjected: true } or { IsIntrinsic: true })
+            if(overloads is null or < 2 || (!projected && chosen!.Modifiers is { IsClrProjected: true } or { IsIntrinsic: true }))
             {
                 continue;
             }
 
-            foreach(var argument in arguments.Select(Operands.Unwrapped).OfType<MemberAccessExpression>())
+            foreach(var argument in arguments.Select(Operands.Unwrapped).Where(argument => projected || argument.Type is not FunctionType))
             {
-                if(argument.Type is TuplePositionType position)
+                if(TypeParameterOccurrences.In(argument.Type).OfType<TuplePositionType>().FirstOrDefault() is { } position)
                 {
-                    diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PackElementOfUnknownType, argument.Node, null, new NameValue(argument.MemberName),
-                        new NameValue(position.Shape.ElementTypes.OfType<SpreadType>().First().Operand.Name));
+                    yield return (argument.Node, position);
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// One tree that leaves the elements untyped answers every closing alike when nothing in it depends on their types.
+    /// </summary>
+    private void ShareTree(Site site, TypeSubstitution closing, BuilderContext context)
+    {
+        site.NeedsTypes = true;
+        if(site.Variants.Exists(variant => variant.Diagnostics.Occurrences.Any()))
+        {
+            return;
+        }
+
+        var positions = new List<TuplePositionType>();
+        foreach(var (position, _) in site.Variants.SelectMany(variant => variant.Reads.Sizes))
+        {
+            if(!positions.Exists(other => TupleReadBinding.SamePosition(other, position)))
+            {
+                positions.Add(position);
+            }
+        }
+
+        Bind(site, new TupleReadBinding([closing], positions), context);
+        var shared = site.Variants[^1];
+        if(shared.Diagnostics.Occurrences.Any() || UntypedChoices(shared.Tree, projected: true).Any())
+        {
+            shared.Diagnostics.Discard();
+            _ = site.Variants.Remove(shared);
+            return;
+        }
+
+        site.Variants.ForEach(variant => variant.Diagnostics.Discard());
+        site.Variants.Clear();
+        site.Variants.Add(shared);
+        site.Untyped.Clear();
+        site.Untyped.AddRange(positions);
+        site.NeedsTypes = false;
     }
 
     private static ConcreteType? CloneOf(Site site)

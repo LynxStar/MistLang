@@ -98,10 +98,9 @@ internal static class OperatorAdmissibility
     }
 
     /// <summary>
-    /// The target converts a signed operand to <c>ulong</c> only where it is a constant that fits, so beside a
-    /// <c>ulong</c> the signed side is folded as the target folds it, casts and enum members included. An enum's
-    /// value may read a member of an enum not bound yet: that one is taken to fit, and the operator rule judges it
-    /// once every value is bound.
+    /// Beside a ulong only the sign of the signed constant matters. Zero also stands for a switch whose
+    /// arms all convert independently and for an enum member still awaiting binding. The operator rule
+    /// checks the latter again once all members are bound.
     /// </summary>
     public static IReadOnlyList<Int128?> ConstantsOf(Expression left, Expression right)
     {
@@ -115,9 +114,25 @@ internal static class OperatorAdmissibility
                 return ConstantConversion.IntegerConstant(operand);
             }
 
+            while(operand is AsExpression { Kind: AsConversionKind.Identity } identity)
+            {
+                operand = identity.Operand;
+            }
+
+            if(operand is SwitchExpression choice)
+            {
+                return choice.Arms.All(arm => converts(arm.Result)) ? Int128.Zero : null;
+            }
+
             var read = new Dictionary<EnumMember, object?>();
-            return DefaultConstant.Evaluate(operand, read) as Int128?
+            return DefaultConstant.Evaluate(operand, read, operatorOperand: true) as Int128?
                 ?? (read.Keys.Any(member => member.Value is null or UnresolvedExpression) ? Int128.Zero : null);
+        }
+
+        bool converts(Expression result)
+        {
+            var type = Underlying(result.Type);
+            return Array.Exists(Unnegatable, candidate => Is(type, candidate)) || FitsUInt64(type, constantOf(result));
         }
     }
 

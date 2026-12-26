@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -202,6 +203,98 @@ public sealed class OperatorPositionRefusalTests
         var cast = new CastExpression(HandBuiltModel.Node(), read, integer, [], integer);
 
         Assert.Equal([null, expected], OperatorAdmissibility.ConstantsOf(HandBuiltModel.Literal(model.Type("UInt64")), cast));
+    }
+
+    [Theory]
+    [InlineData("constant", false)]
+    [InlineData("unsigned", false)]
+    [InlineData("nested", false)]
+    [InlineData("identity", false)]
+    [InlineData("variable", true)]
+    [InlineData("negative", true)]
+    public void EverySwitchArmMustConvertToUInt64(string source, bool refused)
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var node = HandBuiltModel.Node();
+        var subject = new LocalReferenceExpression(node, new LocalVariable("n", integer));
+        var wide = HandBuiltModel.Literal(model.Type("UInt64"), 3UL);
+        var result = source == "unsigned" ? model.Type("Int64") : integer;
+        SwitchExpression choice(Expression last)
+        {
+            return new SwitchExpression(node, subject,
+                [new SwitchArm(node, new ComparisonPattern(node, integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 7)), null, HandBuiltModel.Literal(integer, 10)),
+                 new SwitchArm(node, new CatchAllPattern(node, integer, null), null, last)], result);
+        }
+
+        var operand = choice(source switch
+        {
+            "unsigned" => new LocalReferenceExpression(node, new LocalVariable("u", model.Type("UInt32"))),
+            "identity" => new AsExpression(node, choice(HandBuiltModel.Literal(integer, 4)), integer, AsConversionKind.Identity, null, integer),
+            "nested" => choice(HandBuiltModel.Literal(integer, 4)),
+            "variable" => subject,
+            "negative" => HandBuiltModel.Literal(integer, -1),
+            _ => HandBuiltModel.Literal(integer, 20),
+        });
+        var expected = refused ? ProgramAnalysisDiagnostics.OperatorNotApplicable : null;
+
+        Assert.Same(expected, OperatorDecision.Binary(BinaryOperatorKind.GreaterThan, wide.Type, result, type => model.Type(type.Name),
+            constants: OperatorAdmissibility.ConstantsOf(wide, operand)));
+        Assert.Same(expected, OperatorDecision.Binary(BinaryOperatorKind.Subtract, result, wide.Type, type => model.Type(type.Name),
+            constants: OperatorAdmissibility.ConstantsOf(operand, wide)));
+    }
+
+    [Fact]
+    public void AnIdentityAsPreservesTheConstantInsideArithmetic()
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var node = HandBuiltModel.Node();
+        var same = new AsExpression(node, HandBuiltModel.Literal(integer, 5), integer, AsConversionKind.Identity, null, integer);
+        var sum = new BinaryExpression(node, same, BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1), integer);
+
+        Assert.Equal([null, 6], OperatorAdmissibility.ConstantsOf(HandBuiltModel.Literal(model.Type("UInt64")), sum));
+    }
+
+    [Theory]
+    [InlineData("or", 3)]
+    [InlineData("xor", 3)]
+    [InlineData("and", 0)]
+    [InlineData("complement", -2)]
+    [InlineData("packed", 2)]
+    public void UInt64OperandFoldingRespectsFlagStorage(string source, int expected)
+    {
+        var model = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var flags = HandBuiltModel.Enum("Flags", integer);
+        flags.IsFlags = true;
+        if(source == "packed")
+        {
+            flags.Packing = new PackedRegion(node, true, null, null);
+            flags.HasFlagBacking = true;
+            flags.FlagWidth = 32;
+            flags.OwnedFlags = 3;
+        }
+
+        Expression read(string name, int value)
+        {
+            var member = new EnumMember(name, false, HandBuiltModel.Literal(integer, value));
+            return new MemberAccessExpression(node, new TypeReferenceExpression(node, flags), name, flags, member: new EnumMemberResult(member, flags));
+        }
+
+        var kind = source switch
+        {
+            "and" => BinaryOperatorKind.BitwiseAnd,
+            "xor" => BinaryOperatorKind.ExclusiveOr,
+            _ => BinaryOperatorKind.BitwiseOr,
+        };
+        Expression bits = source is "packed" or "complement"
+            ? new UnaryExpression(node, UnaryOperatorKind.BitwiseNot, read("A", 1), flags)
+            : new BinaryExpression(node, read("A", 1), kind, read("B", 2), flags);
+        var operand = new CastExpression(node, bits, integer, [], integer);
+
+        Assert.Equal([null, expected], OperatorAdmissibility.ConstantsOf(HandBuiltModel.Literal(model.Type("UInt64")), operand));
     }
 
     private static LocalVariable Binding(IMistType type, string kind, bool isReadonly, ByRefDirection direction)

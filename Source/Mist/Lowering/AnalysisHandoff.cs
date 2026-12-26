@@ -38,7 +38,8 @@ internal sealed record BodyRequest(
     SlotRefinements Refinements,
     object? OwnedReceiver = null,
     TemporaryOwners? Temporaries = null,
-    Func<IMistType, bool>? Droppable = null);
+    Func<IMistType, bool>? Droppable = null,
+    IMistType? Unit = null);
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
 {
@@ -49,7 +50,8 @@ internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
         var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType);
         return new BodyRequest(method, body, closing, plan, model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), refinements, OwnedReceivers.Of(method)?.Owner,
-            new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)));
+            new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)),
+            Unit: Required(WellKnownTypes.Void));
     }
 
     private Func<Expression, IEnumerable<Expression>> Bind(Func<Expression, IEnumerable<Expression>> query)

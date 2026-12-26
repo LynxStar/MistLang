@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Lowering;
 
@@ -41,6 +42,17 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
             Body = Returning(field.Initializer, field.Type, field.Name),
         };
         return new MethodKey(method, owner, []);
+    }
+
+    public static MethodKey Routine(IMistType owner, IMistType unit)
+    {
+        var declaring = (MemberType)TypeClasses.Declaration(owner);
+        var method = new MemberBody(declaring, "ReleaseChain", unit, new MemberModifiers { Accessibility = Accessibility.Internal })
+        {
+            DeclaringType = declaring,
+            Body = new Block(new BlockNode()),
+        };
+        return new MethodKey(method, TypeClasses.Unaliased(owner), []);
     }
 
     private static Block Returning(Expression? value, IMistType type, string name)

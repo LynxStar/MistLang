@@ -35,6 +35,12 @@ internal sealed partial class BodyLowering
         method = facts.Method;
         plan = facts.Plan;
         this.facts = facts;
+        delivered = Close(method.ReturnType);
+        if(method.Modifiers.IsAsync)
+        {
+            delivered = TypeClasses.Awaited(delivered) ?? delivered;
+        }
+
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
         {
             self = new LoweredLocal("this", Holder(owner), LoweredLocalKind.Self, owner);
@@ -61,6 +67,10 @@ internal sealed partial class BodyLowering
             lowering.LowerChain();
             lowering.HoldMember();
             lowering.LowerStatements(body.Statements);
+            if(method is MemberBody { Origin: MemberType })
+            {
+                lowering.EndSteps(method, lowering.SelfHolder(method), routine: true);
+            }
         });
 
         lowering.CheckBody(block);
@@ -73,11 +83,6 @@ internal sealed partial class BodyLowering
         if(method is Constructor { Modifiers.IsStatic: true })
         {
             throw new UnsupportedConstructException("member: static constructor");
-        }
-
-        if(method.Modifiers.IsAsync)
-        {
-            throw new UnsupportedConstructException("member: async");
         }
 
         if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))

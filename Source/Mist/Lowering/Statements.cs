@@ -54,9 +54,11 @@ internal sealed class Return(object? origin, Operand? value) : LoweredStatement(
     public Operand? Value { get; } = value;
 }
 
-internal sealed class Release(object origin, Place target) : LoweredStatement(origin)
+internal sealed class Release(object origin, Place target, LoweredBlock? action = null) : LoweredStatement(origin)
 {
     public Place Target { get; } = target;
+
+    public LoweredBlock Action { get; } = action ?? new LoweredBlock(origin);
 }
 
 internal sealed class OnExit(object origin, LoweredBlock during, LoweredBlock cleanup) : LoweredStatement(origin)
@@ -66,9 +68,9 @@ internal sealed class OnExit(object origin, LoweredBlock during, LoweredBlock cl
     public LoweredBlock Cleanup { get; } = cleanup;
 }
 
-internal sealed class Suspend(object? origin, Operand awaited, LoweredLocal? result) : LoweredStatement(origin)
+internal sealed class Suspend(object? origin, Operation work, LoweredLocal? result) : LoweredStatement(origin)
 {
-    public Operand Awaited { get; } = awaited;
+    public Operation Work { get; } = work;
 
     public LoweredLocal? Result { get; } = result;
 }

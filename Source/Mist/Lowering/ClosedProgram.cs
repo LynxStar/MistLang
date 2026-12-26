@@ -158,6 +158,23 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             return;
         }
 
+        if(type is FunctionType function)
+        {
+            Reach(function.ReturnType);
+            foreach(var parameter in function.ParameterTypes)
+            {
+                Reach(parameter);
+            }
+
+            return;
+        }
+
+        if(TypeClasses.Awaited(type) is { } awaited)
+        {
+            Reach(awaited);
+            return;
+        }
+
         if(type is UnionType union)
         {
             foreach(var part in union.Constituents)

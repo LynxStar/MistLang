@@ -89,7 +89,7 @@ internal sealed partial class BodyLowering
         Initialize(declaration, local);
         if(NeedsPlan(declaration.Local.Type, local.Type))
         {
-            var release = ClosedRelease(local.Type, plan.ReleaseOf(declaration), declaration.Local.Type);
+            var release = ClosedRelease(local.Type, Planned(declaration, local.Type), declaration.Local.Type);
             HoldUntilExit(declaration, declaration.Local, new LocalPlace(declaration, local), release, declaration.Initializer is not null);
         }
     }
@@ -106,7 +106,7 @@ internal sealed partial class BodyLowering
         if(plan.EndsAtStatement(expression) && TypeClasses.OwesRelease(operation.Type))
         {
             var value = Capture(operation);
-            Emit(new Release(expression, new LocalPlace(expression, value.Local)));
+            Emit(Ending(expression, new LocalPlace(expression, value.Local)));
         }
         else if(operation is not (Copy or Convert { Kind: ConvertKind.Unwrap }))
         {
@@ -251,7 +251,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        var value = Hold(Entering(returned.Value, Close(returned.TargetType ?? method.ReturnType)));
+        var value = Hold(Entering(returned.Value, returned.TargetType is { } target ? Close(target) : delivered));
         Emit(new Return(returned, value));
     }
 }

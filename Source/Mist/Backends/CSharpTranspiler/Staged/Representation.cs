@@ -12,13 +12,25 @@ internal sealed record Representation(
     AnalyzedProgram Analysis,
     ImmutableDictionary<IMistType, CsType> Types,
     ImmutableDictionary<IMistType, OptionalStorage> Optionals,
-    ImmutableDictionary<MethodKey, CsSignature> Signatures)
+    ImmutableDictionary<MethodKey, CsSignature> Signatures,
+    ImmutableDictionary<IMistType, FunctionStorage> Functions)
 {
+    public static Held Holds(IMistType type)
+    {
+        return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
+        {
+            StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
+            StructType => Held.ByValue,
+            _ => TypeClasses.IsPrimitive(type) && !TypeClasses.Is(type, WellKnownTypes.String) ? Held.ByValue : Held.ByReference,
+        };
+    }
+
     public static Representation Choose(AnalyzedProgram analysis)
     {
         var program = analysis.Program;
         var types = new Dictionary<IMistType, CsType>(Defaultability.ClosingComparer);
         var optionals = new Dictionary<IMistType, OptionalStorage>(Defaultability.ClosingComparer);
+        var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
         var reserved = program.Declarations.Select(item => item.Declaration.Name).ToHashSet(StringComparer.Ordinal);
         var serial = 0;
         string unique(string name)
@@ -64,6 +76,18 @@ internal sealed record Representation(
                 return storage.Type;
             }
 
+            if(value is FunctionType function)
+            {
+                if(!functions.TryGetValue(value, out var shape))
+                {
+                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
+                    functions.Add(value, shape);
+                }
+
+                types.Add(type, shape.Type);
+                return shape.Type;
+            }
+
             var result = ReferenceEquals(value, type) ? ChooseType(value, typeOf) : typeOf(value);
             types.Add(type, result);
             return result;
@@ -79,11 +103,15 @@ internal sealed record Representation(
         {
             var key = signature.Key;
             var method = key.Declaration;
-            var name = !key.Arguments.IsEmpty || method is MemberBody { Origin: Field } ? unique(method.Name) : method.Name;
-            return new CsSignature((CsNamed)typeOf(key.Owner), name, method is Constructor ? null : typeOf(signature.Result),
-                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)]);
+            var name = !key.Arguments.IsEmpty || method is MemberBody { Origin: Field or MemberType } ? unique(method.Name) : method.Name;
+            var waits = analysis.Waiting.Contains(key);
+            var result = typeOf(signature.Result);
+            return new CsSignature((CsNamed)typeOf(key.Owner), name,
+                method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
+                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)], waits);
         });
-        return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures);
+        return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
+            functions.ToImmutableDictionary(functions.Comparer));
     }
 
     private static CsType ChooseType(IMistType type, Func<IMistType, CsType> represent)
@@ -96,6 +124,11 @@ internal sealed record Representation(
         if(TypeClasses.ArrayElement(type) is { } element)
         {
             return new CsArray(represent(element));
+        }
+
+        if(TypeClasses.Awaited(type) is { } awaited)
+        {
+            return TaskStorage.Of(represent(awaited)).Type;
         }
 
         if(ClrSpelling.MetadataName(type) is { } metadata && !metadata.Contains('`'))

@@ -141,6 +141,8 @@ internal sealed partial class BodyLowering
             AssignmentExpression assignment => LowerAssignment(assignment),
             CompoundAssignmentExpression compound => LowerCompound(compound),
             InvocationExpression invocation => LowerInvocation(invocation),
+            LambdaExpression lambda => LowerLambda(lambda),
+            AsyncExpression started => LowerAsync(started),
             ArrayCreationExpression { Captures.Count: 0 } array when TypeClasses.ArrayElement(type) is { } element =>
                 new AllocateArray(array, element, Value(array.Size), type),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),

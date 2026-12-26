@@ -28,6 +28,9 @@ internal sealed partial class BodyLowering
             case ThisExpression when self is not null:
                 return new LocalPlace(expression, self);
 
+            case SwitchExpression selection:
+                return ChosenPlaceOf(selection);
+
             case FieldReferenceExpression { Through: null } field when Stored(field.Field):
                 return field.Field.Modifiers.IsStatic
                     ? new StaticPlace(field, field.Field, TypeOf(field), StaticHolder(field.Field.DeclaringType!, null, "access"))

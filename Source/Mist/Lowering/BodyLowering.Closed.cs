@@ -79,11 +79,12 @@ internal sealed partial class BodyLowering
 
             case Release released:
                 CheckClosed(released.Target);
+                CheckClosed(released.Action);
                 break;
 
             case Suspend wait:
                 suspends = true;
-                CheckClosed(wait.Awaited);
+                CheckClosed(wait.Work);
                 CheckClosed(wait.Result?.Type);
                 break;
 
@@ -168,6 +169,27 @@ internal sealed partial class BodyLowering
                 CheckClosed(clone.Value);
                 break;
 
+            case Invoke invoke:
+                CheckClosed(invoke.Function);
+                foreach(var argument in invoke.Arguments)
+                {
+                    CheckClosed(argument.Value);
+                }
+
+                break;
+
+            case MakeFunction or Start when StepWalk.FunctionOf(operation) is { } function:
+                var enclosing = suspends;
+                CheckClosed(function.Result);
+                foreach(var parameter in function.Parameters)
+                {
+                    CheckClosed(parameter.Type);
+                }
+
+                CheckClosed(function.Block);
+                suspends = enclosing;
+                break;
+
             case Test test:
                 CheckClosed(test.Value);
                 CheckClosed(test.Tested);
@@ -205,6 +227,15 @@ internal sealed partial class BodyLowering
             case ElementPlace element:
                 CheckClosed(element.Holder);
                 CheckClosed(element.Index);
+                break;
+
+            case ChosenPlace chosen:
+                CheckClosed(chosen.Choice);
+                foreach(var place in chosen.Places)
+                {
+                    CheckClosed(place);
+                }
+
                 break;
         }
     }

@@ -24,7 +24,7 @@ internal sealed record CsDeclaration(
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
 
-internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters);
+internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false);
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body, bool Getter = false);
@@ -54,6 +54,8 @@ internal sealed record CsWhile(CsExpression Condition, CsBlock Body) : CsStateme
 
 internal sealed record CsBreak : CsStatement;
 
+internal sealed record CsTry(CsBlock Body, CsBlock Finally) : CsStatement;
+
 internal sealed record CsReturn(CsExpression? Value) : CsStatement;
 
 internal sealed record CsDelegation(CsSignature Target, ImmutableArray<CsExpression> Arguments) : CsStatement;
@@ -67,6 +69,12 @@ internal sealed record CsDefault(CsType Type) : CsExpression;
 internal sealed record CsNotNull(CsExpression Value) : CsExpression;
 
 internal sealed record CsThis : CsExpression;
+
+internal sealed record CsAwait(CsExpression Work) : CsExpression;
+
+internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async) : CsExpression;
+
+internal sealed record CsChoose(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 
 internal sealed record CsVariable(CsLocal Local) : CsExpression;
 

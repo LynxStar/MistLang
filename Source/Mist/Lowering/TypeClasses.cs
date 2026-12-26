@@ -78,6 +78,11 @@ internal static partial class TypeClasses
             return Composite(union, clones);
         }
 
+        if(Deferred(unaliased, clones) is { } deferred)
+        {
+            return deferred;
+        }
+
         if(Kind(unaliased) is { } refusal)
         {
             return (TypeClass.Unsupported, refusal);
@@ -116,6 +121,11 @@ internal static partial class TypeClasses
     public static bool IsOwned(IMistType type, CloneDerivation clones)
     {
         var unaliased = Unaliased(type);
+        if(Payload(unaliased) is { } payload)
+        {
+            return IsOwned(payload, clones);
+        }
+
         return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
             && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
     }

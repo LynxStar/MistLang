@@ -38,13 +38,23 @@ internal sealed partial class BodyLowering
             Emit(new Declare(selection, result, null));
         }
 
-        LowerArms(selection, subject, 0, result);
+        LowerArms(selection, subject, 0, arm =>
+        {
+            if(result is null)
+            {
+                Discard(arm.Result);
+                return;
+            }
+
+            var value = Hold(Entering(arm.Result, result.Type));
+            Emit(new Store(arm, new LocalPlace(arm, result), value));
+        });
         return new Copy(selection, result is null
             ? new Constant(selection, null, type, ConstantKind.Unit)
             : new LocalValue(selection, result));
     }
 
-    private void LowerArms(SwitchExpression selection, Subject subject, int index, LoweredLocal? result)
+    private void LowerArms(SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take)
     {
         if(index == selection.Arms.Count)
         {
@@ -64,29 +74,17 @@ internal sealed partial class BodyLowering
         var matched = All(arm, steps, null);
         if(Holds(matched))
         {
-            take();
+            take(arm);
             return;
         }
 
         if(Fails(matched) && closedTests > settled)
         {
-            LowerArms(selection, subject, index + 1, result);
+            LowerArms(selection, subject, index + 1, take);
             return;
         }
 
-        Emit(new Branch(arm, matched, Scope(arm, take), Scope(arm, () => LowerArms(selection, subject, index + 1, result))));
-
-        void take()
-        {
-            if(result is null)
-            {
-                Discard(arm.Result);
-                return;
-            }
-
-            var value = Hold(Entering(arm.Result, result.Type));
-            Emit(new Store(arm, new LocalPlace(arm, result), value));
-        }
+        Emit(new Branch(arm, matched, Scope(arm, () => take(arm)), Scope(arm, () => LowerArms(selection, subject, index + 1, take))));
     }
 
     private Subject Subjected(Expression scrutinee)

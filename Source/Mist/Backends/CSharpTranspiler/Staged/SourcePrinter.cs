@@ -14,7 +14,7 @@ internal sealed record Sources(string? MainType, ImmutableArray<SourceFile> File
 
 internal sealed class SourcePrinter
 {
-    private readonly StringBuilder source = new();
+    private StringBuilder source = new();
     private readonly Dictionary<CsLocal, string> names = [];
     private readonly HashSet<string> used = [];
     private readonly HashSet<CsNamed> imports = [];
@@ -73,7 +73,7 @@ internal sealed class SourcePrinter
         var signature = method.Signature;
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
         var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {Identifier(signature.Name)}";
-        var declaration = $"{Access(method.Access)} {(signature.Static ? "static " : "")}{head}";
+        var declaration = $"{Access(method.Access)} {(signature.Static ? "static " : "")}{(signature.Async ? "async " : "")}{head}";
         if(method.Getter)
         {
             Line(declaration);
@@ -100,14 +100,20 @@ internal sealed class SourcePrinter
                     Block(nested);
                     break;
                 case CsDeclarationStatement declaration:
-                    var initial = declaration.Initial is null ? "" : $" = {Expression(declaration.Initial)}";
+                    var initial = declaration.Initial is null ? "" : $" = {Top(declaration.Initial)}";
                     Line($"{Type(declaration.Local.Type)} {Name(declaration.Local)}{initial};");
                     break;
                 case CsAssign write:
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
                     break;
                 case CsEvaluate evaluate:
-                    Line($"{Expression(evaluate.Value)};");
+                    Line($"{Top(evaluate.Value)};");
+                    break;
+                case CsTry guarded:
+                    Line("try");
+                    Block(guarded.Body);
+                    Line("finally");
+                    Block(guarded.Finally);
                     break;
                 case CsIf branch:
                     Line($"if ({Expression(branch.Condition)})");
@@ -127,7 +133,7 @@ internal sealed class SourcePrinter
                     Line("break;");
                     break;
                 case CsReturn result:
-                    Line(result.Value is null ? "return;" : $"return {Expression(result.Value)};");
+                    Line(result.Value is null ? "return;" : $"return {Top(result.Value)};");
                     break;
                 default:
                     throw new UnsupportedConstructException(step.GetType().Name);
@@ -137,10 +143,29 @@ internal sealed class SourcePrinter
         Close();
     }
 
+    private string Top(CsExpression expression)
+    {
+        return expression is CsAwait wait ? $"await {Expression(wait.Work)}" : Expression(expression);
+    }
+
+    private string Lambda(CsLambda lambda)
+    {
+        var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
+        var enclosing = source;
+        source = new StringBuilder();
+        Block(lambda.Body);
+        var body = source.ToString().TrimEnd();
+        source = enclosing;
+        return $"{(lambda.Async ? "async " : "")}({parameters}) =>{Environment.NewLine}{body}";
+    }
+
     private string Expression(CsExpression expression)
     {
         return expression switch
         {
+            CsAwait wait => $"(await {Expression(wait.Work)})",
+            CsLambda lambda => Lambda(lambda),
+            CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
             CsDefault missing => $"default({Type(missing.Type)})",
             CsNotNull test => $"({Expression(test.Value)} is not null)",
             CsThis => "this",

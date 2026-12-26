@@ -12,9 +12,14 @@ internal sealed partial class BodyLowering
 {
     private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
+        if(TaskResult.Dropped(invocation) is { } task)
+        {
+            return LowerWait(invocation, task);
+        }
+
         if(invocation.Method is not { } callee)
         {
-            throw new UnsupportedConstructException("call: function value");
+            return LowerValueCall(invocation);
         }
 
         var typeArguments = (invocation.Receiver switch
@@ -28,11 +33,6 @@ internal sealed partial class BodyLowering
             || invocation.DefaultClosing is not null || invocation.CatchAdapter is not null)
         {
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
-        }
-
-        if(TaskResult.Dropped(invocation) is not null || TaskResult.Awaits(TypeOf(invocation)) || callee.Modifiers.IsAsync)
-        {
-            throw new UnsupportedConstructException("call: task or await");
         }
 
         var evaluated = new List<Evaluated>();

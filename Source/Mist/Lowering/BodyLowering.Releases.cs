@@ -18,7 +18,7 @@ internal sealed partial class BodyLowering
 
     private bool NeedsPlan(IMistType written, IMistType closed)
     {
-        return Owned(closed) || (TypeParameterOccurrences.In(written).Count > 0 && ClassOf(closed) != TypeClass.Unsupported);
+        return Owned(closed) || TypeClasses.Awaited(closed) is not null || (TypeParameterOccurrences.In(written).Count > 0 && ClassOf(closed) != TypeClass.Unsupported);
     }
 
     private LifetimeRelease ClosedRelease(IMistType type, LifetimeRelease release, IMistType written)
@@ -126,7 +126,7 @@ internal sealed partial class BodyLowering
 
     private void End(object origin, Place place, LoweredLocal? guard)
     {
-        var end = new Release(origin, place);
+        var end = Ending(origin, place);
         if(guard is null)
         {
             Emit(end);

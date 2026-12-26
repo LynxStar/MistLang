@@ -1,0 +1,42 @@
+using Standard;
+
+namespace ChosenPlaceAcrossWait;
+
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count = Count + amount;
+    }
+}
+
+public class Ledger
+{
+    public Tally Left;
+    public Tally Right;
+}
+
+public class Program
+{
+    public static async int Slow(int value)
+    {
+        Console.WriteLine($"  Slow({value}) ran");
+        return value;
+    }
+
+    public static void Record(Ledger ledger, int side, int amount)
+    {
+        (side switch { 0 => ledger.Left, _ => ledger.Right }).Add(Slow(amount));
+    }
+
+    public static void Main(string[] args)
+    {
+        var ledger = new Ledger();
+        Record(ledger, 0, 5);
+        Record(ledger, 1, 7);
+        Record(ledger, 0, 30);
+        Console.WriteLine($"left={ledger.Left.Count} right={ledger.Right.Count}");
+    }
+}

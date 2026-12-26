@@ -69,6 +69,10 @@ internal sealed class TreeBuilder(Representation representation)
             Break => new CsBreak(),
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
+            OnExit held => new CsTry(Block(held.During), Block(held.Cleanup)),
+            Release release => Block(release.Action),
+            Suspend { Result: null } wait => new CsEvaluate(TaskStorage.Wait(Expression(wait.Work))),
+            Suspend { Result: { } result } wait => new CsDeclarationStatement(Local(result), TaskStorage.Wait(Expression(wait.Work))),
             _ => throw new UnsupportedConstructException($"step {step.GetType().Name}"),
         };
     }
@@ -80,6 +84,10 @@ internal sealed class TreeBuilder(Representation representation)
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
+            StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
+            MakeFunction made => Lambda(made.Function),
+            Start started => TaskStorage.Start(Lambda(started.Work)),
+            Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
@@ -97,6 +105,24 @@ internal sealed class TreeBuilder(Representation representation)
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private CsLambda Lambda(LoweredFunction function)
+    {
+        return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits);
+    }
+
+    private CsExpression Chosen(ChosenPlace chosen)
+    {
+        var choice = Value(chosen.Choice);
+        var place = Value(chosen.Places[^1]);
+        for(var i = chosen.Places.Count - 2; i >= 0; i--)
+        {
+            var picked = new CsBinary(CsBinaryKind.Equal, choice, new CsLiteral(i, new CsNamed("System", "Int32")));
+            place = new CsChoose(picked, Value(chosen.Places[i]), place);
+        }
+
+        return place;
     }
 
     private OptionalStorage Optional(Operand operand)
@@ -137,6 +163,7 @@ internal sealed class TreeBuilder(Representation representation)
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName((CsNamed)representation.Types[holder]), field.Name),
             ElementPlace element => new CsElement(Value(element.Holder), Value(element.Index)),
+            ChosenPlace chosen => Chosen(chosen),
             _ => throw new UnsupportedConstructException($"operand {operand.GetType().Name}"),
         };
     }

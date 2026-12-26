@@ -193,12 +193,7 @@ internal static partial class BodyEmitter
 
     internal static IMistType Unaliased(IMistType type)
     {
-        return type switch
-        {
-            TypeAlias { AliasedType: { } aliased } => Unaliased(aliased),
-            RefinedType refined => Unaliased(refined.BaseType),
-            _ => type,
-        };
+        return BackendTypes.Unaliased(type);
     }
 
     internal static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(

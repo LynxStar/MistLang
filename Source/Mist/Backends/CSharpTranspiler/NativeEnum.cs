@@ -1,10 +1,9 @@
 using System.Runtime.CompilerServices;
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.Backends.CSharpTranspiler.Lowering;
+namespace Mist.Backends.CSharpTranspiler;
 
 internal sealed class NativeEnum
 {
@@ -50,7 +49,7 @@ internal sealed class NativeEnum
             return "C# enums have at most 64 bits";
         }
 
-        if(type.UnderlyingType is not { } underlying || BodyEmitter.Unaliased(underlying) is not StructType backing || !IntegralConstant.IsIntegral(backing))
+        if(type.UnderlyingType is not { } underlying || BackendTypes.Unaliased(underlying) is not StructType backing || !IntegralConstant.IsIntegral(backing))
         {
             return $"a C# enum cannot be backed by '{(type.UnderlyingType is { } refused ? TypeDisplay.Mist(refused) : "unknown")}'";
         }

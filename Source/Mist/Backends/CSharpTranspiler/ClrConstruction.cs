@@ -1,11 +1,10 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
-namespace Mist.Backends.CSharpTranspiler.Lowering;
+namespace Mist.Backends.CSharpTranspiler;
 
 /// <summary>
 /// What CLR code constructs by reflection, read from the annotations .NET gives its trimmer: a type parameter or a
@@ -98,7 +97,7 @@ internal static class ClrConstruction
 
     private static bool IsTypeValue(IMistType type)
     {
-        return BodyEmitter.Unaliased(type) is var named
+        return BackendTypes.Unaliased(type) is var named
             && (named.FullyQualifiedName is "System.Type" or "Standard.Type" || (named is UnionType union && union.Constituents.Any(IsTypeValue)));
     }
 }

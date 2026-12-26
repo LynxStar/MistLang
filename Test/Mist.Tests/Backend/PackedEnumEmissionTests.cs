@@ -1,4 +1,5 @@
 using System.Numerics;
+using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;

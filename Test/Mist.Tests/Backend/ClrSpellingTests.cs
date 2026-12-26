@@ -1,6 +1,7 @@
 // Held against the real Standard sources so a new intrinsic type without a spelling fails here rather than as
 // a Roslyn error against generated code.
 
+using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model.Members;

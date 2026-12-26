@@ -3,7 +3,7 @@ using System.Security;
 using System.Text;
 using Mist.Driver.Contracts;
 
-namespace Mist.Backends.CSharpTranspiler.Emitter;
+namespace Mist.Backends.CSharpTranspiler;
 
 internal static class ProjectFileEmitter
 {

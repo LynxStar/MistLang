@@ -74,32 +74,10 @@ internal sealed partial class CSharpEmitterV2
             return new CompilerResult(false, null, diagnostics.ToImmutableArray());
         }
 
-        var binDir = options.BinDirectory;
-        _ = Directory.CreateDirectory(binDir);
-
-        var compileResult = CSharpCompilationDriver.Compile(
-            options.OutputDirectory,
-            binDir,
-            options.ProjectName,
-            diagnostics,
-            emittedFileCount: emittedFiles.Count,
-            mainTypeName: startup.MainTypeName,
-            additionalReferencePaths: referencePaths,
-            outputType: options.OutputType,
-            externalAssemblies: externalAssemblies,
-            composedProjects: composedProjects,
-            declarationOrigins: FacadeTypeSelection.Origins(emittedFiles, unitOrigins),
-            frameworkReferences: options.FrameworkReferences,
-            runtimeIdentifiers: runtimeIdentifiers,
-            runtimeAssets: runtimeAssets);
-
-        if(!compileResult.Succeeded)
-        {
-            return new CompilerResult(false, null, diagnostics.ToImmutableArray(), compileResult.Native);
-        }
-
-        RuntimeAssetsDeployed = compileResult.RuntimeAssetsDeployed;
-        return new CompilerResult(true, compileResult.PrimaryArtifactPath, diagnostics.ToImmutableArray(), compileResult.Native);
+        var output = new CSharpOutput(options, referencePaths, diagnostics, externalAssemblies, composedProjects, runtimeIdentifiers, runtimeAssets);
+        var result = output.Compile(startup.MainTypeName, FacadeTypeSelection.Origins(emittedFiles, unitOrigins), out var deployed);
+        RuntimeAssetsDeployed = deployed;
+        return result;
     }
 
     /// <summary>

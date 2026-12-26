@@ -26,7 +26,9 @@ internal static class StructStamp
 
     public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
     {
-        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static) ?? OfFields(TypeNameEmitter.Closed(type));
+        var closed = TypeNameEmitter.Closed(type);
+        return RefinementClosings.StorageNeedsValue(closed) ? null : Of(type, diagnostics, Use.Static) ?? OfFields(closed)
+            ?? StaticEnumFields.Initializer(closed);
     }
 
     public static string? Of(IMistType element, DiagnosticBag diagnostics)

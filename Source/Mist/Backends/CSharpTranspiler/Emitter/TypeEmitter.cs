@@ -233,6 +233,7 @@ internal static partial class TypeEmitter
                 }
 
                 EmitAncestorFactory((StructType)type, flattened, writer, ref anyEmitted);
+                StaticEnumFields.Emit((StructType)type, writer);
             }
 
             foreach(var ancestor in flattened?.Ancestors ?? [])

@@ -41,10 +41,15 @@ internal static class QueriedLambdas
 
     public static bool IsQueryable(IMistType type)
     {
+        return Implements(type, Queryable);
+    }
+
+    public static bool Implements(IMistType type, string contract)
+    {
         var present = Present(type);
         return present is AbstractType definition
-            ? AbstractInheritance.Reached([definition], interner: null).Any(reached => reached.Definition.FullyQualifiedName == Queryable)
-            : ClrCallbacks.Implements(present, Queryable);
+            ? AbstractInheritance.Reached([definition], interner: null).Any(reached => reached.Definition.FullyQualifiedName == contract)
+            : ClrCallbacks.Implements(present, contract);
     }
 
     private static bool IsQuery(InvocationExpression call)

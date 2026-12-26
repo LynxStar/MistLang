@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -169,6 +171,29 @@ public sealed class GenericTypeMemberBinderDecisionTests
 
         _ = Assert.Single(bound.Captures);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnUnknownMemberIsReportedAtTheEndOfAConstructedReceiver()
+    {
+        var nested = new ClassType("Nested<>", "Probe", new Scope(holder.Scope), holder, null) { Modifiers = DeclarationFragments.Public };
+        nested.TypeParametersList.Add(new TypeParameter("T", 0, nested.Scope, nested));
+        holder.NestedTypes.Add(nested);
+        var node = Access("3", "Missing");
+        node.Nested = [new ConstructedTypeQualifierNode { Name = BindingFragments.Name("Nested"), TypeArgs = BindingFragments.TypeArguments("Int32") }];
+        const string prefix = "Holder<3>.Nested<int>.";
+        const string member = "Missing";
+        node.Origin = new ParsedOrigin(new SourceText("member.mist", prefix + member));
+        node.Span = new(0, prefix.Length + member.Length);
+        node.Member = MistTypeGenerator.MakeToken(member, start: prefix.Length);
+
+        _ = f.Bind(node);
+
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Same(ProgramModelDiagnostics.UnresolvedMember, diagnostic.Descriptor);
+        var range = Assert.IsType<SourceRange>(diagnostic.Location);
+        Assert.Equal(node.Member.Span.Start, range.Offset);
+        Assert.Equal(node.Member.Span.Length, range.Length);
     }
 
     private static GenericTypeMemberAccessExpressionPrimaryNode Access(string value, string member, string type = "Holder")

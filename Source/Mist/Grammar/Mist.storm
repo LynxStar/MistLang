@@ -752,14 +752,27 @@ rule Primary
     | LEFT_BRACKET elements:ArrayElementList? RIGHT_BRACKET                         as ArrayLiteralExpression
     | name:IDENTIFIER !IndexReadArgument typeArgs:TypeArgumentList LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS as GenericInvocationExpression
     | type:QualifiedIdentifier typeArgs:TypeArgumentList nested:ConstructedTypeQualifier* DOT member:IDENTIFIER !IndexReadArgument methodTypeArgs:TypeArgumentList LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS as GenericTypeMethodCallExpression
+    | &TypeLiteralStart typeRef:TypeReference                                      as TypeLiteralExpression
     // A constructed qualifier ends in `>.name`, which cannot be a comparison chain.
     | type:QualifiedIdentifier typeArgs:TypeArgumentList nested:ConstructedTypeQualifier* DOT member:IDENTIFIER as GenericTypeMemberAccessExpression
     | name:IDENTIFIER typeArgs:TypeArgumentList &(SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE)  as GenericNameExpression
     | name:IDENTIFIER                                                              as IdentifierExpression
-    | typeRef:TypeReference                                                        as TypeLiteralExpression
     ;
 
+@memo
 rule ConstructedTypeQualifier = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList &DOT;
+
+rule TypeLiteralStart = !IDENTIFIER | &(IDENTIFIER (DOT | LESS_THAN)) LayeredTypeLiteralStart;
+
+// Keep the existing single-qualifier reading of `O<int>.Value < a, b > []` as two comparisons.
+rule LayeredTypeLiteralStart = QualifiedIdentifier TypeArgumentList ConstructedTypeQualifier+ DOT QualifiedIdentifier ConstructedTypeLiteralTail;
+
+rule ConstructedTypeLiteralTail
+    = LEFT_BRACKET RIGHT_BRACKET
+    | TypeArgumentList &ConstructedTypeLiteralEnd
+    ;
+
+rule ConstructedTypeLiteralEnd = SEMICOLON | COMMA | RIGHT_PARENTHESIS | RIGHT_BRACKET | RIGHT_BRACE | LEFT_BRACKET RIGHT_BRACKET;
 
 rule ObjectCreationNested = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)?;
 

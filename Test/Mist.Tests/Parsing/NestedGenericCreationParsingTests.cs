@@ -63,6 +63,18 @@ public sealed class NestedGenericCreationParsingTests
     }
 
     [Theory]
+    [InlineData("O < int > . Deep < string > . Leaf < bool >", "O<int>.Deep<string>.Leaf<bool>")]
+    [InlineData("O < int > . Deep < string > . Leaf [ ]", "O<int>.Deep<string>.Leaf[]")]
+    [InlineData("O < int > . Deep < string > . Leaf < bool > [ ]", "O<int>.Deep<string>.Leaf<bool>[]")]
+    public void AnExplicitTypeSuffixKeepsTheFullNestedTypeLiteral(string text, string expected)
+    {
+        var node = CreationParsing.Parse($"new Box ( {text} )");
+
+        var literal = Assert.Single(CreationParsing.Descendants(node).OfType<TypeLiteralExpressionPrimaryNode>());
+        Assert.Contains(expected, CreationParsing.Print(literal), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("O < int > . Read < bool > ( )", "O<int>.Read<bool>()")]
     [InlineData("O < int > . Deep < string > . Read < bool > ( )", "O<int>.Deep<string>.Read<bool>()")]
     public void AGenericCallKeepsItsReceiverAndMethodArguments(string text, string expected)
@@ -83,10 +95,12 @@ public sealed class NestedGenericCreationParsingTests
         Assert.Equal(2, CreationParsing.Descendants(node).OfType<ParenthesizedExpressionPrimaryNode>().Count());
     }
 
-    [Fact]
-    public void AConstructedReceiverCanStillBeTheLeftOperandOfAComparison()
+    [Theory]
+    [InlineData("O < int > . Value < a , b > [ ]")]
+    [InlineData("O < int > . Deep < string > . Value < a , b > c")]
+    public void AConstructedReceiverCanStillBeTheLeftOperandOfAComparison(string arguments)
     {
-        var node = Assert.IsType<ObjectCreationExpressionPrimaryNode>(CreationParsing.Parse("new Box ( O < int > . Value < a , b > c )"));
+        var node = Assert.IsType<ObjectCreationExpressionPrimaryNode>(CreationParsing.Parse($"new Box ( {arguments} )"));
 
         Assert.Equal(2, node.Arguments!.GetAllExpressions().Length);
         var comparisons = CreationParsing.Descendants(node).OfType<RelationalComparisonRelationalNode>()

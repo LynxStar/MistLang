@@ -1,0 +1,698 @@
+file	executable	run_off	run_on	only_off	only_on	mechanism	group	executions_off	executions_on
+Backends/CSharpTranspiler/AmbientProvider/AmbientTypeAvailability.cs	137	108	108	0	0			701315	701315
+Backends/CSharpTranspiler/AmbientProvider/AmbientTypeProviderV2.cs	226	195	195	0	0			565999	566001
+Backends/CSharpTranspiler/AmbientProvider/AmbientTypeProviderV2Factory.cs	61	46	46	0	0			4778	4778
+Backends/CSharpTranspiler/AmbientProvider/AmbientTypeResolver.cs	272	237	237	0	0			4341356	4341356
+Backends/CSharpTranspiler/AmbientProvider/AmbientTypeStorageResolver.cs	90	51	51	0	0			3381	3381
+Backends/CSharpTranspiler/AmbientProvider/AttributeProjector.cs	67	60	60	0	0			536707	536707
+Backends/CSharpTranspiler/AmbientProvider/BaseTypeProjector.cs	56	56	56	0	0			473621	473621
+Backends/CSharpTranspiler/AmbientProvider/BuiltInBases.cs	29	9	9	0	0			665	665
+Backends/CSharpTranspiler/AmbientProvider/BuiltInStorage.cs	9	9	9	0	0			473	473
+Backends/CSharpTranspiler/AmbientProvider/ClrAccessibilityMap.cs	44	38	38	0	0			33463	33463
+Backends/CSharpTranspiler/AmbientProvider/ClrAttributes.cs	19	16	16	0	0			641609	641609
+Backends/CSharpTranspiler/AmbientProvider/ClrMetadataRows.cs	40	31	31	0	0			166235	166235
+Backends/CSharpTranspiler/AmbientProvider/ClrNullability.cs	76	68	68	0	0			1352269	1352269
+Backends/CSharpTranspiler/AmbientProvider/ClrReadonlyMembers.cs	116	112	112	0	0			47188	47188
+Backends/CSharpTranspiler/AmbientProvider/ClrSequenceLengths.cs	68	51	51	0	0			185239	185239
+Backends/CSharpTranspiler/AmbientProvider/ClrSignatureKey.cs	83	69	69	0	0			395647	395647
+Backends/CSharpTranspiler/AmbientProvider/ClrTypeSnapshot.cs	27	19	19	0	0			35999	35999
+Backends/CSharpTranspiler/AmbientProvider/ClrValueTuple.cs	22	22	22	0	0			1074776	1074776
+Backends/CSharpTranspiler/AmbientProvider/ConstructorProjector.cs	31	31	31	0	0			5722	5722
+Backends/CSharpTranspiler/AmbientProvider/DisposableDetector.cs	28	28	28	0	0			251140	251140
+Backends/CSharpTranspiler/AmbientProvider/EnumProjector.cs	15	15	15	0	0			53072	53072
+Backends/CSharpTranspiler/AmbientProvider/ExtensionProjector.cs	214	177	177	0	0			468777	468777
+Backends/CSharpTranspiler/AmbientProvider/FieldProjector.cs	45	41	41	0	0			4040	4040
+Backends/CSharpTranspiler/AmbientProvider/GenericConstraintProjector.cs	48	39	39	0	0			114965	114965
+Backends/CSharpTranspiler/AmbientProvider/IndexerProjector.cs	77	68	68	0	0			14964	14964
+Backends/CSharpTranspiler/AmbientProvider/MethodProjector.cs	149	141	141	0	0			407962	407962
+Backends/CSharpTranspiler/AmbientProvider/NameFormatTranslator.cs	23	11	11	0	0			60828	60828
+Backends/CSharpTranspiler/AmbientProvider/NativeMethodImplementations.cs	96	18	18	0	0			17248	17248
+Backends/CSharpTranspiler/AmbientProvider/NativeSlotOverrides.cs	77	0	0	0	0			0	0
+Backends/CSharpTranspiler/AmbientProvider/OperatorProjector.cs	88	80	80	0	0			29696	29696
+Backends/CSharpTranspiler/AmbientProvider/ParameterProjector.cs	81	76	76	0	0			703370	703370
+Backends/CSharpTranspiler/AmbientProvider/ProjectedMembers.cs	33	28	28	0	0			22746	22746
+Backends/CSharpTranspiler/AmbientProvider/PropertyProjector.cs	97	89	89	0	0			51968	51968
+Backends/CSharpTranspiler/AmbientProvider/RangeIndexerProjector.cs	30	26	26	0	0			279	279
+Backends/CSharpTranspiler/AmbientProvider/RangeSlices.cs	38	38	38	0	0			378490	378490
+Backends/CSharpTranspiler/AmbientProvider/RuntimeStorageMetadata.cs	19	15	15	0	0			455	455
+Backends/CSharpTranspiler/AmbientProvider/SentinelAttributes.cs	19	14	14	0	0			23	23
+Backends/CSharpTranspiler/AmbientProvider/StorageProjector.cs	65	53	53	0	0			4040	4040
+Backends/CSharpTranspiler/AmbientProvider/TupleElementNames.cs	30	30	30	0	0			101873	101873
+Backends/CSharpTranspiler/AmbientProvider/TupleNameRows.cs	96	74	74	0	0			74168	74168
+Backends/CSharpTranspiler/AmbientProvider/TypeParameterProjector.cs	48	37	37	0	0			147647	147647
+Backends/CSharpTranspiler/AmbientProvider/TypeProjector.cs	56	47	47	0	0			280113	280113
+Backends/CSharpTranspiler/AmbientProvider/UpFrontAssemblies.cs	107	87	87	0	0			550324	550324
+Backends/CSharpTranspiler/AmbientProvider/WellKnownTypeMap.cs	73	73	73	0	0			73	73
+Backends/CSharpTranspiler/AmbientProvider/Withholding.cs	11	11	11	0	0			18195	18195
+Backends/CSharpTranspiler/AssemblyConflictRule.cs	6	0	0	0	0			0	0
+Backends/CSharpTranspiler/AssemblyMetadataFiles.cs	26	11	11	0	0			32	32
+Backends/CSharpTranspiler/AssemblyReferenceScan.cs	14	5	5	0	0			23	23
+Backends/CSharpTranspiler/CSharpCompilationDriver.cs	263	149	149	0	0			7625	7886
+Backends/CSharpTranspiler/ClosureAssetSelection.cs	31	15	15	0	0			96	96
+Backends/CSharpTranspiler/DeploymentFiles.cs	18	11	11	0	0			917	917
+Backends/CSharpTranspiler/Emitter/AbsorbedIndexers.cs	46	15	15	0	0			3850	4042
+Backends/CSharpTranspiler/Emitter/AbsorbedOperators.cs	37	13	13	0	0			6738	7300
+Backends/CSharpTranspiler/Emitter/AbsorbedStorage.cs	73	47	47	0	0			30033	31455
+Backends/CSharpTranspiler/Emitter/AbstractClosingEmitter.cs	116	116	116	0	0			359853	367154
+Backends/CSharpTranspiler/Emitter/AbstractDefaultEmitter.cs	49	30	30	0	0			83112	92121
+Backends/CSharpTranspiler/Emitter/AbstractDispatch.Kept.cs	170	55	49	6	0			74071	75049
+Backends/CSharpTranspiler/Emitter/AbstractDispatch.StoredSlots.cs	14	11	11	0	0			746	746
+Backends/CSharpTranspiler/Emitter/AbstractDispatch.StructRoutes.cs	51	25	25	0	0			122031	122878
+Backends/CSharpTranspiler/Emitter/AbstractDispatch.cs	493	416	416	2	2			921273	933230
+Backends/CSharpTranspiler/Emitter/AbstractFactoryEmitter.cs	35	18	18	0	0			46005	50811
+Backends/CSharpTranspiler/Emitter/AccessorAccess.cs	42	34	34	0	0			26768	27540
+Backends/CSharpTranspiler/Emitter/AccessorEmitter.cs	119	93	93	0	0			18792	19341
+Backends/CSharpTranspiler/Emitter/AccessorHolder.cs	62	62	12	50	0			34523	34431
+Backends/CSharpTranspiler/Emitter/AccessorLocalReceiverLimits.cs	35	22	22	0	0			2776	2776
+Backends/CSharpTranspiler/Emitter/AccessorTarget.cs	61	48	29	19	0			10790	4154
+Backends/CSharpTranspiler/Emitter/ArgumentKeywords.cs	23	23	23	0	0			1106197	1120130
+Backends/CSharpTranspiler/Emitter/AsyncAccessorEmitter.cs	222	11	11	0	0			646800	656733
+Backends/CSharpTranspiler/Emitter/AsyncAccessorReceiver.cs	72	5	5	0	0			20	20
+Backends/CSharpTranspiler/Emitter/AsyncConstructorEmitter.cs	159	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/AsyncLentLocations.cs	460	159	159	0	0			2714077	2763333
+Backends/CSharpTranspiler/Emitter/AsyncMemberPosition.cs	3	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/AsyncMemberUses.cs	89	9	9	0	0			5158	5158
+Backends/CSharpTranspiler/Emitter/AsyncOperatorEmitter.cs	89	10	10	0	0			295345	299925
+Backends/CSharpTranspiler/Emitter/AsyncReceiverStorage.cs	68	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/AsyncSlotBridgeEmitter.cs	51	42	42	0	0			32122	34360
+Backends/CSharpTranspiler/Emitter/AsyncSlotReceiver.cs	129	22	22	0	0			57406	57773
+Backends/CSharpTranspiler/Emitter/AsyncStructReceiver.cs	47	32	32	0	0			435404	440022
+Backends/CSharpTranspiler/Emitter/AttributeEmitter.cs	71	55	55	0	0			43267	46132
+Backends/CSharpTranspiler/Emitter/BodyEmitter.AccessorReceivers.cs	39	37	37	0	0			48042	48353
+Backends/CSharpTranspiler/Emitter/BodyEmitter.AncestorPatterns.cs	79	66	66	0	0			10567	10615
+Backends/CSharpTranspiler/Emitter/BodyEmitter.AncestralThis.cs	74	45	45	0	0			504433	512830
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Arguments.cs	417	335	325	12	2			1225256	1238766
+Backends/CSharpTranspiler/Emitter/BodyEmitter.AssociatedResults.cs	42	18	18	0	0			859712	873555
+Backends/CSharpTranspiler/Emitter/BodyEmitter.AsyncLoans.cs	368	41	41	0	0			177994	178324
+Backends/CSharpTranspiler/Emitter/BodyEmitter.BareStorage.cs	79	65	64	1	0			94041	99114
+Backends/CSharpTranspiler/Emitter/BodyEmitter.BaseReach.cs	379	237	232	5	0			1979083	2010492
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Bitwise.cs	15	15	15	0	0			523	523
+Backends/CSharpTranspiler/Emitter/BodyEmitter.BorrowedCarriers.cs	150	83	83	0	0			204740	212376
+Backends/CSharpTranspiler/Emitter/BodyEmitter.BoundCalls.cs	299	265	265	0	0			636784	639942
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CaptureConsumption.cs	93	71	71	0	0			184768	187611
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CaptureLocals.cs	395	274	264	10	0			2121205	2160575
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CaptureSequence.cs	177	129	129	0	0			1985382	2018778
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CapturedReceivers.cs	194	62	62	0	0			58368	57884
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CarrierCalls.cs	191	74	71	3	0			142380	143187
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CarrierLeases.cs	76	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Clones.cs	21	10	10	0	0			52	52
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ClosingPatterns.cs	119	76	76	0	0			26421	26432
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ClosingWitnesses.cs	511	301	297	4	0			193474	194140
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CoalescedLocations.cs	69	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Coalescing.cs	76	48	48	0	0			1639	1639
+Backends/CSharpTranspiler/Emitter/BodyEmitter.CompoundAssignment.cs	290	166	166	0	0			814400	830296
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConditionalCalls.cs	297	113	113	0	0			159411	160206
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstantArithmetic.cs	21	15	15	0	0			352518	357936
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Construction.cs	479	193	193	0	0			442793	452967
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionCoalescing.cs	169	26	26	0	0			802	802
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionConditional.cs	87	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionDelegates.cs	152	73	73	0	0			66235	66706
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionDispatch.cs	66	6	6	0	0			30	30
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionProperties.cs	337	26	26	0	0			113312	116020
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionReceiver.cs	48	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionReferences.cs	273	88	88	0	0			84728	85228
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConstructionSetters.cs	123	6	6	0	0			9636	10176
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Contexts.cs	181	108	108	0	0			23020	24388
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ConversionCalls.cs	56	37	37	0	0			1849	1747
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Conversions.cs	492	364	341	23	0			1206408	1230711
+Backends/CSharpTranspiler/Emitter/BodyEmitter.DefaultWitnessCaptures.cs	88	52	52	0	0			39900	41996
+Backends/CSharpTranspiler/Emitter/BodyEmitter.DeferredMemberSwitch.cs	101	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.DeferredPatternReads.cs	116	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.DeferredSwitchTail.cs	213	13	13	0	0			996	996
+Backends/CSharpTranspiler/Emitter/BodyEmitter.DropProperties.cs	25	18	18	0	0			38649	40809
+Backends/CSharpTranspiler/Emitter/BodyEmitter.EndedValues.cs	33	18	18	0	0			295482	299997
+Backends/CSharpTranspiler/Emitter/BodyEmitter.EnumValues.cs	22	22	22	0	0			100035	101385
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Exchange.cs	171	91	91	0	0			596617	605647
+Backends/CSharpTranspiler/Emitter/BodyEmitter.FallbackGuard.cs	33	30	30	0	0			16235	16310
+Backends/CSharpTranspiler/Emitter/BodyEmitter.FieldLenders.cs	68	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.FlagChanges.cs	95	8	8	0	0			430747	436942
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Flags.cs	34	1	1	0	0			1	1
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ForEach.cs	71	59	59	0	0			2626	2667
+Backends/CSharpTranspiler/Emitter/BodyEmitter.FreshReceivers.cs	32	17	17	0	0			204	204
+Backends/CSharpTranspiler/Emitter/BodyEmitter.HeldFactories.cs	30	4	4	0	0			488	504
+Backends/CSharpTranspiler/Emitter/BodyEmitter.HeldUnionPatterns.cs	75	34	46	0	12			17009	17189
+Backends/CSharpTranspiler/Emitter/BodyEmitter.HiddenSlots.cs	149	33	33	0	0			87956	89406
+Backends/CSharpTranspiler/Emitter/BodyEmitter.HiddenValues.cs	195	104	104	0	0			94991	97243
+Backends/CSharpTranspiler/Emitter/BodyEmitter.IndexReceipts.cs	28	25	25	0	0			6113	6167
+Backends/CSharpTranspiler/Emitter/BodyEmitter.InferredElements.cs	69	33	33	0	0			156053	159415
+Backends/CSharpTranspiler/Emitter/BodyEmitter.InitializerPaths.cs	267	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Initializers.cs	220	75	75	0	0			35971	36484
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Interpolation.cs	26	22	22	0	0			42527	43017
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Lambdas.cs	216	157	157	0	0			349432	353494
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Leases.cs	469	224	224	0	0			2596910	2624553
+Backends/CSharpTranspiler/Emitter/BodyEmitter.LenderPlan.cs	129	17	17	0	0			154738	153703
+Backends/CSharpTranspiler/Emitter/BodyEmitter.LentConversions.cs	225	79	79	0	0			582210	589726
+Backends/CSharpTranspiler/Emitter/BodyEmitter.LentLocations.cs	531	252	252	0	0			1552012	1552702
+Backends/CSharpTranspiler/Emitter/BodyEmitter.LocatedPatterns.cs	240	52	52	0	0			13089	13131
+Backends/CSharpTranspiler/Emitter/BodyEmitter.MatchedMemberProjection.cs	96	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.MixedAsyncLoans.cs	143	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.NarrowedConjuncts.cs	80	35	35	0	0			1670	1670
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ObservedArms.cs	91	8	8	0	0			794	794
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ObservedSwitchArms.cs	179	5	5	0	0			15	15
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OpenedTuples.cs	55	30	30	0	0			12317	12420
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OperandStorage.cs	10	7	7	0	0			160668	162234
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OperatorChains.cs	112	44	44	0	0			131477	133747
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OptionalLender.cs	107	11	11	0	0			33	33
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OptionalLoanArguments.cs	113	11	11	0	0			48228	48683
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OptionalStoragePlan.cs	81	39	39	0	0			212918	217855
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OrderedReads.cs	56	39	39	0	0			23310	23416
+Backends/CSharpTranspiler/Emitter/BodyEmitter.OwedReleases.cs	166	124	119	5	0			2313423	2350880
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PackPatterns.cs	80	63	60	3	0			4182	4487
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Packed.cs	158	97	97	0	0			26851	27802
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PackedExchange.cs	20	10	10	0	0			915	915
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PatternLeases.cs	413	236	236	0	0			79052	79327
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PatternOwners.cs	614	379	400	0	21			142374	146441
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PatternReceivers.cs	291	125	125	0	0			144217	145078
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PatternSuspensions.cs	25	14	14	0	0			8538	8538
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PendingPatternReleases.cs	113	19	19	0	0			217	217
+Backends/CSharpTranspiler/Emitter/BodyEmitter.PositionalPatternLeases.cs	48	17	17	0	0			5612	5612
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ProjectedAsyncLoans.cs	86	14	14	0	0			108688	111081
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ProjectedUnionLoans.cs	118	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.QueriedTests.cs	20	8	8	0	0			4504	4496
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ReadonlyLocations.cs	33	6	6	0	0			65111	65728
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ReceiverLoans.cs	76	15	15	0	0			234585	237528
+Backends/CSharpTranspiler/Emitter/BodyEmitter.RefLocals.cs	279	72	72	0	0			1476878	1499900
+Backends/CSharpTranspiler/Emitter/BodyEmitter.RefSuspension.cs	150	16	16	0	0			5114	5114
+Backends/CSharpTranspiler/Emitter/BodyEmitter.RefinementViews.cs	242	118	118	0	0			293909	299932
+Backends/CSharpTranspiler/Emitter/BodyEmitter.RegionsApart.cs	155	92	92	0	0			74931	75992
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ReplacedTasks.cs	147	52	52	0	0			119142	123484
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ResumableLocations.cs	123	94	94	0	0			77941	79050
+Backends/CSharpTranspiler/Emitter/BodyEmitter.ReturnedLoans.cs	66	19	19	0	0			172775	174505
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SelectedOptionals.cs	31	11	11	0	0			2866	2866
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SelectedPatternStorage.cs	112	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SelectedReceivers.cs	70	49	49	0	0			274921	277191
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SelectedRefinements.cs	24	12	12	0	0			103283	105521
+Backends/CSharpTranspiler/Emitter/BodyEmitter.Sequencing.cs	388	142	142	0	0			331850	343063
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SharedReads.cs	310	17	17	0	0			14325	14347
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SlotArguments.cs	48	30	30	0	0			1935	1965
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SlotCallBindings.cs	26	7	7	0	0			39043	39581
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SlotSubpatterns.cs	271	119	119	0	0			18371	18431
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SlotValues.cs	400	311	311	0	0			5597730	5739619
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SpreadSources.cs	36	17	17	0	0			294016	298531
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StackOptionalLocations.cs	72	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StackOwners.cs	223	38	38	0	0			495327	503271
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StampedSlots.cs	15	14	14	0	0			19	19
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StaticCopyDispatch.cs	142	34	34	0	0			1552908	1577732
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StaticStorage.cs	151	114	114	0	0			256646	260323
+Backends/CSharpTranspiler/Emitter/BodyEmitter.StoredLists.cs	64	60	60	0	0			38896	39346
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SuspendedOptionals.cs	178	178	178	0	0			1933822	1971477
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SuspendedSelections.cs	156	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchArms.cs	264	112	112	0	0			1950	1958
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchBindingLiveness.cs	31	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchCarrierObservations.cs	42	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchGuardMethod.cs	218	9	9	0	0			57	57
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchGuardScopes.cs	85	8	8	0	0			64	64
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchGuardValue.cs	162	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchListObservations.cs	77	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchLocations.cs	226	14	14	0	0			9384	9392
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchObservationFlow.cs	56	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.SwitchObservations.cs	273	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.TaskHandovers.cs	13	13	13	0	0			264539	270077
+Backends/CSharpTranspiler/Emitter/BodyEmitter.TupleDeconstruction.cs	48	26	26	0	0			330	330
+Backends/CSharpTranspiler/Emitter/BodyEmitter.TupleScrutinees.cs	16	9	9	0	0			2769	2769
+Backends/CSharpTranspiler/Emitter/BodyEmitter.TupleSlotPatterns.cs	131	70	70	0	0			4938	4943
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnionLoanArguments.cs	157	10	10	0	0			180	180
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnionPatternLenders.cs	45	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnionPatterns.cs	270	158	158	0	0			14468	14587
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnitResults.cs	82	58	58	0	0			23196	23493
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnknownClosingPatterns.cs	75	25	25	0	0			2877	2882
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnknownRelays.cs	201	82	82	0	0			398843	405431
+Backends/CSharpTranspiler/Emitter/BodyEmitter.UnknownUnionConjunctions.cs	37	8	8	0	0			245	245
+Backends/CSharpTranspiler/Emitter/BodyEmitter.cs	2716	2130	2121	13	4			11287670	11458444
+Backends/CSharpTranspiler/Emitter/BooleanPatternConditions.cs	168	72	72	0	0			24093	24172
+Backends/CSharpTranspiler/Emitter/BorrowMarker.cs	37	18	18	0	0			71762	74012
+Backends/CSharpTranspiler/Emitter/BorrowedCarrier.cs	177	169	169	0	0			321417	326797
+Backends/CSharpTranspiler/Emitter/CSharpEmitterV2.GenericSupport.cs	105	90	90	2	2			211235	211169
+Backends/CSharpTranspiler/Emitter/CSharpEmitterV2.SourceFiles.cs	71	54	54	0	0			16119	16203
+Backends/CSharpTranspiler/Emitter/CSharpEmitterV2.cs	306	277	277	0	0			118112	118112
+Backends/CSharpTranspiler/Emitter/CSharpWriter.cs	49	49	49	0	0			2884198	2964424
+Backends/CSharpTranspiler/Emitter/CapturedReceivers.cs	473	363	363	0	0			2099852	2143485
+Backends/CSharpTranspiler/Emitter/CarriedOperator.cs	84	78	82	0	4			35759	36146
+Backends/CSharpTranspiler/Emitter/CarriedOperatorUses.cs	38	33	33	0	0			205	205
+Backends/CSharpTranspiler/Emitter/CastOperatorEmitter.cs	58	56	56	0	0			2583	2835
+Backends/CSharpTranspiler/Emitter/ChainOperands.cs	220	105	105	0	0			24724	26570
+Backends/CSharpTranspiler/Emitter/ChosenAnswerEmitter.cs	69	63	63	0	0			18087	19084
+Backends/CSharpTranspiler/Emitter/ClassStorageEmitter.cs	29	29	29	0	0			16825	18068
+Backends/CSharpTranspiler/Emitter/CloneConversionEmitter.cs	24	21	21	0	0			484	484
+Backends/CSharpTranspiler/Emitter/CloneCopyEmitter.cs	148	139	131	8	0			20251	19915
+Backends/CSharpTranspiler/Emitter/ClosingProperties.cs	177	65	65	0	0			206225	207626
+Backends/CSharpTranspiler/Emitter/ClrCatchArguments.cs	29	29	29	0	0			5223	5223
+Backends/CSharpTranspiler/Emitter/ClrCatchEmitter.cs	88	64	64	0	0			2776	2776
+Backends/CSharpTranspiler/Emitter/CoincidingConversions.cs	55	35	35	0	0			3347	3468
+Backends/CSharpTranspiler/Emitter/ConditionalLowering.cs	329	137	137	0	0			790	790
+Backends/CSharpTranspiler/Emitter/ConfinedDefaultRelays.cs	212	107	107	0	0			213082	215673
+Backends/CSharpTranspiler/Emitter/ConformanceEmitter.cs	74	64	64	0	0			13736	14660
+Backends/CSharpTranspiler/Emitter/ConstantArithmetic.cs	48	46	46	0	0			600170	609050
+Backends/CSharpTranspiler/Emitter/ConstraintEmitter.cs	146	111	95	16	0			204128	193660
+Backends/CSharpTranspiler/Emitter/ConstraintSlotBridgeEmitter.cs	179	146	149	0	3			108536	116506
+Backends/CSharpTranspiler/Emitter/ConstructionDispatch.cs	70	9	9	0	0			33	33
+Backends/CSharpTranspiler/Emitter/ConstructorEmitter.cs	327	226	226	0	0			68117	73401
+Backends/CSharpTranspiler/Emitter/DefaultEmitter.cs	194	144	144	0	0			52319	54697
+Backends/CSharpTranspiler/Emitter/DerivedCloneEmitter.cs	171	159	156	3	0			64349	68467
+Backends/CSharpTranspiler/Emitter/DiscardedResult.cs	21	19	19	0	0			77562	79272
+Backends/CSharpTranspiler/Emitter/DistinctAnswerEmitter.cs	47	43	43	0	0			39102	41863
+Backends/CSharpTranspiler/Emitter/DropEmitter.cs	79	59	59	0	0			4025	4278
+Backends/CSharpTranspiler/Emitter/EmissionDiagnostics.cs	62	31	31	0	0			2115011	2146393
+Backends/CSharpTranspiler/Emitter/EmitList.cs	12	12	12	0	0			9211	9273
+Backends/CSharpTranspiler/Emitter/EnumDemandEmitter.cs	348	17	17	0	0			1390	1390
+Backends/CSharpTranspiler/Emitter/EnumEmitter.cs	196	184	184	0	0			10301	10301
+Backends/CSharpTranspiler/Emitter/EnumMemberSpelling.cs	16	16	16	0	0			37609	38113
+Backends/CSharpTranspiler/Emitter/EnumNumbers.cs	18	16	16	0	0			3893	3893
+Backends/CSharpTranspiler/Emitter/ErasedArguments.Descendants.cs	131	83	83	0	0			1688088	1688088
+Backends/CSharpTranspiler/Emitter/ErasedArguments.cs	101	73	73	0	0			13080	13172
+Backends/CSharpTranspiler/Emitter/ErasedConstraints.cs	67	53	53	0	0			1070236	1070236
+Backends/CSharpTranspiler/Emitter/ErasedShape.cs	78	72	72	0	0			488508	492247
+Backends/CSharpTranspiler/Emitter/ErasedSlots.cs	63	48	48	0	0			8704	8556
+Backends/CSharpTranspiler/Emitter/ExtensionBlockEmitter.cs	211	175	166	9	0			465391	467076
+Backends/CSharpTranspiler/Emitter/FieldEmitter.cs	75	57	57	0	0			35533	38009
+Backends/CSharpTranspiler/Emitter/FieldReceiver.cs	36	25	25	0	0			20048	21630
+Backends/CSharpTranspiler/Emitter/FlagPatternEmitter.cs	16	11	11	0	0			451	451
+Backends/CSharpTranspiler/Emitter/ForLowering.cs	55	49	49	0	0			758	758
+Backends/CSharpTranspiler/Emitter/GeneratedFiles.cs	28	25	25	0	0			5516	5502
+Backends/CSharpTranspiler/Emitter/GenericCloneEmitter.cs	107	103	103	0	0			63300	74553
+Backends/CSharpTranspiler/Emitter/GenericReadonlyLoan.cs	67	66	66	0	0			93884	95923
+Backends/CSharpTranspiler/Emitter/GenericStructConstruction.cs	73	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/GuardChain.cs	93	82	82	0	0			36188	36524
+Backends/CSharpTranspiler/Emitter/HandedTuples.cs	68	65	65	0	0			240585	240651
+Backends/CSharpTranspiler/Emitter/HiddenSlotRelays.cs	133	13	13	0	0	HiddenSlotRelays	d_gen_slots	18315	19860
+Backends/CSharpTranspiler/Emitter/HostedArguments.cs	48	28	28	0	0			1222	1278
+Backends/CSharpTranspiler/Emitter/IdentifierSpelling.cs	32	30	30	0	0			2328965	2349775
+Backends/CSharpTranspiler/Emitter/IndexerEmitter.cs	70	42	42	0	0			1601	1601
+Backends/CSharpTranspiler/Emitter/IndexerLocations.cs	68	41	41	0	0			57	57
+Backends/CSharpTranspiler/Emitter/IndexerMetadataName.cs	41	33	33	0	0			2384	2384
+Backends/CSharpTranspiler/Emitter/InheritedDefaultBridges.cs	193	95	95	0	0			17800	19572
+Backends/CSharpTranspiler/Emitter/InheritedStructOperands.cs	24	23	23	0	0			6851	5441
+Backends/CSharpTranspiler/Emitter/InitializerAccessors.cs	66	15	15	0	0			15	15
+Backends/CSharpTranspiler/Emitter/InitializerConstructors.cs	140	10	10	0	0			10	10
+Backends/CSharpTranspiler/Emitter/InitializerWrites.cs	71	9	9	0	0			30	30
+Backends/CSharpTranspiler/Emitter/InterfaceHiding.cs	32	28	28	0	0			1353	1500
+Backends/CSharpTranspiler/Emitter/InterpolationEmitter.cs	23	23	23	0	0			130726	132400
+Backends/CSharpTranspiler/Emitter/IntrinsicCloneArithmetic.cs	30	27	27	0	0			939	939
+Backends/CSharpTranspiler/Emitter/IntrinsicCloneEmitter.cs	118	107	107	0	0			54380	55688
+Backends/CSharpTranspiler/Emitter/IntrinsicMemberEmitter.cs	102	89	89	0	0			3036	3036
+Backends/CSharpTranspiler/Emitter/IteratorBoilerplateEmitter.cs	81	76	76	0	0			21730	23164
+Backends/CSharpTranspiler/Emitter/LiftedCloneEmitter.cs	8	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/LocalFunctionEmitter.cs	51	25	25	0	0			564	564
+Backends/CSharpTranspiler/Emitter/LocalNames.cs	393	323	323	0	0			2164273	2211568
+Backends/CSharpTranspiler/Emitter/MemberModifierEmitter.cs	33	32	32	0	0			110784	118989
+Backends/CSharpTranspiler/Emitter/MethodEmitter.cs	497	346	332	14	0			570635	597315
+Backends/CSharpTranspiler/Emitter/MissingPackElements.cs	74	40	40	0	0			1026318	1042889
+Backends/CSharpTranspiler/Emitter/MonomorphEmitter.cs	61	54	34	20	0			1022	847
+Backends/CSharpTranspiler/Emitter/NativeSlotNullability.cs	58	53	53	0	0			44290	45373
+Backends/CSharpTranspiler/Emitter/NewtypeEmitter.cs	76	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/NullableLocations.cs	115	107	107	0	0			175	175
+Backends/CSharpTranspiler/Emitter/OpenClrSlotCall.cs	61	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/OperatorEmitter.cs	38	33	33	0	0			1359	1439
+Backends/CSharpTranspiler/Emitter/OperatorMethods.cs	234	160	177	0	17			67067	69332
+Backends/CSharpTranspiler/Emitter/OverloadNames.cs	306	272	272	0	0			618876	639014
+Backends/CSharpTranspiler/Emitter/PackSlotBridgeEmitter.cs	56	52	52	0	0			67745	72351
+Backends/CSharpTranspiler/Emitter/PackedCodecEmitter.Registry.cs	77	62	62	0	0			86306	86550
+Backends/CSharpTranspiler/Emitter/PackedCodecEmitter.cs	251	191	191	0	0			68807	68975
+Backends/CSharpTranspiler/Emitter/PackedEmitter.cs	279	248	248	0	0			52501	55934
+Backends/CSharpTranspiler/Emitter/PackedEnumEmitter.cs	112	108	108	0	0			7555	7555
+Backends/CSharpTranspiler/Emitter/PackedEnumNumberEmitter.cs	26	26	26	0	0			787	808
+Backends/CSharpTranspiler/Emitter/PackedEquality.cs	33	31	31	0	0			1128	1128
+Backends/CSharpTranspiler/Emitter/PackedReflectionEmitter.cs	33	4	4	0	0			5	5
+Backends/CSharpTranspiler/Emitter/PackedRuntime.cs	17	12	12	0	0			13	13
+Backends/CSharpTranspiler/Emitter/PackedScalarEmitter.cs	104	102	102	0	0			11847	11847
+Backends/CSharpTranspiler/Emitter/ParameterEmitter.cs	81	43	43	0	0			118874	125856
+Backends/CSharpTranspiler/Emitter/ProjectFileEmitter.cs	52	41	41	0	0			66	66
+Backends/CSharpTranspiler/Emitter/PropertyEmitter.cs	167	131	131	0	0			16394	16903
+Backends/CSharpTranspiler/Emitter/ReadonlyConstruction.cs	52	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/ReadonlyEmission.cs	53	53	53	0	0			36098	38583
+Backends/CSharpTranspiler/Emitter/ReceiverSpelling.cs	88	67	67	0	0			124680	127527
+Backends/CSharpTranspiler/Emitter/RefKeywords.cs	6	6	6	0	0			57112	62884
+Backends/CSharpTranspiler/Emitter/RespelledOperands.cs	64	58	58	0	0			28145	26235
+Backends/CSharpTranspiler/Emitter/ResultDropEmitter.cs	10	10	10	0	0			22230	22287
+Backends/CSharpTranspiler/Emitter/ResultLowering.cs	27	27	27	0	0			2290	2290
+Backends/CSharpTranspiler/Emitter/ResultPayloads.cs	35	30	30	0	0			1798	1798
+Backends/CSharpTranspiler/Emitter/RuntimeFiles.cs	63	63	63	0	0			257	257
+Backends/CSharpTranspiler/Emitter/SelectionTarget.cs	7	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/SharedNullableStorage.cs	83	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/ShiftedPackElements.cs	113	39	5	34	0			371897	369190
+Backends/CSharpTranspiler/Emitter/SlotBaseEmitter.ConstrainedAnswers.cs	88	8	8	0	0			1536	1296
+Backends/CSharpTranspiler/Emitter/SlotBaseEmitter.cs	306	168	159	9	0			52805	57390
+Backends/CSharpTranspiler/Emitter/SlotBridgeBody.cs	106	52	52	0	0			888	831
+Backends/CSharpTranspiler/Emitter/SlotBridgeEmitter.cs	302	168	177	0	9			182625	195394
+Backends/CSharpTranspiler/Emitter/SpreadProjectionEmitter.cs	75	66	63	3	0			41331	44361
+Backends/CSharpTranspiler/Emitter/StackSuspensions.cs	216	138	138	0	0			563842	563842
+Backends/CSharpTranspiler/Emitter/Startup.cs	13	7	7	0	0			261	261
+Backends/CSharpTranspiler/Emitter/StatementHost.cs	169	98	98	0	0			9446	9818
+Backends/CSharpTranspiler/Emitter/StaticEnumFields.cs	138	122	122	0	0			15328	16989
+Backends/CSharpTranspiler/Emitter/StaticHolderEmitter.cs	286	187	187	0	0			27117	28701
+Backends/CSharpTranspiler/Emitter/StoredField.cs	9	9	9	0	0			14697	15642
+Backends/CSharpTranspiler/Emitter/StructConversionEmitter.cs	30	24	24	0	0			553	553
+Backends/CSharpTranspiler/Emitter/StructCopyEmitter.cs	93	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/StructFieldInitializers.cs	41	31	31	0	0			20116	21363
+Backends/CSharpTranspiler/Emitter/StructInitEmitter.cs	162	122	122	0	0			6928	7222
+Backends/CSharpTranspiler/Emitter/TrackedPropertyEmitter.cs	84	15	15	0	0			8251	8523
+Backends/CSharpTranspiler/Emitter/TupleMemberNames.cs	35	18	18	0	0			192426	195424
+Backends/CSharpTranspiler/Emitter/TupleNameBridgeEmitter.cs	94	63	63	0	0			50305	53706
+Backends/CSharpTranspiler/Emitter/TupleNewtypeEmitter.cs	60	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/TypeBaseList.cs	42	42	42	0	0			32574	35150
+Backends/CSharpTranspiler/Emitter/TypeEmitter.AbstractMethods.cs	180	72	75	0	3			6736	7982
+Backends/CSharpTranspiler/Emitter/TypeEmitter.Declarations.cs	67	49	49	0	0			69575	104930
+Backends/CSharpTranspiler/Emitter/TypeEmitter.GenericDeclarations.cs	70	62	63	2	3			127177	136848
+Backends/CSharpTranspiler/Emitter/TypeEmitter.UnreachedDispatch.cs	37	6	6	0	0			27	27
+Backends/CSharpTranspiler/Emitter/TypeEmitter.cs	590	492	483	9	0			402096	431432
+Backends/CSharpTranspiler/Emitter/TypeNameEmitter.Constructions.cs	252	193	202	0	9			3558333	3614002
+Backends/CSharpTranspiler/Emitter/TypeNameEmitter.ResultSlots.cs	44	7	7	0	0			42	42
+Backends/CSharpTranspiler/Emitter/TypeNameEmitter.Structural.cs	198	151	165	12	26			1453763	1465843
+Backends/CSharpTranspiler/Emitter/TypeNameEmitter.cs	295	247	247	6	6			17268802	18359861
+Backends/CSharpTranspiler/Emitter/UnionCarrierEmitter.Widening.cs	139	110	110	0	0			929210	929222
+Backends/CSharpTranspiler/Emitter/UnionCarrierEmitter.cs	397	318	318	0	0			1025066	1025066
+Backends/CSharpTranspiler/Emitter/UnionCarriers.cs	187	81	81	0	0			402499	406222
+Backends/CSharpTranspiler/Emitter/UnionDropEmitter.cs	69	54	54	0	0			33497	33567
+Backends/CSharpTranspiler/Emitter/UnitHoisting.ArgumentClones.cs	136	34	34	0	0			462845	469140
+Backends/CSharpTranspiler/Emitter/UnitHoisting.EmptySpreads.cs	97	68	68	0	0			996800	1012291
+Backends/CSharpTranspiler/Emitter/UnitHoisting.HeldReceivers.cs	85	51	51	0	0			1137724	1157489
+Backends/CSharpTranspiler/Emitter/UnitHoisting.Initializers.cs	56	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/UnitHoisting.Operands.cs	329	245	245	0	0			2226738	2257046
+Backends/CSharpTranspiler/Emitter/UnitHoisting.PlaceOperands.cs	190	128	128	0	0			1396391	1417918
+Backends/CSharpTranspiler/Emitter/UnitHoisting.ReturnedLocations.cs	62	27	27	0	0			688626	699679
+Backends/CSharpTranspiler/Emitter/UnitHoisting.cs	664	407	407	0	0			7953367	8084802
+Backends/CSharpTranspiler/Emitter/UnitResultSlots.cs	67	22	22	0	0			29382	29678
+Backends/CSharpTranspiler/Emitter/UnknownAccessorRelays.cs	146	56	56	0	0			380873	381689
+Backends/CSharpTranspiler/Emitter/UnknownClosingRelays.cs	271	40	40	0	0			742527	742872
+Backends/CSharpTranspiler/Emitter/UnknownEntries.cs	145	11	11	0	0			50649	51834
+Backends/CSharpTranspiler/Emitter/UnknownLocationRelays.Inferred.cs	152	27	27	0	0			287782	287772
+Backends/CSharpTranspiler/Emitter/UnknownLocationRelays.cs	191	74	74	0	0			834664	835217
+Backends/CSharpTranspiler/Emitter/UnknownPlaceRelays.cs	135	62	62	0	0			211755	214859
+Backends/CSharpTranspiler/Emitter/UnknownReturns.cs	26	6	6	0	0			407	407
+Backends/CSharpTranspiler/Emitter/UnsafeAccessors.cs	202	165	142	23	0			15508	16121
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Absorbed.cs	138	83	83	0	0			44931	47264
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Accessors.cs	65	17	17	0	0			9842	10302
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Apart.cs	30	10	10	0	0			6060	6575
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Conditional.cs	48	19	19	0	0			60080	61670
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Hidden.cs	30	26	26	0	0			91710	92968
+Backends/CSharpTranspiler/Emitter/UnsafeReach.InPlace.cs	77	5	5	0	0			260	260
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Suspending.cs	31	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Suspension.cs	44	40	40	0	0			291054	295354
+Backends/CSharpTranspiler/Emitter/UnsafeReach.Writes.cs	18	0	0	0	0			0	0
+Backends/CSharpTranspiler/Emitter/UnsafeReach.cs	495	392	389	3	0			319752	326395
+Backends/CSharpTranspiler/Emitter/UnspellableTypeGuard.cs	111	94	94	0	0			296351	310653
+Backends/CSharpTranspiler/Emitter/UnwitnessedConstructor.cs	32	10	10	0	0			5480	5785
+Backends/CSharpTranspiler/Emitter/UsingSelection.cs	48	42	42	0	0			326468	326678
+Backends/CSharpTranspiler/Emitter/ValueRouteEmitter.cs	205	166	166	0	0			134138	145873
+Backends/CSharpTranspiler/Emitter/ViewConversions.cs	72	34	34	0	0			390492	390536
+Backends/CSharpTranspiler/Emitter/ViewSlots.cs	59	15	15	0	0			99583	101474
+Backends/CSharpTranspiler/Emitter/VoidStandIn.cs	25	25	25	0	0			25	25
+Backends/CSharpTranspiler/Emitter/WrittenStatic.cs	8	6	6	0	0			352902	358320
+Backends/CSharpTranspiler/ExternalReferencePlanner.cs	82	39	39	0	0			2540	2540
+Backends/CSharpTranspiler/FacadeEmitter.cs	71	0	0	0	0			0	0
+Backends/CSharpTranspiler/FacadeTypeSelection.cs	30	13	13	0	0			1852	1847
+Backends/CSharpTranspiler/Inspection/InspectionReport.cs	60	0	0	0	0			0	0
+Backends/CSharpTranspiler/Inspection/ProjectionInspector.cs	179	0	0	0	0			0	0
+Backends/CSharpTranspiler/InstalledRuntime.cs	26	17	17	0	0			1032	1032
+Backends/CSharpTranspiler/Lowering/AbsentArguments.cs	65	20	20	0	0			1179	1179
+Backends/CSharpTranspiler/Lowering/AbsentClosings.cs	57	21	21	0	0			1745	1745
+Backends/CSharpTranspiler/Lowering/AbsorbedAbstracts.cs	60	50	50	0	0	AbsorbedAbstracts	d_struct	824777	873790
+Backends/CSharpTranspiler/Lowering/AbsorbedOverloads.cs	44	40	40	0	0	AbsorbedOverloads	d_struct	990	990
+Backends/CSharpTranspiler/Lowering/AncestorCalls.cs	30	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/AncestorPatterns.cs	32	32	32	0	0			39867	40116
+Backends/CSharpTranspiler/Lowering/AnonymousEquality.cs	9	9	9	0	0			12978	13123
+Backends/CSharpTranspiler/Lowering/AnonymousReach.cs	59	36	36	0	0			92084	92640
+Backends/CSharpTranspiler/Lowering/AppliedSlotLifts.cs	34	25	25	0	0	AppliedSlotLifts	d_gen_slots	981867	977480
+Backends/CSharpTranspiler/Lowering/ArrayEnumeration.cs	100	98	98	0	0			37543	39763
+Backends/CSharpTranspiler/Lowering/ArrayLowering.cs	93	93	93	0	0			16035	16287
+Backends/CSharpTranspiler/Lowering/AssociatedResult.cs	20	15	15	0	0			199741	200671
+Backends/CSharpTranspiler/Lowering/AsyncAccessors.cs	51	36	36	0	0			12492438	12625286
+Backends/CSharpTranspiler/Lowering/AsyncCallGraph.cs	197	173	173	0	0			5784932	5795065
+Backends/CSharpTranspiler/Lowering/AsyncConstruction.cs	16	10	10	0	0			62426	63398
+Backends/CSharpTranspiler/Lowering/AsyncLifts.cs	22	20	20	0	0			2781	2781
+Backends/CSharpTranspiler/Lowering/AsyncLoanRuntime.cs	50	1	1	0	0			2	2
+Backends/CSharpTranspiler/Lowering/AsyncOperators.cs	31	14	14	0	0			3945957	3991848
+Backends/CSharpTranspiler/Lowering/AsyncPromotion.cs	67	61	61	0	0			9454539	9569475
+Backends/CSharpTranspiler/Lowering/AsyncReceiverLoans.cs	198	38	38	0	0			480519	480519
+Backends/CSharpTranspiler/Lowering/AsyncReceiverSignatures.cs	145	102	102	0	0			21498	21528
+Backends/CSharpTranspiler/Lowering/AsyncReceiverWrites.cs	253	47	47	0	0			278	278
+Backends/CSharpTranspiler/Lowering/BackendFacts.cs	4	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/BackingStorage.cs	49	40	40	0	0			28322	29806
+Backends/CSharpTranspiler/Lowering/BareSlotOptionals.cs	142	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/BaseMembers.cs	187	114	113	1	0	BaseMembers	d_struct	5605874	6608643
+Backends/CSharpTranspiler/Lowering/BoxedTuples.cs	49	45	45	0	0			675732	685570
+Backends/CSharpTranspiler/Lowering/CarriedParameters.cs	18	18	18	0	0			414204	751536
+Backends/CSharpTranspiler/Lowering/CarrierVisibility.cs	124	68	82	0	14	CarrierVisibility	d_gen_copies	423080	513479
+Backends/CSharpTranspiler/Lowering/CastLowering.cs	98	77	77	0	0			4504	4599
+Backends/CSharpTranspiler/Lowering/CellDefaults.cs	68	21	21	0	0			53184	53592
+Backends/CSharpTranspiler/Lowering/ChainGuards.Outside.cs	98	55	55	0	0			26142	26876
+Backends/CSharpTranspiler/Lowering/ChainGuards.cs	127	86	86	0	0			52326	54391
+Backends/CSharpTranspiler/Lowering/ClassBounds.cs	49	30	30	0	0			97330	96692
+Backends/CSharpTranspiler/Lowering/CloneDemand.cs	343	237	237	0	0			1766146	1769612
+Backends/CSharpTranspiler/Lowering/ClosedArmTests.cs	96	88	88	0	0			36428	36480
+Backends/CSharpTranspiler/Lowering/ClosedCarriers.cs	65	48	48	0	0			12771	12913
+Backends/CSharpTranspiler/Lowering/ClosedOperands.cs	27	23	27	0	4			151493	153945
+Backends/CSharpTranspiler/Lowering/ClosedPatterns.cs	119	102	108	0	6			65188	66228
+Backends/CSharpTranspiler/Lowering/ClosingFills.cs	50	50	50	0	0	ClosingFills	d_gen_other	3004674	3005303
+Backends/CSharpTranspiler/Lowering/ClosingStatics.cs	19	10	10	0	0	ClosingStatics	d_gen_copies	230	270
+Backends/CSharpTranspiler/Lowering/ClosingWitnesses.Handed.cs	28	0	0	0	0	ClosingWitnesses	d_gen_witness	0	0
+Backends/CSharpTranspiler/Lowering/ClosingWitnesses.Runtime.cs	259	105	105	0	0	ClosingWitnesses	d_gen_witness	105	105
+Backends/CSharpTranspiler/Lowering/ClosingWitnesses.cs	438	327	327	0	0	ClosingWitnesses	d_gen_witness	1565735	1621805
+Backends/CSharpTranspiler/Lowering/ClrConstruction.cs	54	47	47	0	0			973153	973153
+Backends/CSharpTranspiler/Lowering/ClrEnumNumber.cs	43	43	43	0	0			277179	281439
+Backends/CSharpTranspiler/Lowering/ClrExceptionKeys.cs	24	24	24	0	0			28	28
+Backends/CSharpTranspiler/Lowering/ClrOutEnums.cs	103	25	25	0	0			95002	95737
+Backends/CSharpTranspiler/Lowering/ClrProjection.cs	6	6	6	0	0			1538178	1607619
+Backends/CSharpTranspiler/Lowering/ClrSpelling.cs	63	60	60	0	0			7124169	7162894
+Backends/CSharpTranspiler/Lowering/ConfinedParts.cs	51	10	10	0	0			99353	100790
+Backends/CSharpTranspiler/Lowering/ConstraintClosureMap.cs	82	64	64	0	0	ConstraintClosureMap	d_gen_other	4504	4873
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Aliases.cs	255	240	240	0	0			2937197	2941670
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.ClrCalls.cs	59	56	56	0	0			12287	12955
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Delegates.cs	104	104	104	0	0			104	104
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.MarkedSources.cs	52	20	20	0	0			755	760
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.OpenStorage.cs	26	22	22	0	0			1228	1331
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Projections.cs	132	6	6	0	0			32235	32682
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Properties.cs	256	219	219	0	0			138832	144964
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Sequences.cs	174	165	165	0	0			560869	561637
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.StackOwners.cs	124	121	121	0	0			318349	323578
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Storage.cs	273	261	261	0	0			16231	16941
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.Tasks.cs	45	45	45	0	0			45	45
+Backends/CSharpTranspiler/Lowering/ConstructionLowering.cs	519	386	382	4	0			1130041	1150266
+Backends/CSharpTranspiler/Lowering/ConstructorConstraintInterfaces.cs	83	80	80	0	0	ConstructorConstraintInterfaces	d_gen_witness	6012	5594
+Backends/CSharpTranspiler/Lowering/ConstructorInitializers.cs	115	77	54	23	0			23482	24969
+Backends/CSharpTranspiler/Lowering/ConstructorWitnesses.Inputs.cs	117	62	62	0	0	ConstructorWitnesses	d_gen_witness	12379	12321
+Backends/CSharpTranspiler/Lowering/ConstructorWitnesses.Slots.cs	61	16	13	3	0	ConstructorWitnesses	d_gen_witness	77187	83014
+Backends/CSharpTranspiler/Lowering/ConstructorWitnesses.cs	412	256	241	18	3	ConstructorWitnesses	d_gen_witness	924798	969193
+Backends/CSharpTranspiler/Lowering/ContextKeyWitnesses.cs	80	76	59	17	0	ContextKeyWitnesses	d_gen_witness	628337	659776
+Backends/CSharpTranspiler/Lowering/ContextLowering.cs	85	85	85	0	0			376	397
+Backends/CSharpTranspiler/Lowering/CopiedArguments.cs	23	21	21	0	0			1309379	1356433
+Backends/CSharpTranspiler/Lowering/CopyReach.cs	181	123	123	0	0	CopyReach	d_gen_copies	1411598	1412156
+Backends/CSharpTranspiler/Lowering/CopyVisibility.cs	73	30	42	0	12			934	2332
+Backends/CSharpTranspiler/Lowering/CyclicSlotFillers.cs	57	37	37	0	0			250476	250524
+Backends/CSharpTranspiler/Lowering/DeclaredZero.cs	42	37	37	0	0			26463	26683
+Backends/CSharpTranspiler/Lowering/DefaultClosings.cs	286	240	240	0	0	DefaultClosings	d_gen_slots	401254	401258
+Backends/CSharpTranspiler/Lowering/DefaultConstraintWitness.cs	43	43	32	11	0	DefaultConstraintWitness	d_gen_witness	127510	133281
+Backends/CSharpTranspiler/Lowering/DefaultMemberDuplication.cs	493	234	234	0	0	DefaultMemberDuplication	d_struct	183420	191637
+Backends/CSharpTranspiler/Lowering/DefaultSynthesis.cs	131	120	120	0	0	DefaultSynthesis	d_gen_witness	196880	206406
+Backends/CSharpTranspiler/Lowering/DefaultWitnesses.Packs.cs	35	22	22	0	0	DefaultWitnesses	d_gen_witness	61041	58216
+Backends/CSharpTranspiler/Lowering/DefaultWitnesses.StorageDemand.cs	106	70	70	0	0	DefaultWitnesses	d_gen_witness	517421	580775
+Backends/CSharpTranspiler/Lowering/DefaultWitnesses.cs	322	260	244	16	0	DefaultWitnesses	d_gen_witness	764628	790452
+Backends/CSharpTranspiler/Lowering/DelegateCeiling.cs	216	129	129	0	0	DelegateCeiling	d_gen_other	2262391	2265799
+Backends/CSharpTranspiler/Lowering/DelegateLowering.cs	68	61	61	0	0			1039277	1056170
+Backends/CSharpTranspiler/Lowering/DependentCarrierNames.cs	183	157	150	7	0	DependentCarrierNames	d_gen_copies	1398275	1173080
+Backends/CSharpTranspiler/Lowering/DerivedConformances.cs	129	92	92	0	0			2046889	2046889
+Backends/CSharpTranspiler/Lowering/DispatchedMethods.cs	104	34	41	2	9			16023	20121
+Backends/CSharpTranspiler/Lowering/DividedSlots.cs	32	0	0	0	0	DividedSlots	d_gen_slots	0	0
+Backends/CSharpTranspiler/Lowering/DropHierarchies.cs	44	35	35	0	0			724	727
+Backends/CSharpTranspiler/Lowering/DropInsertion.AsyncDrops.cs	113	72	70	2	0			31455	31535
+Backends/CSharpTranspiler/Lowering/DropInsertion.Installed.cs	67	40	40	0	0			6791	7236
+Backends/CSharpTranspiler/Lowering/DropInsertion.Returns.cs	62	57	57	0	0			36201	38448
+Backends/CSharpTranspiler/Lowering/DropInsertion.Synthesized.cs	144	127	127	0	0			124487	128182
+Backends/CSharpTranspiler/Lowering/DropInsertion.cs	411	365	363	2	0			2178480	2200060
+Backends/CSharpTranspiler/Lowering/DynamicOperands.cs	132	100	103	0	3			1344608	1350315
+Backends/CSharpTranspiler/Lowering/EmittedMentions.cs	72	3	3	0	0			9	9
+Backends/CSharpTranspiler/Lowering/EmittedSources.cs	9	9	9	0	0			1316029	1407908
+Backends/CSharpTranspiler/Lowering/EnclosingWitnesses.cs	88	19	19	0	0	EnclosingWitnesses	d_gen_witness	108790	108819
+Backends/CSharpTranspiler/Lowering/EnumAttributes.cs	25	21	21	0	0			4783	5092
+Backends/CSharpTranspiler/Lowering/EnumObjects.cs	143	143	143	0	0			185895	186418
+Backends/CSharpTranspiler/Lowering/ErasedAnswers.cs	38	36	36	0	0			56683	57142
+Backends/CSharpTranspiler/Lowering/ExchangeLowering.cs	104	98	98	0	0			956	956
+Backends/CSharpTranspiler/Lowering/ExtensionCalls.cs	20	20	20	0	0			182998	184635
+Backends/CSharpTranspiler/Lowering/ExtensionPropertyCalls.cs	28	28	28	0	0			3884	4340
+Backends/CSharpTranspiler/Lowering/FlagChanges.cs	56	6	6	0	0			6	6
+Backends/CSharpTranspiler/Lowering/FlattenedStruct.cs	18	18	18	0	0	FlattenedStruct	d_struct	24719	25563
+Backends/CSharpTranspiler/Lowering/ForwardedConstructors.cs	50	37	37	0	0			375915	376037
+Backends/CSharpTranspiler/Lowering/HeldFactories.cs	102	14	14	0	0	HeldFactories	d_gen_witness	6943	7034
+Backends/CSharpTranspiler/Lowering/HeldUnions.cs	257	179	187	0	8	HeldUnions	d_gen_copies	2890707	2892492
+Backends/CSharpTranspiler/Lowering/HiddenBaseCall.cs	100	91	91	0	0	HiddenBaseCall	d_struct	304457	306464
+Backends/CSharpTranspiler/Lowering/HiddenSlot.cs	166	99	115	0	16	HiddenSlot	d_gen_slots	146290	146684
+Backends/CSharpTranspiler/Lowering/InheritedDefaultConformances.cs	24	21	21	0	0			8790	9118
+Backends/CSharpTranspiler/Lowering/InheritedSlots.cs	52	44	44	0	0			9009	9652
+Backends/CSharpTranspiler/Lowering/InstanceSlotReads.cs	26	26	26	0	0			772745	1117773
+Backends/CSharpTranspiler/Lowering/InternedMentions.cs	45	42	45	0	3			768223	848832
+Backends/CSharpTranspiler/Lowering/IntrinsicCalls.cs	73	68	68	0	0			235212	236511
+Backends/CSharpTranspiler/Lowering/IntrinsicSupply.cs	170	140	140	0	0			42951	42969
+Backends/CSharpTranspiler/Lowering/InvariantCulture.cs	394	308	311	0	3			255012	257596
+Backends/CSharpTranspiler/Lowering/JointClosings.cs	32	20	22	0	2			60691	63256
+Backends/CSharpTranspiler/Lowering/KeptDefaults.cs	47	3	3	0	0	KeptDefaults	d_struct	255	273
+Backends/CSharpTranspiler/Lowering/LastingReads.cs	33	19	19	0	0			650680	660628
+Backends/CSharpTranspiler/Lowering/LengthClosings.cs	292	82	82	0	0	LengthClosings	d_gen_slots	830841	831001
+Backends/CSharpTranspiler/Lowering/LengthErasure.cs	36	30	30	0	0			759473	797259
+Backends/CSharpTranspiler/Lowering/LentCopies.cs	31	24	24	0	0			135061	136061
+Backends/CSharpTranspiler/Lowering/LifetimeLowering.FreshReceivers.cs	36	23	23	0	0			80628	82452
+Backends/CSharpTranspiler/Lowering/LifetimeLowering.cs	833	617	611	6	0			2403271	2447156
+Backends/CSharpTranspiler/Lowering/LocalFunctionPlacement.cs	42	42	42	0	0			133625	137941
+Backends/CSharpTranspiler/Lowering/LocalReceiverLambdas.cs	51	31	31	0	0			129864	132095
+Backends/CSharpTranspiler/Lowering/LocalReceiverReach.cs	62	47	47	0	0			27909	29249
+Backends/CSharpTranspiler/Lowering/LocaleStartup.cs	34	10	10	0	0			10	10
+Backends/CSharpTranspiler/Lowering/MadeClosings.cs	44	38	38	0	0			387086	387740
+Backends/CSharpTranspiler/Lowering/MappedDefaultCall.cs	19	13	13	0	0			348	344
+Backends/CSharpTranspiler/Lowering/MatchedSubjects.cs	123	106	106	0	0			12863	12863
+Backends/CSharpTranspiler/Lowering/MemberAccessibility.cs	45	40	40	0	0			155934	201678
+Backends/CSharpTranspiler/Lowering/MemberConditions.cs	42	37	37	0	0			23814	150526
+Backends/CSharpTranspiler/Lowering/Monomorph.cs	128	99	67	32	0	Monomorph	d_gen_other	539159	514910
+Backends/CSharpTranspiler/Lowering/MonomorphReference.cs	116	111	88	23	0			983186	877862
+Backends/CSharpTranspiler/Lowering/MonomorphSet.cs	179	160	106	54	0	MonomorphSet	d_gen_other	50582813	50585587
+Backends/CSharpTranspiler/Lowering/NamedDefaults.cs	30	9	9	0	0			9	9
+Backends/CSharpTranspiler/Lowering/NarrowArithmetic.cs	13	13	13	0	0			12196	12295
+Backends/CSharpTranspiler/Lowering/NativeDefaultCall.cs	28	12	12	0	0			37960	38210
+Backends/CSharpTranspiler/Lowering/NativeEnum.cs	45	41	41	0	0			28125	28303
+Backends/CSharpTranspiler/Lowering/NestedFactories.cs	43	19	19	0	0			90	34
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Absorbed.cs	49	21	21	0	0	NestedUnionDependencies	d_gen_copies	759	759
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Apart.cs	27	18	18	0	0	NestedUnionDependencies	d_gen_copies	41163	41490
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Exposures.cs	58	17	35	0	18	NestedUnionDependencies	d_gen_copies	8085	9297
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.InPlace.cs	126	59	62	0	3	NestedUnionDependencies	d_gen_copies	59670	87848
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Inherited.cs	156	36	36	0	0	NestedUnionDependencies	d_gen_copies	25569	53577
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Moves.cs	66	16	16	0	0	NestedUnionDependencies	d_gen_copies	24654	61551
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Signatures.cs	116	53	61	0	8	NestedUnionDependencies	d_gen_copies	78138	81560
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Structs.cs	74	51	51	0	0	NestedUnionDependencies	d_gen_copies	34815	35985
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.Unions.cs	67	7	7	0	0	NestedUnionDependencies	d_gen_copies	2904	2904
+Backends/CSharpTranspiler/Lowering/NestedUnionDependencies.cs	222	85	88	0	3	NestedUnionDependencies	d_gen_copies	2610651	2900937
+Backends/CSharpTranspiler/Lowering/NestedUnionPlacement.cs	212	68	72	0	4	NestedUnionPlacement	d_gen_copies	112832	240008
+Backends/CSharpTranspiler/Lowering/NominalDelegates.cs	47	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/NullableCarriers.cs	27	16	16	0	0			121414	124011
+Backends/CSharpTranspiler/Lowering/OperatorChains.cs	81	53	53	0	0			216131	220373
+Backends/CSharpTranspiler/Lowering/OverloadPinning.cs	168	137	137	0	0	OverloadPinning	d_gen_other	554917	557952
+Backends/CSharpTranspiler/Lowering/OvertakenDefaults.cs	28	21	21	0	0			7610	7650
+Backends/CSharpTranspiler/Lowering/PackSlotAnswers.cs	18	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/PackTuplePatterns.cs	36	36	36	0	0			28514	28712
+Backends/CSharpTranspiler/Lowering/PackValues.cs	6	6	6	0	0			29814	30222
+Backends/CSharpTranspiler/Lowering/PackWidthGrowth.cs	35	25	25	0	0	PackWidthGrowth	d_gen_other	591902	591902
+Backends/CSharpTranspiler/Lowering/PassedClosings.cs	140	32	32	0	0	PassedClosings	d_gen_slots	2324	7395
+Backends/CSharpTranspiler/Lowering/PlaceReads.cs	111	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/ProjectedValueAccess.cs	32	32	32	0	0			217734	221049
+Backends/CSharpTranspiler/Lowering/QualifiedCall.cs	453	237	276	0	39	QualifiedCall	d_gen_other	2547189	2570587
+Backends/CSharpTranspiler/Lowering/QueriedValues.cs	84	25	25	0	0			381274	386885
+Backends/CSharpTranspiler/Lowering/ReadonlySetters.cs	67	55	55	0	0			15622	15834
+Backends/CSharpTranspiler/Lowering/ReceiverDefaults.cs	93	0	0	0	0	ReceiverDefaults	d_gen_witness	0	0
+Backends/CSharpTranspiler/Lowering/ReceiverRivals.cs	104	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/RefinedConstituentNames.cs	76	48	48	0	0			2003273	2003273
+Backends/CSharpTranspiler/Lowering/RegexLowering.cs	19	19	19	0	0			6528	6627
+Backends/CSharpTranspiler/Lowering/ReplacedProperties.cs	14	14	14	0	0			7049	7181
+Backends/CSharpTranspiler/Lowering/RespelledAnswers.cs	101	7	23	0	16	RespelledAnswers	d_gen_other	3594	3642
+Backends/CSharpTranspiler/Lowering/RespelledGroups.cs	223	154	153	1	0	RespelledGroups	d_gen_other	17895	18857
+Backends/CSharpTranspiler/Lowering/RestatedCalls.cs	48	26	26	0	0			73752	74482
+Backends/CSharpTranspiler/Lowering/RuntimeBinding.cs	19	19	19	0	0			20902	22124
+Backends/CSharpTranspiler/Lowering/SelfRunDefaults.cs	41	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/SharedBases.cs	67	17	17	0	0			4653	5004
+Backends/CSharpTranspiler/Lowering/SlotAnchors.cs	244	221	221	0	0	SlotAnchors	d_gen_slots	553105	571437
+Backends/CSharpTranspiler/Lowering/SlotBases.Carriers.cs	32	17	17	0	0	SlotBases	d_gen_slots	442736	442736
+Backends/CSharpTranspiler/Lowering/SlotBases.Discovery.cs	346	287	287	0	0	SlotBases	d_gen_slots	9086253	9085640
+Backends/CSharpTranspiler/Lowering/SlotBases.Separate.cs	54	12	12	0	0	SlotBases	d_gen_slots	1204	1826
+Backends/CSharpTranspiler/Lowering/SlotBases.cs	360	304	302	2	0	SlotBases	d_gen_slots	8788666	9060191
+Backends/CSharpTranspiler/Lowering/SlotConstructorClosures.cs	57	42	42	0	0			18472	18472
+Backends/CSharpTranspiler/Lowering/SlotLift.cs	281	208	187	21	0	SlotLift	d_gen_slots	6605773	6720917
+Backends/CSharpTranspiler/Lowering/SlotOptionals.cs	119	52	52	0	0	SlotOptionals	d_gen_slots	35210	35774
+Backends/CSharpTranspiler/Lowering/SlotPredicates.cs	85	69	69	0	0	SlotPredicates	d_gen_slots	329188	334793
+Backends/CSharpTranspiler/Lowering/SlotReach.Outside.cs	28	0	0	0	0	SlotReach	d_gen_slots	0	0
+Backends/CSharpTranspiler/Lowering/SlotReach.cs	563	342	350	0	8	SlotReach	d_gen_slots	130571	159071
+Backends/CSharpTranspiler/Lowering/SlotRoutes.Closings.cs	33	22	22	0	0	SlotRoutes	d_gen_slots	25941	31257
+Backends/CSharpTranspiler/Lowering/SlotRoutes.HiddenNames.cs	27	27	27	0	0	SlotRoutes	d_gen_slots	6439	7641
+Backends/CSharpTranspiler/Lowering/SlotRoutes.TypeUses.cs	86	82	82	0	0	SlotRoutes	d_gen_slots	1954303	3906063
+Backends/CSharpTranspiler/Lowering/SlotRoutes.cs	474	432	432	2	2	SlotRoutes	d_gen_slots	28441923	35439807
+Backends/CSharpTranspiler/Lowering/SlotSensitivity.Closings.cs	92	92	92	0	0	SlotSensitivity	d_gen_slots	12200753	15366368
+Backends/CSharpTranspiler/Lowering/SlotSensitivity.Reporter.cs	281	210	210	0	0	SlotSensitivity	d_gen_slots	1232136	1232136
+Backends/CSharpTranspiler/Lowering/SlotSensitivity.cs	324	304	304	0	0	SlotSensitivity	d_gen_slots	3102016	3384084
+Backends/CSharpTranspiler/Lowering/SlotWriters.cs	75	17	17	0	0	SlotWriters	d_gen_slots	37908	38226
+Backends/CSharpTranspiler/Lowering/SpecializationCycles.cs	38	30	36	0	6	SpecializationCycles	d_gen_copies	5894	32863
+Backends/CSharpTranspiler/Lowering/SpecializationGrowth.cs	109	82	95	0	13	SpecializationGrowth	d_gen_copies	52476	147591
+Backends/CSharpTranspiler/Lowering/SpecializationUse.cs	28	2	2	0	0			1622	3888
+Backends/CSharpTranspiler/Lowering/SpecializedSlot.cs	8	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/SpikeReport.cs	113	20	20	0	0			21797	21785
+Backends/CSharpTranspiler/Lowering/StackSuspensionFlow.cs	146	125	125	0	0			75318	75318
+Backends/CSharpTranspiler/Lowering/StampInstantiations.cs	178	171	171	0	0	StampInstantiations	d_gen_other	4583149	4584266
+Backends/CSharpTranspiler/Lowering/StampRepresentation.cs	121	76	76	0	0	StampRepresentation	d_gen_other	586188	586558
+Backends/CSharpTranspiler/Lowering/StampVisibility.cs	123	104	104	0	0	StampVisibility	d_gen_other	2503438	2914941
+Backends/CSharpTranspiler/Lowering/StaticCopyReach.cs	61	44	44	0	0			33553	34273
+Backends/CSharpTranspiler/Lowering/StaticDefaultOrder.cs	98	57	57	0	0	StaticDefaultOrder	d_gen_witness	17059	18288
+Backends/CSharpTranspiler/Lowering/StaticDefaults.cs	68	67	67	0	0	StaticDefaults	d_gen_witness	26814	27274
+Backends/CSharpTranspiler/Lowering/StaticHolders.cs	310	235	235	0	0	StaticHolders	d_gen_copies	132758	138575
+Backends/CSharpTranspiler/Lowering/StaticStorageReach.cs	51	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/StorageLimits.cs	154	140	140	0	0	StorageLimits	d_gen_other	1279508	1279511
+Backends/CSharpTranspiler/Lowering/StorageStamping.cs	231	203	177	26	0	StorageStamping	d_gen_other	81027	88446
+Backends/CSharpTranspiler/Lowering/StoredDefaults.cs	81	29	29	0	0	StoredDefaults	d_gen_witness	242765	245295
+Backends/CSharpTranspiler/Lowering/StoredLists.cs	114	112	112	0	0			461962	467430
+Backends/CSharpTranspiler/Lowering/StoredLocations.cs	60	46	46	0	0			224271	226021
+Backends/CSharpTranspiler/Lowering/StoredUnions.cs	67	64	64	0	0			2287107	2287118
+Backends/CSharpTranspiler/Lowering/StructAccessibility.cs	8	8	8	0	0			36337	39532
+Backends/CSharpTranspiler/Lowering/StructAncestorFactory.cs	78	74	74	0	0	StructAncestorFactory	d_struct	22321	23104
+Backends/CSharpTranspiler/Lowering/StructFlattener.cs	189	137	137	0	0	StructFlattener	d_struct	58210	60001
+Backends/CSharpTranspiler/Lowering/StructLeases.cs	79	48	48	0	0			251101	251988
+Backends/CSharpTranspiler/Lowering/StructReceivers.cs	49	33	33	0	0			54518	55172
+Backends/CSharpTranspiler/Lowering/StructStamp.cs	279	194	189	5	0	StructStamp	d_gen_other	82163	85144
+Backends/CSharpTranspiler/Lowering/StructWrites.cs	142	66	66	0	0			8205	8265
+Backends/CSharpTranspiler/Lowering/SuspendedExits.cs	61	21	21	0	0			3420	3420
+Backends/CSharpTranspiler/Lowering/TaggedOptional.cs	14	14	14	0	0			69041	70157
+Backends/CSharpTranspiler/Lowering/TaskCombinators.cs	143	139	139	0	0			30891	30915
+Backends/CSharpTranspiler/Lowering/TaskProjection.cs	13	13	13	0	0			204466	213781
+Backends/CSharpTranspiler/Lowering/TaskReleases.cs	56	35	35	0	0			284	284
+Backends/CSharpTranspiler/Lowering/TupleNewtypeInitialization.cs	23	7	7	0	0			539	539
+Backends/CSharpTranspiler/Lowering/TypeParameterReach.cs	104	103	103	0	0			29190494	31030327
+Backends/CSharpTranspiler/Lowering/UnionCarrierNames.cs	102	94	94	0	0	UnionCarrierNames	d_gen_copies	3432632	3432632
+Backends/CSharpTranspiler/Lowering/UnionEntry.cs	209	179	179	0	0	UnionEntry	d_gen_copies	1087803	1106820
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Absence.cs	31	28	28	0	0	UnionSpecialization	d_gen_copies	7380	7380
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Apart.cs	33	15	15	0	0	UnionSpecialization	d_gen_copies	31422	31725
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.AssociatedStorage.cs	38	35	35	0	0	UnionSpecialization	d_gen_copies	204340	204340
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Blocks.cs	136	123	120	3	0	UnionSpecialization	d_gen_copies	137894	313044
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.BoundViews.cs	79	6	6	0	0	UnionSpecialization	d_gen_copies	24	24
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Carriers.cs	15	15	15	0	0	UnionSpecialization	d_gen_copies	604	612
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.ClosedBodies.cs	129	0	0	0	0	UnionSpecialization	d_gen_copies	0	0
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.ConvertedResults.cs	64	22	22	0	0	UnionSpecialization	d_gen_copies	66	66
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.ConvertedViews.cs	199	72	72	0	0	UnionSpecialization	d_gen_copies	197960	200018
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.CopiedBodies.cs	375	0	0	0	0	UnionSpecialization	d_gen_copies	0	0
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.CopyNames.cs	41	0	0	0	0	UnionSpecialization	d_gen_copies	0	0
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Creations.cs	36	36	36	0	0	UnionSpecialization	d_gen_copies	1651890	1670847
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Dispatch.cs	68	60	66	0	6	UnionSpecialization	d_gen_copies	102457	248609
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.OpenedBases.cs	77	4	4	0	0	UnionSpecialization	d_gen_copies	423	411
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Packed.cs	26	20	20	0	0	UnionSpecialization	d_gen_copies	4553	4553
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.RefusedClosings.cs	150	63	66	0	3	UnionSpecialization	d_gen_copies	74994	223323
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.SiteValues.cs	12	9	9	0	0	UnionSpecialization	d_gen_copies	22048	22648
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.SlotCopies.cs	62	55	55	0	0	UnionSpecialization	d_gen_copies	37724	37921
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.Spike.cs	77	20	51	6	37	UnionSpecialization	d_gen_copies	237140	316859
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.TupleNames.cs	54	41	42	0	1	UnionSpecialization	d_gen_copies	164532	259713
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.UnknownBases.cs	76	24	28	0	4	UnionSpecialization	d_gen_copies	114683	116157
+Backends/CSharpTranspiler/Lowering/UnionSpecialization.cs	660	504	554	0	50	UnionSpecialization	d_gen_copies	4745682	6912593
+Backends/CSharpTranspiler/Lowering/UnionStorage.cs	56	56	56	0	0			1482384	1482384
+Backends/CSharpTranspiler/Lowering/UnionTypeKey.cs	81	75	75	0	0			15421255	15423279
+Backends/CSharpTranspiler/Lowering/UnknownBodyCloser.cs	237	0	0	0	0			0	0
+Backends/CSharpTranspiler/Lowering/UnknownClosings.cs	193	28	28	0	0	UnknownClosings	d_gen_other	95646	97824
+Backends/CSharpTranspiler/Lowering/UnknownUnions.cs	104	58	58	0	0	UnknownUnions	d_gen_other	1110375	1127663
+Backends/CSharpTranspiler/Lowering/UnknownViewAccess.cs	23	23	23	0	0			17615	18581
+Backends/CSharpTranspiler/Lowering/ValueTupleNesting.cs	14	10	10	0	0			282	258
+Backends/CSharpTranspiler/Lowering/ViewedBodies.cs	100	63	63	0	0			192945	192891
+Backends/CSharpTranspiler/Lowering/ViewedStructs.cs	23	20	20	0	0			148398	152190
+Backends/CSharpTranspiler/Lowering/WidenedArms.cs	49	32	32	0	0			2826	2843
+Backends/CSharpTranspiler/Lowering/ZeroedFactories.cs	277	82	81	1	0	ZeroedFactories	d_gen_witness	71018	73642
+Backends/CSharpTranspiler/Naming/NameResolution.cs	165	152	152	0	0			1227714	1250287
+Backends/CSharpTranspiler/Naming/NameScope.cs	100	96	96	0	0			5093751	5202984
+Backends/CSharpTranspiler/Naming/NamespaceIndex.cs	33	33	33	0	0			1634371	1654955
+Backends/CSharpTranspiler/Naming/ScannedSource.cs	32	29	29	0	0			4364761	3257657
+Backends/CSharpTranspiler/Naming/SourceScanner.cs	447	387	387	0	0			42235083	43598800
+Backends/CSharpTranspiler/Naming/TypeNames.cs	27	24	24	0	0			1059169	1073260
+Backends/CSharpTranspiler/Naming/TypeReference.cs	42	35	35	0	0			8762036	9084317
+Backends/CSharpTranspiler/RoslynDiagnosticAdapter.cs	17	14	14	0	0			12460	13202
+Backends/CSharpTranspiler/Runtime/PackedAccess.cs	28	0	0	0	0			0	0
+Backends/CSharpTranspiler/Runtime/PackedBits.cs	28	0	0	0	0			0	0
+Backends/CSharpTranspiler/Runtime/PackedReflection.cs	245	0	0	0	0			0	0
+Backends/CSharpTranspiler/Runtime/PosixLocale.cs	34	0	0	0	0			0	0
+Backends/CSharpTranspiler/RuntimeAssetDeployment.cs	34	31	31	0	0			2572	2572
+Backends/CSharpTranspiler/RuntimeFrameworkRule.cs	59	10	10	0	0			18	18
+Backends/CSharpTranspiler/TypeInspector.cs	76	0	0	0	0			0	0
+Backends/Contracts/BackendId.cs	2	1	1	0	0			2	2
+Backends/Contracts/BackendResult.cs	7	5	5	0	0			6	6
+Backends/Contracts/DeclarationOrigin.cs	3	3	3	0	0			373	372
+Backends/Contracts/DeploymentPlan.cs	1	1	1	0	0			3	3
+Backends/Contracts/FileCopy.cs	1	1	1	0	0			447	447
+Backends/Contracts/ForwardedType.cs	1	0	0	0	0			0	0
+Backends/Contracts/ForwardingCandidate.cs	5	0	0	0	0			0	0
+Backends/Contracts/ReferencePlan.cs	1	1	1	0	0			4	4

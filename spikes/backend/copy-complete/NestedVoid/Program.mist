@@ -1,0 +1,22 @@
+using Standard;
+
+namespace NestedVoid;
+
+public class Holder<F>
+{
+    public F Held;
+    public Holder(F held) { Held = held; }
+}
+
+public class Program
+{
+    public static void Note() { Console.WriteLine(3); }
+    public static R Invoke<R>(Holder<func<R>> h) { return h.Held(); }
+
+    public static void Main(string[] args)
+    {
+        func<Void> f = () => Note();
+        var value = Invoke(new Holder<func<Void>>(f));
+        Console.WriteLine($"result={value}");
+    }
+}

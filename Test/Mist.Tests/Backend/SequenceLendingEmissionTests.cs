@@ -102,12 +102,23 @@ public sealed class SequenceLendingEmissionTests
     [InlineData(true, true, @"MistConstruction\.ǀAnyHeld\(source, ", @"System\.Linq\.Enumerable\.Any\(source, ", @"test\(held\)")]
     [InlineData(false, false, @"source\.ǀAnyHeld\(", @"source\.Any\(",
         @"MistConstruction\.Within\((?<call>\w+) => \S*Matches\(\k<call>, \k<call>\.Argument\(0, MistConstruction\.ReadFromClr<Probe\.Shared>\(held\)\)\)\)")]
-    public void AnAnyWithinAQueryMarksTheElementItsLambdaPassesOnUnlessAProviderReadsTheTree(bool isStatic, bool isDelegate, string marking, string plain, string passed)
+    public void AnAnyWithinAQueryMarksTheElementItsLambdaPassesOnUnlessEfCoreReadsTheTree(bool isStatic, bool isDelegate, string marking, string plain, string passed)
     {
         var held = f.Local("held", f.Shared);
         var inner = Call(Any(f.Shared, isStatic: isStatic), sequence, Lambda(held, Passing(isDelegate, Ref(held))));
 
         AssertPerExecutor($@"{marking}\(Probe\.Shared held\) => {passed}\)", $@"{plain}\(Probe\.Shared held\) => {passed}\)", Emit(Queried(inner)));
+    }
+
+    [Fact]
+    public void OnlyAnEfCoreQueryWithItsOwnProviderCanOmitMarking()
+    {
+        var runtime = new CSharpWriter();
+        ConstructionLowering.Emit(runtime);
+
+        Assert.Contains("return assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("&& owner == assembly;", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("&& query.Provider.GetType() is { Assembly: var owner, FullName: \"Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider\" }", runtime.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -146,12 +157,12 @@ public sealed class SequenceLendingEmissionTests
         var held = f.Local("held", f.Shared);
         var discarded = Run(Queried(Call(Any(f.Shared), sequence, Lambda(held, Passing(isDelegate: true, Ref(held))))));
 
-        Assert.StartsWith("_ = (MistConstruction.ǀInMemory(", Emit([discarded], (writer, diagnostics) => BodyEmitter.EmitStatement(discarded, writer, diagnostics)), StringComparison.Ordinal);
+        Assert.StartsWith("_ = (MistConstruction.ǀUsesEfCore(", Emit([discarded], (writer, diagnostics) => BodyEmitter.EmitStatement(discarded, writer, diagnostics)), StringComparison.Ordinal);
     }
 
     private static void AssertPerExecutor(string inMemory, string provider, string emitted)
     {
-        Assert.Matches($@"^\(MistConstruction\.ǀInMemory\(source, out var (?<read>\w+)\) \? \k<read>\.Any\(\(Plain item\) => {inMemory}\) : \k<read>\.Any\(\(Plain item\) => {provider}\)\)$", emitted);
+        Assert.Matches($@"^\(MistConstruction\.ǀUsesEfCore\(source, out var (?<read>\w+)\) \? \k<read>\.Any\(\(Plain item\) => {provider}\) : \k<read>\.Any\(\(Plain item\) => {inMemory}\)\)$", emitted);
         Assert.Equal(2, emitted.Split("ǀAnyHeld").Length);
     }
 

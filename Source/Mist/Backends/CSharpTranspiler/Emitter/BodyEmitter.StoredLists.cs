@@ -42,15 +42,15 @@ internal static partial class BodyEmitter
     {
         var source = ((MemberAccessExpression)query.Receiver).Receiver;
         var read = TemporaryName();
-        writer.Append($"({ConstructionLowering.Runtime()}.{ConstructionLowering.RunsInMemory}({Render(source, diagnostics)}, out var {read}) ? ");
+        writer.Append($"({ConstructionLowering.Runtime()}.{ConstructionLowering.UsesEfCore}({Render(source, diagnostics)}, out var {read}) ? ");
         using var bound = new BoundCallScope(new() { [source] = read });
-        using(ConstructionLowering.Write(query, forProvider: false))
+        using(ConstructionLowering.Write(query, forProvider: true))
         {
             EmitDirectCore(query, writer, diagnostics);
         }
 
         writer.Append(" : ");
-        using(ConstructionLowering.Write(query, forProvider: true))
+        using(ConstructionLowering.Write(query, forProvider: false))
         {
             EmitDirectCore(query, writer, diagnostics);
         }

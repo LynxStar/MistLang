@@ -19,9 +19,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A query lambda taking an alias the program passes itself, whatever <c>Any</c> lends, is wrapped as a delegate instead. That binds
 /// the call and every later one in its chain to <c>Enumerable</c>, whose lambdas may then hold what no tree admits.
 /// A lambda nested in a tree cannot declare the state of an element it passes on, so <c>Any</c> states it on the reference.
-/// A query provider cannot translate that <c>Any</c>, and a predicate it can simplify may never call Mist code. Only the source tells whether
-/// .NET compiles the tree or a provider reads it, so such a query is written once for each, and a provider's keeps <c>Enumerable.Any</c>.
-/// A provider that wraps an in-memory query leaves that query at the root of its expression.
+/// EF Core can simplify a gated predicate before translation, but cannot translate the marking helper. Only its own queries
+/// get a plain Any. An unknown provider can delegate to LINQ to Objects even when its expression hides the underlying source.
 /// </summary>
 internal static partial class ConstructionLowering
 {
@@ -29,7 +28,7 @@ internal static partial class ConstructionLowering
 
     public const string MarkingAny = "ǀAnyHeld";
 
-    public const string RunsInMemory = "ǀInMemory";
+    public const string UsesEfCore = "ǀUsesEfCore";
 
     [ThreadStatic]
     private static HashSet<LambdaExpression>? queriedLambdas;
@@ -198,27 +197,21 @@ internal static partial class ConstructionLowering
 
         writer.WriteBlankLine();
         var queryable = TypeNames.Of("System.Linq.IQueryable");
-        var compiled = TypeNames.Of("System.Linq.EnumerableQuery");
-        writer.WriteLine($"public static bool {RunsInMemory}<T>(T source, out T read)");
+        writer.WriteLine($"public static bool {UsesEfCore}<T>(T source, out T read)");
         using(writer.Block())
         {
             writer.WriteLine("read = source;");
-            writer.WriteLine($"if (!typeof({queryable}).IsAssignableFrom(typeof(T)) || source is not {queryable} query || query.Provider is {compiled})");
+            writer.WriteLine($"if (!typeof({queryable}).IsAssignableFrom(typeof(T)) || source is not {queryable} query)");
             using(writer.Block())
             {
-                writer.WriteLine("return true;");
+                writer.WriteLine("return false;");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("var root = query.Expression;");
-            writer.WriteLine($"while (root is {TypeNames.Of("System.Linq.Expressions.MethodCallExpression")} {{ Arguments: [var first, ..] }})");
-            using(writer.Block())
-            {
-                writer.WriteLine("root = first;");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine($"return root is {TypeNames.Of("System.Linq.Expressions.ConstantExpression")} {{ Value: {compiled} }};");
+            writer.WriteLine("var assembly = query.GetType().Assembly;");
+            writer.WriteLine("return assembly.GetName().Name == \"Microsoft.EntityFrameworkCore\"");
+            writer.WriteLine("    && query.Provider.GetType() is { Assembly: var owner, FullName: \"Microsoft.EntityFrameworkCore.Query.Internal.EntityQueryProvider\" }");
+            writer.WriteLine("    && owner == assembly;");
         }
 
         writer.WriteBlankLine();

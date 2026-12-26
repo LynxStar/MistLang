@@ -52,17 +52,27 @@ internal static partial class ConstructionLowering
         };
     }
 
-    private static ILookup<object, Expression?> SlotWrites(ProgramModel.Model.ProgramModel model)
+    private static ILookup<object, Expression?> SlotWrites(ProgramModel.Model.ProgramModel model, bool countsFirst)
     {
         var answers = EmittedSources.Types(model).OfType<ConcreteType>().SelectMany(type => PropertyAnswers(type, model.TypeInterner))
             .ToLookup(answer => answer.Slot, answer => answer.Member, ReferenceEqualityComparer.Instance);
         return EmittedSources.Bodies(model)
             .SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root, body.Member is Constructor, static (node, constructs) =>
                 constructs && node is not (LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)))
-            .Where(entry => !(entry.State && entry.Node is AssignmentExpression { Target: var target } && IsOwnMember(target)))
-            .SelectMany(entry => Writes(entry.Node)).Select(write => (Slot: StorageOf(write.Target), write.Value)).Where(write => write.Slot is not null)
+            .Where(entry => countsFirst || !(entry.State && entry.Node is AssignmentExpression { Target: var target } && IsOwnMember(target)))
+            .SelectMany(entry => Writes(entry.Node)).Select(write => (Slot: StorageOf(write.Target), write.Value))
+            .Concat(countsFirst ? EmittedSources.Bodies(model).SelectMany(FirstValues) : []).Where(write => write.Slot is not null)
             .SelectMany(write => answers[write.Slot!].Prepend(write.Slot!).Select(slot => (Slot: slot, write.Value)))
             .ToLookup(write => write.Slot, write => write.Value, ReferenceEqualityComparer.Instance);
+    }
+
+    private static IEnumerable<(object? Slot, Expression? Value)> FirstValues(SourceRoot body)
+    {
+        var assigned = BodyWalker.DescendantsAndSelf(body.Root).OfType<ObjectInitializerAssignment>()
+            .Select(entry => ((entry.Member as FieldResult)?.Field ?? (object?)(entry.Member as PropertyResult)?.Property, (Expression?)entry.Value));
+        var isInitializer = body.Member is Field || (body.Member is Property { Initializer: var initial } && ReferenceEquals(initial, body.Root));
+        var initialized = body.Initializes ?? (isInitializer ? body.Member : null);
+        return initialized is null ? assigned : assigned.Append((initialized, body.Root as Expression));
     }
 
     private static IEnumerable<(object Slot, object Member)> PropertyAnswers(ConcreteType type, TypeInterner interner)

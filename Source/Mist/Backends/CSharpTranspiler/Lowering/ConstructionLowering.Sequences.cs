@@ -145,8 +145,10 @@ internal static partial class ConstructionLowering
         renamedElements = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         elementReads = new Dictionary<Expression, ElementRead>(ReferenceEqualityComparer.Instance);
         var isCalledBack = new Lazy<bool>(() => MayHandBack(model, nodes));
-        var writes = new Lazy<ILookup<object, Expression?>>(() => SlotWrites(model));
-        var held = new List<(LocalReferenceExpression Read, IReadOnlyList<object> Scope)>();
+        var writes = new Lazy<ILookup<object, Expression?>>(() => SlotWrites(model, countsFirst: false));
+        var stored = new Lazy<ILookup<object, Expression?>>(() => SlotWrites(model, countsFirst: true));
+        var releases = new Lazy<bool>(() => isCalledBack.Value || MayRelease(nodes));
+        var held = new List<(LocalReferenceExpression Read, IReadOnlyList<object> Scope, List<LocalReferenceExpression> Carriers)>();
         foreach(var call in nodes.OfType<InvocationExpression>())
         {
             if(call is not { Arguments: [.., LambdaExpression { Parameters: [var element] } lambda], ParameterTypes: [.., var predicate] }
@@ -172,7 +174,9 @@ internal static partial class ConstructionLowering
             var holds = source is not null && (HoldsElements(source.Type, element.Type) || HoldsElements(Operands.Unwrapped(source).Type, element.Type));
             var reads = passed.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
                 .Where(read => ReferenceEquals(aliasReads!.GetValueOrDefault(read), element)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
-            if(HoldsPayload(element.Type) || !(holds || (source is not null && IsRepeatable(source, element.Type, writes.Value))) || NeedsMarkFirst(nested, element, reads, isCalledBack))
+            var carriers = new List<LocalReferenceExpression>();
+            if(HoldsPayload(element.Type) || !(holds || (source is not null && IsRepeatable(source, element.Type, writes.Value))) || NeedsMarkFirst(nested, element, reads, isCalledBack)
+                || (releases.Value && RunsUnmarked(nested, reads, stored, carriers)))
             {
                 _ = renamedElements.Add(element);
                 continue;
@@ -183,10 +187,10 @@ internal static partial class ConstructionLowering
                 elementReads[read] = new ElementRead(IsHeld: true, holds ? null : source, []);
             }
 
-            held.Add(((LocalReferenceExpression)reads.First(), nested));
+            held.Add(((LocalReferenceExpression)reads.First(), nested, carriers));
         }
 
-        foreach(var (marked, scope) in held)
+        foreach(var (marked, scope, carriers) in held)
         {
             foreach(var read in scope.SelectMany(MistArguments).SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
                 .Where(read => aliasReads!.GetValueOrDefault(read) is { } source && FlagOf(source) is null).Distinct())
@@ -195,6 +199,15 @@ internal static partial class ConstructionLowering
                 if(elementReads[read] is { IsHeld: false, Marked: var earlier })
                 {
                     earlier.Add(marked);
+                }
+            }
+
+            foreach(var carrier in carriers.Distinct())
+            {
+                _ = elementReads.TryAdd(carrier, new ElementRead(IsHeld: false, Source: null, []));
+                if(!elementReads[carrier].Marked.Contains(marked))
+                {
+                    elementReads[carrier].Marked.Add(marked);
                 }
             }
         }

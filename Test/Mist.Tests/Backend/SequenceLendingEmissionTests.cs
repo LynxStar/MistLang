@@ -351,12 +351,67 @@ public sealed class SequenceLendingEmissionTests
     public void ACapturedLazySequenceBesideTheGatedCallMarksTheElementFirst(bool isLazy)
     {
         var held = f.Local("held", f.Shared);
-        var enumerable = Sequence("Standard", "IEnumerable<>");
-        enumerable.TypeParametersList.Add(new TypeParameter("T", 0, enumerable.Scope, enumerable));
-        var known = Call(Any(f.Shared), isLazy ? new ConstructedType(enumerable, [f.Shared]) : Collection("List", f.Shared), Lambda(f.Local("item", f.Shared), f.Condition()));
+        var known = Call(Any(f.Shared), isLazy ? new ConstructedType(Enumerable(), [f.Shared]) : Collection("List", f.Shared), Lambda(f.Local("item", f.Shared), f.Condition()));
         var found = new BinaryExpression(HandBuiltModel.Node(), known, BinaryOperatorKind.LogicalAnd, Passing(isDelegate: true, Ref(held)), f.Boolean);
 
         AssertAsked(isLazy ? null : "test(MistConstruction.ǀHeld(held))", Emit(Nested(Collection("List", f.Shared), held, found)));
+    }
+
+    [Theory]
+    [InlineData("delegate", true, "MistConstruction.ǀAfter(check, MistConstruction.ǀHeld(held))() && test(MistConstruction.ǀHeld(held))")]
+    [InlineData("delegate", false, "check() && test(MistConstruction.ǀHeld(held))")]
+    [InlineData("held delegate", true, null)]
+    [InlineData("quiet method", true, "test(MistConstruction.ǀHeld(held))")]
+    [InlineData("calling method", true, null)]
+    [InlineData("calling method", false, "test(MistConstruction.ǀHeld(held))")]
+    [InlineData("abstract method", true, null)]
+    [InlineData("lazy numbers", true, null)]
+    [InlineData("stored numbers", true, "test(MistConstruction.ǀHeld(held))")]
+    public void ACallThatMayReleaseTheElementFindsItMarked(string use, bool programReleases, string? passed)
+    {
+        var node = HandBuiltModel.Node();
+        var held = f.Local("held", f.Shared);
+        var hidden = new FunctionType([], f.Boolean);
+        var check = new InvocationExpression(node, Ref(f.Local("check", hidden)), [], f.Boolean, null, null);
+        var slots = new AbstractType("Slots", "Probe", new Scope(null), null, null) { Assembly = f.Sink.Assembly };
+        Expression before = use switch
+        {
+            "delegate" => check,
+            "held delegate" => new InvocationExpression(node, Ref(new Field("Check", hidden, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }), [], f.Boolean, null, null),
+            "quiet method" => f.Call(Asked(f.Sink, new LiteralExpression(node, true, f.Boolean))),
+            "calling method" => f.Call(Asked(f.Sink, check)),
+            "abstract method" => f.Call(Asked(slots, new LiteralExpression(node, true, f.Boolean))),
+            _ => Call(Any(f.Int32, "Contains"), use == "lazy numbers" ? new ConstructedType(Enumerable(), [f.Int32]) : Collection("List", f.Int32), Ref(f.Local("number", f.Int32))),
+        };
+        var found = new BinaryExpression(node, before, BinaryOperatorKind.LogicalAnd, Passing(isDelegate: true, Ref(held)), f.Boolean);
+        Expression[] others = programReleases ? [Call(Any(f.Shared, "Where"), sequence, Lambda(f.Shared))] : [];
+
+        AssertAsked(passed, Emit(Nested(Collection("List", f.Shared), held, found), others));
+    }
+
+    [Fact]
+    public void ACallReadingAnotherHeldElementMarksTheOuterOneThroughIt()
+    {
+        var held = f.Local("held", f.Shared);
+        var inner = f.Local("inner", f.Shared);
+        var nested = Call(Any(f.Shared), Collection("List", f.Shared), Lambda(inner, Passing(isDelegate: true, Ref(inner))));
+        var found = new BinaryExpression(HandBuiltModel.Node(), nested, BinaryOperatorKind.LogicalAnd, Passing(isDelegate: true, Ref(held)), f.Boolean);
+
+        var emitted = Emit(Nested(Collection("List", f.Shared), held, found), Call(Any(f.Shared, "Where"), sequence, Lambda(f.Shared)));
+
+        AssertAsked("test(MistConstruction.ǀHeld(MistConstruction.ǀAfter(inner, MistConstruction.ǀHeld(held))))", emitted);
+    }
+
+    private Method Asked(MemberType owner, Expression answer)
+    {
+        var asked = new Method("Asked", f.Boolean, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(Return(answer)),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        owner.MethodsList.Add(asked);
+        return asked;
     }
 
     private static void AssertAsked(string? passed, string emitted)
@@ -409,6 +464,7 @@ public sealed class SequenceLendingEmissionTests
         var isInterface = name != "List";
         var declared = new AbstractType($"{(isInterface ? name : "ICollection")}<>", "System.Collections.Generic", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
         declared.TypeParametersList.Add(new TypeParameter("T", 0, declared.Scope, declared));
+        declared.BaseAbstractTypes.Add(new ConstructedType(Enumerable(), [declared.TypeParametersList[0]]));
         if(isInterface)
         {
             return new ConstructedType(declared, [element]);
@@ -512,6 +568,13 @@ public sealed class SequenceLendingEmissionTests
     private static LocalReferenceExpression Source(IMistType type)
     {
         return Ref(new LocalVariable("source", type));
+    }
+
+    private static AbstractType Enumerable()
+    {
+        var enumerable = Sequence("Standard", "IEnumerable<>");
+        enumerable.TypeParametersList.Add(new TypeParameter("T", 0, enumerable.Scope, enumerable));
+        return enumerable;
     }
 
     private static AbstractType Sequence(string space, string name)

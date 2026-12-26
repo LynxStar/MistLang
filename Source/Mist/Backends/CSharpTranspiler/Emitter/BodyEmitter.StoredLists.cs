@@ -40,14 +40,15 @@ internal static partial class BodyEmitter
 
     private static string ElementRead(LocalReferenceExpression read, ConstructionLowering.ElementRead element, DiagnosticBag diagnostics)
     {
-        var runtime = ConstructionLowering.Runtime();
-        var value = LocalRead(read);
-        if(element.IsHeld)
-        {
-            return $"{runtime}.{ConstructionLowering.LendingElement}({value}{(element.Source is null ? "" : $", {Render(element.Source, diagnostics)}")})";
-        }
+        var later = element.Marked.Aggregate(LocalRead(read), (value, marked) =>
+            $"{ConstructionLowering.Runtime()}.{ConstructionLowering.LaterElement}({value}, {MarkedRead(LocalRead(marked), ConstructionLowering.ReadOf(marked), diagnostics)})");
+        return MarkedRead(later, element, diagnostics);
+    }
 
-        return element.Marked.Aggregate(value, (later, marked) => $"{runtime}.{ConstructionLowering.LaterElement}({later}, {Render(marked, diagnostics)})");
+    private static string MarkedRead(string value, ConstructionLowering.ElementRead? element, DiagnosticBag diagnostics)
+    {
+        return element is not { IsHeld: true } ? value
+            : $"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingElement}({value}{(element.Source is null ? "" : $", {Render(element.Source, diagnostics)}")})";
     }
 
     private static void EmitListStore(AssignmentExpression assignment, IndexExpression target, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -217,6 +217,45 @@ public sealed class UnionSpecializationGrowthTests
         Assert.InRange(names.Count, 1, parameters.Count * LongestName / "Wrap<>".Length);
     }
 
+    // The wrapped argument is moved to the end, and Grow is admitted again only when eight rotations have brought it back.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void AnEndlessChainThatGrowsOnlyAfterSeveralStepsOfTheSameSize_FindsItsWayOnceAndRepeatsIt(int reordering, bool deadEnd)
+    {
+        var marker = new AbstractType("Marker", "Probe", new Scope(null), null, null);
+        wrapper.BaseAbstractTypes.Add(marker);
+        _ = built.Model.RegisterType(marker);
+        var grow = Generic("Grow", 9);
+        IReadOnlyList<TypeParameter> parameters = grow.TypeParametersList;
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Wrap(built.Type("Type0")), .. parameters.Skip(1).Select(parameter => built.Type($"Type{parameter.Ordinal}"))]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Skip(1), parameters[0]]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [parameters[1], parameters[0], .. parameters.Skip(2)]);
+        if(reordering == 3)
+        {
+            _ = built.Interner.GetOrCreateConstructedType(grow, [parameters[0], parameters[2], parameters[1], .. parameters.Skip(3)]);
+        }
+
+        var admitted = Condition(grow, parameters[0], new TypeConstraint(marker));
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Skip(1), Wrap(admitted)]);
+        if(deadEnd)
+        {
+            // Grows once where Grow does, into a copy that no member grows again.
+            var solo = Generic("Solo", 1);
+            _ = built.Interner.GetOrCreateConstructedType(grow, [built.Interner.GetOrCreateConstructedType(solo, [admitted]), .. parameters.Skip(1)]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+        var names = UnionSpecialization.InstancesOf(grow).Select(copy => $"{grow.NamespaceName}.{UnionSpecialization.Name(copy)}".Length).ToList();
+        Assert.InRange(names.Max(), LongestName - "Wrap<>".Length + 1, LongestName);
+        // Each growth takes nine steps and each step finds a copy for every member. One more member's worth is room for finding the way.
+        Assert.InRange(names.Count, 1, LongestName / "Wrap<>".Length * parameters.Count * (reordering + 2));
+    }
+
     [Theory]
     [InlineData(1023, false)]
     [InlineData(1024, true)]

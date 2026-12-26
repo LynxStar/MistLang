@@ -889,7 +889,7 @@ internal sealed partial class UnionSpecialization
                 && !HoldsUnspelled(closing);
         }
 
-        void admitType(ConstructedType closing)
+        void admitType(ConstructedType closing, object? written = null)
         {
             if(!isCopy(closing) || limit.Refuses(closing) || closing.Definition is not MemberType definition || !seen(definition).Add(InstanceKey(closing)))
             {
@@ -902,7 +902,7 @@ internal sealed partial class UnionSpecialization
 
             var size = Name(candidate).Length;
             var substitution = TypeSubstitution.ForReceiver(candidate);
-            units.Add((substitution, definition, null), definition, size);
+            units.Add((substitution, definition, null), definition, size, written);
 
             foreach(var method in definition.MethodsList)
             {
@@ -910,17 +910,17 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Add((
                         substitution.Extend(TypeSubstitution.ForMethod(method, arguments)),
-                        definition, method), definition, size);
+                        definition, method), definition, size, written);
                 }
             }
 
             foreach(var unnamed in sharing.Admitted(candidate, list))
             {
-                admitType(unnamed);
+                admitType(unnamed, written);
             }
         }
 
-        void admitMethod(Method method, IReadOnlyList<IMistType> closing)
+        void admitMethod(Method method, IReadOnlyList<IMistType> closing, object? written = null)
         {
             if(!methods.TryGetValue(method, out var list)
                 || openIn(method, closing).Any()
@@ -943,12 +943,12 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Add((
                         TypeSubstitution.ForReceiver(instance).Extend(own),
-                        declaring, method), method, size);
+                        declaring, method), method, size, written);
                 }
             }
             else
             {
-                units.Add((own, method, null), method, size);
+                units.Add((own, method, null), method, size, written);
             }
         }
 
@@ -1034,7 +1034,7 @@ internal sealed partial class UnionSpecialization
                     && substitution.EnclosingInstantiation(declaring, interner: null) is not null;
                 if((isOpen || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
-                    admitType(closed);
+                    admitType(closed, constructed);
                 }
             }
 
@@ -1052,7 +1052,7 @@ internal sealed partial class UnionSpecialization
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
                     if(call.Admits(closed))
                     {
-                        admitMethod(method, closed);
+                        admitMethod(method, closed, call);
                     }
                 }
             }

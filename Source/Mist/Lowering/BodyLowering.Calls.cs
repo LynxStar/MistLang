@@ -24,8 +24,8 @@ internal sealed partial class BodyLowering
             _ => [],
         }).Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0 || invocation.ReceiverPath.Count > 0
-            || invocation.DefaultClosing is not null || invocation.CatchAdapter is not null)
+        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0
+            || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
@@ -39,7 +39,7 @@ internal sealed partial class BodyLowering
         var hasReceiver = false;
         switch(invocation.Receiver)
         {
-            case MethodReferenceExpression { DefaultClosing: null }:
+            case MethodReferenceExpression:
                 if(!callee.Modifiers.IsStatic)
                 {
                     MarkOwnership(invocation.Receiver);
@@ -100,8 +100,16 @@ internal sealed partial class BodyLowering
         }
 
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
-        var target = new MethodKey(callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var selected = callee.DefaultDeclaration ?? callee;
+        var target = OnSelf(receiver) && facts.Writer is { } writer
+            ? writer.Resolve(selected, owner, [.. typeArguments.Select(TypeClasses.Unaliased)])
+            : new MethodKey(selected, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
+    }
+
+    private bool OnSelf(Operand? receiver)
+    {
+        return receiver is LocalPlace place && place.Local == self || receiver is LocalValue value && value.Local == self;
     }
 
     private static bool Parameterized(Method callee)
@@ -133,7 +141,7 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("call: local function");
         }
-        else if(callee.DeclaringType is not (ClassType or StructType))
+        else if(callee.DeclaringType is AbstractType && (callee.Modifiers.IsStatic || named is MemberAccessExpression { Receiver.Type: TypeParameter }))
         {
             throw new UnsupportedConstructException(named is MemberAccessExpression { Receiver: var through } && TypeClasses.Unaliased(through.Type) is TypeParameter
                 ? "call: member of a constraint through a type parameter, not resolved for the closed type"
@@ -169,14 +177,27 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(chain is not { ChainKind: ConstructorChainKind.This, ChainedConstructor: { } target })
+        if(chain.ChainedConstructor is not { } target)
         {
-            throw new UnsupportedConstructException("base or unresolved constructor delegation");
+            throw new UnsupportedConstructException("unresolved constructor delegation");
         }
 
         var evaluated = new List<Evaluated>();
         LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
-        Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes)));
+        var arguments = Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes);
+        if(chain.ChainKind == ConstructorChainKind.This)
+        {
+            Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
+            return;
+        }
+
+        var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
+        var source = Hold(new Construct(chain, parent.Owner, target, arguments));
+        foreach(var field in parent.Fields.Where(field => !field.Declaration.Modifiers.IsStatic))
+        {
+            var value = Hold(new Read(chain, new MemberPlace(chain, source, field.Declaration, field.Type)));
+            Emit(new Store(chain, new MemberPlace(chain, SelfHolder(chain), field.Declaration, field.Type), value));
+        }
     }
 
     private void LowerArguments(

@@ -37,7 +37,7 @@ internal sealed partial class BodyLowering
         this.facts = facts;
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
         {
-            self = new LoweredLocal("this", Holder(owner), LoweredLocalKind.Self, owner);
+            self = new LoweredLocal("this", facts.Receiver ?? Holder(owner), LoweredLocalKind.Self, owner);
         }
     }
 
@@ -99,7 +99,7 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("member: local function");
         }
-        else if(method.DeclaringType is not (ClassType or StructType))
+        else if(method.DeclaringType is AbstractType && facts.Writer is null)
         {
             throw new UnsupportedConstructException("member: declared on an abstract");
         }
@@ -175,7 +175,7 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
-        return Close(expression.Type);
+        return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
     }
 
     private static bool OptionalUnionIsUnit(IMistType type)

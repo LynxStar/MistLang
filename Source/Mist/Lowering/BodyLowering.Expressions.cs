@@ -68,7 +68,7 @@ internal sealed partial class BodyLowering
             return ConvertKind.Upcast;
         }
 
-        if(source is ClassType && target is ClassType or AbstractType && ClassOf(target) == TypeClass.Reference
+        if(TypeClasses.Declaration(source) is MemberType && TypeClasses.Declaration(target) is MemberType
             && ConversionRelation.Inherits(source, target))
         {
             return ConvertKind.Upcast;
@@ -195,6 +195,15 @@ internal sealed partial class BodyLowering
     private Operation LowerBinary(BinaryExpression binary)
     {
         var type = TypeOf(binary);
+        if(binary is { Operator: { IsSupplied: false, Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op, AmbiguousOperators.Count: 0 })
+        {
+            var holder = binary.OperatorClosing.EnclosingInstantiation(owner, interner: null);
+            var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
+            var arguments = new List<Evaluated>();
+            LowerArguments([binary.Left, binary.Right], op.ParametersList, binary.ParameterTypes, [], arguments, Parameterized(op));
+            return new Call(binary, key, null, Passed(Settle(arguments), 0, op.ParametersList, binary.ParameterTypes), type);
+        }
+
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)
         {
             throw new UnsupportedConstructException("operator: declared operator");

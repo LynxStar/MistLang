@@ -13,7 +13,13 @@ internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body)
 
 internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey? Initializer);
 
-internal sealed record ClosedType(IMistType Type, ConcreteType Declaration, ImmutableArray<ClosedField> Fields, ImmutableArray<ClosedMember> Members);
+internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initializer);
+
+internal sealed record ClosedType(IMistType Type, MemberType Declaration, MemberTable Table,
+    ImmutableArray<ClosedMember> Members, ImmutableArray<SignatureOnly> Signatures)
+{
+    public ImmutableArray<ClosedField> Fields => Table.Fields;
+}
 
 internal sealed record ClosedProgram(
     MethodKey? Entry,
@@ -24,7 +30,8 @@ internal sealed record ClosedProgram(
 internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower)
 {
     private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
-    private readonly List<ClosedType> declarations = [];
+    private readonly Dictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
+    private readonly List<SignatureOnly> signatures = [];
     private readonly HashSet<MethodKey> methods = [];
     private readonly Queue<ClosedSignature> pending = new();
     private readonly List<ClosedSignature> supplied = [];
@@ -45,7 +52,11 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         }
 
         var closure = new CloseDeclarations(signature =>
-            BodyLowering.Lower(analysis.Request(signature.Key.Declaration, signature.Closing)));
+            BodyLowering.Lower(analysis.Request(signature.Key.Declaration, signature.Closing) with
+            {
+                Receiver = signature.Key.Owner,
+                Writer = signature.Writer,
+            }));
         return closure.From(entry, project.CompilationUnits.SelectMany(unit => unit.Types));
     }
 
@@ -59,7 +70,7 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
 
         foreach(var root in roots)
         {
-            if(root is not ConcreteType type)
+            if(root is not MemberType type)
             {
                 throw new UnsupportedConstructException($"declaration {root.GetType().Name} {root.Name}");
             }
@@ -70,17 +81,9 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             }
 
             Reach(type);
-            foreach(var property in type.PropertiesList)
+            if(declarations.TryGetValue(type, out var declared))
             {
-                Reach(MemberBody.Getter(property, type));
-            }
-
-            foreach(var method in type.ConstructorsList.Cast<Method>().Concat(type.MethodsList))
-            {
-                if(method.TypeParametersList.Count == 0)
-                {
-                    Reach(MethodKey.Plain(method));
-                }
+                ReachMembers(declared.Table);
             }
         }
 
@@ -100,7 +103,13 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         }
 
         var byOwner = members.ToLookup(member => member.Signature.Key.Owner, Defaultability.ClosingComparer);
-        return new ClosedProgram(start, [.. declarations.Select(type => type with { Members = [.. byOwner[type.Type]] })], [.. types], [.. supplied]);
+        var byType = signatures.ToLookup(item => item.Signature.Key.Owner, Defaultability.ClosingComparer);
+        var closed = declarations.Values.Select(type => type with
+        {
+            Members = [.. byOwner[type.Type]],
+            Signatures = [.. byType[type.Type]],
+        });
+        return new ClosedProgram(start, [.. closed], [.. types], [.. supplied]);
     }
 
     private void Reach(MethodKey key)
@@ -117,7 +126,8 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         }
 
         Reach(key.Owner);
-        var signature = key.Close();
+        var table = declarations.GetValueOrDefault(key.Owner)?.Table;
+        var signature = key.Close(table?.Writer(method));
         Reach(signature.Result);
         foreach(var parameter in signature.Parameters)
         {
@@ -132,6 +142,24 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             }
 
             supplied.Add(signature);
+            return;
+        }
+
+        if(TypeClasses.Declaration(key.Owner) is AbstractType)
+        {
+            signatures.Add(new SignatureOnly(signature, null));
+            return;
+        }
+
+        if(method is MemberBody { Origin: Property { Getter.IsAuto: true } property, Modifiers.IsStatic: false })
+        {
+            var initializer = MemberBody.Initializer(property, key.Owner);
+            if(initializer is not null)
+            {
+                Reach(initializer);
+            }
+
+            signatures.Add(new SignatureOnly(signature, initializer));
             return;
         }
 
@@ -168,7 +196,7 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             return;
         }
 
-        if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not ConcreteType declaration
+        if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
             || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
         {
             return;
@@ -177,11 +205,12 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
         var obstacle = declaration switch
         {
             { TypeParametersList.Count: > 0 } when type is not ConstructedType => "open generic type",
-            { BaseType: not null } => "inheritance",
-            _ when declaration.BaseAbstractTypes.Any(parent => parent != declaration.DerivedCloneConformance) => "abstract conformance",
-            { IsOwned: true } => "owned type",
+            ClassType { BaseType: not null } => "class inheritance",
+            StructType { IsRef: true } => "ref struct",
+            ConcreteType { IsOwned: true } => "owned type",
+            AbstractType { OperatorsList.Count: > 0 } => "abstract operator",
             { IndexersList.Count: > 0 } => "indexer",
-            { OperatorsList.Count: > 0 } or { CastOperatorsList.Count: > 0 } => "declared operator",
+            { CastOperatorsList.Count: > 0 } => "declared operator",
             { NestedTypes.Count: > 0 } => "nested type",
             _ => null,
         };
@@ -190,12 +219,14 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
             throw new UnsupportedConstructException($"{obstacle} on {type.Name}");
         }
 
-        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
-        var fields = declaration.FieldsList.Select(field =>
-            new ClosedField(field, closing.Apply(field.Type, interner: null), MemberBody.Initializer(field, type)));
-        var closed = new ClosedType(type, declaration, [.. fields], []);
-        declarations.Add(closed);
-        foreach(var field in closed.Fields)
+        var table = Table(type, declaration);
+        declarations.Add(type, new ClosedType(type, declaration, table, [], []));
+        foreach(var contract in table.Contracts)
+        {
+            Reach(contract);
+        }
+
+        foreach(var field in table.Fields)
         {
             Reach(field.Type);
             if(field.Initializer is { } initializer)
@@ -203,5 +234,47 @@ internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower
                 Reach(initializer);
             }
         }
+
+        if(type is ConstructedType || declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty)
+        {
+            ReachMembers(table);
+        }
+    }
+
+    private void ReachMembers(MemberTable table)
+    {
+        foreach(var key in table.Methods)
+        {
+            Reach(key);
+        }
+    }
+
+    private MemberTable Table(IMistType type, MemberType declaration)
+    {
+        if(declaration is AbstractType contract)
+        {
+            if(contract.MethodsList.Exists(method => method.Modifiers.IsStatic || method.TypeParametersList.Count > 0))
+            {
+                throw new UnsupportedConstructException($"static or generic slot on {type.Name}");
+            }
+
+            var slots = contract.MethodsList.Select(MethodKey.Plain).Concat(contract.PropertiesList.Select(property => MemberBody.Getter(property, type)));
+            return new MemberTable(type, null, [], [.. slots], [.. MemberTable.ContractsOf(contract)], []);
+        }
+
+        if(declaration is not ConcreteType concrete)
+        {
+            throw new UnsupportedConstructException($"declaration {type.Name}");
+        }
+
+        MemberTable? parent = null;
+        if(concrete.BaseType is { } baseType)
+        {
+            var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
+            Reach(ancestor);
+            parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
+        }
+
+        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent));
     }
 }

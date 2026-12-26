@@ -38,7 +38,9 @@ internal sealed record BodyRequest(
     SlotRefinements Refinements,
     object? OwnedReceiver = null,
     TemporaryOwners? Temporaries = null,
-    Func<IMistType, bool>? Droppable = null);
+    Func<IMistType, bool>? Droppable = null,
+    IMistType? Receiver = null,
+    MemberTable? Writer = null);
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
 {

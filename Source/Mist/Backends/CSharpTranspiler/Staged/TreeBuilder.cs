@@ -2,12 +2,11 @@ using System.Collections.Immutable;
 using Mist.Lowering;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Lowering.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged;
 
-internal sealed class TreeBuilder(Representation representation)
+internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
 
@@ -24,11 +23,15 @@ internal sealed class TreeBuilder(Representation representation)
     {
         var declared = type.Declaration;
         var modifiers = declared.Modifiers;
+        var layout = representation.Layouts[type.Type];
         var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
-        var declaration = new CsDeclaration((CsNamed)representation.Types[type.Type], modifiers.Accessibility,
-            declared is StructType, modifiers.IsStatic, modifiers.IsSealed, [.. fields], [.. type.Members.Select(MethodOf)]);
+        var owner = (CsNamed)representation.Types[type.Type];
+        var methods = type.Members.Select(MethodOf).Concat(type.Signatures.Select(SignatureOf))
+            .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
+        var declaration = new CsDeclaration(owner, modifiers.Accessibility, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
+            layout.Contracts, [.. fields], [.. methods]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
     }
 

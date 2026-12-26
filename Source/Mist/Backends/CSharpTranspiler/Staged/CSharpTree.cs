@@ -19,7 +19,7 @@ internal sealed record CsProgram(CsNamed? Main, ImmutableArray<CsFile> Files);
 internal sealed record CsFile(DeclarationOrigin Origin, CsDeclaration Declaration);
 
 internal sealed record CsDeclaration(
-    CsNamed Type, Accessibility Access, bool Struct, bool Static, bool Sealed,
+    CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsNamed> Contracts,
     ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods);
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
@@ -27,7 +27,8 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters);
 
 internal sealed record CsMethod(
-    Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body, bool Getter = false);
+    Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
+    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false);
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {

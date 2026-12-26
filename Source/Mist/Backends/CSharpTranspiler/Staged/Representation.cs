@@ -12,7 +12,8 @@ internal sealed record Representation(
     AnalyzedProgram Analysis,
     ImmutableDictionary<IMistType, CsType> Types,
     ImmutableDictionary<IMistType, OptionalStorage> Optionals,
-    ImmutableDictionary<MethodKey, CsSignature> Signatures)
+    ImmutableDictionary<MethodKey, CsSignature> Signatures,
+    ImmutableDictionary<IMistType, TypeLayout> Layouts)
 {
     public static Representation Choose(AnalyzedProgram analysis)
     {
@@ -40,7 +41,7 @@ internal sealed record Representation(
             var name = item.Type is ConstructedType ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
             reserved.UnionWith(declaration.MethodsList.Select(method => method.Name));
-            reserved.UnionWith(declaration.FieldsList.Select(field => field.Name));
+            reserved.UnionWith(item.Table.Fields.Select(field => field.Declaration.Name));
             reserved.UnionWith(declaration.PropertiesList.Select(property => property.Name));
         }
 
@@ -74,16 +75,21 @@ internal sealed record Representation(
             _ = typeOf(type);
         }
 
-        var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)).Concat(program.Supplied);
+        var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
+            .Concat(type.Signatures.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
         {
             var key = signature.Key;
             var method = key.Declaration;
-            var name = !key.Arguments.IsEmpty || method is MemberBody { Origin: Field } ? unique(method.Name) : method.Name;
+            var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
+            var name = copy || !key.Arguments.IsEmpty || method is Operator or MemberBody { Origin: Field or PropertyAccessor }
+                ? unique(method.Name) : method.Name;
             return new CsSignature((CsNamed)typeOf(key.Owner), name, method is Constructor ? null : typeOf(signature.Result),
                 method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf)]);
         });
-        return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures);
+        var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
+            type => TypeLayout.Choose(type, typeOf, signatures), Defaultability.ClosingComparer);
+        return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures, layouts);
     }
 
     private static CsType ChooseType(IMistType type, Func<IMistType, CsType> represent)

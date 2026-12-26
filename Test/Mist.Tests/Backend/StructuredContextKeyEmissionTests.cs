@@ -5,6 +5,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -126,6 +127,164 @@ public sealed class StructuredContextKeyEmissionTests
         Assert.Contains("var value = (string?)MistContext.Peek<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("MistContext.Push<MistContext.Optional<string>>(", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("MistContext.Pop<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public void WithDisposesTheInstalledInterfaceOrConstrainedValueAfterPop(int depth, bool optional)
+    {
+        IMistType held = Disposable();
+        for(var i = 0; i < depth; i++)
+        {
+            var parameter = new TypeParameter($"T{i}", i, new Scope(null), null);
+            parameter.ConstraintsList.Add(new TypeConstraint(held));
+            held = parameter;
+        }
+
+        var emitted = EmitWith(optional ? Optional(held) : held);
+
+        Assert.Matches(@"finally\s*\{\s*MistContext\.Pop<[^;]+>\(\);\s*[^;]*resource[^;]*\?\.Dispose\(\);\s*\}", emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void WithPrefersDropFromAnotherConstraint(bool concrete, bool indirect)
+    {
+        MemberType other = concrete ? HandBuiltModel.Class("Resource") : new AbstractType("IHas", "Probe", null, null, null);
+        other.MethodsList.Add(new Method("Drop", model.Type("Void"), [], default) { DeclaringType = other });
+        var outer = new TypeParameter("T", 0, new Scope(null), null);
+        outer.ConstraintsList.Add(new TypeConstraint(Disposable()));
+        IMistType bound = other;
+        if(indirect)
+        {
+            var inner = new TypeParameter("U", 1, new Scope(null), null);
+            if(!concrete)
+            {
+                var derived = new AbstractType("IDerived", "Probe", null, null, null);
+                derived.BaseAbstractTypes.Add(other);
+                bound = derived;
+            }
+
+            inner.ConstraintsList.Add(new TypeConstraint(bound));
+            bound = inner;
+        }
+
+        outer.ConstraintsList.Add(new TypeConstraint(bound));
+        var emitted = EmitWith(outer);
+
+        Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Internal, "beside", true)]
+    [InlineData(Accessibility.Internal, "elsewhere", false)]
+    [InlineData(Accessibility.Private, "inside", true)]
+    [InlineData(Accessibility.Private, "beside", false)]
+    [InlineData(Accessibility.Protected, "inside", true)]
+    [InlineData(Accessibility.Protected, "beside", false)]
+    public void WithNeverDisposesPastADeclaredDrop(Accessibility accessibility, string from, bool reachable)
+    {
+        var home = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Assembly = home;
+        resource.MethodsList.Add(new Method("Drop", model.Type("Void"), [], new MemberModifiers { Accessibility = accessibility }) { DeclaringType = resource });
+        var other = HandBuiltModel.Class("Other");
+        other.Assembly = from == "elsewhere" ? new MistAssembly("Elsewhere", MistAssemblyKind.Self) : home;
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(resource));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        using var holding = FieldReceiver.Holding(from == "inside" ? resource : other, "Holder", []);
+        var emitted = EmitWith(parameter);
+
+        Assert.Equal(reachable, emitted.Contains(".Drop();", StringComparison.Ordinal));
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithLeavesAMistClassConstraintWithManualDisposeAlone()
+    {
+        var manual = HandBuiltModel.Class("Manual");
+        manual.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        manual.MethodsList.Add(new Method("Dispose", model.Type("Void"), [], default) { DeclaringType = manual });
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(manual));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        Assert.DoesNotContain(".Dispose()", EmitWith(parameter), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithCallsInheritedProtectedDropThroughTheDerivedConstraint()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        parent.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        parent.MethodsList.Add(new Method("Drop", model.Type("Void"), [],
+            new MemberModifiers { Accessibility = Accessibility.Protected })
+        { DeclaringType = parent });
+        var derived = HandBuiltModel.Class("Derived");
+        derived.Assembly = parent.Assembly;
+        derived.BaseType = parent;
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(derived));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        using var holding = FieldReceiver.Holding(derived, "Holder", []);
+        var emitted = EmitWith(parameter);
+
+        Assert.Contains($" is {TypeNameEmitter.Emit(derived)} ", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithIgnoresGenericDisposeOverloadOnAClassConstraint()
+    {
+        var stream = HandBuiltModel.Class("Stream");
+        stream.Assembly = MistAssembly.Ambient;
+        stream.IsDisposableDrop = true;
+        var derived = HandBuiltModel.Class("Derived");
+        derived.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        derived.BaseType = stream;
+        var overload = new Method("Dispose", model.Type("Void"), [], default) { DeclaringType = derived };
+        overload.TypeParametersList.Add(new TypeParameter("X", 0, new Scope(null), null));
+        derived.MethodsList.Add(overload);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(derived));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        Assert.Contains("?.Dispose();", EmitWith(parameter), StringComparison.Ordinal);
+    }
+
+    private static AbstractType Disposable()
+    {
+        return new AbstractType("IDisposable", "System", null, null, null) { Assembly = MistAssembly.Ambient };
+    }
+
+    private static string EmitWith(IMistType held)
+    {
+        var input = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("input", held));
+        var scope = new WithBlockStatement(input, HandBuiltModel.Block(), new LocalVariable("resource", held), held);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitStatement(scope, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     [Theory]

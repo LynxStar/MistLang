@@ -155,4 +155,29 @@ public sealed class AccessorSiteTests
 
         Assert.Equal(Enumerable.Repeat("MIST0217", refusals), findings.Select(finding => finding.Number.Value));
     }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void ASpreadWritesTheGetOnlyPropertyInItsConstructionFrame(bool constructing, int refusals)
+    {
+        var model = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("Bag");
+        var tuple = model.Interner.GetOrCreateTupleType([model.Type("Int32"), model.Type("String")]);
+        var property = new Property("S", tuple, default)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        var target = new SpreadExpression(HandBuiltModel.Node(), new PropertyReferenceExpression(HandBuiltModel.Node(37), property), tuple);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("v", tuple));
+        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, tuple)));
+        object member = constructing
+            ? new Constructor("Bag", owner, [], default) { Body = body, DeclaringType = owner }
+            : new Method("Fill", model.Type("Void"), [], default) { Body = body, DeclaringType = owner };
+
+        var findings = model.Analyze(new AccessorAnalyzer(), body, owner: owner, member: member);
+
+        Assert.Equal(Enumerable.Repeat("MIST0215", refusals), findings.Select(finding => finding.Number.Value));
+    }
 }

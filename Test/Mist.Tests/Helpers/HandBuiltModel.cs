@@ -135,7 +135,7 @@ internal sealed class HandBuiltModel
             roots[node] = body;
             if(node is AssignmentExpression assignment)
             {
-                assignments[assignment.Target] = assignment;
+                AnalysisContext.RecordAssignment(assignments, assignment);
             }
             else if(node is CompoundAssignmentExpression compound)
             {

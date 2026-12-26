@@ -23,6 +23,11 @@ internal static class BodyWalker
         return Slots(node).OfType<object>();
     }
 
+    public static IEnumerable<Statement> NestedStatements(Statement statement)
+    {
+        return Slots(statement).OfType<Statement>();
+    }
+
     private static object?[] Slots(object node)
     {
         if(!Children.TryGetValue(node.GetType(), out var children))

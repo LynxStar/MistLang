@@ -21,6 +21,7 @@ public sealed class BodyWalkerCoverageTest
         [typeof(Expression).Namespace, typeof(Statement).Namespace, typeof(Pattern).Namespace];
 
     [Fact]
+    [Trait("Tier", "1")]
     public void EveryConcreteNodeKindHasARowAndNothingElseDoes()
     {
         var nodeKinds = typeof(Expression).Assembly.GetTypes()

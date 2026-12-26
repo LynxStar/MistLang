@@ -480,42 +480,31 @@ internal static partial class DropInsertion
                 released.Add(declaration);
             }
 
-            foreach(var nested in Nested(statements[i]))
-            {
-                Collect(nested.Statements, lifetimes, released);
-            }
+            CollectNested(statements[i], lifetimes, released);
         }
     }
 
-    private static IEnumerable<Block> Nested(Statement statement)
+    private static void CollectNested(Statement statement, LifetimePlan lifetimes, List<LocalDeclarationStatement> released)
     {
-        switch(statement)
+        if(statement is LocalFunctionStatement)
         {
-            case Block block:
-                yield return block;
-                break;
+            return;
+        }
 
-            case IfStatement branch:
-                yield return branch.ThenBranch;
+        if(statement is Block block)
+        {
+            Collect(block.Statements, lifetimes, released);
+            return;
+        }
 
-                if(branch.ElseBranch is Block otherwise)
-                {
-                    yield return otherwise;
-                }
+        foreach(var nested in BodyWalker.NestedStatements(statement))
+        {
+            if(nested is LocalDeclarationStatement declaration && ReleaseOf(declaration, lifetimes) != LifetimeRelease.None)
+            {
+                released.Add(declaration);
+            }
 
-                break;
-
-            case WhileStatement loop:
-                yield return loop.Body;
-                break;
-
-            case ForEachStatement loop:
-                yield return loop.Body;
-                break;
-
-            case WithBlockStatement scope:
-                yield return scope.Body;
-                break;
+            CollectNested(nested, lifetimes, released);
         }
     }
 

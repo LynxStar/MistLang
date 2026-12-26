@@ -203,7 +203,7 @@ internal static class TypeArgumentInference
         IMistType declared, IMistType output, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, IMistType?[] frozen, SlotReading? reading)
     {
         var learned = NewBounds(bounds.Length);
-        Match(declared, output, parameters, learned, reading);
+        _ = Match(declared, output, parameters, learned, reading);
 
         for(var j = 0; j < bounds.Length; j++)
         {
@@ -233,7 +233,7 @@ internal static class TypeArgumentInference
         {
             if(stated[k] is { } type)
             {
-                Match(shape.ParameterTypes[k], type, parameters, bounds);
+                _ = Match(shape.ParameterTypes[k], type, parameters, bounds);
             }
         }
     }
@@ -266,23 +266,22 @@ internal static class TypeArgumentInference
     /// The type arguments a DECLARED shape takes to become an actual one, or null when some
     /// parameter stayed open. Used where the only thing to unify against is a single type rather
     /// than an argument list -- an extension block's receiver, which is all a generic extension has
-    /// to learn its parameters from. A tuple's elements teach only a parameter set that nothing outside a
-    /// tuple closes, and never a method's arguments, where a generic overload that became applicable would
-    /// take calls another one answers.
+    /// to learn its parameters from. If matching reaches a tuple and leaves parameters open, a second
+    /// pass learns from the tuple's elements. Ordinary method calls only use the first pass.
     /// </summary>
     public static IReadOnlyList<IMistType>? Unify(
         IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters)
     {
         var bounds = NewBounds(parameters.Count);
-        Match(declared, actual, parameters, bounds);
-
-        if(Closed(bounds) is { } closed)
+        var canReadTuple = Match(declared, actual, parameters, bounds);
+        var closed = Closed(bounds);
+        if(closed is not null || !canReadTuple)
         {
             return closed;
         }
 
         bounds = NewBounds(parameters.Count);
-        Match(declared, actual, parameters, bounds, readsTuples: true);
+        _ = Match(declared, actual, parameters, bounds, readsTuples: true);
 
         return Closed(bounds);
     }
@@ -319,12 +318,12 @@ internal static class TypeArgumentInference
             var position = pack is not null && i > flattened
                 ? parameterTypes.Count - (method.ParametersList.Count - i)
                 : i;
-            Match(method.ParametersList[i].Type, parameterTypes[position], method.TypeParametersList, bounds);
+            _ = Match(method.ParametersList[i].Type, parameterTypes[position], method.TypeParametersList, bounds);
         }
 
         if(returnType is not null)
         {
-            Match(method.ReturnType, returnType, method.TypeParametersList, bounds);
+            _ = Match(method.ReturnType, returnType, method.TypeParametersList, bounds);
         }
 
         return Closed(bounds);
@@ -440,7 +439,7 @@ internal static class TypeArgumentInference
             return;
         }
 
-        Match(declared, argument.Type, parameters, bounds, reading);
+        _ = Match(declared, argument.Type, parameters, bounds, reading);
     }
 
     private static SlotReading? Reading(ISlotInference? slots, IOverload method, Expression argument)
@@ -455,7 +454,7 @@ internal static class TypeArgumentInference
     /// </summary>
     private sealed record SlotReading(ISlotInference Slots, IOverload Method, Expression Argument, ConstructedType? Closing, int Ordinal, bool Nested = false, IMistType? Shown = null);
 
-    private static void Match(
+    private static bool Match(
         IMistType declared, IMistType actual, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds, SlotReading? reading = null, bool readsTuples = false)
     {
         if(declared is TypeParameter parameter)
@@ -463,7 +462,7 @@ internal static class TypeArgumentInference
             if(parameter is { IsDependent: true, IsPack: false } && actual is UnknownType or UnknownValueType or CapturedValue && reading is { Nested: true })
             {
                 reading.Slots.Nested(reading.Method, parameter, reading.Shown ?? reading.Argument.Type);
-                return;
+                return false;
             }
 
             if(parameter is { IsDependent: true, IsPack: false } && reading is { Closing: { } closing }
@@ -472,24 +471,24 @@ internal static class TypeArgumentInference
                 var slot = Slot(parameter, parameters);
                 if(slot < 0 || bounds[slot].Count > 0 || reading.Slots.Unknown(reading.Method, parameter, reading.Argument, closing, reading.Ordinal) is not { } read)
                 {
-                    return;
+                    return false;
                 }
 
                 actual = read;
             }
 
             Record(parameter, actual, parameters, bounds);
-            return;
+            return false;
         }
 
         if(declared is IQualifiedType qualified)
         {
             if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership)
             {
-                Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds, readsTuples: readsTuples);
+                return Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds, readsTuples: readsTuples);
             }
 
-            return;
+            return false;
         }
 
         // A refinement stands for its base here, as it does under substitution: a `where` clause is
@@ -497,25 +496,22 @@ internal static class TypeArgumentInference
         // about which type argument to learn.
         if(declared is RefinedType refined)
         {
-            Match(refined.BaseType, actual, parameters, bounds, reading, readsTuples);
-            return;
+            return Match(refined.BaseType, actual, parameters, bounds, reading, readsTuples);
         }
 
         if(OptionalUnion.InnerType(declared) is { } present)
         {
-            var given = OptionalUnion.InnerType(actual) ?? actual;
+            var inner = OptionalUnion.InnerType(actual);
+            var given = inner ?? actual;
 
-            if(readsTuples && OptionalUnion.IsOptional(actual) && EmittedType.IsValue(given) && !EmittedType.IsValue(present))
+            // An unconstrained parameter can close to a value type, where the optional has its own storage.
+            if(readsTuples && inner is not null && present is TypeParameter && !EmittedType.IsValue(present)
+                && !StandardConversion.IsReference(ConversionRelation.Unrefined(inner)))
             {
                 given = actual;
             }
 
-            if(!OptionalUnion.IsVoid(given))
-            {
-                Match(present, given, parameters, bounds, reading, readsTuples);
-            }
-
-            return;
+            return !OptionalUnion.IsVoid(given) && Match(present, given, parameters, bounds, reading, readsTuples);
         }
 
         // A function argument carries bindings in both directions: its RESULT names a parameter that
@@ -525,32 +521,35 @@ internal static class TypeArgumentInference
         if(DelegateShape.Of(declared) is { } declaredFunction && DelegateShape.Of(actual) is { } actualFunction)
         {
             var nested = reading is null ? null : reading with { Nested = true };
-            Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested, readsTuples);
+            var canReadTuple = Match(declaredFunction.ReturnType, actualFunction.ReturnType, parameters, bounds, nested, readsTuples);
 
             if(declaredFunction.ParameterTypes.Count == actualFunction.ParameterTypes.Count)
             {
                 for(var i = 0; i < declaredFunction.ParameterTypes.Count; i++)
                 {
-                    Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested, readsTuples);
+                    canReadTuple |= Match(declaredFunction.ParameterTypes[i], actualFunction.ParameterTypes[i], parameters, bounds, nested, readsTuples);
                 }
             }
 
-            return;
+            return canReadTuple;
         }
 
-        if(readsTuples && declared is ITupleType pattern && actual is ITupleType tuple && pattern.ElementTypes.Count == tuple.ElementTypes.Count)
+        if(declared is ITupleType pattern && actual is ITupleType tuple && pattern.ElementTypes.Count == tuple.ElementTypes.Count)
         {
-            foreach(var (element, given) in pattern.ElementTypes.Zip(tuple.ElementTypes))
+            if(readsTuples)
             {
-                Match(element, given, parameters, bounds, readsTuples: true);
+                for(var i = 0; i < pattern.ElementTypes.Count; i++)
+                {
+                    _ = Match(pattern.ElementTypes[i], tuple.ElementTypes[i], parameters, bounds, readsTuples: true);
+                }
             }
 
-            return;
+            return true;
         }
 
         if(declared is not ConstructedType declaredConstructed)
         {
-            return;
+            return false;
         }
 
         // The argument's own construction, or the one its base chain reaches: `F<T>(Holder<T>)`
@@ -558,15 +557,18 @@ internal static class TypeArgumentInference
         if(Construction(actual, declaredConstructed.Definition) is not { } actualConstructed
             || declaredConstructed.TypeArguments.Count != actualConstructed.TypeArguments.Count)
         {
-            return;
+            return false;
         }
 
+        var canReadArgumentTuple = false;
         for(var i = 0; i < declaredConstructed.TypeArguments.Count; i++)
         {
-            Match(
+            canReadArgumentTuple |= Match(
                 declaredConstructed.TypeArguments[i], actualConstructed.TypeArguments[i], parameters, bounds,
                 reading is { Closing: null } top ? top with { Closing = actualConstructed, Ordinal = i } : reading is null ? null : reading with { Nested = true }, readsTuples);
         }
+
+        return canReadArgumentTuple;
     }
 
     internal static ConstructedType? Construction(IMistType actual, IMistType definition)

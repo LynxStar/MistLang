@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -47,6 +48,26 @@ public sealed class TupleExtensionReceiverTests
         var found = Assert.Single(Found(Tuple(Optional(present), f.Int)));
 
         Assert.Same(isOptional ? Optional(present) : present, Assert.Single(found.ParametersList).Type);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(TypeParameterConstraintKind.Struct, true)]
+    [InlineData(TypeParameterConstraintKind.Class, false)]
+    public void AnOptionalTypeParameterElementKeepsTheStorageOfItsClosings(TypeParameterConstraintKind? constraint, bool isOptional)
+    {
+        var present = Free("T", 0);
+        if(constraint is { } kind)
+        {
+            present.ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        var optional = Optional(present);
+        _ = f.Method(f.Block("", Tuple(Optional(a), f.Int), "optional", a), "Kind", a);
+
+        var found = Assert.Single(Found(Tuple(optional, f.Int)));
+
+        Assert.Same(isOptional ? optional : present, Assert.Single(found.ParametersList).Type);
     }
 
     [Fact]

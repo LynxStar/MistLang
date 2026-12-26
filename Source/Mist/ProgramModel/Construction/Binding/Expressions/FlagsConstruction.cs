@@ -72,7 +72,7 @@ internal static class FlagsConstruction
         var (arguments, choice) = ArrayArguments.Choose(bound.Arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
             overloads, tried, receiver: null, typeArguments: null, context.ProgramModel.TypeInterner,
             bound.WrittenRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays));
+            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld));
 
         if(choice.Selected is null)
         {

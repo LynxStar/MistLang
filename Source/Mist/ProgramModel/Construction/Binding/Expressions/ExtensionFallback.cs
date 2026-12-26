@@ -41,29 +41,37 @@ internal static class ExtensionFallback
         }
 
         var untouched = ctx.Scope.Remember();
-        var first = attempt(group);
+        var (decided, wantsEnums) = ctx.Enums.Withhold(decide);
 
-        if(first.Answers)
+        if(wantsEnums && !decided.Kept.Answers && !ctx.Enums.IsWithheld)
         {
-            return settle(first, answered: true);
+            untouched();
+            decided = decide();
         }
 
-        var asFirstLeft = ctx.Scope.Remember();
-        untouched();
+        readings.Made(meeting, decided.Answered);
+        decided.Kept.Keep();
+        return decided.Kept.Bound;
 
-        if(attempt(group.Widened()) is { Answers: true } second)
+        (Attempt Kept, bool Answered) decide()
         {
-            return settle(second, answered: false);
-        }
+            var first = attempt(group);
 
-        asFirstLeft();
-        return settle(first, answered: true);
+            if(first.Answers)
+            {
+                return (first, true);
+            }
 
-        Expression settle(Attempt attempted, bool answered)
-        {
-            readings.Made(meeting, answered);
-            attempted.Keep();
-            return attempted.Bound;
+            var asFirstLeft = ctx.Scope.Remember();
+            untouched();
+
+            if(attempt(group.Widened()) is { Answers: true } second)
+            {
+                return (second, false);
+            }
+
+            asFirstLeft();
+            return (first, true);
         }
 
         Attempt attempt(MethodGroupExpression candidates)

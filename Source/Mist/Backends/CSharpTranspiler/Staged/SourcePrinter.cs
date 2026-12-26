@@ -155,13 +155,13 @@ internal sealed class SourcePrinter
             double real => real.ToString("R", CultureInfo.InvariantCulture) + "D",
             float single => single.ToString("R", CultureInfo.InvariantCulture) + "F",
             decimal number => number.ToString(CultureInfo.InvariantCulture) + "M",
-            IFormattable integer => integer.ToString(null, CultureInfo.InvariantCulture) + (literal.Type switch
+            IFormattable integer => integer.ToString(null, CultureInfo.InvariantCulture) + literal.Type switch
             {
                 CsNamed { Name: "Int64" } => "L",
                 CsNamed { Name: "UInt64" } => "UL",
                 CsNamed { Name: "UInt32" } => "U",
                 _ => "",
-            }),
+            },
             _ => throw new UnsupportedConstructException($"literal {literal.Value.GetType().Name}"),
         };
     }

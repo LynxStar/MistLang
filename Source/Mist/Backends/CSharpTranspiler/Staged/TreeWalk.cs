@@ -26,7 +26,7 @@ internal static class TreeWalk
             return [];
         }
 
-        IEnumerable<CsExpression> children = expression switch
+        var children = expression switch
         {
             CsLiteral or CsVariable or CsThis or CsTypeName => [],
             CsMember member => Visit(member.Receiver),

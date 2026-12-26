@@ -169,7 +169,7 @@ public sealed class BodyStepTests
         Assert.Same(left, Assert.IsType<Declare>(steps[0]).Initial!.Origin);
         Assert.Same(right, Assert.IsType<Declare>(steps[1]).Initial!.Origin);
         Assert.True(steps[2] is Declare { Initial: BinaryOperation { Kind: BinaryOperatorKind.Multiply } });
-        Assert.IsType<Return>(steps[3]);
+        _ = Assert.IsType<Return>(steps[3]);
     }
 
     [Fact]

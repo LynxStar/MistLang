@@ -16,7 +16,7 @@ internal sealed record Representation(
     {
         var program = analysis.Program;
         var types = new Dictionary<IMistType, CsType>();
-        CsType TypeOf(IMistType type)
+        CsType typeOf(IMistType type)
         {
             if(types.TryGetValue(type, out var known))
             {
@@ -24,20 +24,20 @@ internal sealed record Representation(
             }
 
             var value = TypeClasses.Unaliased(type);
-            var result = ReferenceEquals(value, type) ? ChooseType(value, TypeOf) : TypeOf(value);
+            var result = ReferenceEquals(value, type) ? ChooseType(value, typeOf) : typeOf(value);
             types.Add(type, result);
             return result;
         }
 
         foreach(var type in program.Types)
         {
-            _ = TypeOf(type);
+            _ = typeOf(type);
         }
 
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Declaration)).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(method => method, method => new CsSignature(
-            (CsNamed)TypeOf(method.DeclaringType!), method.Name, method is Constructor ? null : TypeOf(method.ReturnType),
-            method.Modifiers.IsStatic, [.. method.ParametersList.Select(parameter => TypeOf(parameter.Type))]));
+            (CsNamed)typeOf(method.DeclaringType!), method.Name, method is Constructor ? null : typeOf(method.ReturnType),
+            method.Modifiers.IsStatic, [.. method.ParametersList.Select(parameter => typeOf(parameter.Type))]));
         return new Representation(analysis, types.ToImmutableDictionary(), signatures);
     }
 

@@ -69,19 +69,24 @@ internal static class TreeCleanup
 
     private static CsStatement? Substitute(CsStatement next, CsLocal local, CsExpression value)
     {
-        bool Uses(CsExpression? expression)
+        CsExpression? replace(CsExpression? expression)
         {
-            return expression is CsVariable variable && variable.Local == local;
+            return expression switch
+            {
+                CsVariable variable when variable.Local == local => value,
+                CsCall { Target: CsMember { Receiver: CsTypeName }, Arguments: [CsVariable argument] } call when argument.Local == local =>
+                    call with { Arguments = [value] },
+                _ => null,
+            };
         }
 
         return next switch
         {
-            CsReturn result when Uses(result.Value) => new CsReturn(value),
-            CsDeclarationStatement declaration when Uses(declaration.Initial) => declaration with { Initial = value },
-            CsAssign { Target: CsVariable } assign when Uses(assign.Value) => assign with { Value = value },
-            CsIf branch when Uses(branch.Condition) => branch with { Condition = value },
-            CsEvaluate { Value: CsCall { Target: CsMember { Receiver: CsTypeName }, Arguments: [var argument] } call } when Uses(argument) =>
-                new CsEvaluate(call with { Arguments = [value] }),
+            CsReturn result when replace(result.Value) is { } returned => new CsReturn(returned),
+            CsDeclarationStatement declaration when replace(declaration.Initial) is { } initial => declaration with { Initial = initial },
+            CsAssign { Target: CsVariable } assign when replace(assign.Value) is { } assigned => assign with { Value = assigned },
+            CsIf branch when replace(branch.Condition) is { } condition => branch with { Condition = condition },
+            CsEvaluate evaluation when replace(evaluation.Value) is { } evaluated => new CsEvaluate(evaluated),
             _ => null,
         };
     }

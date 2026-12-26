@@ -40,47 +40,6 @@ public sealed class PackElementReferenceEmissionTests
         Assert.Contains("ref this.Item.Item1", Emit(Exchange(operation, Named(0), other)), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(1, "x++")]
-    [InlineData(2, "(ref x)++")]
-    public void AnIncrementWritesThroughTheLocalThatHoldsTheItem(int width, string ending)
-    {
-        var (open, _) = OpenPack();
-        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
-        var held = new LocalVariable("x", new TuplePositionType(tuple, 1));
-        var local = new LocalReferenceExpression(HandBuiltModel.Node(), held, element: number);
-        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), local, BinaryOperatorKind.Add,
-            new LiteralExpression(HandBuiltModel.Node(), 1, number), number, null, IncrementForm.Postfix);
-
-        using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
-        Assert.EndsWith(ending, BodyEmitter.Render(update, new DiagnosticBag()), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AReadTypedByOneClosingStaysAtItsPlaceAndAWrittenElementIsLeftAlone()
-    {
-        var (open, _) = OpenPack();
-        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
-        var position = new TuplePositionType(tuple, 1);
-        var field = new FieldResult(new Field("Item2", position, default, default), tuple, []) { TuplePosition = (tuple, 1) };
-        var local = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
-        var computed = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Whole", tuple, default) { DeclaringType = bag });
-
-        Assert.Equal("whole.Item2", read(1, local, number));
-        Assert.Contains("(in whole.Item2)", read(2, local, bag), StringComparison.Ordinal);
-        Assert.StartsWith("((Bag)(object)", read(2, computed, bag), StringComparison.Ordinal);
-        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [tuple, number]);
-        var items = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("items", array));
-        var index = new IndexExpression(HandBuiltModel.Node(), items, Local("i"), tuple);
-        Assert.Contains("(in items[i].Item2)", read(2, index, bag), StringComparison.Ordinal);
-
-        string read(int width, Expression receiver, StructType type)
-        {
-            using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
-            return BodyEmitter.Render(new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", type, member: field), new DiagnosticBag());
-        }
-    }
-
     [Fact]
     public void AnElementIsOneLocationHoweverItIsNamed()
     {
@@ -93,6 +52,29 @@ public sealed class PackElementReferenceEmissionTests
         Assert.False(ExchangeDecision.SameLocation(Through("a", 1), positional));
         Assert.False(ExchangeDecision.SameLocation(Through("b", 0), Through("a", 0)));
         Assert.False(ExchangeDecision.SameLocation(Named(0), Named(1)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AShiftedArgumentNeedsAnOverloadThatCanTakeIt(bool acceptsAny)
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var field = new FieldResult(tuple.PositionalFields[1], tuple, []) { TuplePosition = (tuple, 1) };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field);
+        var owner = HandBuiltModel.Class("C");
+        var method = new Method("F", number, [new Parameter("x", number)], default) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        owner.MethodsList.Add(new Method("F", number, [new Parameter("x", acceptsAny ? new ClassType("Object", "System", new Scope(null), null, null) : bag)], default));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [access], number, method, [number]);
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For(open.TypeParametersList, [2])!.Enter();
+        ShiftedPackElements.Refuse(call, diagnostics);
+
+        Assert.Equal(!acceptsAny, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
     }
 
     [Theory]

@@ -59,11 +59,6 @@ public sealed class ProgramModel : IProgramModel
 
     internal TypeNamingRegistry TypeNamings { get; private set; } = new();
 
-    /// <summary>
-    /// Whether a body holds one branch of the same source for each of several closings, so that a rule finds one mistake in every branch.
-    /// </summary>
-    internal bool RepeatsTrees { get; set; }
-
     internal CloneDerivation Clones { get; set; } = new([]);
 
     /// <summary>

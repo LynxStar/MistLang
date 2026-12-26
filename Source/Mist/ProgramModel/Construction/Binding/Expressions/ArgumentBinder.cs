@@ -532,7 +532,7 @@ internal static class ArgumentBinder
         var settled = sole is null
             || (typeArguments is null && sole.TypeParametersList.Count > 0);
 
-        var bound = BindTargeted(
+        return BindTargeted(
             argumentList, targets, ctx, context,
             settlesMethodGroups: settled,
             defersLambdas: settled && candidates.Count > 0,
@@ -540,18 +540,6 @@ internal static class ArgumentBinder
             absorbing: sole is null ? null : Absorbing(sole, inferring: typeArguments is null),
             targetFailures: targetFailures,
             inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
-
-        return sole is null && candidates.Count > 1
-                ? bound with { Arguments = PositionArguments.Choose(bound.Arguments, bound.WrittenRef, ctx, context, choose, candidates: candidates) }
-                : bound;
-
-        object? choose(IReadOnlyList<Expression> arguments)
-        {
-            return ArrayArguments.Choose(arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
-                candidates, tried, receiverConstructed, typeArguments, interner, bound.WrittenRef, paths,
-                new LambdaTrials(ctx, context, candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask,
-                statedFor, sourceReceiver: sourceReceiver, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld)).Choice.Selected;
-        }
     }
 
     private static PackSlot? Absorbing(Method sole, bool inferring)

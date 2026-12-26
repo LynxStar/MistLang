@@ -22,8 +22,7 @@ internal static partial class OperatorBinder
             scrutinee = BindBitwiseOr(node.Left, ctx, context);
         }
 
-        PatternNode[] patterns = [node.Pattern];
-        scrutinee = ResultPatterns.Scrutinee(TupleReadBinding.PatternInput(scrutinee, patterns), patterns, ctx, context);
+        scrutinee = ResultPatterns.Scrutinee(scrutinee, [node.Pattern], ctx, context);
         var pattern = PatternBinder.Bind(node.Pattern, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultPatterns.Matched(scrutinee));
 
         if(pattern is null)
@@ -161,7 +160,7 @@ internal static partial class OperatorBinder
                         return new LiteralExpression(node, boundary, context.Resolver.LookupWellKnown(wellKnown));
                     }
 
-                    var operand = PositionArguments.Operand(BindUnary(negate.Operand, ctx, context), context);
+                    var operand = BindUnary(negate.Operand, ctx, context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.Negate, operand.Type, context.ProgramModel.TypeInterner);
                     var negated = NegatedLiteralType(operand) is { } promoted
                         ? context.Resolver.LookupWellKnown(promoted)
@@ -184,15 +183,14 @@ internal static partial class OperatorBinder
 
             case BitwiseNotUnaryNode bitwiseNot:
                 {
-                    var value = PositionArguments.Operand(BindUnary(bitwiseNot.Operand, ctx, context), context);
-                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(value, ctx, context), ctx.TargetType);
+                    var operand = BitwiseOperands.ComplementOperand(FlagOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx, context), ctx.TargetType);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.BitwiseNot, operand.Type);
                     return MakeUnary(node, UnaryOperatorKind.BitwiseNot, operand, choice.Type, choice, ctx, context);
                 }
 
             case LogicalNotUnaryNode logicalNot:
                 {
-                    var operand = PositionArguments.Operand(BindUnary(logicalNot.Operand, ctx, context), context);
+                    var operand = BindUnary(logicalNot.Operand, ctx, context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.LogicalNot, operand.Type, context.ProgramModel.TypeInterner);
 
                     return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
@@ -204,7 +202,7 @@ internal static partial class OperatorBinder
             // the offset a type here rather than a spelling the emitter recovers.
             case FromEndExpressionUnaryNode fromEnd:
                 {
-                    var operand = PositionArguments.Operand(BindUnary(fromEnd.Operand, ctx, context), context);
+                    var operand = BindUnary(fromEnd.Operand, ctx, context);
                     return new UnaryExpression(
                         node,
                         UnaryOperatorKind.FromEnd,
@@ -312,11 +310,6 @@ internal static partial class OperatorBinder
         out ArithmeticProof.Verdict? verdict)
     {
         verdict = null;
-        if(context.TupleReads.Current is not null)
-        {
-            (left, right) = PositionArguments.BinaryOperands(left, op, right, ctx, context);
-        }
-
         if(BitwiseOperators.IsBinary(op))
         {
             (left, right) = BitwiseOperands.Contextualize(op, FlagOperand(left, ctx, context), FlagOperand(right, ctx, context));

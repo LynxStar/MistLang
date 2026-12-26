@@ -256,7 +256,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             }
         }
 
-        return value is ImplicitConversionExpression and not { Operator: null, AmbiguousOperators.Count: 0 }
+        return value is ImplicitConversionExpression
             || (value.Type is not ErrorType && ConversionClassifier.IsImplicit(value.Type, expected, interner))
             || ConstantConversion.Fits(value, expected)
             || TupleLiteralConversion.Fits(value, expected, interner);

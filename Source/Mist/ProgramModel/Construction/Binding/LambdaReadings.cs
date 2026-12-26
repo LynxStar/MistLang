@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Meeting = Mist.ProgramModel.Construction.Binding.ExtensionReadings.Meeting;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -18,9 +17,7 @@ internal sealed class LambdaReadings
 {
     private readonly Dictionary<Meeting, Reading> readings = [];
     private readonly Dictionary<LambdaExpressionNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LambdaExpressionNode, Func<TuplePositionType, IMistType>> typings = new(ReferenceEqualityComparer.Instance);
-
-    public bool IsTrying { get; private set; }
+    private bool isTrying;
 
     internal sealed record Reading(Expression Bound, bool Failed)
     {
@@ -29,25 +26,11 @@ internal sealed class LambdaReadings
         public bool WantedEnums { get; init; }
     }
 
-    public void TypeResult(LambdaExpressionNode lambda, Func<TuplePositionType, IMistType>? read)
-    {
-        _ = typings.Remove(lambda);
-        if(read is not null)
-        {
-            typings.Add(lambda, read);
-        }
-    }
-
-    public Func<TuplePositionType, IMistType>? TypingOf(LambdaExpressionNode lambda)
-    {
-        return typings.GetValueOrDefault(lambda);
-    }
-
     public Reading Try(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx, Func<Reading> bind)
     {
-        if(!IsTrying)
+        if(!isTrying)
         {
-            IsTrying = true;
+            isTrying = true;
 
             try
             {
@@ -55,7 +38,7 @@ internal sealed class LambdaReadings
             }
             finally
             {
-                IsTrying = false;
+                isTrying = false;
             }
         }
 
@@ -85,7 +68,7 @@ internal sealed class LambdaReadings
 
         List<object?> met =
         [
-            lambda, TypingOf(lambda), isTarget, given.Count, .. given, ctx.EnclosingMethod, ctx.IsAsyncContext, ctx.ExitCodeType, ctx.SettledMethodGroup,
+            lambda, isTarget, given.Count, .. given, ctx.EnclosingMethod, ctx.IsAsyncContext, ctx.ExitCodeType, ctx.SettledMethodGroup,
             ctx.IsErrorPattern, ctx.ResultMatch, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice, ctx.Enums.IsWithheld,
         ];
 

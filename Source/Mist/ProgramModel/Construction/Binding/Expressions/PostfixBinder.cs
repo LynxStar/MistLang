@@ -306,7 +306,7 @@ internal static partial class PostfixBinder
 
         context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected, methodTypeArguments, choice.Substitution, node, ctx.Scope, catchAdapter?.AdaptedStorage, sourceReceiver);
         context.ProgramModel.VariadicUses.Record(selected, methodTypeArguments);
-        context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments, group.ReceiverConstructed);
+        context.ProgramModel.GenericCalls.Record(selected, methodTypeArguments);
 
         if(TaskResult.IsDrop(selected))
         {
@@ -561,9 +561,6 @@ internal static partial class PostfixBinder
             return new TypeReferenceExpression(node, carried);
         }
 
-        var memberType = found is FieldResult { Field.Type: TuplePositionType position }
-            ? context.TupleReads.MemberType(position)
-            : MemberTypeOf(found, constructed, receiver.Type);
         var (reaching, captures) = found is FieldResult or PropertyResult ? ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner) : (constructed, []);
         var (path, reached) = found switch
         {
@@ -576,7 +573,7 @@ internal static partial class PostfixBinder
             (reached.Count == 0
                 ? TypeSubstitution.ForMember(reaching, found, interner, receiver.Type)
                 : TypeSubstitution.ForPath(reaching, path, interner).WithAssociatedTypes(receiver.Type, interner))
-                .Apply(memberType, interner),
+                .Apply(MemberTypeOf(found, constructed, receiver.Type), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 

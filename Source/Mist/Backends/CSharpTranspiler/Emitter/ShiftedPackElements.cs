@@ -56,10 +56,16 @@ internal static class ShiftedPackElements
         switch(consumer)
         {
             case SwitchExpression:
-            case InvocationExpression { Method: { } called } when ChosenByCSharp(called, called.DeclaringType?.MethodsList.Count(method => method.Name == called.Name)):
             case NewExpression { IsLeftToCSharp: true }:
-            case NewExpression { Constructor: { } constructor } when ChosenByCSharp(constructor, (constructor.DeclaringType as ConcreteType)?.ConstructorsList.Count):
                 return true;
+
+            case InvocationExpression { Method: { } called } call when ChosenByCSharp(called, called.DeclaringType?.MethodsList.Count(method => method.Name == called.Name)):
+                return access.Member is not FieldResult { TuplePosition: not null } || called.DeclaringType is not { } owner
+                    || AcceptsElement(call.Arguments, operand, path, held, owner.MethodsList.Where(candidate => candidate.Name == called.Name));
+
+            case NewExpression { Constructor: { } constructor } creation when ChosenByCSharp(constructor, (constructor.DeclaringType as ConcreteType)?.ConstructorsList.Count):
+                return access.Member is not FieldResult { TuplePosition: not null } || constructor.DeclaringType is not ConcreteType type
+                    || AcceptsElement(creation.Arguments, operand, path, held, type.ConstructorsList);
 
             case AssignmentExpression assignment when path.Count == 0 && ReferenceEquals(assignment.Target, operand):
                 return assignment.Value is DefaultExpression { Type: SpreadType } || Same(assignment.Value, held);
@@ -84,6 +90,14 @@ internal static class ShiftedPackElements
         }
 
         return path.Count > 0 || pack.ConstraintsList.OfType<TypeConstraint>().Any() || !UsesItsMembers(consumer, operand) || Gives(held, access.Type);
+    }
+
+    private static bool AcceptsElement(IReadOnlyList<Expression> arguments, Expression operand, IReadOnlyList<int> path, IMistType held, IEnumerable<Method> methods)
+    {
+        var index = arguments.ToList().IndexOf(operand);
+        return index < 0 || methods.Any(method => method.ParametersList.Any(parameter => parameter.IsFlattened)
+            || (method.ParametersList.Count >= arguments.Count && method.ParametersList.Skip(arguments.Count).All(parameter => parameter.HasNativeDefault)
+                && Gives(held, At(method.ParametersList[index].Type, path))));
     }
 
     private static bool ChosenByCSharp(Method called, int? overloads)
@@ -144,11 +158,6 @@ internal static class ShiftedPackElements
         if(Position(access) is not var (tuple, position)
             || tuple.ElementTypes.Take(position + 1).Select(Open).FirstOrDefault(pack => pack is not null) is not { } moved
             || TypeNameEmitter.TupleSlots(tuple) is not { } slots || slots.Any(slot => slot is SpreadType) || position >= slots.Count)
-        {
-            return null;
-        }
-
-        if(access.Member is FieldResult { Field.Type: TuplePositionType })
         {
             return null;
         }

@@ -142,11 +142,6 @@ internal static class IndexTarget
         }
 
         var reachable = ReceiverAccess.Reachable(indexers, indexer => indexer.Modifiers, receiverType, ctx.Scope);
-        if(reachable.Count > 1 && PositionArguments.IsChosenHere(reachable.Select(indexer => indexer.Modifiers)))
-        {
-            deferred = PositionArguments.Choose(deferred, ctx, context, tried => Select(reachable, receiverType, tried, ctx, context).Selected);
-        }
-
         var choice = Select(reachable, receiverType, deferred, ctx, context);
         if(Indexability.WrittenAgainst(choice, context.ProgramModel.TypeInterner) is not { } parameter)
         {

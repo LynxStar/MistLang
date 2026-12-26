@@ -306,7 +306,29 @@ internal static class LiteralBinder
 
         if(elementType is null && elements.Count > 0)
         {
-            return UntargetedArray(node, elements, mayLackType, ctx, context);
+            elementType = elements.Exists(element => element is ArrayLiteralExpression { HasNoCommonType: true })
+                ? null
+                : CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
+
+            if(elementType is null && mayLackType && !elements.Exists(PriorFailure.Of))
+            {
+                return new ArrayLiteralExpression(node, ErrorType.Instance, elements, context.Resolver.ConstructArray(ErrorType.Instance, elements.Count))
+                {
+                    HasNoCommonType = true,
+                };
+            }
+
+            if(elementType is null)
+            {
+                ReportNoCommonType(elements, node, context);
+            }
+
+            if(elementType is null || elements.All(PriorFailure.Of))
+            {
+                return new ErrorExpression(node, elements);
+            }
+
+            elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
         }
 
         if(elementType is null)
@@ -315,36 +337,8 @@ internal static class LiteralBinder
             return new ErrorExpression(node);
         }
 
-        return new ArrayLiteralExpression(node, elementType, elements, context.Resolver.ConstructArray(elementType, elements.Count)) { IsTargetTyped = true };
-    }
-
-    internal static Expression UntargetedArray(
-        SyntaxNode node, List<Expression> elements, bool mayLackType, BindingContext ctx, BuilderContext context)
-    {
-        var elementType = elements.Exists(element => element is ArrayLiteralExpression { HasNoCommonType: true })
-            ? null
-            : CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
-
-        if(elementType is null && mayLackType && !elements.Exists(PriorFailure.Of))
-        {
-            return new ArrayLiteralExpression(node, ErrorType.Instance, elements, context.Resolver.ConstructArray(ErrorType.Instance, elements.Count))
-            {
-                HasNoCommonType = true,
-            };
-        }
-
-        if(elementType is null)
-        {
-            ReportNoCommonType(elements, node, context);
-        }
-
-        if(elementType is null || elements.All(PriorFailure.Of))
-        {
-            return new ErrorExpression(node, elements);
-        }
-
-        elements = elements.ConvertAll(element => ImplicitConversions.At(element, elementType, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
-        return new ArrayLiteralExpression(node, elementType, elements, context.Resolver.ConstructArray(elementType, elements.Count));
+        var arrayType = context.Resolver.ConstructArray(elementType, elements.Count);
+        return new ArrayLiteralExpression(node, elementType, elements, arrayType) { IsTargetTyped = targetElementType is not null };
     }
 
     internal static Expression BindLiteralElement(ExpressionNode node, BindingContext ctx, BuilderContext context,

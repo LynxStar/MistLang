@@ -33,7 +33,6 @@ internal static class CompoundAssignmentBinder
             return target;
         }
 
-        target = PositionArguments.Operand(target, context, writing: true);
         Expression value;
         using(ctx.PushTargetType(AssignmentTargets.ContextualTypeOf(Unnarrowed(target)), AssignmentTargets.HasFailedType(target)))
         {
@@ -46,7 +45,6 @@ internal static class CompoundAssignmentBinder
     public static Expression BindIncrement(
         SyntaxNode node, Expression target, string lexeme, IncrementForm form, BindingContext ctx, BuilderContext context)
     {
-        target = PositionArguments.Operand(target, context, writing: true);
         var one = OwnOne(node, target.Type) ?? LiteralBinder.BindIntegerLiteral(node, "1", context);
         var op = lexeme == "++" ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
 

@@ -102,7 +102,8 @@ internal static class MissingPackElements
     {
         if(access.Member is FieldResult { TuplePosition: { } position })
         {
-            return position.Shape.ElementTypes.Take(position.Index + 1).OfType<SpreadType>().FirstOrDefault()?.Operand is TypeParameter open
+            return position.Shape.ElementTypes.Take(position.Index).OfType<SpreadType>()
+                .Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault(pack => pack.PackLength is null) is { } open
                 ? (open, position.Index, position.Shape)
                 : null;
         }

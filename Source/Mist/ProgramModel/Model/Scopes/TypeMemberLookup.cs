@@ -32,30 +32,17 @@ internal static class TypeMemberLookup
             return new FieldResult(field, type, []);
         }
 
-        if(type is ITupleType shape && request.Permits(isStatic: false)
-            && SpreadProjectionName.TryGetIndex("Item", request.Name, out var position)
-            && (shape.ElementTypes.Take(position - 1).Any(element => element is SpreadType)
-                || (position < shape.ElementTypes.Count && shape.ElementTypes[position - 1] is SpreadType)
-                || shape.ElementTypes.ElementAtOrDefault(position - 1) is SpreadType { Operand: TypeParameter { PackLength: 0 } }))
-        {
-            var tupleType = (shape as NamedTupleType)?.Underlying ?? (TupleType)shape;
-            var elements = PackTupleElements.Positions(shape.ElementTypes)!;
-            var expanded = ReferenceEquals(elements, shape.ElementTypes) ? tupleType : new TupleType(elements);
-            if(elements.Count > 1 && elements.Take(position).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
-            {
-                var slot = new Field(request.Name, new TuplePositionType(expanded, position - 1), OwnershipKind.Unrestricted,
-                    new MemberModifiers { Accessibility = Accessibility.Public });
-                return new FieldResult(slot, type, []) { TuplePosition = (expanded, position - 1) };
-            }
-
-            return position > elements.Count
-                ? new NotFoundResult()
-                : new FieldResult(expanded.PositionalFields[position - 1], type, []) { TuplePosition = (expanded, position - 1) };
-        }
-
         var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
-        return candidates.Resolve(receiver);
+        var result = candidates.Resolve(receiver);
+        if(result is FieldResult found && ((type as NamedTupleType)?.Underlying ?? type as TupleType) is { } shape
+            && shape.DeclaredIndex(found.Field, null) is { } index
+            && shape.ElementTypes.Take(index).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
+        {
+            return found with { TuplePosition = (shape, index) };
+        }
+
+        return result;
     }
 
     /// <summary>

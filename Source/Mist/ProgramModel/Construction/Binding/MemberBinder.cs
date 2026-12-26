@@ -4,7 +4,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -68,11 +67,6 @@ internal static class MemberBinder
             {
                 if(method.Body is not null)
                 {
-                    if(context.TupleReads.TryDefer(method, owner: null, context))
-                    {
-                        continue;
-                    }
-
                     BodyBinder.BindDelegate(method, context);
                 }
 
@@ -81,9 +75,10 @@ internal static class MemberBinder
 
             foreach(var property in block.PropertiesList)
             {
-                BindAccessors(
+                BodyBinder.BindAccessors(
                     property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [],
-                    property.Modifiers.IsStatic, property, property, owner: null, block, property.Scope ?? block.Scope, context);
+                    property.Modifiers.IsStatic, property, property.Scope ?? block.Scope, context);
+                context.StorageWrites.MarkComplete(property);
             }
         }
     }
@@ -95,11 +90,6 @@ internal static class MemberBinder
             // Abstract members and intrinsics legitimately have no body to bind.
             if(boundDelegate is { Body: not null } and not CastOperator { ClonesThrough: not null })
             {
-                if(context.TupleReads.TryDefer(boundDelegate, memberType, context))
-                {
-                    continue;
-                }
-
                 BodyBinder.BindDelegate(boundDelegate, context);
             }
 
@@ -115,19 +105,9 @@ internal static class MemberBinder
             foreach(var field in concreteType.FieldsList)
             {
                 var scope = field.Modifiers.IsStatic ? concreteType.StaticInitializers : concreteType.InstanceInitializers;
-                if(context.TupleReads.TryDefer(field.Initializer, field, memberType, bind))
-                {
-                    continue;
-                }
-
-                _ = bind(field.Initializer);
+                field.Initializer = AtSlot(
+                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope, context, field.TypeIsFailed), context);
                 context.StorageWrites.MarkComplete(field);
-
-                Expression? bind(Expression? parked)
-                {
-                    return field.Initializer = AtSlot(
-                        OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(parked, field.Type, scope, context, field.TypeIsFailed), context);
-                }
             }
 
             BindDefaultBlock(concreteType, context);
@@ -137,16 +117,8 @@ internal static class MemberBinder
         {
             var initializers = property.Modifiers.IsStatic ? concreteType?.StaticInitializers : concreteType?.InstanceInitializers;
             var scope = initializers ?? property.Scope ?? memberType.Scope;
-            if(!context.TupleReads.TryDefer(property.Initializer, property, memberType, bind))
-            {
-                _ = bind(property.Initializer);
-            }
-
-            Expression? bind(Expression? parked)
-            {
-                return property.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(parked, property.Type, scope, context, property.TypeIsFailed), context);
-            }
+            property.Initializer = AtSlot(
+                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context, property.TypeIsFailed), context);
         }
     }
 
@@ -164,19 +136,9 @@ internal static class MemberBinder
     {
         foreach(var (entry, field, type) in DefaultValues(concreteType, context.ProgramModel.TypeInterner))
         {
-            if(context.TupleReads.TryDefer(entry.Value, entry, concreteType, bind))
-            {
-                continue;
-            }
-
-            _ = bind(entry.Value);
+            entry.Value = AtSlot(
+                OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, type, concreteType.DefaultInitializers, context, field.TypeIsFailed), context)!;
             context.StorageWrites.MarkComplete(entry);
-
-            Expression? bind(Expression? parked)
-            {
-                return entry.Value = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(parked, type, concreteType.DefaultInitializers, context, field.TypeIsFailed), context)!;
-            }
         }
     }
 
@@ -213,34 +175,18 @@ internal static class MemberBinder
     {
         foreach(var property in memberType.PropertiesList)
         {
-            BindAccessors(
+            BodyBinder.BindAccessors(
                 property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [],
-                property.Modifiers.IsStatic, property, property, memberType, block: null, property.Scope ?? memberType.Scope, context);
+                property.Modifiers.IsStatic, property, property.Scope ?? memberType.Scope, context);
+            context.StorageWrites.MarkComplete(property);
         }
 
         foreach(var indexer in memberType.IndexersList)
         {
-            BindAccessors(
+            BodyBinder.BindAccessors(
                 indexer.Getter, indexer.Setter, new(indexer.Type, indexer.TypeIsFailed), indexer.ParametersList,
-                indexer.Modifiers.IsStatic, owningProperty: null, indexer, memberType, block: null, indexer.Scope ?? memberType.Scope, context);
-        }
-    }
-
-    private static void BindAccessors(
-        PropertyAccessor? getter, PropertyAccessor? setter, TypeResolution valueType, IReadOnlyList<Parameter> parameters, bool isStatic,
-        Property? owningProperty, object member, MemberType? owner, ExtensionBlock? block, Scope typeScope, BuilderContext context)
-    {
-        void bind(PropertyAccessor? boundGetter, PropertyAccessor? boundSetter)
-        {
-            BodyBinder.BindAccessors(boundGetter, boundSetter, valueType, parameters, isStatic, owningProperty, typeScope, context);
-        }
-
-        var defersGetter = context.TupleReads.TryDefer(getter, member, owner, block, valueType.Type, () => bind(getter, null));
-        var defersSetter = context.TupleReads.TryDefer(setter, member, owner, block, result: null, () => bind(null, setter));
-        bind(defersGetter ? null : getter, defersSetter ? null : setter);
-        if(!defersGetter && !defersSetter)
-        {
-            context.StorageWrites.MarkComplete(member);
+                indexer.Modifiers.IsStatic, owningProperty: null, indexer.Scope ?? memberType.Scope, context);
+            context.StorageWrites.MarkComplete(indexer);
         }
     }
 }

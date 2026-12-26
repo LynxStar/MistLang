@@ -33,8 +33,6 @@ internal sealed class QueriedValues : IDisposable
     {
     }
 
-    public static bool IsWithin => current is not null;
-
     public static bool Names => current is { captured: null };
 
     public static bool Wraps(Expression expression)

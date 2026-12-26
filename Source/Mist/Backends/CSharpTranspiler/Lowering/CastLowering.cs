@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -88,9 +87,7 @@ internal static class CastLowering
     {
         if(conversion is not { Operator: { } called, ParameterType: { } parameter })
         {
-            return PositionArguments.Mentions(conversion.Operand.Type) && !PositionArguments.Mentions(conversion.TargetType)
-                ? $"(({TypeNameEmitter.Emit(conversion.TargetType)})(object)({operand}))"
-                : UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
+            return UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
         }
 
         var argument = entered ? Entered(parameter, operand) : Argument(conversion.Operand, parameter, called, operand);

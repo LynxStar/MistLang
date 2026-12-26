@@ -3,7 +3,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
@@ -106,12 +105,8 @@ internal static class ObjectInitializerBinder
             return;
         }
 
-        if(group.Methods.Count > 1 && PositionArguments.IsChosenHere(group.Methods.Select(method => method.Modifiers)))
-        {
-            value = PositionArguments.Choose(value, ctx, context, tried => choose(tried).Selected);
-        }
-
-        var choice = choose(value);
+        var choice = ctx.Enums.Choose([value], context, () => OverloadResolution.Select(
+            group.Methods, [value], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
 
         if(choice.Selected is null)
         {
@@ -133,12 +128,6 @@ internal static class ObjectInitializerBinder
         {
             AddParameterTypes = parameterTypes,
         });
-
-        OverloadChoice<Method> choose(Expression element)
-        {
-            return ctx.Enums.Choose([element], context, () => OverloadResolution.Select(
-                group.Methods, [element], constructed, null, context.ProgramModel.TypeInterner, [false], group.Paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
-        }
     }
 
     private static IMistType? StorageType(LookupResult found)

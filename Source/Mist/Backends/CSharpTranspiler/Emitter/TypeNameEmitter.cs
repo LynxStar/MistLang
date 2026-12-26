@@ -238,7 +238,6 @@ internal static partial class TypeNameEmitter
             FunctionType function => EmitFunction(function),
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
-            TuplePositionType position => Emit(TupleSlots(position.Shape)?.ElementAtOrDefault(position.Index) ?? UnknownType.Instance),
             PackElementType element => Emit(Specialized(element)),
             AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } erased => Emit(erased),
             TypeParameter typeParameter => EmitParameter(typeParameter),

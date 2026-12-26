@@ -16,9 +16,15 @@ internal static class BodyBinder
     /// <summary>
     /// Binds a method, constructor, operator or cast operator body.
     /// </summary>
-    public static void BindDelegate(Method method, BuilderContext context, bool bindsChain = true)
+    public static void BindDelegate(Method method, BuilderContext context)
     {
-        var bodyScope = ParameterScope(method, context);
+        var bodyScope = new BodyScope(method.Scope);
+        foreach(var parameter in method.ParametersList)
+        {
+            bodyScope.DeclareLocal(
+                ParameterLocal(parameter), parameter.DeclarationNode ?? method.DeclarationNode ?? method.Body!.Node,
+                context.Diagnostics, parameter.DeclarationNode?.Name.Span);
+        }
 
         // A `with Type name` clause binds like a parameter and differs only in where the value comes
         // from: the caller passes a parameter, and the ambient context supplies this. Declared after
@@ -35,7 +41,7 @@ internal static class BodyBinder
         // A constructor chain's arguments are bound in the same scope as the body, since
         // they reference the constructor's parameters, and before it, matching the order
         // they run in.
-        if(bindsChain && method is Constructor { ChainNode: { } chain } constructor)
+        if(method is Constructor { ChainNode: { } chain } constructor)
         {
             BindChainArguments(constructor, chain, bodyScope, context);
         }
@@ -59,25 +65,6 @@ internal static class BodyBinder
                 AssignedLocals = OperandFacts.AssignedNames(method.Body!.Node),
             },
             context);
-    }
-
-    public static void BindChain(Constructor constructor, BuilderContext context)
-    {
-        constructor.ChainArgumentsList.Clear();
-        BindChainArguments(constructor, constructor.ChainNode!, ParameterScope(constructor, context), context);
-    }
-
-    private static BodyScope ParameterScope(Method method, BuilderContext context)
-    {
-        var scope = new BodyScope(method.Scope);
-        foreach(var parameter in method.ParametersList)
-        {
-            scope.DeclareLocal(
-                ParameterLocal(parameter), parameter.DeclarationNode ?? method.DeclarationNode ?? method.Body!.Node,
-                context.Diagnostics, parameter.DeclarationNode?.Name.Span);
-        }
-
-        return scope;
     }
 
     private static void BindChainArguments(Constructor constructor, ConstructorChainNode chain, BodyScope scope, BuilderContext context)
@@ -205,7 +192,7 @@ internal static class BodyBinder
 
         if(isSetter)
         {
-            var value = accessor.ValueParameter ?? new LocalVariable(ValueParameterName, valueType.Type) { TypeIsFailed = valueType.IsFailed };
+            var value = new LocalVariable(ValueParameterName, valueType.Type) { TypeIsFailed = valueType.IsFailed };
             bodyScope.DeclareLocal(value, accessorNode, context.Diagnostics);
             accessor.ValueParameter = value;
         }

@@ -16,8 +16,11 @@ internal static class RefinedConstituentNames
 {
     public static string Of(RefinedType refined)
     {
-        var name = refined.IsAnonymous ? $"Where{refined.PredicateNode.Span.Start}" : Identifier(refined.Name);
-        return $"{name}_{Readable(refined.Predicate) ?? Digest(refined)}";
+        var name = refined.IsAnonymous ? $"Where{refined.PredicateNode.Span.Start}"
+            : string.Concat(refined.Name.Where(character => char.IsAsciiLetterOrDigit(character) || character == '_'));
+        return Readable(refined.Predicate) is { } predicate
+            ? DistinctNames.Of($"{name}_{predicate}", DistinctNames.Declaration(refined))
+            : DistinctNames.Of($"{name}_{Digest(refined)}", DistinctNames.Refinement(refined));
     }
 
     private static string? Readable(Pattern? predicate)
@@ -106,10 +109,5 @@ internal static class RefinedConstituentNames
         }
 
         return $"X{hash:X8}";
-    }
-
-    private static string Identifier(string name)
-    {
-        return string.Concat(name.Where(character => char.IsAsciiLetterOrDigit(character) || character == '_'));
     }
 }

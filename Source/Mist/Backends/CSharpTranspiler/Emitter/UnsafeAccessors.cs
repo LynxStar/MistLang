@@ -226,20 +226,21 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         if(owner is ConstructedType instance && UnionSpecialization.NameOf(instance) is not null)
         {
             using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
-            return Declare((member, instance.FullyQualifiedName), $"{AccessorHolder.Flat(instance)}_{stem}", name => declare(home is null ? "internal" : "private", name));
+            return Declare((member, DistinctNames.Key(instance)), $"{AccessorHolder.Flat(instance)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
 
-        member = target is null ? member : (member, target.FullyQualifiedName);
+        member = target is null ? member : (member, DistinctNames.Key(target));
 
         if(target is not null && AccessorTarget.Parameters(declaring, target, widths).Count == 0)
         {
             return Declare(member, $"{AccessorHolder.Flat(target)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
 
-        if(!holders.TryGetValue((declaring, target?.FullyQualifiedName, AccessorTarget.Suffix(widths)), out var held))
+        var holder = (declaring, target is null ? null : DistinctNames.Key(target), AccessorTarget.Suffix(widths));
+        if(!holders.TryGetValue(holder, out var held))
         {
             held = new Holding([], target, widths);
-            holders[(declaring, target?.FullyQualifiedName, AccessorTarget.Suffix(widths))] = held;
+            holders[holder] = held;
         }
 
         if(!names.TryGetValue(member, out var known))

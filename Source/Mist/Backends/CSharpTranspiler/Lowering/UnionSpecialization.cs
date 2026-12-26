@@ -36,8 +36,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// the emitted code names is either interned already or reached by substituting one that is. A
 /// declaration naming a specialized one over its own parameters is specialized too, having no C# name
 /// for that construction otherwise; each instance's closed unions are INTERNED rather than only spelled,
-/// the carrier file being written from the interner; and names are built from the arguments' qualified
-/// names, so same-named types from two namespaces cannot share a specialization. A TYPE's
+/// the carrier file being written from the interner; and names are given by <see cref="DistinctNames"/>,
+/// so no two instantiations share a specialization. A TYPE's
 /// parameters are specialized, and so are a generic METHOD's, from the type arguments each call was bound
 /// with; a method is emitted once per instance of its declaring type where that type is specialized too.
 /// An element of a pack is its pack's, so a variadic declaration writing such a union is emitted per
@@ -429,7 +429,7 @@ internal sealed partial class UnionSpecialization
     private static string Marked(Method method, string name, IReadOnlyList<IMistType> arguments)
     {
         var declared = method.SourceDeclaration ?? method;
-        return (active?.blocks.IndexAmongAlike(declared, arguments) is { } index ? $"o{index}" : active?.MarkAmongAlike(declared, arguments)) is { } mark ? $"{name}__{mark}" : name;
+        return (active?.blocks.IndexAmongAlike(declared, arguments) is { } index ? $"o{index}" : active?.MarkAmongAlike(declared, arguments)) is { } mark ? DistinctNames.Of($"{name}__{mark}", $"{name} {mark}") : name;
     }
 
     // Every use has to spell one name. A call names no closing of the type that declares the method, so an overload that
@@ -476,7 +476,7 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)
     {
-        return $"{declaredName}__{string.Join("__", arguments.Select(Part))}";
+        return DistinctNames.Of($"{declaredName}__{string.Join("__", arguments.Select(Part))}", $"{declaredName}<{DistinctNames.Keys(arguments)}>");
     }
 
     private static IReadOnlyList<IMistType> Normalized(IReadOnlyList<TypeParameter>? parameters, IReadOnlyList<IMistType> arguments)
@@ -506,8 +506,8 @@ internal sealed partial class UnionSpecialization
     private static string Part(IMistType argument)
     {
         return argument is LiftedType { Value: TypePackValue pack }
-            ? string.Join("__", [$"P{pack.Elements.Length}", .. pack.Elements.Select(element => Identifier(element.FullyQualifiedName))])
-            : Identifier(argument.FullyQualifiedName);
+            ? string.Join("__", [$"P{pack.Elements.Length}", .. pack.Elements.Select(element => DistinctNames.Letters(element.FullyQualifiedName))])
+            : DistinctNames.Letters(argument.FullyQualifiedName);
     }
 
     /// <summary>
@@ -1102,11 +1102,6 @@ internal sealed partial class UnionSpecialization
     internal static string InstanceKey(ConstructedType instance)
     {
         return instance.Enclosing is { } enclosing ? $"{InstanceKey(enclosing)}.{Name(instance)}" : Name(instance);
-    }
-
-    private static string Identifier(string name)
-    {
-        return new string([.. name.Select(character => char.IsLetterOrDigit(character) ? character : '_')]);
     }
 
     internal sealed record MethodInstance(Method Method, IReadOnlyList<IMistType> Arguments, Method? Answer = null);

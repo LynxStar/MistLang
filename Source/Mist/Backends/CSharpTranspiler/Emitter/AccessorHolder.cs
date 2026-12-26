@@ -74,7 +74,7 @@ internal sealed record AccessorHolder(string Name, IReadOnlyList<TypeParameter> 
     {
         var stem = type.FullyQualifiedName.Where(character => character is not ('<' or '>' or ',' or ' '));
 
-        return new string([.. stem.Select(character => char.IsLetterOrDigit(character) ? character : '_')]);
+        return DistinctNames.Of(DistinctNames.Letters(string.Concat(stem)), DistinctNames.Key(type));
     }
 
     private static string Width(MemberType type)

@@ -155,7 +155,7 @@ internal sealed class HiddenSlotRelays
         var definition = (MemberType)(construction?.Definition ?? closing);
         var lifted = SlotLift.Lifted(definition);
         var instance = construction is not null && (lifted.Count > 0 || UnionSpecialization.NameOf(construction) is not null || Monomorph.PacksOf(definition).Count > 0) ? construction : null;
-        var key = (instance ?? (IMistType)definition).FullyQualifiedName;
+        var key = DistinctNames.Key(instance ?? (IMistType)definition);
 
         if(!relays.holders.TryGetValue(key, out var holder))
         {

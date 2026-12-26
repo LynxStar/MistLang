@@ -1,0 +1,26 @@
+namespace X { public class C { public string Name = "X.C"; } }
+namespace Y { public class C { public string Name = "Y.C"; } }
+namespace A_B { public class C { public string Name = "A_B.C"; } }
+namespace A { public class B_C { public string Name = "A.B_C"; } }
+
+namespace Probe
+{
+    public abstract Slot<T, N:int>
+    {
+        int Count(T value);
+        string Say() { return "say " + N.ToString(); }
+    }
+    public class Holder : Slot<A_B.C, 1>, Slot<A.B_C, 1>
+    {
+        public int Count(A_B.C value) { return 1; }
+        public int Count(A.B_C value) { return 2; }
+    }
+    public class Program {
+        public static string First(Slot<A_B.C, 1> slot) { return slot.Say() + slot.Count(new A_B.C()).ToString(); }
+        public static string Second(Slot<A.B_C, 1> slot) { return slot.Say() + slot.Count(new A.B_C()).ToString(); }
+        public static void Main(string[] args) {
+        var holder = new Holder();
+        Console.WriteLine(First(holder));
+        Console.WriteLine(Second(holder));
+    } }
+}

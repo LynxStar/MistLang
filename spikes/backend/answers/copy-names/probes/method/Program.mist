@@ -1,0 +1,17 @@
+namespace X { public class C { public string Name = "X.C"; } }
+namespace Y { public class C { public string Name = "Y.C"; } }
+
+namespace A_B { public class C { public string Name = "A_B.C"; } }
+namespace A { public class B_C { public string Name = "A.B_C"; } }
+namespace Probe
+{
+    public class Box<T> { public T Item; public Box(T item) { this.Item = item; } }
+    public class Program {
+        public static string Kind<T>(T value) { T | int held = value; return held switch { int n => "number", _ => "other" }; }
+        public static void Main(string[] args) {
+        Console.WriteLine(Kind<A_B.C>(new A_B.C()));
+        Console.WriteLine(Kind<A.B_C>(new A.B_C()));
+        Console.WriteLine(Kind<Box<X.C>>(new Box<X.C>(new X.C())));
+        Console.WriteLine(Kind<Box<Y.C>>(new Box<Y.C>(new Y.C())));
+    } }
+}

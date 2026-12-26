@@ -287,7 +287,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
     public static string InheritedName(ConstructedType instance)
     {
         var space = IdentifierSpelling.Namespace(((MemberType)instance.Definition).NamespaceName);
-        return IdentifierSpelling.Generated("__MistUnion", $"{space.Replace('.', '_')}_{UnionSpecialization.Name(instance)}");
+        var name = UnionSpecialization.Name(instance);
+        return DistinctNames.Of(IdentifierSpelling.Generated("__MistUnion", $"{DistinctNames.Letters(space)}_{name}"), $"{space}.{name}");
     }
 
     private static string RelocatedName(List<string> skipped, ConstructedType instance)

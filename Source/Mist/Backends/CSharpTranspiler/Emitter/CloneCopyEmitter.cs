@@ -126,7 +126,8 @@ internal static class CloneCopyEmitter
 
     private static string AccessorName(ConcreteType clone, Slot slot)
     {
-        return $"__{Stem(clone, slot)}_{Sanitized(slot.Storage)}";
+        var stem = Stem(clone, slot);
+        return DistinctNames.Of($"__{stem}_{Sanitized(slot.Storage)}", $"{stem}.{slot.Storage}");
     }
 
     private static string Stem(ConcreteType clone, Slot slot)

@@ -1,0 +1,17 @@
+public abstract Speaks { string Say(); }
+public abstract Shouts { string Say(); }
+namespace X
+{
+    public struct Shape : Speaks { public int Size; string Speaks.Say() { return "x"; } public string Ask() { return ((Speaks)this).Say(); } }
+}
+namespace Y
+{
+    public struct Shape : X.Shape, Shouts { public int Extra; string Shouts.Say() { return "y"; } public string Other() { return ((Shouts)this).Say(); } }
+}
+namespace Probe
+{
+    public class Program { public static void Main(string[] args) {
+        Y.Shape shape = new Y.Shape();
+        Console.WriteLine(shape.Ask() + shape.Other());
+    } }
+}

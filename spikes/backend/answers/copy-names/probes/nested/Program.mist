@@ -1,0 +1,24 @@
+namespace X { public class C { public string Name = "X.C"; } }
+namespace Y { public class C { public string Name = "Y.C"; } }
+namespace A_B { public class C { public string Name = "A_B.C"; } }
+namespace A { public class B_C { public string Name = "A.B_C"; } }
+
+namespace Probe
+{
+    public class Outer<T>
+    {
+        public T | int Value;
+        public Outer(T value) { this.Value = value; }
+        public class Inner { public T | string Held; public Inner(T held) { this.Held = held; } public bool IsText() { return Held is string; } }
+        public Inner Make(T value) { return new Inner(value); }
+    }
+    public class Program { public static void Main(string[] args) {
+        var a = new Outer<A_B.C>(new A_B.C());
+        var b = new Outer<A.B_C>(new A.B_C());
+        Console.WriteLine($"{a.Make(new A_B.C()).IsText()} {b.Make(new A.B_C()).IsText()}");
+        List<Outer<A_B.C>> first = new List<Outer<A_B.C>>();
+        List<Outer<A.B_C>> second = new List<Outer<A.B_C>>();
+        first.Add(a); second.Add(b);
+        Console.WriteLine($"{first.Count} {second.Count}");
+    } }
+}

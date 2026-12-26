@@ -692,7 +692,7 @@ internal static class QualifiedCall
             _ => throw new ArgumentException("A qualified member is a method or a property.", nameof(member)),
         };
 
-        return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
+        return DistinctNames.Of($"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}", $"{owner?.FullyQualifiedName}.{name} {index}");
     }
 
     private static int MethodsBeside(Property property)

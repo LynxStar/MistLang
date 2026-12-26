@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Meeting = Mist.ProgramModel.Construction.Binding.ExtensionReadings.Meeting;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -17,13 +18,30 @@ internal sealed class LambdaReadings
 {
     private readonly Dictionary<Meeting, Reading> readings = [];
     private readonly Dictionary<LambdaExpressionNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LambdaExpressionNode, Func<TuplePositionType, IMistType>> typings = new(ReferenceEqualityComparer.Instance);
     private bool isTrying;
+
+    public bool IsTrying => isTrying;
 
     internal sealed record Reading(Expression Bound, bool Failed)
     {
         public bool WantedFlags { get; init; }
 
         public bool WantedEnums { get; init; }
+    }
+
+    public void TypeResult(LambdaExpressionNode lambda, Func<TuplePositionType, IMistType>? read)
+    {
+        _ = typings.Remove(lambda);
+        if(read is not null)
+        {
+            typings.Add(lambda, read);
+        }
+    }
+
+    public Func<TuplePositionType, IMistType>? TypingOf(LambdaExpressionNode lambda)
+    {
+        return typings.GetValueOrDefault(lambda);
     }
 
     public Reading Try(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx, Func<Reading> bind)
@@ -68,7 +86,7 @@ internal sealed class LambdaReadings
 
         List<object?> met =
         [
-            lambda, isTarget, given.Count, .. given, ctx.EnclosingMethod, ctx.IsAsyncContext, ctx.ExitCodeType, ctx.SettledMethodGroup,
+            lambda, TypingOf(lambda), isTarget, given.Count, .. given, ctx.EnclosingMethod, ctx.IsAsyncContext, ctx.ExitCodeType, ctx.SettledMethodGroup,
             ctx.IsErrorPattern, ctx.ResultMatch, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice, ctx.Enums.IsWithheld,
         ];
 

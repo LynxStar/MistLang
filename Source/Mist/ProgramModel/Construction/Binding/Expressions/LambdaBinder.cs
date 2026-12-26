@@ -167,7 +167,9 @@ internal static class LambdaBinder
         {
             using(ctx.PushTargetType(ctx.ReturnType, ctx.ReturnTypeIsFailed))
             {
-                result = ImplicitConversions.At(ExpressionBinder.BindExpression(body, ctx, context), bodyTarget?.Type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+                var value = ExpressionBinder.BindExpression(body, ctx, context);
+                value = ctx.LambdaReadings.TypingOf(node) is { } read ? PositionArguments.Typed(value, read, ctx, context) : value;
+                result = ImplicitConversions.At(value, bodyTarget?.Type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
             }
         }
         finally
@@ -240,6 +242,11 @@ internal static class LambdaBinder
             ctx.ReturnType = enclosingReturn;
             ctx.ReturnTypeIsFailed = enclosingReturnFailed;
             ctx.ExitCodeType = enclosingExitCode;
+        }
+
+        if(ctx.LambdaReadings.TypingOf(node) is { } read)
+        {
+            _ = SettleReturns(body, bodyTarget?.Type, context, ctx.Scope, value => PositionArguments.Typed(value, read, ctx, context));
         }
 
         var produced = returnType is { } declared && !isAsync
@@ -319,42 +326,43 @@ internal static class LambdaBinder
         return CommonTypeInference.Infer(leaving, context.Resolver.LookupWellKnown, interner);
     }
 
-    private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context, Scope? scope)
+    private static Statement SettleReturns(
+        Statement statement, IMistType? target, BuilderContext context, Scope? scope, Func<Expression, Expression>? typed = null)
     {
         switch(statement)
         {
             case ReturnStatement returned:
                 var returnTarget = returned.TargetType ?? target;
                 return new ReturnStatement(
-                    returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner, scope is null ? null : (scope, context)) : null,
+                    returned.Value is { } value ? ImplicitConversions.At(typed?.Invoke(value) ?? value, returnTarget, context.ProgramModel.TypeInterner, scope is null ? null : (scope, context)) : null,
                     returnTarget, returned.IsRef)
                 {
                     Node = returned.Node,
                 };
 
             case Block block:
-                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context, scope)).ToList();
+                block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context, scope, typed)).ToList();
                 break;
 
             case IfStatement branch:
                 return new IfStatement(
-                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context, scope),
-                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context, scope) : null, branch.ConditionBinds);
+                    branch.Condition, (Block)SettleReturns(branch.ThenBranch, target, context, scope, typed),
+                    branch.ElseBranch is { } otherwise ? SettleReturns(otherwise, target, context, scope, typed) : null, branch.ConditionBinds);
 
             case WhileStatement loop:
-                _ = SettleReturns(loop.Body, target, context, scope);
+                _ = SettleReturns(loop.Body, target, context, scope, typed);
                 break;
 
             case ForStatement loop:
-                _ = SettleReturns(loop.Body, target, context, scope);
+                _ = SettleReturns(loop.Body, target, context, scope, typed);
                 break;
 
             case ForEachStatement loop:
-                _ = SettleReturns(loop.Body, target, context, scope);
+                _ = SettleReturns(loop.Body, target, context, scope, typed);
                 break;
 
             case WithBlockStatement scoped:
-                _ = SettleReturns(scoped.Body, target, context, scope);
+                _ = SettleReturns(scoped.Body, target, context, scope, typed);
                 break;
         }
 

@@ -542,8 +542,17 @@ internal static class ArgumentBinder
             inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
 
         return sole is null && candidates.Count > 1
-            ? context.TupleReads.ForOverloads(bound, candidates, receiverConstructed, typeArguments, interner)
-            : bound;
+            && PositionArguments.IsChosenHere(candidates.Select(candidate => candidate.Modifiers))
+                ? bound with { Arguments = PositionArguments.Choose(bound.Arguments, bound.WrittenRef, ctx, context, choose) }
+                : bound;
+
+        object? choose(IReadOnlyList<Expression> arguments)
+        {
+            return ArrayArguments.Choose(arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select<Method>(
+                candidates, tried, receiverConstructed, typeArguments, interner, bound.WrittenRef, paths,
+                new LambdaTrials(ctx, context, candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask,
+                statedFor, sourceReceiver: sourceReceiver, retypesArrays: retypesArrays, readsEnums: !ctx.Enums.IsWithheld)).Choice.Selected;
+        }
     }
 
     private static PackSlot? Absorbing(Method sole, bool inferring)

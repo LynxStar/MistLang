@@ -77,6 +77,12 @@ internal static class IndexBinder
         var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
         var indexers = reachable.Count == 0 ? declared : reachable;
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
+        if(tried is null && indexers.Count > 1 && PositionArguments.IsChosenHere(indexers.Select(indexer => indexer.Modifiers)))
+        {
+            index = PositionArguments.Choose(index, ctx, context, tried => ctx.Enums.Choose([tried], context, () => Indexability.Select(
+                indexers, receiver.Type, tried, context, ctx, paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen).Selected);
+        }
+
         var choice = indexers.Count == 0 ? null : tried?.Choice
             ?? ctx.Enums.Choose([index], context, () => Indexability.Select(
                 indexers, receiver.Type, index, context, ctx, paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);

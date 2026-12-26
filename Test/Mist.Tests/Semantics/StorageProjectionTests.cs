@@ -602,44 +602,6 @@ public sealed class StorageProjectionTests
         _ = Assert.IsType<TuplePositionType>(reading.ExpressionBody!.Type);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AHiddenArgumentKeepsTheSameOverloadWhenEverySlotAgrees(bool constructs)
-    {
-        var f = new BindingFragments();
-        var (bundle, pack, _) = Bundle();
-        var hidden = new ClassType("Hidden", "", null, HandBuiltModel.Class("Other"), null)
-        {
-            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
-        };
-        Close(f, bundle, [hidden]);
-        var owner = HandBuiltModel.Class("C");
-        var number = f.Built.Type("Int32");
-        var boolean = f.Built.Type("Boolean");
-        foreach(var type in new IMistType[] { UnknownType.Instance, boolean })
-        {
-            owner.ConstructorsList.Add(new Constructor("C", owner, [new Parameter("x", type)], default) { DeclaringType = owner });
-            owner.MethodsList.Add(new Method("F", owner, [new Parameter("x", type), new Parameter("n", number)], default) { DeclaringType = owner });
-        }
-
-        var position = new TuplePositionType(new TupleType([new SpreadType(pack), boolean]), 0);
-        var node = BindingFragments.Expression(BindingFragments.Identifier("a"),
-            new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item1") });
-        var reading = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(node) };
-        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, bundle, block: null, owner, () =>
-        {
-            var argument = new DefaultExpression(node, f.Builder.TupleReads.Read(position));
-            reading.ExpressionBody = constructs
-                ? new NewExpression(node, owner, [argument], owner.ConstructorsList[0], [], null)
-                : new InvocationExpression(node, new DefaultExpression(node, owner), [argument, new DefaultExpression(node, number)], owner, owner.MethodsList[0], null);
-        }));
-
-        f.Builder.TupleReads.Settle(f.Builder);
-
-        Assert.Empty(f.Diagnostics.ToImmutableArray());
-    }
-
     [Fact]
     public void MethodPackArgumentsStayWithTheirReceiver()
     {

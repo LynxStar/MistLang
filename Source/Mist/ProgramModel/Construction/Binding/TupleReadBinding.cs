@@ -25,7 +25,31 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     public int WrittenReads => reads.Count(read => !IsPacked(read.Position, read.Type));
 
-    public bool IsPartial => reads.Exists(read => read.Type is TuplePositionType);
+    public bool IsPartial => Partial.Any();
+
+    public IEnumerable<TuplePositionType> Partial => reads.Where(read => read.Type is TuplePositionType).Select(read => read.Position);
+
+    /// <summary>
+    /// The closings this binding's tree serves, once all of the program's are known. Until then an open choice is not judged.
+    /// </summary>
+    public IEnumerable<TypeSubstitution> Judged => judged.Where(closing => closings.Count > 1 || Covers(new TupleReadBinding([closing], untyped, owner)));
+
+    private IReadOnlyList<TypeSubstitution> judged = [];
+
+    public TupleReadBinding Judging(IReadOnlyList<TypeSubstitution> all)
+    {
+        return new TupleReadBinding(closings, untyped, owner) { judged = all };
+    }
+
+    public IMistType? ElementIn(TypeSubstitution closing, TuplePositionType position)
+    {
+        return !IsUntyped(position) && Element(closing, position) is { } element and not TuplePositionType ? element : null;
+    }
+
+    private bool IsUntyped(TuplePositionType position)
+    {
+        return untyped?.Any(other => SamePosition(other, position)) == true;
+    }
 
     public static bool Open(TypeParameter parameter)
     {
@@ -112,7 +136,7 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     private IMistType Answer(TuplePositionType position)
     {
-        if(untyped?.Any(other => SamePosition(other, position)) == true)
+        if(IsUntyped(position))
         {
             return position;
         }

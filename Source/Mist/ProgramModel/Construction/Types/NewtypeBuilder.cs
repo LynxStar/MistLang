@@ -42,6 +42,7 @@ internal sealed class NewtypeBuilder
         if(IsUnsupported(typeDef.SourceType))
         {
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NewtypeSourceNotSupported, decl, null, DiagnosticSnapshot.Type(typeDef.SourceType!));
+            typeDef.SourceRejected = true;
         }
     }
 

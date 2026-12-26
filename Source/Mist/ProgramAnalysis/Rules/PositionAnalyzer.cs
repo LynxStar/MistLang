@@ -78,7 +78,15 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
-                    context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
+                    if(assignment.Target is TupleLiteralExpression tuple)
+                    {
+                        context.Refuse(tuple, ProgramAnalysisDiagnostics.NotAssignable, [tuple], new NameValue(value));
+                    }
+                    else
+                    {
+                        context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
+                    }
+
                     break;
 
                 case AssignmentExpression { IsCoalescing: true } coalescing when PositionDecision.Coalescing(statementLevel.Contains(coalescing)) is { } positional:

@@ -275,6 +275,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private IEnumerable<object> Written(Expression target)
         {
+            if(target is TupleLiteralExpression tuple && storage.Count > 0 && context.HasFailure(tuple))
+            {
+                return tuple.Elements.Select(StoragePart).OfType<object>().SelectMany(elements.Whole);
+            }
+
             if(target is SpreadExpression spread)
             {
                 return Written(spread.Operand);

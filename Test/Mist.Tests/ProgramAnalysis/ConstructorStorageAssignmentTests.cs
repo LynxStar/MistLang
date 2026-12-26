@@ -1,4 +1,6 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,6 +21,32 @@ public sealed class ConstructorStorageAssignmentTests
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
     private readonly HandBuiltModel model = new();
+
+    [Fact]
+    public void RefusedTupleTargetLeavesAnUnrelatedFieldOwed()
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var need = NonDefaultable();
+        Expression fieldTarget(string name)
+        {
+            var field = new Field(name, need, OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+            owner.FieldsList.Add(field);
+            return new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        }
+
+        var target = new TupleLiteralExpression(HandBuiltModel.Node(), [fieldTarget("A"), fieldTarget("B")], [null, null], new TupleType([need, need]));
+        _ = fieldTarget("C");
+        var body = HandBuiltModel.Block(Write(target));
+        var constructor = Declare(owner, body);
+        var diagnostics = new DiagnosticBag();
+        var failures = new ExpressionFailures();
+        foreach(var rule in new IProgramAnalyzer[] { new PositionAnalyzer(), new DefiniteAssignmentAnalyzer() })
+        {
+            rule.Analyze(model.Context(rule, diagnostics, body, [owner], owner, constructor, failures: failures));
+        }
+
+        Assert.Equal(["MIST0210", "MIST0223"], diagnostics.ToImmutableArray().Select(finding => finding.Number.Value));
+    }
 
     [Theory]
     [InlineData("positive-field", true)]

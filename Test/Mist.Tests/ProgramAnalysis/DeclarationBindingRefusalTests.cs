@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
@@ -15,6 +16,40 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class DeclarationBindingRefusalTests
 {
+    [Fact]
+    public void RefusedAliasRemainsFailedInValuePosition()
+    {
+        var f = new BindingFragments();
+        f.Register(new TypeAlias("Broken", "Probe", f.Types, null, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = ErrorType.Instance,
+            IsFailed = true,
+        });
+
+        Assert.True(PriorFailure.Of(f.Bind(BindingFragments.Identifier("Broken"))));
+    }
+
+    [Fact]
+    public void RefusedNewtypeDoesNotOfferSourceConstructors()
+    {
+        var f = new BindingFragments();
+        var supplied = BindingFragments.At<MethodDeclarationNode>();
+        supplied.Modifiers = [new IntrinsicModifierModifierNode()];
+        var written = Body();
+        written.Members = [new MethodMemberMemberDeclarationNode { Method = supplied }];
+        var source = new ClassType("Crate", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = written });
+        source.ConstructorsList.Add(new Constructor("Crate", source, [], default));
+        f.Register(source);
+        var declaration = BindingFragments.At<NewtypeDeclarationNode>();
+        declaration.Name = BindingFragments.Token("Wrapped");
+        declaration.SourceType = BindingFragments.TypeName("Crate");
+        var wrapper = new Newtype("Wrapped", "Probe", f.Types, null, declaration);
+        new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(wrapper);
+
+        Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Empty(ExpressionBinder.ConstructorsOf(wrapper));
+    }
+
     [Theory]
     [InlineData("duplicate-type-name", "MIST0295")]
     [InlineData("intrinsic-reserved-for-standard", "MIST0327")]

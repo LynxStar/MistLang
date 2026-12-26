@@ -455,7 +455,7 @@ internal static class ExpressionBinder
     {
         var definition = Definition(type);
 
-        if(definition is Newtype { SourceType: { } newtypeSource })
+        if(definition is Newtype { SourceRejected: false, SourceType: { } newtypeSource })
         {
             return Definition(newtypeSource);
         }

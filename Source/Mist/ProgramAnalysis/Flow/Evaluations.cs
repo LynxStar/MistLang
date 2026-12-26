@@ -23,7 +23,7 @@ internal enum Evaluated
 /// or combines its parts and runs nothing; Runs enters a body the program can observe: a call, an accessor that does not
 /// own its storage, an operator or conversion the language does not supply, a <c>ToString</c> reached by formatting, an
 /// initializer that can throw, a dropped value. A test and a switch answer for their patterns, which are matched within
-/// their step. The answer is a table so that a kind with no row throws and EvaluationsCoverageTest fails: a new kind cannot
+/// their step. The answer is a table so that a kind with no row throws and EvaluationsTests fails: a new kind cannot
 /// take an answer nobody chose for it. A static initializer started by a first read is not counted.
 /// </summary>
 internal static class Evaluations

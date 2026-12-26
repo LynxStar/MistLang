@@ -40,19 +40,6 @@ internal sealed class StorageElements
         return elements.TryGetValue(member, out var parts) ? Leaves(parts).Prepend(member) : Leaves(member);
     }
 
-    public IEnumerable<object> Nested => elements.Where(entry => entry.Value.Any(part => part is object?[])).Select(entry => entry.Key);
-
-    public IEnumerable<object> Stored(object part)
-    {
-        var parts = part as object?[] ?? elements.GetValueOrDefault(part);
-        return parts is null ? [part] : parts.OfType<object>().SelectMany(Stored).Prepend(part);
-    }
-
-    public bool HasEveryOutermost(object member, ImmutableHashSet<object> state)
-    {
-        return elements[member].OfType<object>().All(state.Contains);
-    }
-
     public object? Part(object member, int index)
     {
         var parts = member as object?[] ?? elements.GetValueOrDefault(member);

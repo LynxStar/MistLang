@@ -63,8 +63,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.FieldNotDefinitelyAssigned, constructor.DeclarationNode!, [],
                     new NameValue(NameOf(member)), new NameValue(constructor.Name), DiagnosticSnapshot.Type(type));
             }
-
-            flow.ReportEarlyReads(graph, solution);
         }
     }
 
@@ -166,33 +164,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             var solution = FlowSolution<ImmutableHashSet<object>>.Solve(graph, this, entry);
             solution.Replay((state, step) => Judge(graph, state, step));
             return solution;
-        }
-
-        public void ReportEarlyReads(FlowGraph graph, FlowSolution<ImmutableHashSet<object>> solution)
-        {
-            var completedInside = elements.Nested.Where(member => solution.AtExit.Contains(member) && !elements.HasEveryOutermost(member, solution.AtExit)).ToList();
-            if(completedInside.Count == 0)
-            {
-                return;
-            }
-
-            var early = new EarlyReads(context, elements, completedInside, constructor!, graph, access => (StoragePart(access, out var member), member));
-            foreach(var (site, member) in early.Refused(solution))
-            {
-                if(context.HasReported(site.Node))
-                {
-                    continue;
-                }
-
-                if(LocalFunctionReads.Entered(site) is { } function)
-                {
-                    context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, site.Node, [site], new NameValue(function.Name), new NameValue(NameOf(member)));
-                }
-                else
-                {
-                    context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, site.Node, [site], new NameValue(NameOf(member)), new NameValue(constructor!.Name));
-                }
-            }
         }
 
         private void Judge(FlowGraph graph, ImmutableHashSet<object> state, FlowStep step)
@@ -352,10 +323,10 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
             if(Operands.Unwrapped(target) is ThisExpression)
             {
-                return storage.SelectMany(elements.Stored);
+                return storage.SelectMany(elements.Whole);
             }
 
-            return StoragePart(target, out _) is { } part ? elements.Stored(part) : [];
+            return StoragePart(target, out _) is { } part ? elements.Whole(part) : [];
         }
 
         private IEnumerable<object> Named(Expression target)

@@ -13,7 +13,7 @@ internal sealed partial class BodyLowering
 
     private readonly List<LoweredLocal> filled = [];
 
-    private void HoldMember()
+    private void HoldParameters()
     {
         if(facts.OwnedReceiver is { } owner && self is not null)
         {
@@ -36,7 +36,10 @@ internal sealed partial class BodyLowering
 
             HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == Holding.Owned);
         }
+    }
 
+    private void HoldStorage()
+    {
         var storage = self is null ? [] : duties.OfStorage().Reverse().ToList();
         foreach(var field in duties.ReplacedFields.Where(field => !storage.Exists(slot => ReferenceEquals(slot.Slot.Member, field))))
         {

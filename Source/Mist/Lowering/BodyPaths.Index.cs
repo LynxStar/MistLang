@@ -137,7 +137,7 @@ internal sealed partial class BodyPaths
 
     private void Yield(LoweredLocal local, bool ending)
     {
-        if(ending && TypeClasses.Releases(local.Type))
+        if(ending && (TypeClasses.Releases(local.Type) || duties.EndsInStorage(local.Type)))
         {
             _ = yielded.Add(local);
         }

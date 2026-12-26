@@ -31,13 +31,18 @@ public linear class Session
     public Session(int primary, int backup)
     {
         this.Primary = new Handle(primary);
-        if (backup < 0)
+        if (backup < 1)
         {
             Console.WriteLine("  Session leaves its constructor after one field");
             return;
         }
 
         this.Backup = new Handle(backup);
+    }
+
+    public Session(int only) : this(only, 0)
+    {
+        Console.WriteLine("  Session built through its other constructor");
     }
 
     public int PrimaryFd()
@@ -59,6 +64,12 @@ public class Program
         Console.WriteLine("--- the constructor left early ---");
         {
             var session = new Session(60, -1);
+            Console.WriteLine($"  Session over Handle({session.PrimaryFd()})");
+        }
+
+        Console.WriteLine("--- built through another constructor ---");
+        {
+            var session = new Session(80);
             Console.WriteLine($"  Session over Handle({session.PrimaryFd()})");
         }
 

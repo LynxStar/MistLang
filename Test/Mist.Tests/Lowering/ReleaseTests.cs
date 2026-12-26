@@ -219,7 +219,7 @@ public sealed class ReleaseTests
         var steps = Lower(method, plan);
 
         var replace = Assert.IsType<OnExit>(steps[^1]);
-        Assert.True(replace.During.Statements is [Declare { Initial: Test }, Branch { Then.Statements: [Release] }]);
+        Assert.True(replace.During.Statements is [Declare { Initial: Read }, Declare { Initial: Test }, Branch { Then.Statements: [Release] }]);
         Assert.True(replace.Cleanup.Statements is [Store { Target: MemberPlace }]);
     }
 

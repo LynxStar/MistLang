@@ -1,0 +1,274 @@
+// Sections 1 to 6, 8, 9 and 11 of samples/DropSemantics, with the types they use. The text of each section is the sample's.
+
+using Standard;
+
+namespace DropSemanticsSections;
+
+// ─── Linear: exactly-once drop, returns void ─────────────────────────────────
+
+// PROOF: linear class implies owned + compiler-enforced exactly-once Drop
+public linear class FileHandle
+{
+    int Fd;
+
+    public FileHandle(int fd)
+    {
+        this.Fd = fd;
+    }
+
+    // PROOF: Drop() with void return — cleanup only
+    public void Drop()
+    {
+        Console.WriteLine($"  FileHandle({Fd}).Drop() called");
+    }
+
+    public int GetFd()
+    {
+        return Fd;
+    }
+}
+
+// ─── Linear: exactly-once drop, returns T ────────────────────────────────────
+
+// PROOF: linear type whose Drop returns a value — container dies, value escapes
+public linear class LinearBox<T> where T : linear
+{
+    T Value;
+
+    public LinearBox(owned T value)
+    {
+        this.Value = value;
+    }
+
+    // PROOF: Drop() returns the contained value — caller can capture it
+    public owned T Drop()
+    {
+        Console.WriteLine($"  LinearBox.Drop() called, yielding value");
+        return Value;
+    }
+}
+
+// ─── Relevant: 1+ drops, idempotent ─────────────────────────────────────────
+
+// PROOF: relevant class — aliasable, drop fires for every reference
+public relevant class SharedResource
+{
+    string Id;
+    bool Released;
+
+    public SharedResource(string id)
+    {
+        this.Id = id;
+        this.Released = false;
+    }
+
+    // PROOF: Drop() must be idempotent for relevant types
+    public void Drop()
+    {
+        if (Released)
+        {
+            Console.WriteLine($"  SharedResource({Id}).Drop() no-op");
+            return;
+        }
+        this.Released = true;
+        Console.WriteLine($"  SharedResource({Id}).Drop() called");
+    }
+
+    public string GetId()
+    {
+        return Id;
+    }
+
+    public bool IsReleased()
+    {
+        return Released;
+    }
+}
+
+// ─── Affine: at most once ───────────────────────────────────────────────────
+
+// PROOF: an owned affine local drops automatically at exit from its with installation
+public affine class AuthToken
+{
+    string Token;
+
+    public AuthToken(string token)
+    {
+        this.Token = token;
+    }
+
+    // PROOF: Drop() consumes the value when called
+    public void Drop()
+    {
+        Console.WriteLine($"  AuthToken({Token}).Drop() called - consumed");
+    }
+
+    public string GetToken()
+    {
+        return Token;
+    }
+}
+
+// ─── Containing type with synthetic drop ─────────────────────────────────────
+
+// PROOF: type containing linear field infers drop semantics
+// PROOF: synthetic Drop() calls field Drop() in declaration order
+public linear class Session
+{
+    FileHandle Handle;
+    FileHandle Log;
+
+    public Session(int handleFd, int logFd)
+    {
+        this.Handle = new FileHandle(handleFd);
+        this.Log = new FileHandle(logFd);
+    }
+    // No explicit Drop() — compiler synthesizes one that calls Handle.Drop() then Log.Drop()
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+public class Sink
+{
+    public static void ConsumeHandle(owned FileHandle h)
+    {
+        Console.WriteLine($"  Sink consumed FileHandle({h.GetFd()})");
+        // PROOF: Drop() fires here at function exit
+    }
+
+    public static owned FileHandle PassThrough(owned FileHandle h)
+    {
+        Console.WriteLine($"  PassThrough FileHandle({h.GetFd()})");
+        // PROOF: Drop() NOT called — h is returned (ownership transferred)
+        return h;
+    }
+}
+
+// ─── Entry point ─────────────────────────────────────────────────────────────
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Drop Semantics Sample ===");
+
+        // ─── 1. Linear: auto-drop at scope exit ─────────────────────────
+        Console.WriteLine("--- 1. Linear: auto-drop at scope exit ---");
+        {
+            var f = new FileHandle(1);
+            Console.WriteLine($"  Created FileHandle({f.GetFd()})");
+            // PROOF: compiler inserts f.Drop() here — exactly once
+        }
+
+        // ─── 2. Linear: drop elision on move ────────────────────────────
+        Console.WriteLine("--- 2. Linear: drop elision on move ---");
+        {
+            var f = new FileHandle(2);
+            Console.WriteLine($"  Created FileHandle({f.GetFd()})");
+            Sink.ConsumeHandle(f);
+            // PROOF: no Drop() here — moved to ConsumeHandle
+        }
+
+        // ─── 3. Linear: drop elision on return ──────────────────────────
+        Console.WriteLine("--- 3. Linear: drop elision on return ---");
+        {
+            var f = new FileHandle(3);
+            var f2 = Sink.PassThrough(f);
+            Console.WriteLine($"  Got back FileHandle({f2.GetFd()})");
+            // PROOF: f2.Drop() fires here
+        }
+
+        // ─── 4. Linear: Drop() with return value ────────────────────────
+        Console.WriteLine("--- 4. Linear: Drop with return value ---");
+        {
+            var box = new LinearBox<FileHandle>(new FileHandle(42));
+            var value = box.Drop();
+            // PROOF: box is consumed, value captured
+            Console.WriteLine($"  Got value: {value.GetFd()}");
+        }
+
+        // ─── 5. Linear: reverse drop ordering ───────────────────────────
+        Console.WriteLine("--- 5. Linear: reverse drop ordering ---");
+        {
+            var first = new FileHandle(10);
+            var second = new FileHandle(11);
+            var third = new FileHandle(12);
+            Console.WriteLine($"  Created: {first.GetFd()}, {second.GetFd()}, {third.GetFd()}");
+            // PROOF: drops in reverse: third, second, first
+        }
+
+        // ─── 6. Relevant: drop fires for every reference ────────────────
+        Console.WriteLine("--- 6. Relevant: drop fires for every reference ---");
+        {
+            var res = new SharedResource("conn-1");
+            var alias = res;
+            Console.WriteLine($"  res={res.GetId()}, alias={alias.GetId()}");
+            // PROOF: both alias.Drop() and res.Drop() fire (one is no-op)
+        }
+
+        // ─── 8. Affine: no auto-drop outside with ───────────────────────
+        Console.WriteLine("--- 8. Affine: no auto-drop outside with ---");
+        {
+            var token = new AuthToken("xyz-789");
+            Console.WriteLine($"  AuthToken({token.GetToken()}) falls out of scope");
+            // PROOF: NO Drop() call — affine allows forgetting outside with
+        }
+
+        // ─── 9. Synthetic drop on containing type ────────────────────────
+        Console.WriteLine("--- 9. Synthetic drop on containing type ---");
+        {
+            var session = new Session(50, 51);
+            Console.WriteLine("  Session created with handles 50 and 51");
+            // PROOF: synthetic Drop() calls Handle.Drop() then Log.Drop()
+        }
+
+        // ─── 11. Linear: cleanup follows the path actually taken ─────────
+        Console.WriteLine("--- 11. Linear: cleanup follows the path taken ---");
+        {
+            var f = new FileHandle(60);
+            var moved = f;
+            Console.WriteLine($"  Moved FileHandle({moved.GetFd()}) to a new local");
+        }
+        DropWhen(61, false);
+        DropWhen(62, true);
+        var kept = KeepOrReplace(63, false);
+        Console.WriteLine($"  KeepOrReplace(false) returned FileHandle({kept.GetFd()})");
+        var given = KeepOrReplace(66, true);
+        Console.WriteLine($"  KeepOrReplace(true) returned FileHandle({given.GetFd()})");
+        given.Drop();
+        kept.Drop();
+        {
+            var f = new FileHandle(64);
+            f.Drop();
+            f = new FileHandle(65);
+            Console.WriteLine($"  Reassigned to FileHandle({f.GetFd()})");
+        }
+
+        Console.WriteLine("=== Drop Semantics Done ===");
+    }
+
+    public static void DropWhen(int fd, bool early)
+    {
+        var f = new FileHandle(fd);
+        if (early)
+        {
+            f.Drop();
+        }
+        Console.WriteLine($"  DropWhen({early}) leaving");
+    }
+
+    public static owned FileHandle KeepOrReplace(int fd, bool keep)
+    {
+        var f = new FileHandle(fd);
+        if (keep)
+        {
+            return f;
+        }
+        return new FileHandle(fd + 4);
+    }
+}

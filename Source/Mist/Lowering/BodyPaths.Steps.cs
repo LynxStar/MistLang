@@ -193,7 +193,7 @@ internal sealed partial class BodyPaths
         }
         else if(KeyOf(store.Target) is { } key && held.TryGetValue(key, out var stored))
         {
-            cells[stored.Slot] = Owing(stored, cells);
+            cells[stored.Slot] = duties.Builds(key) ? Owed : Owing(stored, cells);
         }
 
         _ = flow[Exit.Next].Add(new string(cells));

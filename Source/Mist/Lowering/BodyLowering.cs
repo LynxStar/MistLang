@@ -72,8 +72,9 @@ internal sealed partial class BodyLowering
 
         var block = lowering.Scope(body, () =>
         {
+            lowering.Check(lowering.HoldParameters);
             lowering.Check(lowering.LowerChain);
-            lowering.Check(lowering.HoldMember);
+            lowering.Check(lowering.HoldStorage);
             lowering.LowerStatements(body.Statements);
             if(lowering.current is not [.., Return or Unreachable])
             {

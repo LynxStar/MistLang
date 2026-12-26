@@ -93,10 +93,11 @@ internal sealed class ReleaseDuties(
         return late;
     }
 
-    /// <summary>
-    /// Whether a value of <paramref name="type"/> is ended by a member the type never declared, which ends what its
-    /// storage holds. Analysis decides which types get one; the member itself is <see cref="MemberBody.Routine"/>.
-    /// </summary>
+    public bool EndsInStorage(IMistType type)
+    {
+        return droppable?.Invoke(type) == true;
+    }
+
     public bool EndsStorage(IMistType type)
     {
         return TypeClasses.Declaration(type) is ConcreteType declared && !Declares(declared) && synthesizes?.Invoke(declared) == true;
@@ -223,6 +224,11 @@ internal sealed class ReleaseDuties(
             : null;
     }
 
+    public bool ChainHandsOn()
+    {
+        return method is Constructor constructor && ChainLifetimes.Of(constructor) is { } chain && chain.AtBody.Values.Any(held => held != Holding.Owned);
+    }
+
     public bool StoresInto(object? at, object owner)
     {
         return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(ReceiverSlot(assignment.Target), owner);
@@ -230,7 +236,12 @@ internal sealed class ReleaseDuties(
 
     public bool Delivers(object? at, object owner)
     {
-        return method is Constructor && (at is ReturnStatement || ReferenceEquals(at, body)) && OfStorage().Any(slot => ReferenceEquals(slot.Slot.Member, owner));
+        return (at is ReturnStatement || ReferenceEquals(at, body)) && Builds(owner);
+    }
+
+    public bool Builds(object? owner)
+    {
+        return method is Constructor && OfStorage().Any(slot => ReferenceEquals(slot.Slot.Member, owner));
     }
 
     /// <summary>
@@ -239,7 +250,7 @@ internal sealed class ReleaseDuties(
     /// </summary>
     private IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> Built(ConcreteType built)
     {
-        if(droppable is null || !(Declares(built) || synthesizes?.Invoke(built) == true))
+        if(droppable is null || !TypeClasses.OwesRelease(built) || !(Declares(built) || synthesizes?.Invoke(built) == true))
         {
             yield break;
         }

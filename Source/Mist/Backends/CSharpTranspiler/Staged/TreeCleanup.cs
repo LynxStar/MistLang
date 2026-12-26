@@ -25,12 +25,23 @@ internal static class TreeCleanup
             return method with { Initializer = initializer, Body = new CsBlock(rest) };
         }
 
-        if(body.Statements.Any(step => step is CsDelegation))
+        if(Delegates(body))
         {
-            throw new UnsupportedConstructException("constructor delegation with preceding steps");
+            throw new UnsupportedConstructException("constructor delegation after other steps or inside a guarded region");
         }
 
         return method with { Body = body };
+    }
+
+    private static bool Delegates(CsStatement? statement)
+    {
+        return statement switch
+        {
+            CsDelegation => true,
+            CsTry guarded => Delegates(guarded.Body),
+            CsBlock block => block.Statements.Any(Delegates),
+            _ => false,
+        };
     }
 
     private static IEnumerable<CsLocal> ReadInCleanup(CsStatement? statement)

@@ -297,7 +297,7 @@ public sealed class ConstructorStorageAssignmentTests
         owner.FieldsList.Add(field);
         var target = Element(Element(ThroughThis(owner, field), outer, 1), inner, 0);
         var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", need));
-        Expression used = use switch
+        var used = use switch
         {
             "write" => Write(target).Expression,
             "read" => target,

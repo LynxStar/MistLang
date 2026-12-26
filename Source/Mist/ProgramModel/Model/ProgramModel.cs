@@ -95,7 +95,7 @@ public sealed class ProgramModel : IProgramModel
         }
     }
 
-    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt)
+    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt, bool keepsTree = false)
     {
         return Discarding<(T, Action)>(() =>
         {
@@ -115,7 +115,7 @@ public sealed class ProgramModel : IProgramModel
                 CompositeApplications.Absorb(composites);
                 TypeNamings.Absorb(namings);
             }
-        });
+        }, keepsTree: keepsTree);
     }
 
     internal List<ConformanceDeclaration> ConformancesList { get; } = [];

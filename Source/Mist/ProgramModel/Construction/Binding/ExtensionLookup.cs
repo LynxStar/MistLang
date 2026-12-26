@@ -269,10 +269,14 @@ internal static class ExtensionLookup
         IMistType blockReceiver, IMistType receiver, ExtensionBlock block, MemberVisibility visibility, TypeInterner interner)
     {
         return blockReceiver is UnknownType
-            || ConversionRelation.IsIdentity(receiver, blockReceiver)
-            || ConversionRelation.IsWithinAsItself(receiver, blockReceiver)
+            || Fits(receiver, blockReceiver)
             || Closed(blockReceiver, receiver, block, visibility, interner) is not null
             || (UnsizedArray.Of(receiver, interner) is { } unsized && Accepts(blockReceiver, unsized, block, visibility, interner));
+    }
+
+    private static bool Fits(IMistType receiver, IMistType declared)
+    {
+        return ConversionRelation.IsIdentity(receiver, declared) || ConversionRelation.IsWithinAsItself(receiver, declared);
     }
 
     /// <summary>
@@ -294,7 +298,9 @@ internal static class ExtensionLookup
         foreach(var candidate in Reachable(receiver, interner))
         {
             if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed
-                && TypeSubstitution.ForParameters(block.TypeParametersList, closed).Apply(blockReceiver, interner) is var taken
+                && TypeSubstitution.ForParameters(block.TypeParametersList, closed) is var closing
+                && closing.Apply(blockReceiver, interner) is var taken
+                && (taken is not ITupleType || (Fits(candidate, taken) && ExtensionRanking.Admits(block, closing, interner)))
                 && !HoldsStructsAsAbstract(candidate, taken)
                 && (visibility == MemberVisibility.StaticOnly || !ReceiverVariance.Refuses(candidate, taken)))
             {

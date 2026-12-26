@@ -29,6 +29,14 @@ internal static class ArrayArguments
         Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)
         where T : class, IOverload
     {
+        return ctx.Enums.Choose(arguments, context, () => ChooseForm(arguments, written, ctx, context, select), chosen => chosen.Choice);
+    }
+
+    private static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) ChooseForm<T>(
+        IReadOnlyList<Expression> arguments, ArgumentListNode? written, BindingContext ctx, BuilderContext context,
+        Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)
+        where T : class, IOverload
+    {
         (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => select(tried, false));
 
         if(IsUnanswered(choice) && arguments.Any(IsNonEmpty) && !arguments.Any(PriorFailure.Of))

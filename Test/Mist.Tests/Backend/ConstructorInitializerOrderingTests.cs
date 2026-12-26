@@ -2,7 +2,9 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -58,5 +60,36 @@ public sealed class ConstructorInitializerOrderingTests
         Assert.Equal(
             "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))(T.__New(7), 3)",
             BodyEmitter.Render(allocation, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(null, "((System.Func<Bag, int, Bag>)((__constructed1, __initialized1) => { __constructed1.Add(__initialized1); return __constructed1; }))("
+        + "((System.Func<Bag, int, Bag>)((__constructed0, __initialized0) => { __constructed0.Add(__initialized0); return __constructed0; }))(new Bag(), 1), 2)")]
+    [InlineData("Standard.IEnumerable<>", "new Bag() { 1, 2 }")]
+    [InlineData("System.Collections.IEnumerable", "new Bag() { 1, 2 }")]
+    public void ElementsAreAddedByCallsOnlyWhereTheTypeIsNoEnumerable(string? sequence, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var root = HandBuiltModel.Class("Root");
+        var bag = HandBuiltModel.Class("Bag", root);
+        var add = new Method("Add", model.Type("Void"), [new Parameter("value", integer)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = bag };
+        bag.MethodsList.Add(add);
+        if(sequence is not null)
+        {
+            var dot = sequence.LastIndexOf('.');
+            root.BaseAbstractTypes.Add(new AbstractType(sequence[(dot + 1)..], sequence[..dot], new Scope(null), null, null));
+        }
+
+        ObjectInitializerAssignment element(int value)
+        {
+            return new(node, null, HandBuiltModel.Literal(integer, value), null, add) { AddParameterTypes = [integer] };
+        }
+
+        var creation = new NewExpression(node, bag, [], null, [element(1), element(2)], null);
+
+        Assert.Equal(expected, BodyEmitter.Render(creation, new DiagnosticBag()).Replace("global::", "", StringComparison.Ordinal));
     }
 }

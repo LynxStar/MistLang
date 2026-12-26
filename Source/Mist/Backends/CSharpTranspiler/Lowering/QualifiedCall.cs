@@ -291,7 +291,7 @@ internal static class QualifiedCall
             && entry is { Explicit: false, RoutedClosing: false, NeedsAsyncStorage: false }
             && (selectedClosing is null || ContextKeys.Same(chain.Apply(selectedClosing, interner: null), entry.Closing)));
         var kept = copies.Find(entry => entry.CalledFrom?.Contains(writer) == true)
-            ?? copies.Find(entry => entry.CalledFrom is null && DefaultMemberDuplication.AnswersByDefault(writer, chain!, entry.Closing, slot));
+            ?? copies.Find(entry => entry.CalledFrom is null && DefaultMemberDuplication.AnswersByDefault(derived, writer, chain!, entry.Closing, slot));
         return kept?.GeneratedName ?? (kept is not null && InheritedDefaultName(writer, slot) is not null ? OverloadNames.Of(slot) ?? slot.Name : null);
     }
 

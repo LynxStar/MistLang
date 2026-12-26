@@ -1,0 +1,4 @@
+name = "n3relist"
+
+[global_usings]
+namespaces = ["Standard"]

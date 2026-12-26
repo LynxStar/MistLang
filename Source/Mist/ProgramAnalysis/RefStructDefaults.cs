@@ -77,7 +77,7 @@ internal static class RefStructDefaults
         return nodes.OfType<LocalReferenceExpression>().Where(name => !bound.Contains(name.Local));
     }
 
-    internal static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<object> visited)
+    internal static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<object> visited, ConcreteType? writer = null)
     {
         if(QualifiedAnswers.SlotOwner(call.Method) is not { } owner)
         {
@@ -86,20 +86,12 @@ internal static class RefStructDefaults
 
         var reached = call.DefaultClosing ?? ConformanceAnalyzer.ReachedTypes([closing], interner: null, conformer: null)
             .FirstOrDefault(each => ReferenceEquals(each.Abstract, owner)).Type;
-        if(reached is null || QualifiedAnswers.At(receiver, reached, call.Method!) is not { Member: Method { Body: not null, DeclaringType: AbstractType } answer } found)
+        if(reached is null || WrittenAnswers.At(receiver, writer, reached, call.Method!) is not { Member: Method { Body: not null, DeclaringType: AbstractType } answer } found)
         {
             return null;
         }
 
-        return found.Mapping is null && IsFilled(receiver, reached, answer) ? null : Boxed(receiver, found.Mapping is null ? reached : closing, answer, visited);
-    }
-
-    private static bool IsFilled(IMistType receiver, IMistType closing, Method slot)
-    {
-        var substitution = QualifiedAnswers.Reached(receiver).First(each => ContextKeys.Same(each.Closing, closing)).Substitution;
-
-        return ConformanceAnswers.Method(slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver) is { Member: { } answer }
-            && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot);
+        return Boxed(receiver, found.Mapping is null ? reached : closing, answer, visited);
     }
 
     public static bool RunsObjectMember(InvocationExpression call, IMistType receiver)

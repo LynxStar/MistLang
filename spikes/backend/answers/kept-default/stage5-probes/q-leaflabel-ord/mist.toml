@@ -1,0 +1,4 @@
+name = "qleaflabelord"
+
+[global_usings]
+namespaces = ["Standard"]

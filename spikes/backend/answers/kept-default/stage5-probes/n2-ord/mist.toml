@@ -1,0 +1,4 @@
+name = "n2ord"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,4 @@
+name = "qgen"
+
+[global_usings]
+namespaces = ["Standard"]

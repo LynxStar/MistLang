@@ -1,0 +1,4 @@
+name = "qindirect"
+
+[global_usings]
+namespaces = ["Standard"]

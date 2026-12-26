@@ -50,7 +50,7 @@ internal static class RefStructMembers
     private static RefStructDefaults.Use? Boxed(IMistType receiver, object member, PropertyAccessor? accessor, HashSet<object> visited)
     {
         member = (member as Method)?.SourceDeclaration ?? member;
-        if(Inherited(receiver, member) is not { } closing || !visited.Add(accessor ?? member))
+        if(Inherited(receiver, member) is not var (writer, closing) || !visited.Add(accessor ?? member))
         {
             return null;
         }
@@ -67,9 +67,9 @@ internal static class RefStructMembers
         return nodes.Select(node => Taken(node, interner)).FirstOrDefault(taken => taken is not null) is { } boxed
             ? boxed with { Target = closing.Apply(boxed.Target, interner: null) }
             : (member is Constructor constructor ? Chained(receiver, constructor, visited) : null)
-            ?? Uses(nodes).Where(use => use.IsOnSelf).Select(use => Boxed(receiver, use.Member, use.Accessor, visited) ?? Defaulted(receiver, use, visited))
+            ?? Uses(nodes).Where(use => use.IsOnSelf).Select(use => Boxed(receiver, use.Member, use.Accessor, visited) ?? Defaulted(receiver, use, visited, writer))
                 .FirstOrDefault(found => found is not null)
-            ?? Answering(receiver, nodes, visited);
+            ?? Answering(receiver, nodes, visited, writer);
     }
 
     public static RefStructDefaults.Use? Chained(IMistType receiver, object constructor)
@@ -90,12 +90,12 @@ internal static class RefStructMembers
 
     public static RefStructDefaults.Use? Answered(IMistType receiver, Use use)
     {
-        return Answers(receiver, use).Select(answer => Boxed(receiver, answer.Member, answer.Accessor)).FirstOrDefault(found => found is not null);
+        return Answers(receiver, use, writer: null).Select(answer => Boxed(receiver, answer.Member, answer.Accessor)).FirstOrDefault(found => found is not null);
     }
 
-    public static RefStructDefaults.Use? Answering(IMistType receiver, IReadOnlyList<object> nodes, HashSet<object> visited)
+    public static RefStructDefaults.Use? Answering(IMistType receiver, IReadOnlyList<object> nodes, HashSet<object> visited, ConcreteType? writer = null)
     {
-        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf).SelectMany(use => Answers(receiver, use))
+        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf).SelectMany(use => Answers(receiver, use, writer))
             .Select(answer => Boxed(receiver, answer.Member, answer.Accessor, visited)).FirstOrDefault(found => found is not null);
     }
 
@@ -104,11 +104,11 @@ internal static class RefStructMembers
         return RefStructs.Is(type) && ConformanceAnalyzer.ReceiverChain(type).Any(link => link.Type is StructType { IsRef: false });
     }
 
-    private static RefStructDefaults.Use? Defaulted(IMistType receiver, Use use, HashSet<object> visited)
+    private static RefStructDefaults.Use? Defaulted(IMistType receiver, Use use, HashSet<object> visited, ConcreteType writer)
     {
         return use.Node is InvocationExpression call && QualifiedAnswers.SlotOwner(use.Member) is { } owner
-            ? QualifiedAnswers.Reached(receiver).Where(each => ReferenceEquals(each.Abstract, owner))
-                .Select(each => RefStructDefaults.Called(receiver, each.Closing, call, visited)).FirstOrDefault(found => found is not null)
+            ? QualifiedAnswers.Reached(WrittenAnswers.Seen(receiver, writer)).Where(each => ReferenceEquals(each.Abstract, owner))
+                .Select(each => RefStructDefaults.Called(receiver, each.Closing, call, visited, writer)).FirstOrDefault(found => found is not null)
             : null;
     }
 
@@ -257,22 +257,19 @@ internal static class RefStructMembers
         }
     }
 
-    private static IEnumerable<(object Member, PropertyAccessor? Accessor)> Answers(IMistType receiver, Use use)
+    private static IEnumerable<(object Member, PropertyAccessor? Accessor)> Answers(IMistType receiver, Use use, ConcreteType? writer)
     {
-        var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
-        foreach(var (closing, contract, substitution, _) in QualifiedAnswers.Reached(receiver))
+        var owner = use.Member switch
         {
-            var answer = use.Member switch
-            {
-                Method slot when ReferenceEquals(QualifiedAnswers.SlotOwner(slot), contract) => Answered(receiver, closing, slot)
-                    ?? ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, receiver)?.Member,
-                Property slot when ReferenceEquals(slot.DeclaringType, contract) => Answered(receiver, closing, slot)
-                    ?? ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null)?.Member,
-                Indexer slot when ReferenceEquals(slot.DeclaringType, contract) => ConformanceAnswers.Indexer(slot, substitution, fillers, interner: null),
-                _ => null,
-            };
+            Method slot => QualifiedAnswers.SlotOwner(slot),
+            Property slot => slot.DeclaringType,
+            Indexer slot => slot.DeclaringType,
+            _ => null,
+        };
 
-            switch(answer)
+        foreach(var (closing, contract, _, _) in QualifiedAnswers.Reached(WrittenAnswers.Seen(receiver, writer)))
+        {
+            switch(ReferenceEquals(owner, contract) ? WrittenAnswers.At(receiver, writer, closing, use.Member)?.Member : null)
             {
                 case Method method:
                     yield return (method, null);
@@ -289,17 +286,12 @@ internal static class RefStructMembers
         }
     }
 
-    private static object? Answered(IMistType receiver, IMistType closing, object slot)
-    {
-        return QualifiedAnswers.At(receiver, closing, slot) is { } found && (found.Qualified || found.Mapping is not null) ? found.Member : null;
-    }
-
     private static PropertyAccessor? Same(Use use, PropertyAccessor? getter, PropertyAccessor? setter)
     {
         return ReferenceEquals(use.Accessor, (use.Member as Property)?.Setter ?? (use.Member as Indexer)?.Setter) ? setter : getter;
     }
 
-    private static TypeSubstitution? Inherited(IMistType receiver, object member)
+    private static (ConcreteType Writer, TypeSubstitution Closing)? Inherited(IMistType receiver, object member)
     {
         var declaring = member switch
         {
@@ -309,8 +301,9 @@ internal static class RefStructMembers
             _ => null,
         };
 
-        return declaring is StructType { IsRef: false } && RefStructs.Is(receiver)
-            ? ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(link => ReferenceEquals(link.Type, declaring)).Substitution
+        return declaring is StructType { IsRef: false } writer && RefStructs.Is(receiver)
+            && ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(link => ReferenceEquals(link.Type, declaring)).Substitution is { } closing
+            ? (writer, closing)
             : null;
     }
 

@@ -1,0 +1,4 @@
+name = "qrev2"
+
+[global_usings]
+namespaces = ["Standard"]

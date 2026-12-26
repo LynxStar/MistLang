@@ -1,0 +1,4 @@
+name = "n3ref"
+
+[global_usings]
+namespaces = ["Standard"]

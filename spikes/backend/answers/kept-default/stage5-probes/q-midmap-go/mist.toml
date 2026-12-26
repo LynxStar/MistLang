@@ -1,0 +1,4 @@
+name = "qmidmapgo"
+
+[global_usings]
+namespaces = ["Standard"]

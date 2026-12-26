@@ -1,0 +1,4 @@
+name = "qqual"
+
+[global_usings]
+namespaces = ["Standard"]

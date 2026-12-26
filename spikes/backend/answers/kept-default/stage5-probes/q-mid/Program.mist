@@ -1,0 +1,50 @@
+public abstract IHold
+{
+    int Taking(IHold who)
+    {
+        return 101;
+    }
+
+    int Label()
+    {
+        return Taking(this);
+    }
+}
+
+public struct Root : IHold
+{
+    public int Go()
+    {
+        return Label();
+    }
+}
+
+public struct Mid : Root
+{
+    public int Label()
+    {
+        return -1;
+    }
+
+    public int Again()
+    {
+        return Label();
+    }
+}
+
+public ref struct Leaf : Mid
+{
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var mid = new Mid();
+        Console.WriteLine($"Go on the middle:      {mid.Go()}");
+        Console.WriteLine($"Again on the middle:   {mid.Again()}");
+        var leaf = new Leaf();
+        Console.WriteLine($"Again on the derived:  {leaf.Again()}");
+        Console.WriteLine($"Go on the derived:     {leaf.Go()}");
+    }
+}

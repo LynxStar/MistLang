@@ -1,0 +1,4 @@
+name = "qmidmapagain"
+
+[global_usings]
+namespaces = ["Standard"]

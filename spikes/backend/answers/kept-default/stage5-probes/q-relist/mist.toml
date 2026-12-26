@@ -1,0 +1,4 @@
+name = "qrelist"
+
+[global_usings]
+namespaces = ["Standard"]

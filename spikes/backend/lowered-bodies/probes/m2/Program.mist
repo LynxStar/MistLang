@@ -1,0 +1,234 @@
+using Standard;
+
+namespace M2Probe;
+
+public class Shape
+{
+    public int Sides;
+    public string Name { get; set; }
+    public Shape(int sides, string name)
+    {
+        Sides = sides;
+        Name = name;
+    }
+    public int Doubled { get { Console.WriteLine($"  getter of {Name}"); return Sides * 2; } }
+}
+
+public class Circle : Shape
+{
+    public int Radius;
+    public Circle(int radius) : base(0, "circle")
+    {
+        Radius = radius;
+    }
+}
+
+public class Square : Shape
+{
+    public int Edge;
+    public Square(int edge) : base(4, "square")
+    {
+        Edge = edge;
+    }
+}
+
+public struct Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
+    {
+        X = x;
+        Y = y;
+    }
+}
+
+public class Counter
+{
+    public int Count;
+    public Counter()
+    {
+        Count = 0;
+    }
+    public int Next()
+    {
+        Count = Count + 1;
+        Console.WriteLine($"  subject evaluated {Count}");
+        return Count;
+    }
+    public bool Bump(int by)
+    {
+        Count = Count + by;
+        return false;
+    }
+}
+
+public class Program
+{
+    public static string Day(int day)
+    {
+        return day switch {
+            1 => "Monday",
+            2 => "Tuesday",
+            > 5 => "Weekend",
+            var _ => "Midweek",
+        };
+    }
+
+    public static string Word(string command)
+    {
+        return command switch {
+            "start" => "Starting",
+            "stop" => "Stopping",
+            var other => $"Unknown {other}",
+        };
+    }
+
+    public static string Truth(bool flag)
+    {
+        return flag switch {
+            true => "yes",
+            false => "no",
+        };
+    }
+
+    public static string Range(int n)
+    {
+        return n switch {
+            < 0 => "negative",
+            0 => "zero",
+            > 0 and < 10 => "small",
+            10 or 20 or 30 => "round",
+            not > 100 => "medium",
+            var big => $"big {big}",
+        };
+    }
+
+    public static string Guarded(int n, int limit)
+    {
+        return n switch {
+            var x when x > limit => $"over by {x - limit}",
+            var x when x == limit => "at",
+            var _ => "under",
+        };
+    }
+
+    public static string Kind(Shape shape)
+    {
+        return shape switch {
+            Circle c => $"circle {c.Radius}",
+            Square { Edge: > 3 } s => $"big square {s.Edge}",
+            Square s => $"square {s.Edge}",
+            { Sides: 3 } => "triangle",
+            { Sides: var n, Name: var name } => $"{name} with {n}",
+        };
+    }
+
+    public static bool IsBigCircle(Shape shape)
+    {
+        return shape is Circle { Radius: > 10 };
+    }
+
+    public static string Read(Shape shape)
+    {
+        if(shape is { Doubled: > 6, Name: var name })
+        {
+            return $"wide {name}";
+        }
+
+        return "narrow";
+    }
+
+    public static string Where(Point p)
+    {
+        return p switch {
+            { X: 0, Y: 0 } => "origin",
+            { X: 0 } => "on y",
+            { Y: 0 } => "on x",
+            { X: var x, Y: var y } when x == y => "diagonal",
+            var _ => "elsewhere",
+        };
+    }
+
+    public static string Pair(int a, string b)
+    {
+        return (a, b) switch {
+            (0, "zero") => "both zero",
+            (0, var _) => "first zero",
+            (var n, "zero") => $"second zero after {n}",
+            (> 5, var s) => $"large with {s}",
+            var _ => "neither",
+        };
+    }
+
+    public static string Once(Counter counter)
+    {
+        return counter.Next() switch {
+            var n when counter.Bump(10) => "never",
+            1 => "one",
+            11 => "eleven",
+            var _ => "other",
+        };
+    }
+
+    public static int Sum(Shape shape)
+    {
+        var total = 0;
+        if(shape is Circle c and { Radius: > 1 })
+        {
+            total = total + c.Radius;
+        }
+
+        if(shape is Square s)
+        {
+            total = total + s.Edge;
+        }
+        else if(shape is not Circle)
+        {
+            total = total + shape.Sides;
+        }
+
+        var i = 0;
+        while(i is < 3)
+        {
+            total = total + i;
+            i = i + 1;
+        }
+
+        return total;
+    }
+
+    public static void Report(int n)
+    {
+        n switch {
+            0 => Console.WriteLine("  zero reported"),
+            var _ => Console.WriteLine("  nonzero reported"),
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"{Day(1)} {Day(2)} {Day(3)} {Day(7)}");
+        Console.WriteLine($"{Word("start")} {Word("stop")} {Word("jump")}");
+        Console.WriteLine($"{Truth(true)} {Truth(false)}");
+        Console.WriteLine($"{Range(-4)} {Range(0)} {Range(7)} {Range(20)} {Range(55)} {Range(500)}");
+        Console.WriteLine($"{Guarded(9, 5)} {Guarded(5, 5)} {Guarded(1, 5)}");
+        var circle = new Circle(12);
+        var small = new Circle(2);
+        var square = new Square(5);
+        var little = new Square(2);
+        var triangle = new Shape(3, "triangle");
+        var hexagon = new Shape(6, "hexagon");
+        Console.WriteLine($"{Kind(circle)} | {Kind(square)} | {Kind(little)} | {Kind(triangle)} | {Kind(hexagon)}");
+        Console.WriteLine($"{IsBigCircle(circle)} {IsBigCircle(small)} {IsBigCircle(square)}");
+        Console.WriteLine($"{Read(hexagon)} {Read(triangle)}");
+        Console.WriteLine($"{Where(new Point(0, 0))} {Where(new Point(0, 4))} {Where(new Point(4, 0))} {Where(new Point(3, 3))} {Where(new Point(1, 2))}");
+        Console.WriteLine($"{Pair(0, "zero")} | {Pair(0, "x")} | {Pair(3, "zero")} | {Pair(9, "nine")} | {Pair(2, "two")}");
+        var counter = new Counter();
+        Console.WriteLine(Once(counter));
+        Console.WriteLine(Once(counter));
+        Console.WriteLine($"{Sum(circle)} {Sum(small)} {Sum(square)} {Sum(triangle)}");
+        Report(0);
+        Report(4);
+    }
+}

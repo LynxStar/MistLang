@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -55,6 +57,15 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public HandoverJudgments Handovers => Model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
 
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
+
+    /// <summary>
+    /// The type this compile gave a well-known name, or null where there is none. Spike (MIST-4560): the lowering writes
+    /// tests of its own and has no bound node to take the boolean type from.
+    /// </summary>
+    public IMistType? WellKnown(WellKnownType named)
+    {
+        return Model?.FindType(named.Namespace, named.Name);
+    }
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
     public InstanceArrays InstanceArrays => LazyInitializer.EnsureInitialized(ref field, () => new InstanceArrays(Bodies, Model is null ? [] : SourceTypes.Of(Model)));

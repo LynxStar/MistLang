@@ -28,7 +28,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
         var owner = (CsNamed)representation.Types[type.Type];
-        var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) }).Concat(type.Signatures.Select(SignatureOf))
+        var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
+            .Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
         if(layout.Copy is { } copy)
         {

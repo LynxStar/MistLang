@@ -160,7 +160,8 @@ internal sealed partial class BodyLowering
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Indexer: { } getter, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
                 Indexed(index, getter, Snapshot(Value(index.Receiver)), Value(index.Index), type),
-            DefaultExpression { Captures.Count: 0 } initial when TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
+            DefaultExpression { Captures.Count: 0 } initial when ClassOf(type) == TypeClass.Reference
+                && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),

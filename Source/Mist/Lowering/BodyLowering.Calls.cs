@@ -220,42 +220,57 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
         }
 
-        var start = evaluated.Count;
+        var inputs = new List<CallInput>(arguments.Count);
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            var input = arguments[i] is CloneExpression copy ? copy.Source : arguments[i];
-            var argument = Entering(input, slot);
-            if(LendingConvention.ByLocation(parameters[i]) && ClassOf(slot) == TypeClass.Reference)
-            {
-                var loan = Capture(argument);
-                evaluated.Add(new LocalPlace(arguments[i], loan.Local));
-            }
-            else
-            {
-                evaluated.Add(Snapshot(Hold(argument)));
-            }
-
-            if(arguments[i] is not CloneExpression)
-            {
-                MarkOwnership(arguments[i], atArgument: true);
-            }
+            inputs.Add(ReadInput(arguments[i], slot, LendingConvention.ByLocation(parameters[i])));
         }
 
-        for(var i = 0; i < arguments.Count; i++)
+        foreach(var input in inputs)
         {
-            if(arguments[i] is CloneExpression copy)
-            {
-                var input = evaluated[start + i];
-                if(copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Type, TypeOf(copy)) || !TypeClasses.FlatCopy(input.Type))
-                {
-                    throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
-                }
-
-                evaluated[start + i] = Hold(AfterEvaluation(copy, new Clone(copy, input)));
-                MarkOwnership(copy, atArgument: true);
-            }
+            evaluated.Add(Transfer(input));
         }
+    }
+
+    private readonly record struct CallInput(Operand Value, CloneExpression? Copy);
+
+    private CallInput ReadInput(Expression argument, IMistType slot, bool byLocation)
+    {
+        var copy = argument as CloneExpression;
+        var operation = Entering(copy?.Source ?? argument, slot);
+        Operand value = byLocation && ClassOf(slot) == TypeClass.Reference
+            ? new LocalPlace(argument, Capture(operation).Local)
+            : Snapshot(Hold(operation));
+        if(copy is null)
+        {
+            MarkOwnership(argument, atArgument: true);
+        }
+
+        return new CallInput(value, copy);
+    }
+
+    private Operand Transfer(CallInput input)
+    {
+        if(input.Copy is not { } copy)
+        {
+            return input.Value;
+        }
+
+        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)) || !TypeClasses.FlatCopy(input.Value.Type))
+        {
+            throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
+        }
+
+        var value = Hold(AfterEvaluation(copy, new Clone(copy, input.Value)));
+        MarkOwnership(copy, atArgument: true);
+        return value;
+    }
+
+    private List<Operand> FunctionInputs(IEnumerable<Expression> arguments, FunctionType function)
+    {
+        var inputs = arguments.Select((argument, index) => ReadInput(argument, Close(function.ParameterTypes[index]), false)).ToList();
+        return [.. inputs.Select(Transfer)];
     }
 
     private List<LoweredArgument> Passed(List<Operand> operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)

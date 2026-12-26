@@ -22,14 +22,7 @@ internal sealed partial class BodyLowering
         }
 
         var function = Snapshot(Value(operation));
-        var arguments = new List<Operand>();
-        foreach(var (index, slot) in type.ParameterTypes.Index())
-        {
-            var input = invocation.Arguments[index + 1];
-            arguments.Add(Snapshot(Hold(Entering(input, Close(slot)))));
-            MarkOwnership(input, atArgument: true);
-        }
-
+        var arguments = FunctionInputs(invocation.Arguments.Skip(1), type);
         return new Attempt(invocation, function, arguments, TypeOf(invocation));
     }
 
@@ -50,7 +43,7 @@ internal sealed partial class BodyLowering
         foreach(var (index, parameter) in method.ParametersList.Index())
         {
             var type = signature.ParameterTypes[index];
-            if(!Same(type, Close(parameter.Type)) || parameter.Modifier.IsRef)
+            if(!Same(type, Close(parameter.Type)) || parameter.Modifier.IsRef || parameter.IsFlattened)
             {
                 throw new UnsupportedConstructException("function reference requiring argument adaptation");
             }

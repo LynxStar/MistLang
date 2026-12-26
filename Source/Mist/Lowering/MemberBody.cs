@@ -15,8 +15,11 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
 
     public static bool Supports(Indexer indexer)
     {
-        return indexer is { IsSupplied: false, Getter.IsAuto: false, Setter: null, ParametersList.Count: 1,
-            Modifiers.IsStatic: false, DeclaringType: ClassType };
+        return indexer is
+        {
+            IsSupplied: false, Getter.IsAuto: false, Setter: null, ParametersList.Count: 1,
+            Modifiers.IsStatic: false, DeclaringType: ClassType
+        };
     }
 
     public static MethodKey Index(Indexer indexer, IMistType owner)

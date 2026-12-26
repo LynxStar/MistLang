@@ -141,14 +141,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread, reference or catch machinery through a function value");
         }
 
-        var evaluated = new List<Operand> { Snapshot(Value(invocation.Receiver)) };
-        for(var i = 0; i < invocation.Arguments.Count; i++)
-        {
-            evaluated.Add(Snapshot(Hold(Entering(invocation.Arguments[i], Close(function.ParameterTypes[i])))));
-            MarkOwnership(invocation.Arguments[i], atArgument: true);
-        }
-
-        var passed = evaluated.Skip(1).Select((operand, index) => new LoweredArgument(operand, ArgumentPassing.Value, null, Close(function.ParameterTypes[index])));
-        return new Invoke(invocation, evaluated[0], [.. passed], TypeOf(invocation));
+        var receiver = Snapshot(Value(invocation.Receiver));
+        var inputs = FunctionInputs(invocation.Arguments, function);
+        var passed = inputs.Select((operand, index) => new LoweredArgument(operand, ArgumentPassing.Value, null, Close(function.ParameterTypes[index])));
+        return new Invoke(invocation, receiver, [.. passed], TypeOf(invocation));
     }
 }

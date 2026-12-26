@@ -135,6 +135,18 @@ public sealed class BodyCheckStepKindTests
     }
 
     [Fact]
+    public void ACaughtCallRequiresItsFunctionAndArgumentsToBeDefined()
+    {
+        var function = Temporary("operation", new FunctionType([f.Int32], f.Int32));
+        var input = Temporary("input");
+        var call = new Attempt("catch", new LocalValue(null, function), [new LocalValue(null, input)], f.Box);
+        var findings = Findings(Steps(new Declare(null, Temporary("result", f.Box), call)));
+
+        Assert.Contains(findings, item => item.Rule == BodyRule.DefinedBeforeUse && item.Detail.Contains("operation is read", StringComparison.Ordinal));
+        Assert.Contains(findings, item => item.Rule == BodyRule.DefinedBeforeUse && item.Detail.Contains("input is read", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AWaitReadsItsWorkAndDefinesItsResult()
     {
         var result = Temporary("result");

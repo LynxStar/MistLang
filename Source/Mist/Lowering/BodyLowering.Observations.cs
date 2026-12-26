@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -74,11 +75,12 @@ internal sealed partial class BodyLowering
         }
 
         var ready = new LocalValue(sub, path.Ready);
-        Emit(new Branch(sub, ready, new LoweredBlock(sub), Scope(sub, () =>
+        var needed = Hold(new UnaryOperation(sub, UnaryOperatorKind.LogicalNot, ready, Truth));
+        Emit(new Branch(sub, needed, Scope(sub, () =>
         {
             Emit(new Store(sub, new LocalPlace(sub, path.Value), read()));
             Emit(new Store(sub, new LocalPlace(sub, path.Ready), Answer(sub, true)));
-        })));
+        }), null));
         return new LocalValue(sub, path.Value);
     }
 }

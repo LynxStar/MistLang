@@ -397,14 +397,9 @@ internal sealed partial class BodyLowering
             });
         }
 
-        return All(property, steps, () =>
-        {
-            held = Narrowed(held, ref proved, property);
-            if(property.Binding is { } binding)
-            {
-                Bind(binding, held, property);
-            }
-        });
+        return All(property, steps, property.Binding is { } binding
+            ? () => Bind(binding, Narrowed(held, ref proved, property), property)
+            : null);
     }
 
     private Operand? MemberOf(PropertySubpattern sub, Operand held)

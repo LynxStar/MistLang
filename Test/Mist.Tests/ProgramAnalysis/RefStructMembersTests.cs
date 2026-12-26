@@ -95,20 +95,58 @@ public sealed class RefStructMembersTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AnInheritedBodyCallingADefaultThatBoxes_IsRefusedUnlessTheRefStructAnswersTheDefault(bool answered, bool refused)
+    [InlineData("nothing")]
+    [InlineData("a member")]
+    [InlineData("a mapping")]
+    public void AnInheritedBodyCallingADefaultThatBoxes_IsRefusedWhateverTheRefStructAnswersTheDefaultWith(string answer)
     {
-        var node = HandBuiltModel.Node();
-        var called = Member(contract, "D", HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("s", contract), new ThisExpression(node, contract))));
-        var outer = Inherit("Outer", HandBuiltModel.Block(LifetimeFragments.Run(
-            new InvocationExpression(node, new MethodReferenceExpression(node, called), [], Integer, called, []))));
-        if(answered)
-        {
-            _ = DeclarationFragments.Method(leaf, "D", Integer);
-        }
+        var outer = Inherit("Outer", Calling(Member(contract, "D", HoldingThis())));
+        Answer(leaf, "D", answer);
 
-        AssertRefused(Call(outer), refused);
+        AssertRefused(HandBuiltModel.Block(Call(outer), Call(outer, root)), refused: true);
+    }
+
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("a member")]
+    [InlineData("a mapping")]
+    public void AnInheritedBodyCallingADefaultThatKeepsThisToItself_StaysCallableWhateverTheRefStructAnswersTheDefaultWith(string answer)
+    {
+        var outer = Inherit("Outer", Calling(Member(contract, "D", HandBuiltModel.Block())));
+        Answer(leaf, "D", answer);
+
+        AssertRefused(Call(outer), refused: false);
+        Assert.DoesNotContain("UnreachableException", Emitted(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Outer", true)]
+    [InlineData("Again", false)]
+    public void AnInheritedBody_RunsTheAnswerOfTheStructThatWroteIt(string called, bool refused)
+    {
+        var boxing = Member(contract, "D", HoldingThis());
+        var middle = Structure("Middle", isRef: false);
+        middle.BaseType = root;
+        leaf.BaseType = middle;
+        Answer(middle, "D", "a mapping");
+        Method[] inherited = [Inherit("Outer", Calling(boxing)), Member(middle, "Again", Calling(boxing))];
+
+        AssertRefused(Call(inherited.Single(method => method.Name == called)), refused);
+    }
+
+    [Fact]
+    public void AnInheritedAccessorCallingADefaultThatBoxes_IsRefusedWhereTheRefStructAnswersTheDefault()
+    {
+        var property = new Property("P", Integer, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Body = Calling(Member(contract, "D", HoldingThis())) },
+        };
+        root.PropertiesList.Add(property);
+        Answer(leaf, "D", "a member");
+        var node = HandBuiltModel.Node(37);
+
+        AssertRefused(LifetimeFragments.Run(new MemberAccessExpression(node, HandBuiltModel.Literal(leaf), "P", Integer, member: new PropertyResult(property, root, []))), refused: true);
     }
 
     [Fact]
@@ -493,10 +531,36 @@ public sealed class RefStructMembersTests
         return type;
     }
 
-    private Statement Call(Method method)
+    private Statement Call(Method method, StructType? on = null)
     {
-        var node = HandBuiltModel.Node(37);
-        return LifetimeFragments.Run(new InvocationExpression(node, new MemberAccessExpression(node, HandBuiltModel.Literal(leaf), method.Name, Integer), [], Integer, method, []));
+        var node = HandBuiltModel.Node(on is null ? 37 : 61);
+        return LifetimeFragments.Run(new InvocationExpression(node, new MemberAccessExpression(node, HandBuiltModel.Literal(on ?? leaf), method.Name, Integer), [], Integer, method, []));
+    }
+
+    private Block Calling(Method called)
+    {
+        var node = HandBuiltModel.Node();
+        return HandBuiltModel.Block(LifetimeFragments.Run(new InvocationExpression(node, new MethodReferenceExpression(node, called), [], Integer, called, [])));
+    }
+
+    private Block HoldingThis()
+    {
+        return HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("s", contract), new ThisExpression(HandBuiltModel.Node(), contract)));
+    }
+
+    private void Answer(StructType type, string slot, string with)
+    {
+        if(with == "nothing")
+        {
+            return;
+        }
+
+        var own = DeclarationFragments.Method(type, with == "a member" ? slot : "Own", Integer);
+        if(with == "a mapping")
+        {
+            type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Probe",
+                [new MethodMapping(own, contract.MethodsList.Find(method => method.Name == slot)!, contract)], [], HandBuiltModel.Node()));
+        }
     }
 
     private string Emitted()

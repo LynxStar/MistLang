@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -35,6 +37,29 @@ internal sealed partial class UnionSpecialization
         return parameters.All(parameter => HasKnownCopies(parameter)
             || (ParametersOf(method).Contains(parameter) && !SlotRoutes.IsValueRouted(parameter)
                 && InstancesOf(method) is { Count: > 0 } copies && copies.All(arguments => arguments.All(Known))));
+    }
+
+    /// <summary>
+    /// Whether a method copy belongs in the receiver copy being written. Arguments are planned per method, so every
+    /// receiver copy would otherwise get every one of them, including those a bound over the receiver's own parameter refuses.
+    /// </summary>
+    internal static bool FitsReceiver(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        if(!SpecializeAll || !IsClosed(arguments))
+        {
+            return true;
+        }
+
+        var owners = new List<TypeParameter>();
+        for(MistType? owner = method.DeclaringType; owner is not null; owner = owner.DeclaringType)
+        {
+            owners.AddRange(((IHasTypeParameters)owner).TypeParametersList);
+        }
+
+        var closing = TypeSubstitution.ForParameters(owners, owners.ConvertAll(TypeNameEmitter.Closed)).Extend(Closing(method, arguments));
+        return ParametersOf(method).Zip(arguments).All(pair => pair.First.IsPack || pair.First.ConstraintsList.OfType<TypeConstraint>().All(bound =>
+            TypeParameterReach.Collect(closing.Apply(bound.ConstraintType, interner: null)).Count > 0
+            || ProgramAnalysis.Rules.ConstraintAnalyzer.Admits(pair.Second, bound, closing, new TypeInterner(), FlowGraphs.Shared.Clones)));
     }
 
     private static bool Known(IMistType argument)

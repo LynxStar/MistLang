@@ -103,9 +103,9 @@ internal sealed partial class BodyLowering
         var local = LocalOf(declaration.Local);
         if(declaration.Local.IsRef)
         {
-            if(declaration.Initializer is not { } source || PlaceOf(source) is not { } location)
+            if(declaration.Local.IsReadonly || declaration.Initializer is not { } source || PlaceOf(source) is not { } location)
             {
-                throw new UnsupportedConstructException("reference local without a place");
+                throw new UnsupportedConstructException("readonly or unbound reference local");
             }
 
             Emit(new Declare(declaration, local, new Read(source, location)));

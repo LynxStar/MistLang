@@ -52,7 +52,7 @@ internal sealed class ValueClosings
 
         foreach(var slot in declaration.TypeParametersList)
         {
-            if(slot.IsDependent && !slot.IsPack && construction.TypeArguments[slot.Ordinal] is UnknownValueType)
+            if(slot.IsDependent && !slot.IsPack && construction.TypeArguments.ElementAtOrDefault(slot.Ordinal) is UnknownValueType)
             {
                 var name = $"__value_{slot.Name}";
                 while(declaration.FieldsList.Exists(field => field.Name == name) || declaration.MethodsList.Exists(method => method.Name == name)

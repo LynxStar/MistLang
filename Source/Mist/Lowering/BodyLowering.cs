@@ -139,7 +139,7 @@ internal sealed partial class BodyLowering
 
         if(method.Modifiers.ReturnsReadonlyRef)
         {
-            Refuse("member: returns a reference");
+            Refuse("member: returns a readonly reference");
         }
     }
 
@@ -147,7 +147,7 @@ internal sealed partial class BodyLowering
     {
         if(parameter.Modifier.Direction == ByRefDirection.Out)
         {
-            Refuse("parameter: by reference");
+            Refuse("parameter: output reference");
         }
 
         if(parameter.IsFlattened)
@@ -226,7 +226,7 @@ internal sealed partial class BodyLowering
 
     private static bool Same(IMistType left, IMistType right)
     {
-        return ProgramModel.Construction.Defaultability.ClosingComparer.Equals(left, right) || TypeIdentity.Same(left, right);
+        return ReferenceEquals(left, right) || TypeIdentity.Same(left, right);
     }
 
     private void Emit(LoweredStatement statement)

@@ -30,8 +30,7 @@ internal sealed partial class BodyLowering
         };
         var typeArguments = written.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.EmptySpreads.Count > 0
-            || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
+        if(invocation.EmptySpreads.Count > 0 || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -291,12 +290,22 @@ internal sealed partial class BodyLowering
             Refuse("construction: initializer block");
         }
 
+        var type = TypeOf(creation);
+        if(ValueClosings.Fields(type).Any())
+        {
+            if(creation.Constructor is not null || creation.Arguments.Count != 0 || creation.ContextTypes.Count != 0)
+            {
+                throw new UnsupportedConstructException($"dependent constructor on {type.Name}");
+            }
+
+            return InitializeSlots(creation, new Construct(creation, type, null, []));
+        }
+
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
         {
             Refuse("construction: closing, spread or context machinery");
         }
 
-        var type = TypeOf(creation);
         if(TypeClasses.Unaliased(creation.Type) is TypeParameter)
         {
             throw new UnsupportedConstructException("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");

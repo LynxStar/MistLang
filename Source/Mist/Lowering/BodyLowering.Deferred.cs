@@ -75,7 +75,9 @@ internal sealed partial class BodyLowering
     {
         if(TypeOf(group) is not FunctionType type || group.Receiver is not { } receiver || group.Method.Modifiers.IsStatic
             || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
-            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || group.Method.ParametersList.Count != type.ParameterTypes.Count)
+            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || group.Method.ParametersList.Count != type.ParameterTypes.Count
+            || group.Method.ParametersList.Exists(parameter => Passing(parameter) != ArgumentPassing.Value)
+            || group.Method.Modifiers.IsRef || group.Method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
         {
             throw new UnsupportedConstructException($"method group {group.Method.Name}");
         }

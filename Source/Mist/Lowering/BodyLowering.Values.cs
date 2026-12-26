@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -31,7 +32,7 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
-        if(TypeClasses.ArrayElement(owner) is not null && slot.Ordinal == 1)
+        if((TypeClasses.ArrayElement(owner) ?? TypeClasses.SpanElement(owner)) is not null && slot.Ordinal == 1)
         {
             return new ArrayLength(origin, carrier, facts.Integer);
         }
@@ -53,51 +54,74 @@ internal sealed partial class BodyLowering
     private Action<int, Operand>? ValueArguments(InvocationExpression call, IReadOnlyList<IMistType> written,
         MethodKey target, List<LoweredArgument> extra)
     {
-        var reads = new List<(int Argument, int Index, TypeParameter Slot)>();
-        var closing = target.Close().Closing;
+        if(call.Captures.Any(capture => !written.Contains(capture.Value)))
+        {
+            throw new UnsupportedConstructException($"call: additional captures on {target.Declaration.Name}");
+        }
+
+        if(target.Arguments.IsEmpty)
+        {
+            return null;
+        }
+
+        var reads = new List<(int Index, TypeParameter Slot, LoweredLocal Result)>();
+        var closing = TypeSubstitution.ForMethod(target.Declaration, target.Arguments);
         foreach(var slot in ValueClosings.Parameters(target.Declaration, closing))
         {
             var argument = written[slot.Ordinal];
             var domain = ValueClosings.Domain(slot);
+            Operand value;
             if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
                 if(initial is MemberAccessExpression { Member: TypeResult { Type: TypeParameter source } } read
-                    && Array.FindIndex(call.Arguments.ToArray(), item => ReferenceEquals(item, read.Receiver)) is var index && index >= 0)
+                    && CarrierIndex(call, read.Receiver) is { } index)
                 {
-                    reads.Add((index, extra.Count, source));
-                    extra.Add(null!);
-                    continue;
+                    var local = Temporary(domain, initial);
+                    reads.Add((index, source, local));
+                    value = new LocalValue(initial, local);
                 }
-
-                extra.Add(new LoweredArgument(Capture(Entering(initial, domain)), ArgumentPassing.Value, null, domain));
+                else
+                {
+                    value = Capture(Entering(initial, domain));
+                }
             }
             else if(argument is TypeParameter parameter)
             {
-                extra.Add(new LoweredArgument(Hold(ReadParameter(call, parameter)), ArgumentPassing.Value, null, domain));
+                value = Hold(ReadParameter(call, parameter));
             }
             else
             {
                 throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
             }
-        }
 
-        if(call.Captures.Any(capture => !written.Contains(capture.Value)))
-        {
-            throw new UnsupportedConstructException($"call: additional captures on {target.Declaration.Name}");
+            extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));
         }
 
         return reads.Count == 0 ? null : (index, operand) =>
         {
             foreach(var read in reads)
             {
-                if(read.Argument == index)
+                if(read.Index == index)
                 {
-                    var value = Hold(ReadSlot(call, operand, read.Slot));
-                    extra[read.Index] = new LoweredArgument(value, ArgumentPassing.Value, null);
+                    Emit(new Declare(call, read.Result, ReadSlot(call, operand, read.Slot)));
                 }
             }
         };
+    }
+
+    private static int? CarrierIndex(InvocationExpression call, Expression receiver)
+    {
+        for(var i = 0; i < call.Arguments.Count; i++)
+        {
+            var argument = call.Arguments[i];
+            if(ReferenceEquals(argument, receiver) || argument is ImplicitConversionExpression conversion && ReferenceEquals(conversion.Operand, receiver))
+            {
+                return i;
+            }
+        }
+
+        return null;
     }
 
     private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)
@@ -125,29 +149,32 @@ internal sealed partial class BodyLowering
         return new Copy(array, result);
     }
 
-    private Operation LowerDefault(DefaultExpression initial, IMistType type)
+    private Operation InitializeSlots(Expression initial, Operation storage)
     {
-        if(ClassOf(type) == TypeClass.Optional)
+        if(initial.Type is not ConstructedType { Definition: ConcreteType declaration } written || declaration.DefaultBlock is not null
+            || declaration.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null))
         {
-            return new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent));
+            throw new UnsupportedConstructException($"dependent initializer on {initial.Type.Name}");
         }
 
-        if(TypeClasses.Declaration(type) is not StructType || initial.Type is not ConstructedType written)
-        {
-            throw new UnsupportedConstructException($"default of {type.Name}");
-        }
-
-        var result = Capture(new StorageDefault(initial, type));
-        foreach(var field in ValueClosings.Fields(type))
+        var values = new List<(ClosedField Field, Operand Value)>();
+        foreach(var field in ValueClosings.Fields(storage.Type))
         {
             var argument = written.TypeArguments[field.Slot!.Ordinal];
             var value = argument switch
             {
-                CapturedValue captured when initial.Captures.Contains(captured.Capture) => Entering(captured.Capture.Initializer, field.Type),
-                TypeParameter parameter => ReadParameter(initial, parameter),
-                _ => throw new UnsupportedConstructException($"default: missing value for {field.Slot.Name}"),
+                CapturedValue captured when SlotCapture.Of(initial).Contains(captured.Capture) => Capture(Entering(captured.Capture.Initializer, field.Type)),
+                TypeParameter parameter => Hold(ReadParameter(initial, parameter)),
+                _ => throw new UnsupportedConstructException($"missing value for {field.Slot.Name}"),
             };
-            Emit(new Store(initial, new MemberPlace(initial, new LocalPlace(initial, result.Local), field.Declaration, field.Type), Hold(value)));
+            values.Add((field, value));
+        }
+
+        var result = Capture(storage);
+        Operand holder = declaration is StructType ? new LocalPlace(initial, result.Local) : result;
+        foreach(var (field, value) in values)
+        {
+            Emit(new Store(initial, new MemberPlace(initial, holder, field.Declaration, field.Type), value));
         }
 
         return new Copy(initial, result);

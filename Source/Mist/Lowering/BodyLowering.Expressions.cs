@@ -17,11 +17,6 @@ internal sealed partial class BodyLowering
 
     private Operation Entering(Expression expression, IMistType slot)
     {
-        if(expression is TupleLiteralExpression { UnionEntry: null } tuple && slot is ITupleType shape)
-        {
-            return LowerTuple(tuple, shape);
-        }
-
         var operation = Lower(expression);
         var type = TypeOf(expression);
         if(Same(type, slot))
@@ -144,8 +139,8 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
             ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),
-            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot }
-                => ReadParameter(expression, slot),
+            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot } =>
+                ReadParameter(expression, slot),
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
                 when (found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
                 ReadSlot(access, Value(access.Receiver), slot),
@@ -165,10 +160,14 @@ internal sealed partial class BodyLowering
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(tuple, shape),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
-            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && array.Captures.Count <= 1 =>
+            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && (array.Captures.Count == 0
+                || array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size)) =>
                 new AllocateArray(array, element, Value(array.Size), type),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
-            DefaultExpression initial => LowerDefault(initial, type),
+            DefaultExpression initial when ClassOf(type) == TypeClass.Optional =>
+                new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
+            DefaultExpression initial when type is ConstructedType { Definition: StructType } && ValueClosings.Fields(type).Any() =>
+                InitializeSlots(initial, new StorageDefault(initial, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),

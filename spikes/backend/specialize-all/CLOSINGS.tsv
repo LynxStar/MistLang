@@ -1,0 +1,510 @@
+declaration	off_route	off_forms	off_closings	on_route	on_forms	on_closings
+AllFeaturesV2.UnknownTypeBox<>	shared	1	2	copy	2	2
+Standard.IClonable<>	shared	1	1554	shared	1	1554
+Standard.Result<,>	copy	2	2	copy	2	2
+Standard.ResultʹOwnedʹOwned<,>	copy	0	0	copy	0	0
+Standard.ResultʹOwnedʹBorrowed<,>	copy	0	0	copy	0	0
+Standard.ResultʹOwnedʹFrozen<,>	copy	0	0	copy	0	0
+Standard.ResultʹOwnedʹReadonlyRef<,>	copy	0	0	copy	0	0
+Standard.ResultʹOwnedʹUnrestricted<,>	copy	50	50	copy	50	50
+Standard.ResultʹBorrowed<,>	copy	0	0	copy	0	0
+Standard.ResultʹFrozen<,>	copy	0	0	copy	0	0
+Standard.ResultʹReadonlyRef<,>	copy	0	0	copy	0	0
+Standard.ResultʹUnrestricted<,>	copy	0	0	copy	0	0
+Standard.ResultSuccess<>	copy	1	1	copy	1	1
+Standard.ResultSuccessʹOwnedʹOwned<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹOwnedʹBorrowed<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹOwnedʹFrozen<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹOwnedʹReadonlyRef<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹOwnedʹUnrestricted<>	copy	3	3	copy	3	3
+Standard.ResultSuccessʹBorrowed<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹFrozen<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹReadonlyRef<>	copy	0	0	copy	0	0
+Standard.ResultSuccessʹUnrestricted<>	copy	0	0	copy	0	0
+Standard.ResultFailure<>	shared	1	3	copy	3	3
+GenericTypes.GenericBox<>	shared	1	2	copy	2	2
+GenericTypes.IGenericContainer<>	shared	1	2	copy	2	2
+ArityOverloads.Wrapper<>	shared	1	1	copy	1	1
+ArityOverloads.Wrapper<,>	shared	1	1	copy	1	1
+ArityOverloads.Wrapper<,,>	shared	1	2	copy	2	2
+ArityOverloads.Result<>	shared	1	2	copy	2	2
+TypeArgumentInference.List<>	shared	1	1	copy	1	1
+TypeArgumentInference.Wrapper.Echo(TypeArgumentInference.Wrapper.T)	shared	1	1	copy	1	1
+TypeArgumentInference.Program.Identity(TypeArgumentInference.Program.T)	shared	1	2	copy	2	2
+TypeArgumentInference.Program.Pair(TypeArgumentInference.Program.A,TypeArgumentInference.Program.B)	shared	1	1	copy	1	1
+TypeArgumentInference.Program.FirstOf(TypeArgumentInference.List<T>)	shared	1	1	copy	1	1
+TargetTypedNew.Pair<>	shared	1	1	copy	1	1
+PropertyInitializers.Box<>	shared	1	2	copy	2	2
+GenericConstraints.RefOnly<>	shared	1	1	copy	1	1
+GenericConstraints.ValOnly<>	shared	1	1	copy	1	1
+GenericConstraints.Sorter<>	shared	1	1	copy	1	1
+GenericConstraints.Describer<>	shared	1	1	copy	1	1
+GenericConstraints.AnimalHandler<>	shared	1	1	copy	1	1
+GenericConstraints.Creator<>	shared	1	1	copy	1	1
+GenericConstraints.IntFactory<>	shared	1	1	copy	1	1
+GenericConstraints.MultiFactory<>	shared	1	1	copy	1	1
+GenericConstraints.PrintableCreator<>	shared	1	1	copy	1	1
+GenericConstraints.Pair<,>	shared	1	1	copy	1	1
+GenericConstraints.MethodConstraints.CreateItem()	shared	1	1	copy	1	1
+GenericConstraints.BaseContainer<>	shared	1	1	copy	1	1
+GenericConstraints.DerivedContainer<>	shared	1	1	copy	1	1
+GenericConstraints.AnyPosition<>	shared	1	1	copy	1	1
+GenericConstraints.IRepository<>	shared	1	1	copy	1	1
+GenericConstraints.Holder<>	shared	1	1	copy	1	1
+GenericConstraints.Transformable<>	shared	1	1	copy	1	1
+GenericConstraints.TransformableHolder.UseTransformable(GenericConstraints.Transformable<T>)	shared	1	0	copy	0	0
+NestedScoping.Box<>	shared	1	2	copy	2	2
+VoidType.GenericBox<>	shared	1	1	copy	1	1
+VoidType.IGenericContainer<>	shared	1	1	copy	1	1
+VoidType.Result<>	shared	1	1	copy	1	1
+VoidValueLiteral.Program.Result<>	shared	1	1	copy	1	1
+TypeAliases.GenericBox<>	shared	1	2	copy	2	2
+StructInheritance.Container<>	shared	1	1	copy	1	1
+StructInheritance.ExtendedContainer<>	shared	1	1	copy	1	1
+UnknownType.MyList<>	shared	1	2	copy	2	2
+AssociatedTypes.IMapper<>	shared	1	2	copy	2	2
+AssociatedTypes.IWrapper<>	shared	1	2	copy	2	2
+AssociatedTypes.IBoxFactory<>	shared	1	2	copy	2	2
+AssociatedTypes.ITransform<,>	shared	1	4	copy	4	4
+AssociatedTypes.IConverter<>	shared	1	2	copy	2	2
+AssociatedTypes.IntConverter.Converted<>	shared	1	2	copy	2	2
+AssociatedTypes.Labelled<>	shared	1	2	copy	2	2
+AssociatedTypes.Program.DescribeNamed(AssociatedTypes.Program.T)	shared	1	1	copy	1	1
+Attributes.JsonConverterAttribute<>	shared	1	1	copy	1	1
+Variadics.Bundle<>	width	1	1	copy	1	1
+Variadics.Bundle<>.Map(func<TArgs..., TResult>)	shared	1	1	copy	1	1
+Variadics.ReadOnlyRow<>	width	1	1	copy	1	1
+Variadics.ShapePair<>	width	1	1	copy	1	1
+Variadics.Counted<>	width	1	1	copy	1	1
+Variadics.Sized<>	width	1	1	copy	1	1
+Variadics.ICountable<>	width	4	6	copy	6	6
+Variadics.Tup<>	width	4	6	copy	6	6
+Variadics.Program.Describe((TArgs...))	width	3	3	copy	3	3
+Variadics.Program.MiddleCount(Variadics.Program.TFirst,(TMid...),Variadics.Program.TLast)	width	1	1	copy	1	1
+Variadics.Program.TwoPacks()	width	1	1	copy	1	1
+Variadics.Program.Apply(func<TArgs..., TResult>,(TArgs...))	width	1	1	copy	1	1
+Variadics.Program.Categorize((TArgs...))	width	3	3	copy	3	3
+ArrayBoundsFlowAnalysis.FixedArray<>	shared	1	2	copy	2	2
+DependentTypes.FixedBuffer<>	shared	1	8	copy	8	8
+DependentTypes.Matrix<,>	shared	1	1	copy	1	1
+DependentTypes.TypedBuffer<,>	shared	1	1	copy	1	1
+DependentTypes.FixedSpan<>	shared	1	1	copy	1	1
+DependentTypes.IFixedCollection<>	shared	1	2	copy	2	2
+DependentTypes.ResizableBuffer<>	shared	1	1	copy	1	1
+DependentTypes.FlexCollection<>	shared	1	1	copy	1	1
+DependentTypes.ISized<>	shared	1	1	copy	1	1
+DependentTypes.SizedBox<>	shared	1	1	copy	1	1
+DependentTypes.IntParam<>	shared	1	2	copy	2	2
+DependentTypes.UintParam<>	shared	1	1	copy	1	1
+DependentTypes.LongParam<>	shared	1	1	copy	1	1
+DependentTypes.UlongParam<>	shared	1	2	copy	2	2
+DependentTypes.ShortParam<>	shared	1	1	copy	1	1
+DependentTypes.UshortParam<>	shared	1	1	copy	1	1
+DependentTypes.ByteParam<>	shared	1	1	copy	1	1
+DependentTypes.SbyteParam<>	shared	1	1	copy	1	1
+DependentTypes.BoolParam<>	shared	1	1	copy	1	1
+DependentTypes.CharParam<>	shared	1	1	copy	1	1
+DependentTypes.AliasReader<>	shared	1	1	copy	1	1
+DependentTypes.WideCounter<>	shared	1	2	copy	2	2
+DependentTypes.NarrowCounter<>	shared	1	1	copy	1	1
+DependentTypes.DomainEdges.Describe()	shared	1	1	copy	1	1
+DependentTypes.DependentMethods.Repeat(Standard.String)	shared	1	2	copy	2	2
+DependentTypes.DependentMethods.Process(DependentTypes.FixedBuffer<N>)	shared	1	1	copy	1	1
+DependentTypeRefinementConstraints.SizedCollection<>	shared	1	2	copy	2	2
+DependentTypeRefinementConstraints.FixedSlot<>	shared	1	1	copy	1	1
+UnknownReadonlySemantics.MyList<>	shared	1	3	copy	3	3
+UnknownReadonlySemantics.GenericHelper<>	shared	1	1	copy	1	1
+AdhocRefinementConstraints.FixedArray<,>	shared	1	5	copy	5	5
+AdhocRefinementConstraints.Matrix<,>	shared	1	2	copy	2	2
+AdhocRefinementConstraints.Container<,>	shared	1	1	copy	1	1
+AdhocRefinementConstraints.MixedConstraintDemo<>	shared	1	1	copy	1	1
+AdhocRefinementConstraints.Wrapper<>	shared	1	1	copy	1	1
+ReadonlyContexts.ReadonlyContainer<>	shared	1	1	copy	1	1
+ReadonlyContexts.MutableContainer<>	shared	1	1	copy	1	1
+OptionalDefaultability.Factory.Create()	shared	1	1	copy	1	1
+OptionalDefaultability.Box<>	shared	1	1	copy	1	1
+OptionalDefaultability.Creator<>	shared	1	1	copy	1	1
+OptionalDefaultability.Builder<>	shared	1	1	copy	1	1
+OptionalDefaultability.Initializing<>	shared	1	1	copy	1	1
+OptionalDefaultability.Defaults<>	shared	1	1	copy	1	1
+OptionalDefaultability.Chosen<>	shared	1	2	copy	2	2
+NamedAllocationElements.Ns.Pair<>	shared	1	1	copy	1	1
+StampableTypes.Box<>	shared	1	3	copy	3	3
+StampableTypes.Cell<>	shared	1	3	copy	3	3
+StampableTypes.Marker<>	shared	1	1	copy	1	1
+StampableTypes.Program.FirstOf()	shared	1	3	copy	3	3
+StampableTypes.Program.MakeBoxes(StampableTypes.Program.T)	shared	1	1	copy	1	1
+StampableTypes.Program.StackItem(StampableTypes.Program.T)	shared	1	3	copy	3	3
+StampableTypes.Program.ForwardStack(StampableTypes.Program.T)	shared	1	1	copy	1	1
+DropSemantics.LinearBox<>	copy	1	1	copy	1	1
+DropSemantics.Program.Inspect(DropSemantics.Program.T)	shared	1	2	copy	2	2
+SubstructuralFieldDiscipline.LinearBox<>	copy	1	1	copy	1	1
+SubstructuralFieldDiscipline.LinearHolder<>	copy	2	2	copy	2	2
+SubstructuralFieldDiscipline.RelevantTaskHolder<>	shared	1	1	copy	1	1
+SubstructuralFieldDiscipline.LinearValueTaskHolder<>	copy	1	1	copy	1	1
+FirstClassFunctions.Program.Invoke(func<R>)	shared	1	1	copy	1	1
+StructuredContext.Holder<>	shared	1	2	copy	2	2
+StructuredContext.Sized<>	shared	1	1	copy	1	1
+StructuredContext.Consumers.GetGeneric()	shared	1	2	copy	2	2
+StructuredContext.Generics.Get()	shared	1	4	copy	4	4
+StructuredContext.Generics.Outer()	shared	1	1	copy	1	1
+StructuredContext.Generics.Shadow(StructuredContext.Generics.T)	shared	1	1	copy	1	1
+StructuredContext.Keyed<>	shared	1	2	copy	2	2
+StructuredContext.KeyHolder<>	shared	1	1	copy	1	1
+StructuredContext.KeyReader.Get()	shared	1	2	copy	2	2
+StructuredContext.OpenKeyReader.Get()	shared	1	0	copy	2	2
+StructuredContext.OptionalReader<>	shared	1	1	copy	1	1
+InheritedGenericMembers.Container<>	shared	1	2	copy	2	2
+InheritedGenericMembers.Renamed<>	shared	1	1	copy	1	1
+GenericAbstractMembers.Holder<>	shared	1	2	copy	2	2
+GenericAbstractMembers.Wrapper<>	shared	1	1	copy	1	1
+GenericAbstractMembers.IMappedBase<>	shared	1	1	copy	1	1
+GenericAbstractMembers.IMappedDerived<>	shared	1	1	copy	1	1
+GenericAbstractMembers.IMappedMiddle<,>	shared	1	1	copy	1	1
+GenericAbstractMembers.IMappedOuter<,>	shared	1	1	copy	1	1
+GenericAbstractMembers.IDualBase<>	shared	1	2	copy	2	2
+GenericAbstractMembers.IDualBranch<>	shared	1	2	copy	2	2
+GenericAbstractMembers.IWeakMaker.Make(GenericAbstractMembers.IWeakMaker.T)	shared	1	1	copy	1	1
+GenericAbstractMembers.WeakMaker.Make(GenericAbstractMembers.WeakMaker.U)	shared	1	1	copy	1	1
+GenericAbstractMembers.IStructMaker.Fresh(GenericAbstractMembers.IStructMaker.T)	shared	1	1	copy	1	1
+GenericAbstractMembers.FreshMaker.Fresh(GenericAbstractMembers.FreshMaker.U)	shared	1	0	copy	1	1
+GenericAbstractMembers.Program.First(GenericAbstractMembers.Holder<T>)	shared	1	2	copy	2	2
+NestedGenericTypes.Box<>	shared	1	2	copy	2	2
+NestedGenericTypes.Base<>	shared	1	1	copy	1	1
+NestedGenericTypes.Derived<>	shared	1	1	copy	1	1
+NewtypeClones.Box<>	shared	1	3	copy	3	3
+NewtypeClones.Pair<,>	shared	1	3	copy	3	3
+NewtypeClones.Cell<>	shared	1	2	copy	2	2
+NewtypeClones.Lynx.Shown(NewtypeClones.Lynx.U)	shared	1	1	copy	1	1
+NewtypeClones.Node<>	shared	1	1	copy	1	1
+NewtypeClones.Ledger<>	shared	1	2	copy	2	2
+NewtypeClones.Account<>	shared	1	2	copy	2	2
+NewtypeClones.Shelf<>	shared	1	2	copy	2	2
+NewtypeClones.Shelf<>.Kept<>	shared	1	4	copy	3	4
+NewtypeClones.Rack.Own<>	shared	1	1	copy	1	1
+NewtypeClones.Boxed<>	shared	1	2	copy	2	2
+NewtypeClones.Twin<>	shared	1	1	copy	1	1
+NewtypeClones.Swap<,>	shared	1	1	copy	1	1
+NewtypeClones.Celled<>	shared	1	1	copy	1	1
+NewtypeClones.Ocelot.Shown(NewtypeClones.Ocelot.U)	shared	1	1	copy	1	1
+NewtypeClones.Chain<>	shared	1	1	copy	1	1
+OverloadedIndexers.Keyed<>	shared	1	1	copy	1	1
+OptionalTypeParameters.Box<>	shared	1	1	copy	1	1
+OptionalTypeParameters.Api.Bare(OptionalTypeParameters.Api.T | Standard.Void)	copy	2	2	copy	2	2
+OptionalTypeParameters.Api.Spelled(OptionalTypeParameters.Api.T | Standard.Void)	copy	1	1	copy	1	1
+OptionalTypeParameters.Api.Nested(OptionalTypeParameters.Box<T> | Standard.Void)	shared	1	1	copy	1	1
+OptionalTypeParameters.Api.Echo(OptionalTypeParameters.Api.T | Standard.Void)	copy	2	2	copy	2	2
+GenericOptionals.ValueHolder<>	shared	1	1	copy	1	1
+GenericOptionals.RefHolder<>	shared	1	1	copy	1	1
+OpenUnions.Cell<>	shared	1	4	copy	4	4
+OpenUnions.Pair<,>	copy	3	3	copy	3	3
+OpenUnions.Slot<>	copy	2	2	copy	2	2
+OpenUnions.Box<>	copy	2	2	copy	2	2
+OpenUnions.ITaker<>	copy	2	2	copy	2	2
+OpenUnions.Lifted<>	copy	2	2	copy	2	2
+OpenUnions.Derived<>	copy	1	1	copy	1	1
+OpenUnions.Keep<>	copy	2	2	copy	2	2
+OpenUnions.Held<>	copy	2	2	copy	2	2
+OpenUnions.Kept<>	copy	1	1	copy	1	1
+OpenUnions.Helded<>	copy	2	2	copy	2	2
+OpenUnions.Api.Pick(OpenUnions.Api.R | OpenUnions.Api.T)	copy	4	4	copy	4	4
+OpenUnions.Api.Forward(OpenUnions.Api.T)	copy	2	2	copy	2	2
+OpenUnions.Api.Through(OpenUnions.ITaker<K>,OpenUnions.Api.K | Standard.Void)	copy	1	1	copy	1	1
+OpenUnions.Api.UseSlot(OpenUnions.Slot<T>)	copy	2	2	copy	2	2
+OpenUnions.Caller<>	copy	1	1	copy	1	1
+CallableInference.Api.Apply(CallableInference.Api.T,func<T, R>)	shared	1	4	copy	4	4
+CallableInference.Api.Run(func<T, R>,CallableInference.Api.T)	shared	1	1	copy	1	1
+CallableInference.Api.Pipe(CallableInference.Api.A,func<A, B>,func<B, C>)	shared	1	1	copy	1	1
+CallableInference.Api.Fold(Standard.Array<T, unknown>,CallableInference.Api.A,func<A, T, A>)	shared	1	2	copy	2	2
+CallableInference.Api.Twice(CallableInference.Api.T,func<T, T>)	shared	1	1	copy	1	1
+CallableInference.Api.Same(CallableInference.Api.T)	shared	1	1	copy	1	1
+CallableInference.Box<>	shared	1	2	copy	2	2
+CallableInference.Box<>.Map(func<T, R>)	shared	1	2	copy	2	2
+GenericExtensionMethods.Shelf<>	shared	1	2	copy	2	2
+GenericExtensionMethods.Box<>	shared	1	1	copy	1	1
+ConstructorConstraintSignatures.Box<>	shared	1	2	copy	2	2
+ConstructorConstraintSignatures.Factory<,>	shared	1	3	copy	3	3
+ConstructorConstraintSignatures.Sized<>	shared	1	2	copy	2	2
+ConstructorConstraintSignatures.Mixed<,>	shared	1	1	copy	1	1
+ConstructorConstraintSignatures.Boxed<,>	shared	1	1	copy	1	1
+ConstructorConstraintSignatures.Spawner<>	shared	1	1	copy	1	1
+ConstructorConstraintSignatures.Builder.Build(ConstructorConstraintSignatures.Builder.A)	shared	1	2	copy	2	2
+VariadicSpecialization.Parcel<>	width	3	4	copy	4	4
+VariadicSpecialization.PackPatterns.Shape((TArgs...))	width	3	4	copy	4	4
+VariadicSpecialization.PackPatterns.Arm((TArgs...))	width	3	4	copy	4	4
+VariadicSpecialization.PackPatterns.Same(VariadicSpecialization.PackPatterns.T)	shared	1	0	copy	2	2
+VariadicSpecialization.PackPatterns.Typed((TArgs...))	width	3	4	copy	4	4
+VariadicSpecialization.IRank<>	shared	1	5	copy	5	5
+VariadicSpecialization.IKeyed<>	shared	1	1	copy	1	1
+VariadicSpecialization.ITeam<>	shared	1	1	copy	1	1
+VariadicSpecialization.Ladder<>	width	1	2	copy	2	2
+VariadicSpecialization.Roster<,>	width	1	1	copy	1	1
+VariadicSpecialization.Tally.Width((Ts...))	width	1	1	copy	1	1
+VariadicSpecialization.Box<>	copy	1	1	copy	1	1
+VariadicSpecialization.Pick<>	copy	3	3	copy	3	3
+VariadicSpecialization.Either<>	copy	1	1	copy	1	1
+VariadicSpecialization.Holder<>	copy	1	1	copy	1	1
+VariadicSpecialization.ISource<>	copy	2	2	copy	2	2
+VariadicSpecialization.Echo<>	copy	1	1	copy	1	1
+VariadicSpecialization.IApplier<,>	width	1	1	copy	1	1
+VariadicSpecialization.Offset<>	copy	1	1	copy	1	1
+VariadicSpecialization.Program.Maybe(Standard.Void | VariadicSpecialization.Program.T[0])	copy	2	2	copy	2	2
+VariadicSpecialization.Program.Twice(VariadicSpecialization.Program.T[0])	copy	1	1	copy	1	1
+VariadicSpecialization.PackBox<>	width	1	1	copy	1	1
+VariadicSpecialization.PackBox<>.Count((Us...))	width	2	2	copy	2	2
+VariadicSpecialization.GenericPackHolder<>	shared	1	1	copy	1	1
+VariadicSpecialization.ResidualShapes.ForwardCount(VariadicSpecialization.GenericPackHolder<Int32>,(Ts...))	width	1	1	copy	1	1
+VariadicSpecialization.ResidualShapes.First((TArgs...))	width	2	2	copy	2	2
+VariadicSpecialization.ResidualShapes.Describe((TArgs...))	width	2	2	copy	2	2
+VariadicSpecialization.ResidualShapes.Apply(VariadicSpecialization.ResidualShapes.T,func<T, R>)	shared	1	1	copy	1	1
+ClrCallContracts.ITickSource<>	shared	1	1	copy	1	1
+ClrCallContracts.Program.Count(Standard.Array<T, unknown>)	shared	1	2	copy	2	2
+ClosedOperators.Tag<>	shared	1	2	copy	2	2
+ClosedOperators.Base<>	shared	1	2	copy	2	2
+ClosedOperators.Middle<>	shared	1	1	copy	1	1
+ClosedOperators.Pair<,>	shared	1	2	copy	2	2
+ClosedOperators.Keyed<>	shared	1	2	copy	2	2
+ClosedOperators.Program.Twice(ClosedOperators.Tag<T>)	shared	1	1	copy	1	1
+SliceableTypes.Window<>	shared	1	1	copy	1	1
+SliceableTypes.Labelled<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Tag<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Tag<>.Via(GenericSelfReceivers.Tag<>.U)	shared	1	1	copy	1	1
+GenericSelfReceivers.Bundle<>	width	4	4	copy	4	4
+GenericSelfReceivers.Both<,>	width	1	1	copy	1	1
+GenericSelfReceivers.Outer<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Outer<>.Inner<>	shared	1	2	copy	2	3
+GenericSelfReceivers.Base<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Child<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Pair<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Holder<>	shared	1	1	copy	1	1
+GenericSelfReceivers.Holders.Same(GenericSelfReceivers.Holder<T>)	shared	1	0	copy	1	1
+GenericSelfReceivers.Early<>	shared	1	2	copy	2	2
+GenericSelfReceivers.Box<>	shared	1	2	copy	2	2
+TypeValues.Shelf<>	shared	1	1	copy	1	1
+TypeValues.Program.Named()	shared	1	2	copy	2	2
+ResultFoundation.Cases.Pass(Standard.ResultʹOwnedʹUnrestricted<T, E>)	copy	1	1	copy	1	1
+ResultFoundation.Composition.Describe(Standard.ResultʹOwnedʹUnrestricted<T, Error>)	copy	2	2	copy	2	2
+ClrCatch.GenericForwarding.Forward(func<TArgs..., TResult>,(TArgs...))	copy	2	2	copy	2	2
+ProofArithmetic.Program.Failed(Standard.ResultʹOwnedʹUnrestricted<T, E>)	copy	1	1	copy	1	1
+ProofArithmetic.Program.Division(Standard.ResultʹOwnedʹUnrestricted<T, DivisionError>)	copy	5	5	copy	5	5
+CompoundAssignment.Counter.Logged(Standard.String,CompoundAssignment.Counter.T)	shared	1	2	copy	2	2
+AutomaticClone.Box<>	shared	1	1	copy	1	1
+AutomaticClone.Holder<>	shared	1	2	copy	2	2
+AutomaticClone.Program.Wrap(AutomaticClone.Program.U)	shared	1	1	copy	1	1
+QualifiedArrayStorage.Box<>	copy	1	1	copy	1	1
+QualifiedArrayStorage.BoxʹBorrowed<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.BoxʹFrozen<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.BoxʹReadonlyRef<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.Ring<>	shared	1	1	shared	1	1
+QualifiedArrayStorage.Program.Size(QualifiedArrayStorage.UserListʹOwnedʹUnrestricted<T>)	copy	4	4	copy	4	4
+QualifiedArrayStorage.Program.Read(QualifiedArrayStorage.UserListʹOwnedʹUnrestricted<T>,Standard.Int32)	copy	1	1	copy	1	1
+QualifiedArrayStorage.UserList<>	copy	4	4	copy	4	4
+QualifiedArrayStorage.UserListʹOwnedʹOwned<>	copy	1	1	copy	1	1
+QualifiedArrayStorage.UserListʹOwnedʹBorrowed<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.UserListʹOwnedʹFrozen<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.UserListʹOwnedʹReadonlyRef<>	copy	0	0	copy	0	0
+QualifiedArrayStorage.UserListʹOwnedʹUnrestricted<>	copy	5	5	copy	5	5
+QualifiedArrayStorage.UserListʹBorrowed<>	copy	1	1	copy	1	1
+QualifiedArrayStorage.UserListʹFrozen<>	copy	1	1	copy	1	1
+QualifiedArrayStorage.UserListʹReadonlyRef<>	copy	1	1	copy	1	1
+QualifiedArrayStorage.UserListʹUnrestricted<>	copy	1	1	copy	1	1
+ExplicitClosingImplementations.Named<>	shared	1	2	copy	2	2
+ExplicitClosingImplementations.Sized<>	shared	1	4	copy	4	4
+ExplicitClosingImplementations.Box<>	shared	1	2	copy	2	2
+ExplicitClosingImplementations.Program.Describe(ExplicitClosingImplementations.Named<T>)	shared	1	2	copy	2	2
+ExplicitClosingImplementations.Program.Measure(ExplicitClosingImplementations.Sized<N>)	shared	1	2	copy	2	2
+RuntimeDependentValues.Ancestors.Entry<>	shared	1	1	shared	1	1
+RuntimeDependentValues.Ancestors.Entry<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.Descendants.Entry<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridArrayHolder<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridArrayBox<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridArrays.Read(Standard.String,Standard.Array<GridCell<N>, unknown>,Standard.Array<GridRing<N>, unknown>,Standard.Array<GridSized<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridArrays.ReadCounts(Standard.String,Standard.Array<GridCell<N>, unknown>,Standard.Array<GridRing<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.AsyncTag<>	shared	1	1	copy	1	1
+RuntimeDependentValues.BetweenSlots<,,>	shared	1	1	shared	1	1
+RuntimeDependentValues.BaseTag<>	shared	1	1	shared	1	1
+RuntimeDependentValues.LoopTag<>	shared	1	2	copy	1	2
+RuntimeDependentValues.ExtraTag<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.ConstantTag<>	shared	1	1	copy	1	1
+RuntimeDependentValues.TagDefault<>	shared	1	1	shared	1	1
+RuntimeDependentValues.RoutedBundle<>	shared	1	2	shared	1	2
+RuntimeDependentValues.ShiftedBase<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ShiftedDerived<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.AnchoredTag<>	shared	1	1	shared	1	1
+RuntimeDependentValues.TupleStore<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingComposition.ReadBase(RuntimeDependentValues.BaseTag<N>)	shared	1	2	shared	1	2
+RuntimeDependentValues.ClosingComposition.ReadTuple((GridCell<N>, Int32))	shared	1	2	shared	1	2
+RuntimeDependentValues.ClosingComposition.ReadTupleUnion((GridCell<N>, Int32) | Standard.String)	shared	1	2	shared	1	2
+RuntimeDependentValues.PointMark<>	shared	1	1	shared	1	1
+RuntimeDependentValues.NamedSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.DomainSlots<,>	shared	1	1	copy	1	1
+RuntimeDependentValues.FlagSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.OwnSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.SlotBase<>	shared	1	1	shared	1	1
+RuntimeDependentValues.SlotDerived<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.OwnerLimit<>	shared	1	1	shared	1	1
+RuntimeDependentValues.OwnerLimit<>.Use(Standard.Array<Int32, M>)	shared	1	2	shared	1	2
+RuntimeDependentValues.OwnerLimit<>.Read()	shared	1	1	shared	1	1
+RuntimeDependentValues.SlotReader<>	shared	1	1	shared	1	1
+RuntimeDependentValues.SlotMiddle<>	shared	1	1	shared	1	1
+RuntimeDependentValues.SlotSource<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingContracts.ThroughConstraint(RuntimeDependentValues.ClosingContracts.T)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingContracts.Ordered(Standard.Int32)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingContracts.ExactLength(unknown)	shared	1	2	copy	2	2
+RuntimeDependentValues.SlotConversion<>	shared	1	1	shared	1	1
+RuntimeDependentValues.IDefaultBound<,>	shared	1	2	copy	2	2
+RuntimeDependentValues.IDefaultBound<,>.Copy(RuntimeDependentValues.IDefaultBound<,>.T,RuntimeDependentValues.IDefaultBound<,>.U)	shared	1	2	copy	2	2
+RuntimeDependentValues.RoutedStringDefault<>	shared	1	1	shared	1	1
+RuntimeDependentValues.IMeter<>	shared	1	2	copy	2	2
+RuntimeDependentValues.IUpdatingMeter<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ShownSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ILiteralDefault<>	shared	1	2	copy	2	2
+RuntimeDependentValues.ClosingDefaults.ThroughDiamond(RuntimeDependentValues.ClosingDefaults.T,Standard.Int32)	shared	1	1	copy	1	1
+RuntimeDependentValues.BaseClassTag<>	shared	1	1	shared	1	1
+RuntimeDependentValues.DerivedClassTag<>	shared	1	1	shared	1	1
+RuntimeDependentValues.AllocationHost<>	shared	1	2	shared	1	2
+RuntimeDependentValues.IHeapSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.IStackSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ITupleSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.IResultSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.CaptureSource.Touch()	shared	1	2	shared	1	2
+RuntimeDependentValues.CaptureSource.TouchAfterDelay()	shared	1	2	shared	1	2
+RuntimeDependentValues.InferredCallSource.Use(Standard.Int32,RuntimeDependentValues.GridRing<N>,Standard.Int32)	shared	1	4	shared	1	4
+RuntimeDependentValues.InferredCallSource.Read(Standard.Int32,RuntimeDependentValues.GridRing<N>,Standard.Int32)	shared	1	4	shared	1	4
+RuntimeDependentValues.InferredCallSource.ReadAsync(Standard.Int32,RuntimeDependentValues.GridRing<N>,Standard.Int32)	shared	1	1	shared	1	1
+RuntimeDependentValues.Window<>	shared	1	1	shared	1	1
+RuntimeDependentValues.LoanTag<>	shared	1	1	copy	1	1
+RuntimeDependentValues.ExchangeLocations<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.ILeftDefault<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ILeftDefault<>.Size(RuntimeDependentValues.ILeftDefault<>.T)	shared	1	1	shared	1	1
+RuntimeDependentValues.IRightDefault<>	shared	1	1	copy	1	1
+RuntimeDependentValues.DefaultReader<>	shared	1	1	shared	1	1
+RuntimeDependentValues.TypeWitness<>	shared	1	9	shared	1	9
+RuntimeDependentValues.TypeWitness<>.Build()	shared	1	1	copy	1	1
+RuntimeDependentValues.NestedOwner<>	shared	1	1	shared	1	1
+RuntimeDependentValues.NestedWitness<>	shared	1	2	shared	1	2
+RuntimeDependentValues.PerClosing<>	shared	1	2	shared	1	2
+RuntimeDependentValues.WitnessCell<>	shared	1	1	shared	1	1
+RuntimeDependentValues.WitnessBox<>	shared	1	1	shared	1	1
+RuntimeDependentValues.WitnessWrapper<>	shared	1	3	shared	1	3
+RuntimeDependentValues.OperatorWitness<>	shared	1	2	shared	1	2
+RuntimeDependentValues.DependentWitnessStorage<>	shared	1	1	shared	1	1
+RuntimeDependentValues.WitnessFactory<>	shared	1	3	shared	1	3
+RuntimeDependentValues.ClosingOperations.MakeRing()	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOperations.CoalescedDestinations()	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOperations.Blank()	shared	1	2	shared	1	2
+RuntimeDependentValues.ClosingOperations.BlankStack()	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOperations.ForwardWitness(unknown)	shared	1	2	copy	2	2
+RuntimeDependentValues.ClosingOperations.TestWitness(unknown)	shared	1	0	copy	2	2
+RuntimeDependentValues.ClosingOperations.WriteNestedStatics()	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingChoice<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ChoiceHolder<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ChoiceBox<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GenericChoice<>	shared	1	1	copy	1	1
+RuntimeDependentValues.ClosingOverloads.Pair(RuntimeDependentValues.Ring<N>,RuntimeDependentValues.Ring<N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOverloads.Argument(RuntimeDependentValues.ClosingOverloads.T)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOverloads.Argument(Standard.Int32)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOverloads.Make()	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingOverloads.Generic(RuntimeDependentValues.ClosingOverloads.T,Standard.Array<Int32, 3>)	shared	1	1	copy	1	1
+RuntimeDependentValues.ClosingOverloads.CarrierLength(Standard.Array<Int32, N>)	shared	1	1	copy	1	1
+RuntimeDependentValues.ClosingOverloads.ThroughConstraint(RuntimeDependentValues.ClosingOverloads.T,Standard.Array<Int32, 3>)	shared	1	1	copy	1	1
+RuntimeDependentValues.GridStructHolder<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridClassHolder<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridGet<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridStructGet<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridClassGet<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridGetBox<>	shared	1	1	shared	1	1
+RuntimeDependentValues.RoutedCell.Write(Standard.Int32,Standard.Array<Int32, N>)	shared	1	3	shared	1	3
+RuntimeDependentValues.RoutedCallSource.Refer(Standard.Int32,Standard.Array<Int32, N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingRoutedCalls.Change(Standard.Int32,Standard.Array<Int32, N>)	shared	1	3	shared	1	3
+RuntimeDependentValues.ClosingRoutedCalls.ReadLocation(Standard.Int32,Standard.Array<Int32, N>)	shared	1	2	shared	1	2
+RuntimeDependentValues.ClosingRoutedCalls.Contextual(Standard.Byte,Standard.Int16,(Int32, (String | Void, Int32)),func<Int32>,Standard.String | Standard.Void,Standard.Array<Int32, N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingRoutedCalls.Load(func<Array<Int32, unknown>, TResult>,Standard.Array<Int32, N>)	shared	1	2	copy	1	3
+RuntimeDependentValues.ClosingRoutedCalls.DefaultThenTouch(RuntimeDependentValues.GridCell<unknown>,Standard.Array<Int32, N>,Standard.Void)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingRoutedCalls.KeepEarlier(Standard.Int32,Standard.Array<Int32, N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingRoutedCalls.ReadSpan(Standard.Span<Int32, 1>,Standard.Array<Int32, N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.ClosingRoutedCalls.Note(RuntimeDependentValues.RoutedCallSource,Standard.String,Standard.Array<Int32, N>)	shared	1	3	shared	1	3
+RuntimeDependentValues.ISiblingSlot<>	shared	1	2	copy	2	2
+RuntimeDependentValues.CopiedSlot<,>	copy	1	1	copy	1	1
+RuntimeDependentValues.ClosingUnions.Choose(Standard.Boolean,RuntimeDependentValues.ClosingUnions.K)	copy	1	1	copy	1	1
+RuntimeDependentValues.GridCell<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridListCell<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridRing<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridSized<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridFixed<>	shared	1	1	shared	1	1
+RuntimeDependentValues.GridIdentity.Id(RuntimeDependentValues.GridIdentity.T)	shared	1	12	shared	1	12
+RuntimeDependentValues.GridCells.One()	shared	1	4	shared	1	4
+RuntimeDependentValues.GridCells.Many()	shared	1	3	shared	1	3
+RuntimeDependentValues.GridCells.FirstOf(Standard.Array<GridCell<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridCells.Poke(Standard.Array<GridCell<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridCells.Take(RuntimeDependentValues.GridCell<N>)	shared	1	4	shared	1	4
+RuntimeDependentValues.GridRings.One()	shared	1	4	shared	1	4
+RuntimeDependentValues.GridRings.Many()	shared	1	3	shared	1	3
+RuntimeDependentValues.GridRings.FirstOf(Standard.Array<GridRing<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridRings.Poke(Standard.Array<GridRing<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridRings.Take(RuntimeDependentValues.GridRing<N>)	shared	1	4	shared	1	4
+RuntimeDependentValues.GridSizedValues.One()	shared	1	4	shared	1	4
+RuntimeDependentValues.GridSizedValues.Many()	shared	1	3	shared	1	3
+RuntimeDependentValues.GridSizedValues.FirstOf(Standard.Array<GridSized<N>, unknown>)	shared	1	2	shared	1	2
+RuntimeDependentValues.GridSizedValues.Take(RuntimeDependentValues.GridSized<N>)	shared	1	4	shared	1	4
+RuntimeDependentValues.GridBox<>	shared	1	1	shared	1	1
+RuntimeDependentValues.BoundedOffset<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.ForwardedBounds<,,>	shared	1	1	shared	1	1
+RuntimeDependentValues.ForwardedBounds<,,>.FromMethod()	shared	1	1	copy	1	1
+RuntimeDependentValues.ForwardedField<,>	shared	1	1	shared	1	1
+RuntimeDependentValues.PositivePointSlot<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ForwardedPoint<>	shared	1	1	shared	1	1
+RuntimeDependentValues.DeclaredPositivePoint<>	shared	1	1	shared	1	1
+RuntimeDependentValues.Ring<>	shared	1	1	shared	1	1
+RuntimeDependentValues.Cell<>	shared	1	1	shared	1	1
+RuntimeDependentValues.Counter<>	shared	1	1	shared	1	1
+RuntimeDependentValues.ISized<>	shared	1	1	shared	1	1
+RuntimeDependentValues.Marker<>	shared	1	1	shared	1	1
+RuntimeDependentValues.PointCounter<>	shared	1	1	shared	1	1
+RuntimeDependentValues.S.Zeroes()	shared	1	1	shared	1	1
+RuntimeDependentValues.S.Blit(Standard.Array<Int32, N>,Standard.Array<Int32, N>)	shared	1	6	shared	1	6
+RuntimeDependentValues.S.Use(RuntimeDependentValues.ISized<N>)	shared	1	1	shared	1	1
+RuntimeDependentValues.S.Combine(RuntimeDependentValues.Marker<P>,RuntimeDependentValues.Marker<P>)	shared	1	1	shared	1	1
+BitwiseOperators.Program.Generic(BitwiseOperators.Program.T)	shared	1	1	copy	1	1
+BitwiseOperators.Program.GenericComplete(BitwiseOperators.Program.T)	shared	1	1	copy	1	1
+EnumObjects.Slot<>	shared	1	3	copy	3	3
+EnumObjects.Program.Again(EnumObjects.Program.T)	shared	1	2	copy	2	2
+EnumTypeArguments.Panel<>	shared	1	1	copy	1	1
+EnumTypeArguments.Labelled<>	shared	1	2	copy	2	2
+EnumTypeArguments.Program.Kind(EnumTypeArguments.Program.T) where T : Enum	shared	1	2	copy	2	2
+EnumTypeArguments.Program.Kind(EnumTypeArguments.Program.T) where T : IDisposable	shared	1	0	copy	0	0
+EnumTypeArguments.Program.Stored(EnumTypeArguments.Program.T) where T : Enum	shared	1	0	copy	0	0
+EnumTypeArguments.Program.Stored(EnumTypeArguments.Program.T) where T : struct	shared	1	1	copy	1	1
+PackedTypes.Tagged<>	copy	3	3	copy	3	3
+SourceList.List<>	copy	2	2	copy	2	2
+SourceList.ListʹOwnedʹOwned<>	copy	1	1	copy	1	1
+SourceList.ListʹOwnedʹBorrowed<>	copy	0	0	copy	0	0
+SourceList.ListʹOwnedʹFrozen<>	copy	0	0	copy	0	0
+SourceList.ListʹOwnedʹReadonlyRef<>	copy	0	0	copy	0	0
+SourceList.ListʹOwnedʹUnrestricted<>	copy	6	6	copy	6	6
+SourceList.ListʹBorrowed<>	copy	1	1	copy	1	1
+SourceList.ListʹFrozen<>	copy	0	0	copy	0	0
+SourceList.ListʹReadonlyRef<>	copy	0	0	copy	0	0
+SourceList.ListʹUnrestricted<>	copy	0	0	copy	0	0
+SourceList.Target.AreEqual(SourceList.Target.E,SourceList.Target.E)	shared	1	0	copy	6	6
+SourceList.Target.SortElements(Standard.Array<E, unknown>)	shared	1	0	copy	6	6
+SourceList.Target.Unset()	shared	1	0	copy	6	6
+StandardList.Program.Open(StandardList.Program.T,StandardList.Program.T,StandardList.Program.T)	copy	2	2	copy	2	2
+StandardList.Program.ClearShelf(StandardList.Program.L)	shared	1	1	copy	1	1
+ExceptionExtensions_Exception_0.Catch(func<TArgs..., TResult>,(TArgs...))	copy	15	15	copy	15	15
+TExtensions_Result_0.AsSuccess()	copy	4	4	copy	4	4
+TExtensions_Result_0.AsFailure()	shared	1	3	copy	3	3
+KeyHolderExtensions_Program_1.Ambient()	shared	1	1	copy	1	1
+BoxExtensions_Program_0.Put(U)	shared	1	2	copy	2	2
+BoxExtensions_Program_0.Store(U)	shared	1	1	copy	1	1
+HolderExtensions_Program_1.Count(U)	shared	1	1	copy	1	1
+HolderExtensions_Program_1.Fresh()	shared	1	1	copy	1	1
+HolderExtensions_Program_1.Make(Standard.String)	shared	1	1	copy	1	1
+HolderExtensions_Program_1.Plus(Standard.Int32)	shared	1	1	copy	1	1
+HolderExtensions_Program_1.Blank()	shared	1	2	copy	2	2
+PackHolderExtensions_ResidualShapes_0.Count((Us...))	width	2	2	copy	2	2
+GenericPackHolderExtensions_ResidualShapes_1.Count((Us...))	width	2	1	copy	2	2
+RingExtensions_ClosingComposition_0.get_SameRing()	shared	1	2	shared	1	2
+RingExtensions_ClosingComposition_0.get_SlotSize()	shared	1	2	shared	1	2
+ClosingChoiceExtensions_ClosingOverloads_0.ReadExtension(RuntimeDependentValues.Ring<N>)	shared	1	1	shared	1	1
+ClosingChoiceExtensions_ClosingOverloads_0.ReadExtension(Standard.String)	shared	1	0	shared	1	0

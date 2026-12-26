@@ -25,6 +25,18 @@ internal sealed partial class UnionSpecialization
             && InstancesOf(owner) is { Count: > 0 } copies && copies.All(Known);
     }
 
+    internal static bool KnowsKey(Method method, IMistType key)
+    {
+        if(!SpecializeAll || TypeParameterReach.Collect(key) is not { Count: > 0 } parameters)
+        {
+            return false;
+        }
+
+        return parameters.All(parameter => HasKnownCopies(parameter)
+            || (ParametersOf(method).Contains(parameter) && !SlotRoutes.IsValueRouted(parameter)
+                && InstancesOf(method) is { Count: > 0 } copies && copies.All(arguments => arguments.All(Known))));
+    }
+
     private static bool Known(IMistType argument)
     {
         return !TypeParameterOccurrences.BearsUnknown(argument) && !TypeParameterOccurrences.BearsCapture(argument)

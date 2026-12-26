@@ -1,0 +1,22 @@
+using Standard;
+
+namespace ContextView;
+
+public class Reader<T, Tag>
+{
+    public T Read() with T value { return value; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        string? optional = "optional";
+        with optional;
+        with "required";
+        var reader = new Reader<string?, int>();
+        Reader<string?, unknown> view = reader;
+        Console.WriteLine(reader.Read());
+        Console.WriteLine(view.Read());
+    }
+}

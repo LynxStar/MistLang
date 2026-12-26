@@ -48,7 +48,8 @@ internal static class ContextKeyWitnesses
 
         for(var ordinal = 0; ordinal < bindings.Count; ordinal++)
         {
-            if(ContextKeys.IsOpen(bindings[ordinal].ContextType))
+            var key = bindings[ordinal].ContextType;
+            if(ContextKeys.IsOpen(key) && !UnionSpecialization.KnowsKey(Declared(method), key))
             {
                 ordinals.Add(ordinal);
             }

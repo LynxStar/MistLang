@@ -10,6 +10,7 @@ Each row includes the preceding changes. Counts come from the unchanged [SpikeRe
 | On at [MIST-4559](../specialize-all/RESULTS.md) | 34 | 58 | 19 | 25 | 136 | 51 errors | 110 |
 | After defaults | 3 | 58 | 19 | 25 | 105 | 51 errors | 110 |
 | After constructors | 3 | 3 | 19 | 25 | 50 | 49 errors | 110 |
+| After context keys | 3 | 3 | 0 | 25 | 31 | 49 errors | 110 |
 
 I remeasured both starting combined rows at `35ae7c720`. The starting standalone column comes from [the prior sweep](../specialize-all/SAMPLES.tsv). [SAMPLES.tsv](SAMPLES.tsv) compares every new run to that list.
 
@@ -19,6 +20,7 @@ I remeasured both starting combined rows at `35ae7c720`. The starting standalone
 | --- | --- | ---: |
 | Default | Which declared parameters need a default factory? `DefaultWitnesses.Elements` | +21 / −1 |
 | Constructor | Which constructor delegates belong to this owner and its enclosing types? `ConstructorWitnesses.Stored` | +1 / −1 |
+| Context key | Which open bindings still need a caller key? `ContextKeyWitnesses.Ordinals`, with new helper `UnionSpecialization.KnowsKey` | +14 / −1 |
 
 Source counts use `git diff --numstat` under `Source/` per channel. The first row includes two new helpers, `UnionSpecialization.HasKnownCopies` and `Known`. A caller asking for parameters often has no active callee copy. Both sides can see the same planned family. I require a nonempty plan with all instances concrete, free of unknowns, captures and routed slots. This conservative test avoids changing a shared signature. It can retain a redundant parameter in a concrete sibling.
 
@@ -37,6 +39,12 @@ The stored list also feeds static methods, generated constructors, factories and
 - [RuntimeConstruction](RuntimeConstruction/Program.mist) prints `7` in both modes. A shared factory creating `Ring<n>` needs the caller's value. In the combined build the three remaining parameters belong to shared `WitnessFactory<T>`, its static holder and the accessor for that holder. Its instance and static holder both keep the delegate.
 - [FactoryView](FactoryView/Program.mist) prints two sevens in both modes. `Factory<Item, int>` emits `new Item()` but retains a field and three parameters because `Factory<Item, unknown>` exists. The unused tag shows why a decision on the entire family is too broad. Specializing signatures per target or proving independence of the tag would remove the redundancy.
 - [Factories](../specialize-all/Factories/Program.mist) prints `7` and `x` off. On, the two ambiguous calls (`CS0121`) disappear along with their delegates. The two declarations of `Box__Standard_Int32.__New(int)` still collide (`CS0111`). These static implementations of constraint interfaces come from separate demands for `int` and for a parameter that closes to `int`. Reconciling them after substitution is separate work. The combined error count drops by exactly those two calls.
+
+### Context keys
+
+`Ordinals` supplies signatures, call arguments, forwarding, interface bridges and the frame for a body. A key is known when every parameter comes from a known owner or from the method's own known copies, including its extension block. Without an entry in that frame the body already spells the closed key through `EmitContextKey`. The two string copies distinguish `Peek<string>()` from `Peek<MistContext.Optional<string>>()`. StructuredContext matches all 3,142 bytes, including a shadowed key, a method reference, an extension and interface calls.
+
+No context parameters remain in the combined build. [ContextView](ContextView/Program.mist) shows a limit outside it. Both modes print `optional` twice even with a required string in scope. On, both `Read` copies still take a key because of the sibling with an unknown tag. As with FactoryView, the key depends only on the known first argument. A finer check must give the same answer at the view call, any bridge and the concrete entry.
 
 ## Reproduction
 

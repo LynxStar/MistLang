@@ -1,120 +1,120 @@
-sample	MIST-4559	defaults	constructors
-AbstractTypes	matched	matched	matched
-AdhocRefinementConstraints	matched	matched	matched
-AnonymousTypes	matched	matched	matched
-ArityOverloads	matched	matched	matched
-ArrayBoundsFlowAnalysis	matched	matched	matched
-ArrayLiterals	matched	matched	matched
-AsOperator	matched	matched	matched
-AssemblyTypeProvider	matched	matched	matched
-AssociatedTypes	matched	matched	matched
-AsyncDropChaining	matched	matched	matched
-Attributes	matched	matched	matched
-AutomaticClone	compile failed	compile failed	compile failed
-BitwiseOperators	matched	matched	matched
-CSharpInteropV2	matched	matched	matched
-CallableInference	compile failed	compile failed	compile failed
-CastOperators	matched	matched	matched
-Classes	matched	matched	matched
-ClosedOperators	matched	matched	matched
-ClrCallContracts	matched	matched	matched
-ClrCatch	matched	matched	matched
-ClrFlags	matched	matched	matched
-ClrRefInterop	matched	matched	matched
-ClrRefReadonly	matched	matched	matched
-ClrSlotFilling	matched	matched	matched
-CompoundAssignment	matched	matched	matched
-ConstructorConstraintSignatures	compile failed	compile failed	compile failed
-DefaultKeyword	matched	matched	matched
-DefiniteAssignment	matched	matched	matched
-DelegateFuncConversion	matched	matched	matched
-DependentTypeRefinementConstraints	matched	matched	matched
-DependentTypes	matched	matched	matched
-DisposableDropInterop	matched	matched	matched
-DropSemantics	matched	matched	matched
-EnumObjects	matched	matched	matched
-EnumReadonlyRestriction	matched	matched	matched
-EnumTypeArguments	matched	matched	matched
-Enums	matched	matched	matched
-ExplicitClosingImplementations	matched	matched	matched
-ExtensionMethodBinding	matched	matched	matched
-ExtensionMethods	matched	matched	matched
-FirstClassFunctions	compile failed	compile failed	compile failed
-FlowFacts	matched	matched	matched
-FullAccessibilityModel	matched	matched	matched
-GenericAbstractMembers	matched	matched	matched
-GenericConstraints	matched	matched	matched
-GenericExtensionMethods	output differs	output differs	output differs
-GenericOptionals	matched	matched	matched
-GenericSelfReceivers	matched	matched	matched
-GenericTypes	matched	matched	matched
-GlobalUsings	matched	matched	matched
-HelloMist	matched	matched	matched
-Inheritance	matched	matched	matched
-InheritedGenericMembers	matched	matched	matched
-Iterators	matched	matched	matched
-LendableComposites	matched	matched	matched
-LocalFunctions	matched	matched	matched
-NamedAllocationElements	matched	matched	matched
-Namespaces	matched	matched	matched
-NestedBlockNamespaces	matched	matched	matched
-NestedGenericTypes	matched	matched	matched
-NestedScoping	matched	matched	matched
-NewtypeClones	matched	matched	matched
-Newtypes	matched	matched	matched
-OpenUnions	matched	matched	matched
-OperatorOverloads	matched	matched	matched
-OptionalDefaultability	matched	matched	matched
-OptionalTypeParameters	matched	matched	matched
-OptionalTypes	matched	matched	matched
-OverloadedIndexers	matched	matched	matched
-Overloading	matched	matched	matched
-Ownership	compile failed	compile failed	compile failed
-PackedTypes	matched	matched	matched
-PatternMatching	matched	matched	matched
-Primitives	matched	matched	matched
-ProofArithmetic	matched	matched	matched
-Properties	matched	matched	matched
-PropertyInitializers	matched	matched	matched
-Purity	matched	matched	matched
-QualifiedArrayStorage	matched	matched	matched
-RangesAndIndices	matched	matched	matched
-ReadonlyContexts	matched	matched	matched
-ReadonlyLocals	matched	matched	matched
-RefParameters	matched	matched	matched
-RefStructs	matched	matched	matched
-RefinementComparison	matched	matched	matched
-RefinementTypes	matched	matched	matched
-RegexLiterals	matched	matched	matched
-ResourceTransfer	matched	matched	matched
-ResultFoundation	matched	matched	matched
-RuntimeDependentValues	compile failed	compile failed	compile failed
-ShapeAbstracts	matched	matched	matched
-Simpliest	matched	matched	matched
-SizedSequencePatterns	matched	matched	matched
-SliceableTypes	matched	matched	matched
-SourceList	matched	matched	matched
-StackOnlyTypes	matched	matched	matched
-StampableTypes	matched	matched	matched
-StandardList	matched	matched	matched
-StandardSurface	matched	matched	matched
-StormAnonymousGroups	matched	matched	matched
-StructInheritance	matched	matched	matched
-StructuredConcurrency	matched	matched	matched
-StructuredContext	matched	matched	matched
-SubstructuralFieldDiscipline	matched	matched	matched
-SwitchExpressions	matched	matched	matched
-TargetTypedNew	matched	matched	matched
-TopLevelStatements	matched	matched	matched
-TuplePatternMatching	matched	matched	matched
-Tuples	matched	matched	matched
-TypeAliases	matched	matched	matched
-TypeArgumentInference	matched	matched	matched
-TypeUnions	matched	matched	matched
-TypeValues	matched	matched	matched
-UnknownReadonlySemantics	matched	matched	matched
-UnknownType	matched	matched	matched
-VariadicSpecialization	compile failed	compile failed	compile failed
-Variadics	compile failed	compile failed	compile failed
-VoidType	matched	matched	matched
-VoidValueLiteral	matched	matched	matched
+sample	MIST-4559	defaults	constructors	contexts
+AbstractTypes	matched	matched	matched	matched
+AdhocRefinementConstraints	matched	matched	matched	matched
+AnonymousTypes	matched	matched	matched	matched
+ArityOverloads	matched	matched	matched	matched
+ArrayBoundsFlowAnalysis	matched	matched	matched	matched
+ArrayLiterals	matched	matched	matched	matched
+AsOperator	matched	matched	matched	matched
+AssemblyTypeProvider	matched	matched	matched	matched
+AssociatedTypes	matched	matched	matched	matched
+AsyncDropChaining	matched	matched	matched	matched
+Attributes	matched	matched	matched	matched
+AutomaticClone	compile failed	compile failed	compile failed	compile failed
+BitwiseOperators	matched	matched	matched	matched
+CSharpInteropV2	matched	matched	matched	matched
+CallableInference	compile failed	compile failed	compile failed	compile failed
+CastOperators	matched	matched	matched	matched
+Classes	matched	matched	matched	matched
+ClosedOperators	matched	matched	matched	matched
+ClrCallContracts	matched	matched	matched	matched
+ClrCatch	matched	matched	matched	matched
+ClrFlags	matched	matched	matched	matched
+ClrRefInterop	matched	matched	matched	matched
+ClrRefReadonly	matched	matched	matched	matched
+ClrSlotFilling	matched	matched	matched	matched
+CompoundAssignment	matched	matched	matched	matched
+ConstructorConstraintSignatures	compile failed	compile failed	compile failed	compile failed
+DefaultKeyword	matched	matched	matched	matched
+DefiniteAssignment	matched	matched	matched	matched
+DelegateFuncConversion	matched	matched	matched	matched
+DependentTypeRefinementConstraints	matched	matched	matched	matched
+DependentTypes	matched	matched	matched	matched
+DisposableDropInterop	matched	matched	matched	matched
+DropSemantics	matched	matched	matched	matched
+EnumObjects	matched	matched	matched	matched
+EnumReadonlyRestriction	matched	matched	matched	matched
+EnumTypeArguments	matched	matched	matched	matched
+Enums	matched	matched	matched	matched
+ExplicitClosingImplementations	matched	matched	matched	matched
+ExtensionMethodBinding	matched	matched	matched	matched
+ExtensionMethods	matched	matched	matched	matched
+FirstClassFunctions	compile failed	compile failed	compile failed	compile failed
+FlowFacts	matched	matched	matched	matched
+FullAccessibilityModel	matched	matched	matched	matched
+GenericAbstractMembers	matched	matched	matched	matched
+GenericConstraints	matched	matched	matched	matched
+GenericExtensionMethods	output differs	output differs	output differs	output differs
+GenericOptionals	matched	matched	matched	matched
+GenericSelfReceivers	matched	matched	matched	matched
+GenericTypes	matched	matched	matched	matched
+GlobalUsings	matched	matched	matched	matched
+HelloMist	matched	matched	matched	matched
+Inheritance	matched	matched	matched	matched
+InheritedGenericMembers	matched	matched	matched	matched
+Iterators	matched	matched	matched	matched
+LendableComposites	matched	matched	matched	matched
+LocalFunctions	matched	matched	matched	matched
+NamedAllocationElements	matched	matched	matched	matched
+Namespaces	matched	matched	matched	matched
+NestedBlockNamespaces	matched	matched	matched	matched
+NestedGenericTypes	matched	matched	matched	matched
+NestedScoping	matched	matched	matched	matched
+NewtypeClones	matched	matched	matched	matched
+Newtypes	matched	matched	matched	matched
+OpenUnions	matched	matched	matched	matched
+OperatorOverloads	matched	matched	matched	matched
+OptionalDefaultability	matched	matched	matched	matched
+OptionalTypeParameters	matched	matched	matched	matched
+OptionalTypes	matched	matched	matched	matched
+OverloadedIndexers	matched	matched	matched	matched
+Overloading	matched	matched	matched	matched
+Ownership	compile failed	compile failed	compile failed	compile failed
+PackedTypes	matched	matched	matched	matched
+PatternMatching	matched	matched	matched	matched
+Primitives	matched	matched	matched	matched
+ProofArithmetic	matched	matched	matched	matched
+Properties	matched	matched	matched	matched
+PropertyInitializers	matched	matched	matched	matched
+Purity	matched	matched	matched	matched
+QualifiedArrayStorage	matched	matched	matched	matched
+RangesAndIndices	matched	matched	matched	matched
+ReadonlyContexts	matched	matched	matched	matched
+ReadonlyLocals	matched	matched	matched	matched
+RefParameters	matched	matched	matched	matched
+RefStructs	matched	matched	matched	matched
+RefinementComparison	matched	matched	matched	matched
+RefinementTypes	matched	matched	matched	matched
+RegexLiterals	matched	matched	matched	matched
+ResourceTransfer	matched	matched	matched	matched
+ResultFoundation	matched	matched	matched	matched
+RuntimeDependentValues	compile failed	compile failed	compile failed	compile failed
+ShapeAbstracts	matched	matched	matched	matched
+Simpliest	matched	matched	matched	matched
+SizedSequencePatterns	matched	matched	matched	matched
+SliceableTypes	matched	matched	matched	matched
+SourceList	matched	matched	matched	matched
+StackOnlyTypes	matched	matched	matched	matched
+StampableTypes	matched	matched	matched	matched
+StandardList	matched	matched	matched	matched
+StandardSurface	matched	matched	matched	matched
+StormAnonymousGroups	matched	matched	matched	matched
+StructInheritance	matched	matched	matched	matched
+StructuredConcurrency	matched	matched	matched	matched
+StructuredContext	matched	matched	matched	matched
+SubstructuralFieldDiscipline	matched	matched	matched	matched
+SwitchExpressions	matched	matched	matched	matched
+TargetTypedNew	matched	matched	matched	matched
+TopLevelStatements	matched	matched	matched	matched
+TuplePatternMatching	matched	matched	matched	matched
+Tuples	matched	matched	matched	matched
+TypeAliases	matched	matched	matched	matched
+TypeArgumentInference	matched	matched	matched	matched
+TypeUnions	matched	matched	matched	matched
+TypeValues	matched	matched	matched	matched
+UnknownReadonlySemantics	matched	matched	matched	matched
+UnknownType	matched	matched	matched	matched
+VariadicSpecialization	compile failed	compile failed	compile failed	compile failed
+Variadics	compile failed	compile failed	compile failed	compile failed
+VoidType	matched	matched	matched	matched
+VoidValueLiteral	matched	matched	matched	matched

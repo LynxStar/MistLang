@@ -225,6 +225,50 @@ public sealed class StructuredContextKeyEmissionTests
         Assert.DoesNotContain(".Dispose()", EmitWith(parameter), StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithCallsInheritedProtectedDropThroughTheDerivedConstraint()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        parent.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        parent.MethodsList.Add(new Method("Drop", model.Type("Void"), [],
+            new MemberModifiers { Accessibility = Accessibility.Protected })
+        { DeclaringType = parent });
+        var derived = HandBuiltModel.Class("Derived");
+        derived.Assembly = parent.Assembly;
+        derived.BaseType = parent;
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(derived));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        using var holding = FieldReceiver.Holding(derived, "Holder", []);
+        var emitted = EmitWith(parameter);
+
+        Assert.Contains($" is {TypeNameEmitter.Emit(derived)} ", emitted, StringComparison.Ordinal);
+        Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void WithIgnoresGenericDisposeOverloadOnAClassConstraint()
+    {
+        var stream = HandBuiltModel.Class("Stream");
+        stream.Assembly = MistAssembly.Ambient;
+        stream.IsDisposableDrop = true;
+        var derived = HandBuiltModel.Class("Derived");
+        derived.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        derived.BaseType = stream;
+        var overload = new Method("Dispose", model.Type("Void"), [], default) { DeclaringType = derived };
+        overload.TypeParametersList.Add(new TypeParameter("X", 0, new Scope(null), null));
+        derived.MethodsList.Add(overload);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(derived));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        Assert.Contains("?.Dispose();", EmitWith(parameter), StringComparison.Ordinal);
+    }
+
     private static AbstractType Disposable()
     {
         return new AbstractType("IDisposable", "System", null, null, null) { Assembly = MistAssembly.Ambient };

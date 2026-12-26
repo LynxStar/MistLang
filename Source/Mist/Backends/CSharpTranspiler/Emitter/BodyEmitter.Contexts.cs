@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -129,10 +130,10 @@ internal static partial class BodyEmitter
             return IsDisposableInterface(type) ? type : null;
         }
 
-        var constraints = new Queue<IMistType>();
+        var constraints = new Queue<(IMistType Type, IMistType Receiver)>();
         var visited = new HashSet<TypeParameter>();
         collect(parameter);
-        if(constraints.FirstOrDefault(IsDisposableInterface) is not { } disposable)
+        if(constraints.FirstOrDefault(item => IsDisposableInterface(item.Type)).Type is not { } disposable)
         {
             return null;
         }
@@ -141,8 +142,9 @@ internal static partial class BodyEmitter
         var enclosing = EnclosingType ?? FieldReceiver.Emitting;
         var owner = enclosing is null ? null : Definition(enclosing) as MistType;
         var seen = new HashSet<MemberType>();
-        while(constraints.TryDequeue(out var constraint))
+        while(constraints.TryDequeue(out var item))
         {
+            var (constraint, receiver) = item;
             if(Definition(constraint) is not MemberType member || IsDisposableInterface(constraint) || !seen.Add(member))
             {
                 continue;
@@ -152,22 +154,26 @@ internal static partial class BodyEmitter
                 { Name: "Drop", ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers.IsStatic: false }) is { } drop
                 && DropInsertion.ExitAction(constraint) == "Drop")
             {
-                if(MemberAccess.Admits(owner, owner?.Assembly, drop.Modifiers.Accessibility, member, constraint))
+                if(MemberAccess.Admits(owner, owner?.Assembly, drop.Modifiers.Accessibility, member, receiver))
                 {
-                    return constraint;
+                    return drop.Modifiers.Accessibility == Accessibility.Protected ? receiver : constraint;
                 }
 
                 manual |= member.Assembly.HasMistSource;
             }
 
             manual |= member is ClassType { Assembly.HasMistSource: true }
-                && member.MethodsList.Exists(method => method is { Name: "Dispose", ParametersList.Count: 0, Modifiers.IsStatic: false });
+                && member.MethodsList.Exists(method => method is
+                {
+                    Name: "Dispose", ParametersList.Count: 0, TypeParametersList.Count: 0,
+                    Modifiers: { IsStatic: false, Accessibility: Accessibility.Public }
+                } && OptionalUnion.IsVoid(method.ReturnType));
 
             if(member.Assembly.Kind != MistAssemblyKind.Ambient)
             {
                 foreach(var parent in ConversionRelation.Bases(constraint))
                 {
-                    constraints.Enqueue(parent);
+                    constraints.Enqueue((parent, receiver));
                 }
             }
         }
@@ -190,7 +196,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    constraints.Enqueue(candidate);
+                    constraints.Enqueue((candidate, candidate));
                 }
             }
         }

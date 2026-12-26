@@ -1,0 +1,83 @@
+One
+  open 1
+  using 1
+  drop 1
+Two
+  open 1
+  open 2
+  using 1 and 2
+  drop 2
+  drop 1
+Early
+  open 10
+  open 11
+  leaving early
+  drop 11
+  drop 10
+  21
+  open 10
+  open 12
+  leaving late
+  drop 12
+  drop 10
+  23
+Nested
+  open 20
+  open 21
+  inside with 21
+  drop 21
+  after with 20
+  drop 20
+  open 20
+  after with 20
+  drop 20
+Looping
+  open 30
+  open 31
+  drop 31
+  open 32
+  drop 32
+  open 33
+  open 40
+  breaking
+  drop 40
+  drop 33
+  open 50
+  drop 50
+  open 51
+  drop 51
+  drop 30
+  93
+  open 30
+  open 31
+  drop 31
+  open 32
+  open 40
+  breaking
+  drop 40
+  drop 32
+  open 50
+  drop 50
+  open 51
+  drop 51
+  drop 30
+  82
+  open 30
+  open 31
+  drop 31
+  open 32
+  drop 32
+  open 33
+  drop 33
+  open 34
+  drop 34
+  open 50
+  drop 50
+  open 51
+  drop 51
+  drop 30
+  160
+Kept
+  open 60
+  kept 60
+  drop 60

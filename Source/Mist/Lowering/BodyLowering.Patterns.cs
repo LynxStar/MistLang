@@ -234,6 +234,11 @@ internal sealed partial class BodyLowering
             return;
         }
 
+        if(Owned(binding.Type))
+        {
+            Refuse("pattern: binding of an owned value");
+        }
+
         var local = LocalOf(binding);
         if(!bound.Contains(local))
         {
@@ -377,20 +382,14 @@ internal sealed partial class BodyLowering
     /// </summary>
     private Operand? MemberOf(PropertySubpattern sub, Operand held)
     {
-        object? member = sub.Member switch
+        var (member, declaring) = sub.Member switch
         {
-            FieldResult { BaseConstructions.Count: 0 } found => found.Field,
-            PropertyResult { BaseConstructions.Count: 0 } found => found.Property,
-            _ => null,
-        };
-        IMistType? declaring = member switch
-        {
-            Field field => field.DeclaringType,
-            Property found => found.DeclaringType,
-            _ => null,
+            FieldResult { BaseConstructions.Count: 0 } found => (found.Field, found.Field.DeclaringType),
+            PropertyResult { BaseConstructions.Count: 0 } found => (found.Property, found.Property.DeclaringType),
+            _ => (new object(), (IMistType?)null),
         };
 
-        if(sub.IsMemberFailed || declaring is null || Static(member!)
+        if(sub.IsMemberFailed || declaring is null || Static(member)
             || !(Same(declaring, held.Type) || ConversionRelation.Inherits(TypeClasses.Unaliased(held.Type), declaring)))
         {
             return null;

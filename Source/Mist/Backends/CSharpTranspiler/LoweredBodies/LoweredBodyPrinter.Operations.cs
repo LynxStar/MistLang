@@ -348,6 +348,7 @@ internal sealed partial class LoweredBodyPrinter
 
     private void PrintRelease(Release released)
     {
-        Refuse($"printer: release of {NameOf(released.Local)}");
+        // The text that ends a value is the existing backend's; blocking only matters to tasks, which never get here.
+        writer.WriteLine(DropInsertion.EndChain(NameOf(released.Local), released.Local.Type, blocking: true));
     }
 }

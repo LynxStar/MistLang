@@ -1,0 +1,127 @@
+using Standard;
+
+namespace M3Probe;
+
+public linear class Ticket
+{
+    public int Id;
+    public Ticket(int id)
+    {
+        Id = id;
+        Console.WriteLine($"  open {id}");
+    }
+    public int Number()
+    {
+        return Id;
+    }
+    public void Drop()
+    {
+        Console.WriteLine($"  drop {Id}");
+    }
+}
+
+public class Program
+{
+    public static void One()
+    {
+        var a = new Ticket(1);
+        Console.WriteLine($"  using {a.Number()}");
+    }
+
+    public static void Two()
+    {
+        var a = new Ticket(1);
+        var b = new Ticket(2);
+        Console.WriteLine($"  using {a.Number()} and {b.Number()}");
+    }
+
+    public static int Early(int n)
+    {
+        var a = new Ticket(10);
+        if(n > 5)
+        {
+            var b = new Ticket(11);
+            Console.WriteLine("  leaving early");
+            return a.Number() + b.Number();
+        }
+
+        var c = new Ticket(12);
+        Console.WriteLine("  leaving late");
+        return a.Number() + c.Number() + n;
+    }
+
+    public static void Nested(bool inner)
+    {
+        var a = new Ticket(20);
+        if(inner)
+        {
+            var b = new Ticket(21);
+            Console.WriteLine($"  inside with {b.Number()}");
+        }
+
+        Console.WriteLine($"  after with {a.Number()}");
+    }
+
+    public static int Looping(int stop)
+    {
+        var total = 0;
+        var outer = new Ticket(30);
+        var i = 0;
+        while(i < 4)
+        {
+            var each = new Ticket(31 + i);
+            if(i == stop)
+            {
+                var last = new Ticket(40);
+                Console.WriteLine("  breaking");
+                break;
+            }
+
+            total = total + each.Number();
+            i = i + 1;
+        }
+
+        for(var j = 0; j < 2; j = j + 1)
+        {
+            var again = new Ticket(50 + j);
+            if(j == stop)
+            {
+                return total + again.Number();
+            }
+        }
+
+        return total + outer.Number();
+    }
+
+    public static owned Ticket Make(int id)
+    {
+        var made = new Ticket(id);
+        return made;
+    }
+
+    public static void Kept()
+    {
+        var kept = Make(60);
+        Console.WriteLine($"  kept {kept.Number()}");
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("One");
+        One();
+        Console.WriteLine("Two");
+        Two();
+        Console.WriteLine("Early");
+        Console.WriteLine($"  {Early(9)}");
+        Console.WriteLine($"  {Early(1)}");
+        Console.WriteLine("Nested");
+        Nested(true);
+        Nested(false);
+        Console.WriteLine("Looping");
+        Console.WriteLine($"  {Looping(2)}");
+        Console.WriteLine($"  {Looping(1)}");
+        Console.WriteLine($"  {Looping(9)}");
+        Console.WriteLine("Kept");
+        Kept();
+    }
+}

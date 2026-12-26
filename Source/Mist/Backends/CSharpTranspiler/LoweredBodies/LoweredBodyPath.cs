@@ -50,10 +50,17 @@ internal static class LoweredBodyPath
     {
         var reasons = new List<string>();
         CheckBackend(method, owner, plain, reasons);
+        var holder = owner is not ConcreteType concrete ? null
+            : method is Constructor constructor && concrete.ConstructorsList.Contains(constructor) ? concrete
+            : DropInsertion.StorageOwner(method, concrete);
         var lowered = BodyLowering.Lower(method, body, new LoweringFacts(
-            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, owner is ConcreteType holder ? DropInsertion.StorageOwner(method, holder) : null),
-            FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone));
+            FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, holder), FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone));
         reasons.AddRange(lowered.Refusals);
+        if(lowered is { Body: { } held, Plan: { } plan })
+        {
+            CheckReleases(method, body, held.Block, holder, plan, reasons);
+        }
+
         string? text = null;
         if(reasons.Count == 0)
         {
@@ -77,7 +84,7 @@ internal static class LoweredBodyPath
             reasons.Add("spike: outside the requested range");
         }
 
-        Record(method, body, taken, number, reasons);
+        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0);
         if(taken)
         {
             writer.Append(text!);
@@ -133,7 +140,53 @@ internal static class LoweredBodyPath
         }
     }
 
-    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons)
+    /// <summary>
+    /// The existing emitter releases more than the plan's locals: a receiver, parameters and the storage a Drop ends,
+    /// and it revises the plan's answer for some locals. A body where any of that applies stays on the existing path.
+    /// </summary>
+    private static void CheckReleases(Method method, Block body, LoweredBlock lowered, ConcreteType? holder, LifetimePlan plan, List<string> reasons)
+    {
+        if(DropInsertion.ReleasedParameters(method, body, plan).Count > 0)
+        {
+            reasons.Add("backend: parameter released by the member");
+        }
+
+        if(holder is not null && DropInsertion.ReleasedStorage(method, holder, plan).Count > 0)
+        {
+            reasons.Add("backend: storage released by the member");
+        }
+
+        if(Revised(lowered, plan))
+        {
+            reasons.Add("backend: release the backend decides differently from the plan");
+        }
+    }
+
+    private static bool Revised(LoweredStatement statement, LifetimePlan plan)
+    {
+        return statement switch
+        {
+            Declare { Origin: LocalDeclarationStatement declaration } => DropInsertion.ReleaseOf(declaration, plan) != plan.ReleaseOf(declaration),
+            LoweredBlock block => block.Statements.Exists(inner => Revised(inner, plan)),
+            Branch branch => Revised(branch.Then, plan) || (branch.Otherwise is not null && Revised(branch.Otherwise, plan)),
+            Loop loop => Revised(loop.Body, plan),
+            _ => false,
+        };
+    }
+
+    private static int Releases(LoweredStatement statement)
+    {
+        return statement switch
+        {
+            Release => 1,
+            LoweredBlock block => block.Statements.Sum(Releases),
+            Branch branch => Releases(branch.Then) + (branch.Otherwise is null ? 0 : Releases(branch.Otherwise)),
+            Loop loop => Releases(loop.Body),
+            _ => 0,
+        };
+    }
+
+    private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases)
     {
         if(Report is null)
         {
@@ -158,7 +211,8 @@ internal static class LoweredBodyPath
             statements,
             taken ? "lowered" : "existing",
             number,
-            string.Join(" | ", reasons.Distinct(StringComparer.Ordinal)));
+            string.Join(" | ", reasons.Distinct(StringComparer.Ordinal)),
+            releases);
         lock(Gate)
         {
             File.AppendAllText(Report, line + Environment.NewLine);

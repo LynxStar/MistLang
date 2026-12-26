@@ -119,6 +119,35 @@ internal static class TypeClasses
         return unaliased is StructType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
     }
 
+    /// <summary>
+    /// Whether the type is an array or span that owns nothing, so a body that never mentions a parameter of it has
+    /// nothing to do for it.
+    /// </summary>
+    public static bool IsInertSequence(IMistType type, CloneDerivation clones)
+    {
+        var unaliased = Unaliased(type);
+        return unaliased is ConstructedType constructed && WellKnownTypes.HasErasedLength(constructed.Definition)
+            && OwnedTypes.DisciplineOf(unaliased) == SubstructuralDiscipline.None && !OwnedTypes.IsOwnedValue(unaliased, clones);
+    }
+
+    /// <summary>
+    /// Whether a value of the type is owned: someone holds it, and it may have to be released when they let go.
+    /// </summary>
+    public static bool IsOwned(IMistType type, CloneDerivation clones)
+    {
+        var unaliased = Unaliased(type);
+        return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
+            && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
+    }
+
+    /// <summary>
+    /// Whether the type's values may be shared and must still be released, which the spike does not follow.
+    /// </summary>
+    public static bool IsRelevant(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(Unaliased(type)) == SubstructuralDiscipline.Relevant;
+    }
+
     private static string? Kind(IMistType type)
     {
         return type switch

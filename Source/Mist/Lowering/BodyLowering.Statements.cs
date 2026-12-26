@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -66,6 +67,7 @@ internal sealed partial class BodyLowering
                 break;
 
             case BreakStatement:
+                ReleaseLeaving(loop: true, statement);
                 Emit(new Break(statement));
                 break;
 
@@ -87,6 +89,24 @@ internal sealed partial class BodyLowering
             Refuse("declaration: discard");
         }
 
+        var release = LifetimeRelease.None;
+        if(Owned(declaration.Local.Type))
+        {
+            _ = ownedLocals.Add(declaration.Local);
+            release = Lifetimes.ReleaseOf(declaration);
+            if(release == LifetimeRelease.Guarded)
+            {
+                Refuse("release: guarded, the local gives its value away on some paths only");
+            }
+
+            if(declaration.Initializer is null)
+            {
+                Refuse("release: owned local declared without a value");
+            }
+
+            moved = declaration.Initializer;
+        }
+
         var local = LocalOf(declaration.Local);
         if(declaration.Initializer is null)
         {
@@ -95,6 +115,11 @@ internal sealed partial class BodyLowering
         }
 
         Emit(new Declare(declaration, local, Entering(declaration.Initializer, local.Type)));
+        if(release == LifetimeRelease.AtExit)
+        {
+            // The block that declares the local releases it, on every way out of the block.
+            frames[^1].Owned.Add(local);
+        }
     }
 
     /// <summary>
@@ -164,7 +189,7 @@ internal sealed partial class BodyLowering
             var condition = Value(loop.Condition);
             Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
             Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
-        });
+        }, loop: true);
 
         Emit(new Loop(loop, body));
     }
@@ -193,7 +218,7 @@ internal sealed partial class BodyLowering
                 {
                     Discard(loop.Iterator);
                 }
-            });
+            }, loop: true);
 
             Emit(new Loop(loop, body));
         }));
@@ -220,6 +245,7 @@ internal sealed partial class BodyLowering
 
         if(returned.Value is null)
         {
+            ReleaseLeaving(loop: false, returned);
             Emit(new Return(returned, null));
             return;
         }
@@ -227,11 +253,15 @@ internal sealed partial class BodyLowering
         if(OptionalUnionIsUnit(returned.Value.Type))
         {
             Discard(returned.Value);
+            ReleaseLeaving(loop: false, returned);
             Emit(new Return(returned, null));
             return;
         }
 
+        // The result is evaluated first; what the body still owns is released between that and leaving.
+        moved = returned.Value;
         var value = Hold(Entering(returned.Value, returned.TargetType ?? method.ReturnType));
+        ReleaseLeaving(loop: false, returned);
         Emit(new Return(returned, value));
     }
 }

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
@@ -21,6 +22,17 @@ internal static class StaticDefaultOrder
     public static IReadOnlyList<object> Of(IEnumerable<object> written)
     {
         var members = written.ToList();
+        var stamps = members.FindAll(member => member switch
+        {
+            Field { Modifiers.IsStatic: true, Initializer: null } field => StaticEnumFields.Needs(field.Type),
+            Property { Modifiers.IsStatic: true, Initializer: null, HasBackingStorage: true } property => StaticEnumFields.Needs(property.Type),
+            _ => false,
+        });
+        return stamps.Count == 0 ? Order(members) : [.. stamps, .. Order([.. members.Except(stamps, ReferenceEqualityComparer.Instance)])];
+    }
+
+    private static IReadOnlyList<object> Order(List<object> members)
+    {
         var pending = members.Where(StaticDefaults.IsImplied).Select(member => (Member: member, Awaited: Awaited(member, members))).ToList();
         if(pending.Count == 0)
         {

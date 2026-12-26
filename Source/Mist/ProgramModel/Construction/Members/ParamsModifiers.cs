@@ -44,7 +44,7 @@ internal static class ParamsModifiers
 
         if(!Collects(parameter.Type))
         {
-            return $"its type '{TypeDisplay.Mist(parameter.Type)}' cannot collect a flat argument list";
+            return $"its type '{TypeDisplay.Diagnostic(parameter.Type)}' cannot collect a flat argument list";
         }
 
         return parameter.Modifier.IsRef ? "it is passed by reference, where the arguments it collects are values" : null;

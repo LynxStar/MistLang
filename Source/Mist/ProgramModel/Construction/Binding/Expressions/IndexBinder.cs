@@ -100,7 +100,7 @@ internal static class IndexBinder
         {
             return OverloadFailure.Retain(
                 choice, indexers, [index],
-                $"indexer '{TypeDisplay.Mist(receiver.Type)}.this[]'", node, context.Diagnostics, [receiver, index],
+                $"indexer '{TypeDisplay.Diagnostic(receiver.Type)}.this[]'", node, context.Diagnostics, [receiver, index],
                 ProjectedWithholding.Frames(receiver.Type, "Item"));
         }
 

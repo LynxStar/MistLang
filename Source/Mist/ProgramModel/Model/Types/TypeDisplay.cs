@@ -31,7 +31,7 @@ internal static class TypeDisplay
 
     public static string QualifiedMist(IMistType type, string? writtenArguments)
     {
-        return Render(Read(type), spell: null, qualified: true, writtenArguments);
+        return Render(Read(type), spell: null, qualified: true, writtenArguments, diagnostic: true);
     }
 
     /// <summary>

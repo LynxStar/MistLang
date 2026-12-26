@@ -134,7 +134,7 @@ internal sealed partial class ScopeResolver
             if(TypeMemberLookup.Find(current, LookupRequest.Member(lookupName, MemberVisibility.None, node) with { ResolveBase = ResolveBase })
                     is not TypeResult { Type: DeclaredType member } found)
             {
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, node, null, new NameValue($"{TypeDisplay.Mist(current)}.{name}"));
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, node, null, new NameValue($"{TypeDisplay.Diagnostic(current)}.{name}"));
 
                 return ErrorType.Instance;
             }

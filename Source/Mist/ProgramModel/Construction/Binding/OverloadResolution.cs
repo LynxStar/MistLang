@@ -543,7 +543,7 @@ internal static partial class OverloadResolution
     private static bool AreDistinguishable<T>(List<T> tied)
         where T : class, IOverload
     {
-        return !OverloadFailure.PrintAlike(tied).Any(alike => alike.Index().Any(
+        return !OverloadFailure.PrintAlike(tied, forResolution: true).Any(alike => alike.Index().Any(
             candidate => alike.Take(candidate.Index).Any(earlier => !TakeDistinctDeclarations(earlier, candidate.Item))));
     }
 

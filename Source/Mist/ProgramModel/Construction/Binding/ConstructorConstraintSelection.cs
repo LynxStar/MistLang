@@ -50,7 +50,7 @@ internal static class ConstructorConstraintSelection
                 new SequenceValue(SlotKind.Type, [.. arguments.Select(argument => (SlotValue)DiagnosticSnapshot.Type(argument.Type))]),
                 new SequenceValue(SlotKind.Text, signatures.Count == 0
                     ? [new TextValue("none")]
-                    : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Mist))})"))])));
+                    : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Diagnostic))})"))])));
     }
 
     public static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)

@@ -1,23 +1,22 @@
 using System.Collections.Immutable;
-using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Lowering;
 
-internal sealed record AnalyzedProgram(ClosedProgram Program, ImmutableHashSet<Method> Waiting);
+internal sealed record AnalyzedProgram(ClosedProgram Program, ImmutableHashSet<MethodKey> Waiting);
 
 internal static class WaitAnalysis
 {
     public static AnalyzedProgram Run(ClosedProgram program)
     {
         var members = program.Declarations.SelectMany(type => type.Members);
-        var waiting = Propagate(members.Select(member => (member.Declaration, member.Body.References)));
+        var waiting = Propagate(members.Select(member => (member.Signature.Key, member.Body.References)));
         return new AnalyzedProgram(program, waiting);
     }
 
-    public static ImmutableHashSet<Method> Propagate(IEnumerable<(Method Method, BodyReferences References)> members)
+    public static ImmutableHashSet<MethodKey> Propagate(IEnumerable<(MethodKey Method, BodyReferences References)> members)
     {
-        var callers = new Dictionary<Method, List<Method>>();
-        var pending = new Queue<Method>();
+        var callers = new Dictionary<MethodKey, List<MethodKey>>();
+        var pending = new Queue<MethodKey>();
         foreach(var (method, references) in members)
         {
             if(references.Suspends)
@@ -36,7 +35,7 @@ internal static class WaitAnalysis
             }
         }
 
-        var waiting = ImmutableHashSet.CreateBuilder<Method>();
+        var waiting = ImmutableHashSet.CreateBuilder<MethodKey>();
         while(pending.TryDequeue(out var method))
         {
             if(waiting.Add(method) && callers.TryGetValue(method, out var incoming))

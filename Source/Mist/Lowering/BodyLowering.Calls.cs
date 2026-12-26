@@ -99,11 +99,9 @@ internal sealed partial class BodyLowering
             Wrote(receiver);
         }
 
-        return new Call(invocation, callee, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result)
-        {
-            Holder = holder,
-            TypeArguments = typeArguments,
-        };
+        var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
+        var target = new MethodKey(callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
     }
 
     private static bool Parameterized(Method callee)
@@ -178,7 +176,7 @@ internal sealed partial class BodyLowering
 
         var evaluated = new List<Evaluated>();
         LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
-        Emit(new DelegateConstruction(target, Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes)));
+        Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes)));
     }
 
     private void LowerArguments(
@@ -195,7 +193,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: argument by reference");
         }
 
-        if(parameterized && bound?.Count != arguments.Count)
+        if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
         {
             throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
         }

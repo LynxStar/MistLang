@@ -47,7 +47,12 @@ internal static class TreeCleanup
                 _ => step,
             };
 
-            if(result is [.., CsDeclarationStatement { Local.Temporary: true, Initial: { } value } previous]
+            if(result is [.., CsIf { Condition: CsVariable { Local.Temporary: true } guard, Else: null } first]
+                && next is CsIf { Condition: CsVariable repeated } second && guard.Local == repeated.Local)
+            {
+                result[^1] = second with { Then = new CsBlock([.. first.Then.Statements, .. second.Then.Statements]) };
+            }
+            else if(result is [.., CsDeclarationStatement { Local.Temporary: true, Initial: { } value } previous]
                 && uses.GetValueOrDefault(previous.Local) == 1 && Substitute(next, previous.Local, value) is { } folded)
             {
                 result[^1] = folded;

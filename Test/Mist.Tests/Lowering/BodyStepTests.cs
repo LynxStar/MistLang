@@ -128,7 +128,7 @@ public sealed class BodyStepTests
         var result = Lower(chain);
 
         Assert.True(result.Block.Statements is [DelegateConstruction, Evaluate]);
-        Assert.Contains(target, result.References.Calls);
+        Assert.Contains(MethodKey.Plain(target), result.References.Calls);
     }
 
     [Fact]

@@ -1,0 +1,48 @@
+using System.Collections.Immutable;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Lowering;
+
+internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableArray<IMistType> Arguments)
+{
+    public static MethodKey Plain(Method method)
+    {
+        return new MethodKey(method, method.DeclaringType ?? throw new UnsupportedConstructException($"local function {method.Name}"), []);
+    }
+
+    public bool Equals(MethodKey? other)
+    {
+        return other is not null && ReferenceEquals(Declaration, other.Declaration)
+            && Defaultability.ClosingComparer.Equals(Owner, other.Owner)
+            && Arguments.SequenceEqual(other.Arguments, Defaultability.ClosingComparer);
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Declaration);
+        hash.Add(Owner, Defaultability.ClosingComparer);
+        foreach(var argument in Arguments)
+        {
+            hash.Add(argument, Defaultability.ClosingComparer);
+        }
+
+        return hash.ToHashCode();
+    }
+
+    public ClosedSignature Close()
+    {
+        var closing = TypeSubstitution.ForReceiver(Owner as ConstructedType)
+            .Extend(TypeSubstitution.ForMethod(Declaration, Arguments));
+        var result = Declaration is Constructor ? Owner : closing.Apply(Declaration.ReturnType, interner: null);
+        return new ClosedSignature(this, closing, result,
+            [.. Declaration.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null))]);
+    }
+}
+
+internal sealed record ClosedSignature(
+    MethodKey Key, TypeSubstitution Closing, IMistType Result, ImmutableArray<IMistType> Parameters);

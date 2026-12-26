@@ -8,6 +8,8 @@ internal abstract record CsType;
 
 internal sealed record CsNamed(string Namespace, string Name) : CsType;
 
+internal sealed record CsConstructed(CsNamed Definition, ImmutableArray<CsType> Arguments) : CsType;
+
 internal sealed record CsArray(CsType Element) : CsType;
 
 internal sealed record CsVoid : CsType;
@@ -59,6 +61,10 @@ internal sealed record CsDelegation(CsSignature Target, ImmutableArray<CsExpress
 internal abstract record CsExpression;
 
 internal sealed record CsLiteral(object Value, CsType Type) : CsExpression;
+
+internal sealed record CsDefault(CsType Type) : CsExpression;
+
+internal sealed record CsNotNull(CsExpression Value) : CsExpression;
 
 internal sealed record CsThis : CsExpression;
 

@@ -28,7 +28,8 @@ internal static class TreeWalk
 
         var children = expression switch
         {
-            CsLiteral or CsVariable or CsThis or CsTypeName => [],
+            CsLiteral or CsDefault or CsVariable or CsThis or CsTypeName => [],
+            CsNotNull test => Visit(test.Value),
             CsMember member => Visit(member.Receiver),
             CsElement element => Visit(element.Array).Concat(Visit(element.Index)),
             CsNewArray array => Visit(array.Size),

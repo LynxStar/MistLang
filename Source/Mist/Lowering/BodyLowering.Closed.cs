@@ -8,7 +8,7 @@ namespace Mist.Lowering;
 internal sealed partial class BodyLowering
 {
     private readonly HashSet<IMistType> types = [];
-    private readonly HashSet<Method> calls = [];
+    private readonly HashSet<MethodKey> calls = [];
     private readonly HashSet<Field> fields = [];
     private bool suspends;
 
@@ -117,10 +117,10 @@ internal sealed partial class BodyLowering
                 break;
 
             case Call call:
-                _ = calls.Add(call.Method);
+                _ = calls.Add(call.Target);
                 CheckClosed(call.Receiver);
-                CheckClosed(call.Holder);
-                foreach(var argument in call.TypeArguments)
+                CheckClosed(call.Target.Owner);
+                foreach(var argument in call.Target.Arguments)
                 {
                     CheckClosed(argument);
                 }
@@ -147,7 +147,7 @@ internal sealed partial class BodyLowering
                 break;
 
             case Construct construct:
-                if(construct.Constructor is { } constructor)
+                if(construct.Target is { } constructor)
                 {
                     _ = calls.Add(constructor);
                 }

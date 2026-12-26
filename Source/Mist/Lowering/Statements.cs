@@ -1,5 +1,3 @@
-using Mist.ProgramModel.Model.Members;
-
 namespace Mist.Lowering;
 
 internal abstract class LoweredStatement(object? origin)
@@ -75,9 +73,9 @@ internal sealed class Suspend(object? origin, Operand awaited, LoweredLocal? res
     public LoweredLocal? Result { get; } = result;
 }
 
-internal sealed class DelegateConstruction(Constructor target, IReadOnlyList<LoweredArgument> arguments) : LoweredStatement(target)
+internal sealed class DelegateConstruction(MethodKey target, IReadOnlyList<LoweredArgument> arguments) : LoweredStatement(target)
 {
-    public Constructor Target { get; } = target;
+    public MethodKey Target { get; } = target;
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;
 }

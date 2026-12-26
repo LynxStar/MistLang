@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -8,24 +9,25 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Lowering;
 
-internal sealed record ClosedMember(Method Declaration, LoweredBody Body);
+internal sealed record ClosedMember(ClosedSignature Signature, LoweredBody Body);
 
-internal sealed record ClosedType(ConcreteType Declaration, ImmutableArray<Field> Fields, ImmutableArray<ClosedMember> Members);
+internal sealed record ClosedField(Field Declaration, IMistType Type);
+
+internal sealed record ClosedType(IMistType Type, ConcreteType Declaration, ImmutableArray<ClosedField> Fields, ImmutableArray<ClosedMember> Members);
 
 internal sealed record ClosedProgram(
-    Method? Entry,
+    MethodKey? Entry,
     ImmutableArray<ClosedType> Declarations,
     ImmutableArray<IMistType> Types,
-    ImmutableArray<Method> Supplied);
+    ImmutableArray<ClosedSignature> Supplied);
 
-internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
+internal sealed class CloseDeclarations(Func<ClosedSignature, LoweredBody> lower)
 {
-    private readonly HashSet<IMistType> types = [];
-    private readonly HashSet<ConcreteType> declarations = [];
-    private readonly HashSet<Field> fields = [];
-    private readonly HashSet<Method> methods = [];
-    private readonly Queue<Method> pending = new();
-    private readonly List<Method> supplied = [];
+    private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
+    private readonly List<ClosedType> declarations = [];
+    private readonly HashSet<MethodKey> methods = [];
+    private readonly Queue<ClosedSignature> pending = new();
+    private readonly List<ClosedSignature> supplied = [];
     private readonly List<ClosedMember> members = [];
 
     public static ClosedProgram Build(MistAssembly project, AnalysisHandoff analysis)
@@ -42,48 +44,48 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             throw new UnsupportedConstructException("extension blocks");
         }
 
-        var closure = new CloseDeclarations(method => BodyLowering.Lower(analysis.Request(method, TypeSubstitution.Empty)));
+        var closure = new CloseDeclarations(signature =>
+            BodyLowering.Lower(analysis.Request(signature.Key.Declaration, signature.Closing)));
         return closure.From(entry, project.CompilationUnits.SelectMany(unit => unit.Types));
     }
 
     public ClosedProgram From(Method? entry, IEnumerable<DeclaredType> roots)
     {
-        if(entry is not null)
+        var start = entry is null ? null : MethodKey.Plain(entry);
+        if(start is not null)
         {
-            Reach(entry);
+            Reach(start);
         }
 
         foreach(var root in roots)
         {
-            Reach(root);
             if(root is not ConcreteType type)
             {
                 throw new UnsupportedConstructException($"declaration {root.GetType().Name} {root.Name}");
             }
 
-            foreach(var field in type.FieldsList)
+            if(type.TypeParametersList.Count != 0)
             {
-                Reach(field);
+                continue;
             }
 
+            Reach(type);
             foreach(var method in type.ConstructorsList.Cast<Method>().Concat(type.MethodsList))
             {
-                Reach(method);
+                if(method.TypeParametersList.Count == 0)
+                {
+                    Reach(MethodKey.Plain(method));
+                }
             }
         }
 
-        while(pending.TryDequeue(out var method))
+        while(pending.TryDequeue(out var signature))
         {
-            var body = lower(method);
-            members.Add(new ClosedMember(method, body));
+            var body = lower(signature);
+            members.Add(new ClosedMember(signature, body));
             foreach(var type in body.References.Types)
             {
                 Reach(type);
-            }
-
-            foreach(var field in body.References.Fields)
-            {
-                Reach(field);
             }
 
             foreach(var called in body.References.Calls)
@@ -92,43 +94,43 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             }
         }
 
-        var closed = declarations.Select(type => new ClosedType(type,
-            [.. type.FieldsList.Where(fields.Contains)], [.. members.Where(member => member.Declaration.DeclaringType == type)]));
-        return new ClosedProgram(entry, [.. closed], [.. types], [.. supplied]);
+        var byOwner = members.ToLookup(member => member.Signature.Key.Owner, Defaultability.ClosingComparer);
+        return new ClosedProgram(start, [.. declarations.Select(type => type with { Members = [.. byOwner[type.Type]] })], [.. types], [.. supplied]);
     }
 
-    private void Reach(Method method)
+    private void Reach(MethodKey key)
     {
-        if(!methods.Add(method))
+        if(!methods.Add(key))
         {
             return;
         }
 
-        Reach(method.DeclaringType ?? throw new UnsupportedConstructException($"local function {method.Name}"));
-        if(method.TypeParametersList.Count > 0)
+        var method = key.Declaration;
+        if(method.TypeParametersList.Count != key.Arguments.Length)
         {
-            throw new UnsupportedConstructException($"generic method {method.Name}");
+            throw new UnsupportedConstructException($"open method {method.Name}");
         }
 
-        if(method.IsSupplied || method.DeclaringType.Assembly.Kind == MistAssemblyKind.Ambient)
+        Reach(key.Owner);
+        var signature = key.Close();
+        Reach(signature.Result);
+        foreach(var parameter in signature.Parameters)
         {
-            supplied.Add(method);
+            Reach(parameter);
+        }
+
+        if(method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient)
+        {
+            if(key.Arguments.Length > 0)
+            {
+                throw new UnsupportedConstructException($"supplied generic method {method.Name}");
+            }
+
+            supplied.Add(signature);
             return;
         }
 
-        pending.Enqueue(method);
-    }
-
-    private void Reach(Field field)
-    {
-        if(field.Initializer is not null)
-        {
-            throw new UnsupportedConstructException($"field initializer {field.Name}");
-        }
-
-        _ = fields.Add(field);
-        Reach(field.DeclaringType!);
-        Reach(field.Type);
+        pending.Enqueue(signature);
     }
 
     private void Reach(IMistType type)
@@ -151,14 +153,25 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             return;
         }
 
-        if(ProgramModel.OptionalUnion.IsVoid(type) || type is not ConcreteType declaration || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
+        if(type is UnionType union)
+        {
+            foreach(var part in union.Constituents)
+            {
+                Reach(part);
+            }
+
+            return;
+        }
+
+        if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not ConcreteType declaration
+            || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
         {
             return;
         }
 
         var obstacle = declaration switch
         {
-            { TypeParametersList.Count: > 0 } => "generic type",
+            { TypeParametersList.Count: > 0 } when type is not ConstructedType => "open generic type",
             { BaseType: not null } => "inheritance",
             _ when declaration.BaseAbstractTypes.Any(parent => parent != declaration.DerivedCloneConformance) => "abstract conformance",
             { IsOwned: true } => "owned type",
@@ -173,6 +186,18 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             throw new UnsupportedConstructException($"{obstacle} on {type.Name}");
         }
 
-        _ = declarations.Add(declaration);
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        var fields = declaration.FieldsList.Select(field => new ClosedField(field, closing.Apply(field.Type, interner: null)));
+        var closed = new ClosedType(type, declaration, [.. fields], []);
+        declarations.Add(closed);
+        foreach(var field in closed.Fields)
+        {
+            if(field.Declaration.Initializer is not null)
+            {
+                throw new UnsupportedConstructException($"field initializer {field.Declaration.Name}");
+            }
+
+            Reach(field.Type);
+        }
     }
 }

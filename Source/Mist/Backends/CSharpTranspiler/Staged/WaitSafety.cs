@@ -10,7 +10,7 @@ internal static class WaitSafety
     {
         if(representation.Analysis.Waiting.FirstOrDefault() is { } waiting)
         {
-            throw new UnsupportedConstructException($"wait in {waiting.Name}");
+            throw new UnsupportedConstructException($"wait in {waiting.Declaration.Name}");
         }
 
         return new WaitSafeProgram(representation);

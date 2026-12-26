@@ -5,7 +5,7 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.Lowering;
 
 internal sealed record BodyReferences(
-    ImmutableArray<IMistType> Types, ImmutableArray<Method> Calls, ImmutableArray<Field> Fields, bool Suspends);
+    ImmutableArray<IMistType> Types, ImmutableArray<MethodKey> Calls, ImmutableArray<Field> Fields, bool Suspends);
 
 internal sealed class LoweredBody(object origin, IReadOnlyList<LoweredLocal> parameters, LoweredLocal? self, LoweredBlock block, BodyReferences references)
 {

@@ -129,6 +129,8 @@ internal sealed class SourcePrinter
     {
         return expression switch
         {
+            CsDefault missing => $"default({Type(missing.Type)})",
+            CsNotNull test => $"({Expression(test.Value)} is not null)",
             CsThis => "this",
             CsLiteral literal => Literal(literal),
             CsVariable local => Name(local.Local),
@@ -208,6 +210,7 @@ internal sealed class SourcePrinter
         return type switch
         {
             CsVoid => "void",
+            CsConstructed closed => $"{Type(closed.Definition)}<{string.Join(", ", closed.Arguments.Select(Type))}>",
             CsArray array => Type(array.Element) + "[]",
             CsNamed { Namespace: "System", Name: "Int32" } => "int",
             CsNamed { Namespace: "System", Name: "Boolean" } => "bool",

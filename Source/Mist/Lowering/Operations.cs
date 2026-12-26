@@ -62,17 +62,13 @@ internal sealed class LoweredArgument(Operand value, ArgumentPassing passing, Pa
 }
 
 internal sealed class Call(
-    object? origin, Method method, Operand? receiver, IReadOnlyList<LoweredArgument> arguments, IMistType type) : Operation(origin, type)
+    object? origin, MethodKey target, Operand? receiver, IReadOnlyList<LoweredArgument> arguments, IMistType type) : Operation(origin, type)
 {
-    public Method Method { get; } = method;
+    public MethodKey Target { get; } = target;
 
     public Operand? Receiver { get; } = receiver;
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;
-
-    public IMistType? Holder { get; init; }
-
-    public IReadOnlyList<IMistType> TypeArguments { get; init; } = [];
 }
 
 internal sealed class GetProperty(object? origin, Property property, Operand? receiver, IMistType type) : Operation(origin, type)
@@ -87,7 +83,7 @@ internal sealed class GetProperty(object? origin, Property property, Operand? re
 internal sealed class Construct(
     object? origin, IMistType type, Constructor? constructor, IReadOnlyList<LoweredArgument> arguments) : Operation(origin, type)
 {
-    public Constructor? Constructor { get; } = constructor;
+    public MethodKey? Target { get; } = constructor is null ? null : new MethodKey(constructor, TypeClasses.Unaliased(type), []);
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;
 }

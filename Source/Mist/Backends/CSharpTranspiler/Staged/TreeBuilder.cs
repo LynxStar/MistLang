@@ -23,17 +23,17 @@ internal sealed class TreeBuilder(Representation representation)
     {
         var declared = type.Declaration;
         var modifiers = declared.Modifiers;
-        var fields = type.Fields.Select(field => new CsField(field.Modifiers.Accessibility,
-            field.Modifiers.IsStatic, field.Modifiers.IsReadonly, representation.Types[field.Type], field.Name));
-        var declaration = new CsDeclaration((CsNamed)representation.Types[declared], modifiers.Accessibility,
+        var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
+            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name));
+        var declaration = new CsDeclaration((CsNamed)representation.Types[type.Type], modifiers.Accessibility,
             declared is StructType, modifiers.IsStatic, modifiers.IsSealed, [.. fields], [.. type.Members.Select(MethodOf)]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
     }
 
     private CsMethod MethodOf(ClosedMember member)
     {
-        var method = member.Declaration;
-        var signature = representation.Signatures[method];
+        var method = member.Signature.Key.Declaration;
+        var signature = representation.Signatures[member.Signature.Key];
         return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null, Block(member.Body.Block));
     }
 
@@ -83,12 +83,21 @@ internal sealed class TreeBuilder(Representation representation)
             BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
+            Test { Kind: TestKind.IsPresent } test => Optional(test.Value).HasValue(Value(test.Value)),
+            Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Optional(test.Value).HasValue(Value(test.Value))),
+            Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
+            Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
             Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private OptionalStorage Optional(Operand operand)
+    {
+        return representation.Optionals[TypeClasses.Unaliased(operand.Type)];
     }
 
     private static CsCall InvariantText(CsExpression value)
@@ -100,7 +109,7 @@ internal sealed class TreeBuilder(Representation representation)
 
     private CsCall Invoke(Call call)
     {
-        var method = representation.Signatures[call.Method];
+        var method = representation.Signatures[call.Target];
         var target = call.Receiver is null ? new CsTypeName(method.Owner) : Value(call.Receiver);
         return new CsCall(new CsMember(target, method.Name), Arguments(call.Arguments));
     }
@@ -115,6 +124,7 @@ internal sealed class TreeBuilder(Representation representation)
     {
         return operand switch
         {
+            Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>
                 new CsLiteral(value, representation.Types[literal.Type]),
             LocalValue local => Reference(local.Local),

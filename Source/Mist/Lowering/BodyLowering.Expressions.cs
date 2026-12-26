@@ -142,7 +142,7 @@ internal sealed partial class BodyLowering
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, IsPack: false } slot } =>
                 ReadParameter(expression, slot),
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
-                when (found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
+                when(found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
                 ReadSlot(access, Value(access.Receiver), slot),
             FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(expression) is { } place =>
                 new Read(expression, place),

@@ -217,8 +217,14 @@ internal sealed partial class BodyLowering
             case TuplePattern:
                 return Refused("pattern: tuple over a tuple value", Truth, pattern);
 
-            case TypeTestPattern:
-                return Refused("pattern: type test through a union, a refinement or dependent captures", Truth, pattern);
+            case TypeTestPattern typed:
+                return Refused(typed switch
+                {
+                    { Refinement: not null } => "pattern: type test of a refinement",
+                    { Captures.Count: > 0 } => "pattern: type test with dependent captures",
+                    { MovesScrutinee: true } => "pattern: type test that moves its subject",
+                    _ => "pattern: type test of a tuple inside a union",
+                }, Truth, pattern);
 
             default:
                 return Refused($"pattern: {pattern.GetType().Name}", Truth, pattern);
@@ -274,7 +280,7 @@ internal sealed partial class BodyLowering
         var ordered = TypeClasses.IsNumber(subject.Type) || TypeClasses.Is(subject.Type, WellKnownTypes.Char);
         if(!TypeClasses.IsPrimitive(subject.Type) || !TypeClasses.IsPrimitive(TypeOf(limit)) || (comparison.Kind != ComparisonKind.Equal && !ordered))
         {
-            return Refused($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}", Truth, comparison);
+            return Unclassed($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}", Truth, comparison, subject.Type);
         }
 
         var kind = comparison.Kind switch
@@ -294,7 +300,7 @@ internal sealed partial class BodyLowering
     /// A type test answers at once when every value of the subject's type is of the tested one. Otherwise it is a
     /// question asked of the running value, and what it proved is handed back for whoever reads the value next.
     /// </summary>
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject)
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
     {
         var target = Close(typed.NarrowedType);
         switch(ClassOf(subject.Type))
@@ -305,7 +311,10 @@ internal sealed partial class BodyLowering
             case TypeClass.Union:
                 return TestedUnion(typed, subject, target);
 
-            case var _ when typed.TestsAbsence || typed.UnionInput is not null:
+            case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
+                return (Unclassed("", Truth, typed, subject.Type), null);
+
+            case var _ when !opened && (typed.TestsAbsence || (typed.UnionInput is { } written && TypeParameterOccurrences.In(written).Count == 0)):
                 return (Refused($"pattern: type test through an optional or a union the value is not, {Describe(subject.Type)}", Truth, typed), null);
         }
 

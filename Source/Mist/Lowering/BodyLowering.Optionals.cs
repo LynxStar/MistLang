@@ -54,6 +54,26 @@ internal sealed partial class BodyLowering
         return admitting.Count == 1 ? admitting[0] : null;
     }
 
+    private Operand Unclassed(string reason, IMistType type, object? origin, params IMistType[] about)
+    {
+        var named = false;
+        foreach(var mentioned in about)
+        {
+            if(TypeClasses.Constituents(mentioned).Count > 0 && ClassOf(mentioned) == TypeClass.Unsupported)
+            {
+                _ = Supported(mentioned, "value");
+                named = true;
+            }
+        }
+
+        if(!named)
+        {
+            Refuse(reason);
+        }
+
+        return new Constant(origin, null, type);
+    }
+
     private Operand Along(IReadOnlyList<(ConvertKind Kind, IMistType To)> route, Operand value, object? origin)
     {
         foreach(var (kind, to) in route)
@@ -120,7 +140,7 @@ internal sealed partial class BodyLowering
 
         var test = WhenPresent(typed, subject, payload, opened =>
         {
-            var (inner, further) = Tested(typed, opened);
+            var (inner, further) = Tested(typed, opened, opened: true);
             narrows.AddRange(further ?? []);
             return inner;
         });
@@ -172,7 +192,7 @@ internal sealed partial class BodyLowering
             () => holds,
             () =>
             {
-                var (inner, further) = Tested(typed, Hold(new Convert(typed, ConvertKind.Take, subject, constituent)));
+                var (inner, further) = Tested(typed, Hold(new Convert(typed, ConvertKind.Take, subject, constituent)), opened: true);
                 narrows.AddRange(further ?? []);
                 return inner;
             },
@@ -191,7 +211,7 @@ internal sealed partial class BodyLowering
 
         return Opens(read) is { } payload && Same(payload, type)
             ? new Convert(narrowed, ConvertKind.Unwrap, read, type)
-            : new Copy(narrowed, Refused($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}", type, narrowed));
+            : new Copy(narrowed, Unclassed($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}", type, narrowed, read.Type));
     }
 
     private Operand TextOfOptional(Operand value, IMistType payload, Expression origin, IMistType text)
@@ -223,7 +243,7 @@ internal sealed partial class BodyLowering
         var subject = Value(coalesce.Left);
         if(Opens(subject) is not { } payload)
         {
-            return new Copy(coalesce, Refused($"coalescing: over {Describe(left)}", type, coalesce));
+            return new Copy(coalesce, Unclassed($"coalescing: over {Describe(left)}", type, coalesce, left));
         }
 
         var result = Temporary(type, coalesce);
@@ -251,7 +271,7 @@ internal sealed partial class BodyLowering
         _ = Supported(target.Type, "assigned place");
         if(ClassOf(target.Type) != TypeClass.Optional)
         {
-            return new Copy(assignment, Refused($"assignment: coalescing into {Describe(target.Type)}", type, assignment));
+            return new Copy(assignment, Unclassed($"assignment: coalescing into {Describe(target.Type)}", type, assignment, target.Type));
         }
 
         var evaluated = new List<Evaluated> { Mark(target) };
@@ -336,13 +356,13 @@ internal sealed partial class BodyLowering
         var subject = stored is null ? Value(receiver) : Hold(new Read(receiver, stored));
         if(Opens(subject) is not { } payload)
         {
-            return new Copy(origin, Refused($"access: conditional through {Describe(subject.Type)}", type, origin));
+            return new Copy(origin, Unclassed($"access: conditional through {Describe(subject.Type)}", type, origin, subject.Type));
         }
 
         var unit = OptionalUnionIsUnit(type);
         if(!unit && ClassOf(type) != TypeClass.Optional)
         {
-            return new Copy(origin, Refused($"access: conditional that yields {Describe(type)}", type, origin));
+            return new Copy(origin, Unclassed($"access: conditional that yields {Describe(type)}", type, origin, type));
         }
 
         var result = unit ? null : Temporary(type, origin);

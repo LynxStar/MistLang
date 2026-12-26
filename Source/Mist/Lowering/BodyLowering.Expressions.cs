@@ -33,7 +33,7 @@ internal sealed partial class BodyLowering
 
         if(Route(type, slot) is not { } route)
         {
-            Refuse($"conversion: {Describe(type)} to {Describe(slot)}");
+            _ = Unclassed($"conversion: {Describe(type)} to {Describe(slot)}", slot, expression, type, slot);
             return operation;
         }
 
@@ -49,7 +49,7 @@ internal sealed partial class BodyLowering
 
         if(Route(from, to) is not { } route)
         {
-            return Refused($"conversion: {Describe(from)} to {Describe(to)}", to, origin);
+            return Unclassed($"conversion: {Describe(from)} to {Describe(to)}", to, origin, from, to);
         }
 
         return Along(route, value, origin);
@@ -135,6 +135,12 @@ internal sealed partial class BodyLowering
 
             case VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional:
                 return new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent));
+
+            case VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type):
+                return new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit));
+
+            case VoidLiteralExpression { Reading: VoidReading.Absence }:
+                return new Copy(expression, Unclassed("absence: in a union wider than an optional", type, expression, type));
 
             case CoalesceExpression coalesce:
                 return LowerCoalesce(coalesce);

@@ -321,7 +321,7 @@ public sealed class TemporaryFoldingTests
     [Fact]
     public void AWaitResultAllocationOrLambdaKeepsItsBinding()
     {
-        void staysBound(CsType type, CsExpression expression)
+        static void staysBound(CsType type, CsExpression expression)
         {
             var binding = new CsLocal("result", type, true);
             var steps = Clean(new CsDeclarationStatement(binding, expression), new CsReturn(new CsVariable(binding)));

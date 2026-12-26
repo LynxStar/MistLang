@@ -111,7 +111,7 @@ internal static partial class BodyEmitter
                 return property.Subpatterns.Where(part => PatternCalls.TestsOrBinds(part.Pattern)).SelectMany(part =>
                 {
                     var member = $"{path}.{part.MemberName}";
-                    var writes = narrowed && TypeNameEmitter.IsValueKind(property.NarrowedType) && RunsGetter(part) && StructWrites.ByGetter(((PropertyResult)part.Member).Property);
+                    var writes = narrowed && TypeNameEmitter.IsValueKind(property.NarrowedType) && RunsGetter(part) && ReceiverWrites.By(((PropertyResult)part.Member).Property);
                     return NarrowedWrites(part.Pattern, part.MemberType, member, narrowed).Concat(writes ? [member] : []);
                 });
             case ListPattern list:
@@ -128,7 +128,7 @@ internal static partial class BodyEmitter
         return pattern switch
         {
             PropertyPattern property => TypeNameEmitter.IsValueKind(property.NarrowedType)
-                && property.Subpatterns.Any(part => RunsGetter(part) && PatternCalls.TestsOrBinds(part.Pattern) && StructWrites.ByGetter(((PropertyResult)part.Member).Property)),
+                && property.Subpatterns.Any(part => RunsGetter(part) && PatternCalls.TestsOrBinds(part.Pattern) && ReceiverWrites.By(((PropertyResult)part.Member).Property)),
             ListPattern list => TypeNameEmitter.IsValueKind(list.NarrowedType),
             TuplePattern => false,
             _ => Parts(pattern).Any(WritesTestedCopy),

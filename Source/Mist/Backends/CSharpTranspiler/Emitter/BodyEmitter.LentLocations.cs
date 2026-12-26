@@ -160,7 +160,7 @@ internal static partial class BodyEmitter
     internal static bool LendsElementReceiver(IndexExpression index)
     {
         return LendsHeldElementReceiver(index.Receiver) || ResumesElementSelection(index)
-            || (LendsSelectedReceiver(index.Receiver, StructWrites.Members(index)) && (!ContainsAwait(index.Index) || ResumesSelection(index)));
+            || (LendsSelectedReceiver(index.Receiver, index) && (!ContainsAwait(index.Index) || ResumesSelection(index)));
     }
 
     private static bool EmitLentElementReceiver(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics)

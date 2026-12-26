@@ -260,12 +260,8 @@ internal static partial class BodyEmitter
 
     internal static MemberModifiers? LocationResult(Expression target)
     {
-        return target switch
+        return StorageLocations.Returned(target) ?? target switch
         {
-            InvocationExpression { Signature.Modifiers: { IsRef: true } modifiers } => modifiers,
-            PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
-            IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers: var modifiers } } when UnknownPlaceRelays.IsRelayed(target) => modifiers with { IsRef = true },
             _ => null,
         };

@@ -48,15 +48,8 @@ internal static class HostedArguments
     private static IEnumerable<Parameter> Written(object root)
     {
         return BodyWalker.DescendantsAndSelf(root)
-            .SelectMany(node => UnseenWrites.Stores(node).Select(store => store.Target).Concat(WrittenReceivers(node)))
+            .SelectMany(node => UnseenWrites.Stores(node).Select(store => store.Target).Concat(ReceiverWrites.Of(node)))
             .Select(Rooted).OfType<Parameter>();
-    }
-
-    private static IEnumerable<Expression> WrittenReceivers(object node)
-    {
-        return node is InvocationExpression { Method: { Modifiers.IsStatic: false } method } call && Operands.ReceiverOf(call) is { } receiver
-            && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: false, IsSupplied: false } structure
-            && !ReadonlyEmission.For(structure).OnMethod(method.SourceDeclaration ?? method) ? [receiver] : [];
     }
 
     private static Parameter? Rooted(Expression target)

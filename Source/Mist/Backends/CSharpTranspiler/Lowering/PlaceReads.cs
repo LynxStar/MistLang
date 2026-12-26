@@ -125,7 +125,7 @@ internal static class PlaceReads
             InvocationExpression => [.. FunctionValues()],
             FunctionReferenceExpression function => [.. Answers(function.Method)],
             NewExpression creation => [PurityJudge.ConstructorOf(creation)],
-            IndexExpression index => [.. StructWrites.Members(index).SelectMany(Answers), .. Accessors(index.Indexer)],
+            IndexExpression index => [.. ReceiverWrites.Uses(index).SelectMany(use => Answers(use.Member)), .. Accessors(index.Indexer)],
             Expression expression when AsyncAccessors.Member(expression) is { } accessed => [.. Answers(accessed)],
             Expression expression when AsyncOperators.Called(expression) is { } applied => [.. Answers(applied)],
             CloneExpression clone => [PurityJudge.CloneOf(clone.Type)],

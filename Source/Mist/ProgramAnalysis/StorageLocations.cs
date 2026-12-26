@@ -31,13 +31,13 @@ internal static class StorageLocations
             MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
                 ? null
                 : NotALocation(access.Receiver, self) is { } holder ? $"a field of {holder}" : null,
-            InvocationExpression { Signature.Modifiers.IsRef: true } => null,
+            _ when Returned(expression) is not null => null,
             InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
             InvocationExpression => "the result of a call",
-            PropertyReferenceExpression { Property: var property } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } => property.Modifiers.IsRef ? null : $"property '{property.Name}'",
+            PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
             ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
-            IndexExpression { Indexer: { } indexer } index => indexer.Modifiers.IsRef ? null : $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            IndexExpression { Indexer: not null } index => $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
             IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             FlagReadExpression read => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
@@ -99,11 +99,29 @@ internal static class StorageLocations
     /// </summary>
     public static string? ReturnedReference(object target)
     {
-        return target switch
+        return target is Expression expression and not InvocationExpression && Returned(expression) is { } returned && WritesThrough(returned)
+            ? expression switch
+            {
+                PropertyReferenceExpression { Property.Name: var name } => name,
+                MemberAccessExpression { Member: PropertyResult { Property.Name: var name } } => name,
+                _ => "this[]",
+            }
+            : null;
+    }
+
+    /// <summary>
+    /// The signature of the member whose returned reference <paramref name="expression"/> names: a call, a property or an
+    /// indexer that returns by reference. Such an expression is storage that only running the member finds, so nothing may
+    /// copy it out before a write through it, and nothing may name it twice.
+    /// </summary>
+    public static MemberModifiers? Returned(Expression expression)
+    {
+        return expression switch
         {
-            PropertyReferenceExpression { Property: var property } when WritesThrough(property.Modifiers) => property.Name,
-            MemberAccessExpression { Member: PropertyResult { Property: var property } } when WritesThrough(property.Modifiers) => property.Name,
-            IndexExpression { Indexer: { } indexer } when WritesThrough(indexer.Modifiers) => "this[]",
+            InvocationExpression { Signature.Modifiers: { IsRef: true } modifiers } => modifiers,
+            PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
+            IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
             _ => null,
         };
     }

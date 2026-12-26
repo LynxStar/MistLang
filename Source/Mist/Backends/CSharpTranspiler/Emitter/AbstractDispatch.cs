@@ -119,7 +119,7 @@ internal static partial class AbstractDispatch
     public static string? RestatedName(Method member)
     {
         return Dispatched(member) && (member.SourceDeclaration ?? member).DeclaringType is AbstractType definition
-            ? Unspellable([Own(member), "Restated", Mangled(definition.FullyQualifiedName)])
+            ? Closed(member, "Restated", definition.FullyQualifiedName, definition.FullyQualifiedName)
             : null;
     }
 
@@ -130,7 +130,7 @@ internal static partial class AbstractDispatch
             ? written.Select(argument => argument is LiftedType lifted ? DependentCarrierNames.Carrier(lifted.Value) ?? argument.FullyQualifiedName : argument.FullyQualifiedName)
             : [];
 
-        return Unspellable([Own(member), "Restated", Mangled(string.Join("_", [definition.FullyQualifiedName, .. arguments]))]);
+        return Closed(member, "Restated", string.Join("_", [definition.FullyQualifiedName, .. arguments]), DistinctNames.Key(closing));
     }
 
     public static ConcreteType? Restating(Method? method, IMistType? receiver)
@@ -605,12 +605,12 @@ internal static partial class AbstractDispatch
 
     private static string CopyName(Method member, string spelled)
     {
-        return Unspellable([Own(member), "Default", Mangled(spelled)]);
+        return Closed(member, "Default", spelled, spelled);
     }
 
     private static string RouteName(Method member, string spelled)
     {
-        return Unspellable([Own(member), "Dispatch", Mangled(spelled)]);
+        return Closed(member, "Dispatch", spelled, spelled);
     }
 
     private static string Own(Method member)
@@ -654,10 +654,10 @@ internal static partial class AbstractDispatch
         return returning.Length == 0 ? "return;" : $"{returning}default!;";
     }
 
-    private static string Mangled(string spelled)
+    private static string Closed(Method member, string kind, string closing, string identity)
     {
-        var letters = spelled.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray();
-        return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
+        var letters = DistinctNames.Letters(closing).Split('_', StringSplitOptions.RemoveEmptyEntries);
+        return DistinctNames.Of(Unspellable([Own(member), kind, string.Join("_", letters)]), identity);
     }
 
     private sealed record Routes(ConcreteType Owner, string Spelled, ConstructedType Closing, Dictionary<Method, List<TypeParameter>> Kept);

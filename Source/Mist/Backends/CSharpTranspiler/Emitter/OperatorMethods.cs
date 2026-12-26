@@ -307,19 +307,19 @@ internal static class OperatorMethods
         var name = op switch
         {
             CastOperator conversion when ViewConversions.IsMethod(conversion) => ViewConversions.Name(conversion),
-            CastOperator conversion => (conversion.IsImplicit ? "__Implicit" : "__Explicit") + TargetSuffix(Declared(conversion)),
+            CastOperator conversion => TargetName(conversion.IsImplicit ? "__Implicit" : "__Explicit", Declared(conversion)),
             _ => $"__{IdentifierSpelling.Of(op.Name)}",
         };
 
         return OverloadNames.Of(op is CastOperator cast ? Declared(cast) : op) is { } distinct ? $"{name}\u01C0{distinct}" : name;
     }
 
-    private static string TargetSuffix(CastOperator conversion)
+    private static string TargetName(string prefix, CastOperator conversion)
     {
         return BodyEmitter.Unaliased(conversion.TargetType) is var target
             && ReferenceEquals(target is ConstructedType constructed ? constructed.Definition : target, conversion.DeclaringType)
-            ? ""
-            : $"_{Escaped(conversion.TargetType.FullyQualifiedName)}";
+            ? prefix
+            : DistinctNames.Of($"{prefix}_{Escaped(conversion.TargetType.FullyQualifiedName)}", DistinctNames.Key(conversion.TargetType));
     }
 
     internal static CastOperator Declared(CastOperator conversion)

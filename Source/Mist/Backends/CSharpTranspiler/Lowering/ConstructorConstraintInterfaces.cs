@@ -68,7 +68,8 @@ internal static class ConstructorConstraintInterfaces
 
     public static string InterfaceName(IReadOnlyList<IMistType> signature)
     {
-        return $"__IConstruct_{Suffix(signature)}{Dropped(signature)}";
+        var parts = signature.Select(Part).ToList();
+        return DistinctNames.Of($"__IConstruct_{string.Join("_", parts)}{Dropped(signature)}", $"new({string.Join(",", parts)}){Dropped(signature)}");
     }
 
     public static string Member(IReadOnlyList<IMistType> signature)
@@ -152,11 +153,10 @@ internal static class ConstructorConstraintInterfaces
         }
     }
 
-    private static string Suffix(IReadOnlyList<IMistType> signature)
+    private static string Part(IMistType type, int i)
     {
-        return string.Join("_", signature.Select((type, i) =>
-            !IsOpen(type) ? Identifier(type)
-                : ReferenceEquals(Erased(type), type) ? i.ToString(CultureInfo.InvariantCulture) : $"{i.ToString(CultureInfo.InvariantCulture)}b"));
+        return !IsOpen(type) ? Identifier(type)
+            : ReferenceEquals(Erased(type), type) ? i.ToString(CultureInfo.InvariantCulture) : $"{i.ToString(CultureInfo.InvariantCulture)}b";
     }
 
     private static IEnumerable<int> OpenPositions(IReadOnlyList<IMistType> signature)

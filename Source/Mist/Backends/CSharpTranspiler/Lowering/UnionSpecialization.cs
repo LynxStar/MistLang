@@ -429,7 +429,7 @@ internal sealed partial class UnionSpecialization
     private static string Marked(Method method, string name, IReadOnlyList<IMistType> arguments)
     {
         var declared = method.SourceDeclaration ?? method;
-        return (active?.blocks.IndexAmongAlike(declared, arguments) is { } index ? $"o{index}" : active?.MarkAmongAlike(declared, arguments)) is { } mark ? $"{name}__{mark}" : name;
+        return (active?.blocks.IndexAmongAlike(declared, arguments) is { } index ? $"o{index}" : active?.MarkAmongAlike(declared, arguments)) is { } mark ? DistinctNames.Of($"{name}__{mark}", $"{name} {mark}") : name;
     }
 
     // Every use has to spell one name. A call names no closing of the type that declares the method, so an overload that
@@ -476,7 +476,7 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)
     {
-        return $"{declaredName}__{string.Join("__", arguments.Select(Part))}";
+        return DistinctNames.Of($"{declaredName}__{string.Join("__", arguments.Select(Part))}", $"{declaredName}<{DistinctNames.Keys(arguments)}>");
     }
 
     private static IReadOnlyList<IMistType> Normalized(IReadOnlyList<TypeParameter>? parameters, IReadOnlyList<IMistType> arguments)
@@ -506,8 +506,8 @@ internal sealed partial class UnionSpecialization
     private static string Part(IMistType argument)
     {
         return argument is LiftedType { Value: TypePackValue pack }
-            ? string.Join("__", [$"P{pack.Elements.Length}", .. pack.Elements.Select(element => Identifier(element.FullyQualifiedName))])
-            : Identifier(argument.FullyQualifiedName);
+            ? string.Join("__", [$"P{pack.Elements.Length}", .. pack.Elements.Select(element => DistinctNames.Letters(element.FullyQualifiedName))])
+            : DistinctNames.Letters(argument.FullyQualifiedName);
     }
 
     /// <summary>
@@ -1102,11 +1102,6 @@ internal sealed partial class UnionSpecialization
     internal static string InstanceKey(ConstructedType instance)
     {
         return instance.Enclosing is { } enclosing ? $"{InstanceKey(enclosing)}.{Name(instance)}" : Name(instance);
-    }
-
-    private static string Identifier(string name)
-    {
-        return new string([.. name.Select(character => char.IsLetterOrDigit(character) ? character : '_')]);
     }
 
     internal sealed record MethodInstance(Method Method, IReadOnlyList<IMistType> Arguments, Method? Answer = null);

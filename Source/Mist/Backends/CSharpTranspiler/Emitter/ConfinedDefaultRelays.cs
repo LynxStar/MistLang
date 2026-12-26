@@ -334,6 +334,6 @@ internal static class ConfinedDefaultRelays
     {
         var owner = (AbstractType)copy.Method.DeclaringType!;
         var identity = $"{owner.FullyQualifiedName}_{owner.MethodsList.IndexOf(copy.Method)}_{copy.GeneratedName}";
-        return IdentifierSpelling.Generated($"__{copy.Method.Name}_confined", string.Concat(identity.Select(letter => char.IsLetterOrDigit(letter) ? letter : '_')));
+        return DistinctNames.Of(IdentifierSpelling.Generated($"__{copy.Method.Name}_confined", DistinctNames.Letters(identity)), identity);
     }
 }

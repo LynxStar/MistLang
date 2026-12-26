@@ -64,7 +64,8 @@ internal static class MonomorphSet
     /// </summary>
     public static string SpecializedName(string declaredName, IReadOnlyList<int> widths)
     {
-        return $"{MistType.StripArity(declaredName)}_{string.Join("_", widths)}";
+        var name = MistType.StripArity(declaredName);
+        return DistinctNames.Of($"{name}_{string.Join("_", widths)}", $"{name}[{string.Join(",", widths)}]");
     }
 
     /// <summary>

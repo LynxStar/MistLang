@@ -16,8 +16,10 @@ internal static class RefinedConstituentNames
 {
     public static string Of(RefinedType refined)
     {
-        var name = refined.IsAnonymous ? $"Where{refined.PredicateNode.Span.Start}" : Identifier(refined.Name);
-        return $"{name}_{Readable(refined.Predicate) ?? Digest(refined)}";
+        var name = refined.IsAnonymous ? $"Where{refined.PredicateNode.Span.Start}"
+            : string.Concat(refined.Name.Where(character => char.IsAsciiLetterOrDigit(character) || character == '_'));
+        var closed = Readable(refined.Predicate) is null ? Closed(refined) : "";
+        return DistinctNames.Of($"{name}_{Readable(refined.Predicate) ?? Digest(closed)}", $"{DistinctNames.Declaration(refined)}|{closed}");
     }
 
     private static string? Readable(Pattern? predicate)
@@ -88,7 +90,7 @@ internal static class RefinedConstituentNames
         return text?.Replace("-", "Neg", StringComparison.Ordinal).Replace("+", "Pos", StringComparison.Ordinal).Replace(".", "p", StringComparison.Ordinal);
     }
 
-    private static string Digest(RefinedType refined)
+    private static string Closed(RefinedType refined)
     {
         var node = refined.PredicateNode;
         var source = node.Origin is ParsedOrigin { Source.Contents: var contents } && node.Span.End <= contents.Length
@@ -98,18 +100,18 @@ internal static class RefinedConstituentNames
             .OrderBy(pair => pair.Key.Name, StringComparer.Ordinal)
             .Select(pair => $"{pair.Key.Name}={UnionCarrierNames.Spelled(pair.Value, keepsRefinements: true)}"));
 
+        return $"{refined.Name}|{source}|{closing}";
+    }
+
+    private static string Digest(string closed)
+    {
         var hash = 2166136261u;
 
-        foreach(var octet in Encoding.UTF8.GetBytes($"{refined.Name}|{source}|{closing}"))
+        foreach(var octet in Encoding.UTF8.GetBytes(closed))
         {
             hash = unchecked((hash ^ octet) * 16777619u);
         }
 
         return $"X{hash:X8}";
-    }
-
-    private static string Identifier(string name)
-    {
-        return string.Concat(name.Where(character => char.IsAsciiLetterOrDigit(character) || character == '_'));
     }
 }

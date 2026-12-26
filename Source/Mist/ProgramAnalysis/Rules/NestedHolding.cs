@@ -105,7 +105,7 @@ internal sealed record NestedHolding(SlotCapture Own, bool Returned, string Elem
 
     private static string Callee(InvocationExpression call)
     {
-        return call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : RefinementFindings.Display(call.Receiver);
+        return call.Receiver is MethodReferenceExpression callee ? callee.Method.Name : RefinementFindings.Receiver(call.Receiver);
     }
 
     private static string Name(InvocationExpression call)

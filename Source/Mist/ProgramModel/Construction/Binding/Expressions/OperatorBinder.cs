@@ -63,7 +63,7 @@ internal static partial class OperatorBinder
         {
             context.Diagnostics.ReportAtNodeTyped(
                 AsFinding(operand.Type, target)!, node, null,
-                DiagnosticSnapshot.Type(operand.Type, operand.Type.Name), DiagnosticSnapshot.Type(target, target.Name));
+                DiagnosticSnapshot.Type(operand.Type), DiagnosticSnapshot.Type(target));
 
             return new ErrorExpression(node);
         }
@@ -256,13 +256,13 @@ internal static partial class OperatorBinder
 
                         if(FailureDependency.NeedsAnalysis(operand))
                         {
-                            var pending = context.Diagnostics.Withhold(() => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type, operand.Type.Name)));
+                            var pending = context.Diagnostics.Withhold(() => context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type)));
                             var diagnostic = pending.Occurrences.Single();
                             pending.Discard();
                             return new ErrorExpression(node, [operand], diagnostic);
                         }
 
-                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type, operand.Type.Name));
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.AwaitOfNonTask, node, null, DiagnosticSnapshot.Type(operand.Type));
                         return new ErrorExpression(node, [operand]);
                     }
 

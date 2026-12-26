@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,6 +14,21 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class AssignabilityDecisionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConversionToOrFromARejectedNewtypeNeedsNoFurtherDiagnostic(bool rejected)
+    {
+        var source = HandBuiltModel.Struct("Source");
+        var wrapper = HandBuiltModel.Newtype("Wrapper", source);
+        wrapper.SourceRejected = rejected;
+        var interner = new TypeInterner();
+        var expected = rejected ? null : ProgramAnalysisDiagnostics.CastRequired;
+
+        Assert.Same(expected, Assignability.JudgeSlot(new ValueTarget(null, source, wrapper, null, []), interner));
+        Assert.Same(expected, Assignability.JudgeSlot(new ValueTarget(null, wrapper, source, null, []), interner));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

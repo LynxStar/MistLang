@@ -3038,7 +3038,7 @@ internal static partial class BodyEmitter
         if(BooleanPatternConditions.MistEnum(comparison.NarrowedType) is { UnderlyingType: { } underlying })
         {
             diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(underlying, underlying.Name));
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(underlying));
             writer.Append("var _");
             return;
         }
@@ -3047,7 +3047,7 @@ internal static partial class BodyEmitter
             && UnknownUnions.Carrier(TypeNameEmitter.Closed(comparison.NarrowedType)) is { } union)
         {
             diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(union, union.Name));
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(union));
             writer.Append("var _");
             return;
         }

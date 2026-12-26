@@ -301,7 +301,7 @@ internal sealed class UnionSpecializationDeclarations
 
     private void SelectForEmission(ConstructedType instance)
     {
-        emissionInputs.Add(TypeDisplay.Mist(instance), instance);
+        emissionInputs.Add(TypeDisplay.Structural(instance), instance);
     }
 
     private ClassType OptionalType(string name, TypeParameterConstraintKind? bound = null)

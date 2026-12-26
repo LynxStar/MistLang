@@ -441,14 +441,14 @@ internal static class StatementBinder
 
         if(initializer.Type is not ITupleType tuple)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionSourceNotATuple, node, null, DiagnosticSnapshot.Type(initializer.Type, initializer.Type.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionSourceNotATuple, node, null, DiagnosticSnapshot.Type(initializer.Type));
 
             return null;
         }
 
         if(tuple.ElementTypes.Count != targetCount)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type, initializer.Type.Name), new QuantityValue(tuple.ElementTypes.Count), new QuantityValue(targetCount));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DeconstructionArityMismatch, node, null, DiagnosticSnapshot.Type(initializer.Type), new QuantityValue(tuple.ElementTypes.Count), new QuantityValue(targetCount));
 
             return null;
         }
@@ -633,7 +633,8 @@ internal static class StatementBinder
             case VarForeachForeachStatementNode varForeach:
                 collection = ExpressionBinder.BindExpression(varForeach.Collection, ctx, context);
                 variableType = EnumerableElement.FromClr(collection.Type, context) ?? ErrorType.Instance;
-                if(variableType is ErrorType && collection.Type is not ErrorType)
+                if(variableType is ErrorType && collection.Type is not ErrorType
+                    && !PriorFailure.RejectedNewtype(collection.Type) && !PriorFailure.InTypeSlot(collection.Type, collection))
                 {
                     context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ForEachElementNotInferable, varForeach.Collection, null, DiagnosticSnapshot.Type(collection.Type));
                 }

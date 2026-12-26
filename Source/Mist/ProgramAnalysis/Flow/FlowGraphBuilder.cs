@@ -467,7 +467,7 @@ internal sealed partial class FlowGraphBuilder
                 skipped.Add(continued);
                 return Join(skipped);
 
-            case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
+            case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType || IsNestedTupleElement(access):
                 current = Expression(access.Receiver, Captured(access, current), isStorageReceiver: true);
                 break;
 
@@ -600,12 +600,33 @@ internal sealed partial class FlowGraphBuilder
         {
             MemberAccessExpression member when member.Type is ErrorType => Captured(member, current),
             MemberAccessExpression member when LocalStoragePath.Of(member) is not null && !NarrowedReceiver(member) => Captured(member, current),
-            MemberAccessExpression member => Expression(member.Receiver, Captured(member, current), isStorageReceiver: LocalStoragePath.Of(member) is not null || member.Receiver is MemberAccessExpression { Receiver: ThisExpression, Type: ITupleType }),
+            MemberAccessExpression member => Expression(member.Receiver, Captured(member, current), isStorageReceiver: LocalStoragePath.Of(member) is not null || IsNestedTupleElement(member)
+                || member.Receiver is MemberAccessExpression { Receiver: ThisExpression, Type: ITupleType }),
             IndexExpression index => Expression(index.Index, Expression(index.Receiver, Captured(index, current))),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
             TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),
             _ => current,
+        };
+    }
+
+    internal static bool IsNestedTupleElement(Expression expression)
+    {
+        return expression is MemberAccessExpression { Member: FieldResult, Receiver: { Type: ITupleType tuple } receiver }
+            && (receiver is MemberAccessExpression { Receiver.Type: ITupleType } || tuple.ElementTypes.Any(type => type is ITupleType))
+            && IsTupleStorage(receiver);
+    }
+
+    private static bool IsTupleStorage(Expression expression)
+    {
+        return expression switch
+        {
+            FieldReferenceExpression => true,
+            PropertyReferenceExpression { Property.Getter: null or { IsAuto: true } } => true,
+            MemberAccessExpression { Receiver: ThisExpression or TypeReferenceExpression } access
+                => access.Member is FieldResult or PropertyResult { Property.Getter: null or { IsAuto: true } },
+            MemberAccessExpression { Member: FieldResult, Receiver: { Type: ITupleType } receiver } => IsTupleStorage(receiver),
+            _ => false,
         };
     }
 

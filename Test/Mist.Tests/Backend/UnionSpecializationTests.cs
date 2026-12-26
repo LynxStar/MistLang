@@ -573,7 +573,7 @@ public sealed class UnionSpecializationTests
 
         Assert.Equal(
             ["Duo<[Boolean, Char]>", "Duo<[Int32, String]>", "Duo<[String, Int32]>"],
-            UnionSpecialization.InstancesOf(Declarations.Definition("Duo")).Select(TypeDisplay.Mist).Order());
+            UnionSpecialization.InstancesOf(Declarations.Definition("Duo")).Select(TypeDisplay.Structural).Order());
     }
 
     [Theory]
@@ -627,7 +627,7 @@ public sealed class UnionSpecializationTests
 
         var declared = Declarations.Definition("Api").MethodsList.Single(m => m.Name == "Maybe");
 
-        Assert.Equal("[Int32, String]", TypeDisplay.Mist(Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(declared)))));
+        Assert.Equal("[Int32, String]", TypeDisplay.Structural(Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(declared)))));
     }
 
     [Fact]

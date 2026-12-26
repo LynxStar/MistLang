@@ -304,7 +304,7 @@ internal static class ExpressionBinder
         if(nested is not null && typeArgList is not null)
         {
             type = context.Resolver.WithValues(values,
-                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested.Name, nested.TypeArgs, ctx.Scope, node));
+                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested, ctx.Scope, node));
         }
         else if(typeArgList is not null)
         {
@@ -361,7 +361,7 @@ internal static class ExpressionBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        if(ctx.TargetTypeIsFailed)
+        if(ctx.TargetTypeIsFailed || (ctx.TargetType is { } expected && PriorFailure.RejectedNewtype(expected)))
         {
             return new ErrorExpression(node, [BindConstruction(node, ctx.TargetType ?? ErrorType.Instance, arguments, initializer, ctx, context)]);
         }
@@ -398,7 +398,7 @@ internal static class ExpressionBinder
     {
         if(built is null || !built.Arguments.Any(PriorFailure.Of))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target, MistType.StripArity(target.Name)));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target));
         }
 
         return new ErrorExpression(node, built is null ? [] : [built]);
@@ -463,7 +463,7 @@ internal static class ExpressionBinder
     {
         var definition = Definition(type);
 
-        if(definition is Newtype { SourceType: { } newtypeSource })
+        if(definition is Newtype { SourceRejected: false, SourceType: { } newtypeSource })
         {
             return Definition(newtypeSource);
         }
@@ -679,6 +679,8 @@ internal static class ExpressionBinder
         {
             PrimitiveElementTypeRefElementTypeRefNode primitiveRef => context.Resolver.ResolveReservedAlias(primitiveRef.PrimitiveType),
             UnknownElementTypeRefElementTypeRefNode => UnknownType.Instance,
+            NamedElementTypeRefElementTypeRefNode { TypeArgs: { } outerArgs, Nested: { } nested } namedRef =>
+                context.Resolver.ResolveNestedGeneric(namedRef.Name, outerArgs, nested, ctx.Scope, namedRef),
             NamedElementTypeRefElementTypeRefNode namedRef => PackPosition.AsSingleType(
                 context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
             FuncElementTypeRefElementTypeRefNode funcRef => context.Resolver.ResolveFunction(

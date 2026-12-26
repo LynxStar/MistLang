@@ -20,6 +20,8 @@ internal sealed class Newtype(
 
     public IMistType? SourceType { get; internal set; }
 
+    internal bool SourceRejected { get; set; }
+
     /// <summary>
     /// The synthesized <c>Value</c> field exposing the wrapped representation. Present only
     /// when the source is intrinsic: an intrinsic declares no Mist members to forward, so this

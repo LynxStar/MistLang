@@ -43,8 +43,18 @@ internal static class PriorFailure
         };
     }
 
+    public static bool RejectedNewtype(IMistType type)
+    {
+        return type is Newtype { SourceRejected: true } or ConstructedType { Definition: Newtype { SourceRejected: true } };
+    }
+
     public static bool Of(Expression value)
     {
+        if(RejectedNewtype(value.Type))
+        {
+            return true;
+        }
+
         return value switch
         {
             ErrorExpression error => error.IsReported,

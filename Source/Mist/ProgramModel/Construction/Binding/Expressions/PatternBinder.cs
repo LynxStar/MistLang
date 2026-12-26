@@ -393,7 +393,7 @@ internal static partial class PatternBinder
             };
         }
 
-        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested), DiagnosticSnapshot.Type(union));
 
         return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { IsFailed = true, Captures = captures, MovesScrutinee = movesScrutinee };
     }
@@ -422,14 +422,14 @@ internal static partial class PatternBinder
 
         if(scrutineeElements is { } held && held.Count != elementNodes.Count)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternArityMismatch, node, null, DiagnosticSnapshot.Type(matched, matched.Name), new QuantityValue(held.Count), new QuantityValue(elementNodes.Count));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternArityMismatch, node, null, DiagnosticSnapshot.Type(matched), new QuantityValue(held.Count), new QuantityValue(elementNodes.Count));
 
             return new TuplePattern(node, [], ErrorType.Instance, testedType: null, binding: null) { IsFailed = true };
         }
 
         if(scrutineeElements is null && matched is not (UnknownType or ErrorType))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternScrutineeNotATuple, node, null, DiagnosticSnapshot.Type(matched, matched.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TuplePatternScrutineeNotATuple, node, null, DiagnosticSnapshot.Type(matched));
 
             return new TuplePattern(node, [], ErrorType.Instance, testedType: null, binding: null) { IsFailed = true };
         }
@@ -492,7 +492,7 @@ internal static partial class PatternBinder
 
         if(refused)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched, matched.Name),
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched),
                 new OptionalValue(SlotKind.Text, FlagsBinder.Comparison(scrutineeType, context) is { } comparison ? new TextValue(comparison) : null));
         }
 

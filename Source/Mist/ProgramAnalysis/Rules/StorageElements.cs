@@ -18,26 +18,42 @@ internal sealed class StorageElements
     {
         foreach(var (member, type) in storage)
         {
-            if(PackTupleElements.Positions((type as ITupleType)?.ElementTypes) is { } positions && !positions.Any(position => position is SpreadType))
+            if(Parts(type) is { } parts)
             {
-                elements[member] = [.. positions.Select(position => StartsAtItsDefault(position) ? null : new object())];
+                elements[member] = parts;
             }
         }
     }
 
-    public IEnumerable<object> Whole(object member)
+    private static object?[]? Parts(IMistType type)
     {
-        return elements.TryGetValue(member, out var parts) ? parts.OfType<object>().Prepend(member) : [member];
+        if(PackTupleElements.Positions((type as ITupleType)?.ElementTypes) is not { } positions || positions.Any(position => position is SpreadType))
+        {
+            return null;
+        }
+
+        return [.. positions.Select(position => StartsAtItsDefault(position) ? null : Parts(position) ?? new object())];
     }
 
-    public IEnumerable<object> Part(object member, int index)
+    public IEnumerable<object> Whole(object member)
     {
-        return elements.TryGetValue(member, out var parts) && parts.ElementAtOrDefault(index) is { } part ? [part] : [];
+        return elements.TryGetValue(member, out var parts) ? Leaves(parts).Prepend(member) : Leaves(member);
+    }
+
+    public object? Part(object member, int index)
+    {
+        var parts = member as object?[] ?? elements.GetValueOrDefault(member);
+        return parts?.ElementAtOrDefault(index);
+    }
+
+    private static IEnumerable<object> Leaves(object part)
+    {
+        return part is object?[] parts ? parts.OfType<object>().SelectMany(Leaves) : [part];
     }
 
     public ImmutableHashSet<object> Completed(ImmutableHashSet<object> state)
     {
-        return state.Union(elements.Where(entry => entry.Value.OfType<object>().All(state.Contains)).Select(entry => entry.Key));
+        return state.Union(elements.Where(entry => Leaves(entry.Value).All(state.Contains)).Select(entry => entry.Key));
     }
 
     private static bool StartsAtItsDefault(IMistType type)

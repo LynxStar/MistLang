@@ -21,7 +21,7 @@ internal sealed partial class NestedUnionDependencies
             if(type.DeclarationNode is { } node)
             {
                 diagnostics.ReportAtNodeTyped(BackendDiagnostics.ConfinedStructBase, node, null, DiagnosticSnapshot.Type(type, type.Name),
-                    DiagnosticSnapshot.Type(ancestor, ancestor.Name), DiagnosticSnapshot.Type(hidden, hidden.Name));
+                    DiagnosticSnapshot.Type(ancestor), DiagnosticSnapshot.Type(hidden));
             }
         }
     }

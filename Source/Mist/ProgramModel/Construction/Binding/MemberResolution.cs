@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
@@ -202,7 +203,7 @@ internal static class MemberResolution
             ExtensionPropertyResult extension =>
                 [new SymbolValue($"{extension.Block.CarrierName}.{extension.Property.Name}", $"property '{extension.Block.NamespaceName}.{extension.Property.Name}'")],
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
-            TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
+            TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{TypeDisplay.QualifiedMist(type.Type, writtenArguments: null)}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
             VariableResult { Variable: { IsReceiver: true } receiver } =>
                 [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
@@ -219,12 +220,12 @@ internal static class MemberResolution
 
     private static string Qualified(IMistType? type, string memberName)
     {
-        return type is null ? memberName : $"{type.FullyQualifiedName}.{memberName}";
+        return type is null ? memberName : $"{TypeDisplay.QualifiedMist(type, writtenArguments: null)}.{memberName}";
     }
 
     public static bool AnswersMembers(IMistType type)
     {
-        return type is not (ErrorType or UnknownType or NotProjectedType);
+        return type is not (ErrorType or UnknownType or NotProjectedType) && !PriorFailure.RejectedNewtype(type);
     }
 
     /// <summary>
@@ -260,7 +261,13 @@ internal static class MemberResolution
                 return true;
 
             case NotFoundResult:
-                ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedMember, node,
+                var span = node switch
+                {
+                    GenericTypeMemberAccessExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } access => access.Member.Span,
+                    GenericTypeMethodCallExpressionPrimaryNode { Nested.IsDefaultOrEmpty: false } call => call.Member.Span,
+                    _ => node.Span,
+                };
+                ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedMember, node, span,
                     ProjectedWithholding.Frames(declaring, memberName), DiagnosticSnapshot.Type(receiver), new NameValue(memberName));
                 return true;
 

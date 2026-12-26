@@ -1,11 +1,13 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -15,6 +17,99 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class DeclarationBindingRefusalTests
 {
+    [Fact]
+    public void RefusedAliasRemainsFailedInValuePosition()
+    {
+        var f = new BindingFragments();
+        f.Register(new TypeAlias("Broken", "Probe", f.Types, null, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = ErrorType.Instance,
+            IsFailed = true,
+        });
+
+        Assert.True(PriorFailure.Of(f.Bind(BindingFragments.Identifier("Broken"))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusedAliasRemainsFailedWhenQualified(bool nested)
+    {
+        var f = new BindingFragments();
+        var owner = new ClassType("Holder", "Probe", f.Types, null, null);
+        var alias = new TypeAlias("Broken", "Probe", nested ? owner.Scope : f.Types, nested ? owner : null, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = ErrorType.Instance,
+            IsFailed = true,
+        };
+        if(nested)
+        {
+            owner.NestedTypes.Add(alias);
+        }
+        else
+        {
+            f.Register(alias);
+        }
+
+        var node = BindingFragments.Identifier("Broken");
+        Expression qualifier = nested ? new TypeReferenceExpression(node, owner) : new NamespaceReferenceExpression(node, "Probe");
+
+        Assert.True(PriorFailure.Of(PostfixBinder.BindMemberAccess(node, qualifier, "Broken", f.Binding, f.Builder)));
+    }
+
+    [Fact]
+    public void RefusedNewtypeDoesNotOfferSourceConstructors()
+    {
+        var f = new BindingFragments();
+        var supplied = BindingFragments.At<MethodDeclarationNode>();
+        supplied.Modifiers = [new IntrinsicModifierModifierNode()];
+        var written = Body();
+        written.Members = [new MethodMemberMemberDeclarationNode { Method = supplied }];
+        var source = new ClassType("Crate", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode { TypeBody = written });
+        source.ConstructorsList.Add(new Constructor("Crate", source, [], default));
+        f.Register(source);
+        var declaration = BindingFragments.At<NewtypeDeclarationNode>();
+        declaration.Name = BindingFragments.Token("Wrapped");
+        declaration.SourceType = BindingFragments.TypeName("Crate");
+        var wrapper = new Newtype("Wrapped", "Probe", f.Types, null, declaration);
+        new NewtypeBuilder(f.Builder, f.Builder.Resolver).Build(wrapper);
+
+        using(f.Binding.PushTargetType(wrapper))
+        {
+            Assert.True(PriorFailure.Of(f.Bind(BindingFragments.At<TargetTypedNewExpressionPrimaryNode>())));
+        }
+
+        Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Empty(ExpressionBinder.ConstructorsOf(wrapper));
+        var receiver = new LocalReferenceExpression(declaration, new LocalVariable("l", wrapper));
+        Assert.True(PriorFailure.Of(receiver));
+        Assert.True(PriorFailure.Of(PostfixBinder.BindMemberAccess(declaration, receiver, "Missing", f.Binding, f.Builder)));
+        _ = Assert.Single(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ARejectedCycleOwnsTheFailureOfAnInferredLoopElement()
+    {
+        var f = new BindingFragments();
+        var loop = HandBuiltModel.Newtype("Loop", ErrorType.Instance);
+        loop.SourceType = loop;
+        new NewtypeBuilder(f.Builder, f.Builder.Resolver).RejectCycles([loop]);
+        _ = f.Local("items", loop);
+        var syntax = new ForeachStatementStatementNode
+        {
+            ForeachStatement = new VarForeachForeachStatementNode
+            {
+                Name = BindingFragments.Token("item"),
+                Collection = BindingFragments.Expression(BindingFragments.Identifier("items")),
+                Body = new BlockNode(),
+            },
+        };
+
+        _ = StatementBinder.BindStatement(syntax, f.Binding, f.Builder);
+
+        Assert.Equal("MIST0419", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
     [Theory]
     [InlineData("duplicate-type-name", "MIST0295")]
     [InlineData("intrinsic-reserved-for-standard", "MIST0327")]

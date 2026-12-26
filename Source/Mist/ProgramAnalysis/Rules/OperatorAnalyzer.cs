@@ -52,7 +52,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     JudgeBinary(context, binary);
                     break;
 
-                case CompoundAssignmentExpression { ResultType: ErrorType } compound:
+                case CompoundAssignmentExpression { ResultType: ErrorType, Target: not TupleLiteralExpression } compound:
                     JudgeCompound(context, compound);
                     break;
 
@@ -82,7 +82,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     context.Refuse(coalesce, descriptor, [coalesce.Left], DiagnosticSnapshot.Type(coalesce.Left.Type));
                     break;
 
-                case AssignmentExpression { IsCoalescing: true } assignment
+                case AssignmentExpression { IsCoalescing: true, Target: not TupleLiteralExpression } assignment
                     when OperatorDecision.Coalescing(StoredType(assignment.Target), assigns: true) is { } descriptor:
                     context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(StoredType(assignment.Target)));
                     break;

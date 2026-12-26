@@ -476,7 +476,7 @@ public sealed class EnumVariantPatternEmissionTests
 
         var refusal = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.UnsupportedUnionPattern.Number, refusal.Number);
-        Assert.Equal(DiagnosticSnapshot.Type(union, union.Name), Assert.Single(refusal.Arguments));
+        Assert.Equal(DiagnosticSnapshot.Type(union), Assert.Single(refusal.Arguments));
     }
 
     [Theory]

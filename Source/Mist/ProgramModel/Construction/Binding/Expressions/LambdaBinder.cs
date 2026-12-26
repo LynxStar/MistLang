@@ -28,7 +28,7 @@ internal static class LambdaBinder
 
         if(target is not null && target.ParameterTypes.Count != DeclaredParameterCount(node))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaArityMismatch, node, null, DiagnosticSnapshot.Type(target, target.Name), new QuantityValue(target.ParameterTypes.Count), new QuantityValue(DeclaredParameterCount(node)));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaArityMismatch, node, null, DiagnosticSnapshot.Type(target), new QuantityValue(target.ParameterTypes.Count), new QuantityValue(DeclaredParameterCount(node)));
 
             return new ErrorExpression(node);
         }

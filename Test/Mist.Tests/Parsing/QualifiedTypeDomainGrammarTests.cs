@@ -13,10 +13,25 @@ namespace Mist.Tests.Parsing;
 [Trait("Tier", "2")]
 public sealed class QualifiedTypeDomainGrammarTests
 {
+    [Fact]
+    public void ATypeReferenceRetainsArgumentsAtEachEnclosingLevel()
+    {
+        const string text = "Outer < int > . Middle < string > . Inner [ ]";
+        var (root, source) = Parse($"class Example {{ {text} Items ; }}");
+        var declaration = Assert.IsType<BodyTypeTypeDeclarationNode>(Assert.Single(root.GetTypes()));
+        var field = Assert.IsType<FieldMemberMemberDeclarationNode>(Assert.Single(declaration.TypeBody.Members));
+        var type = Assert.IsType<NestedGenericSingleTypeRefSingleTypeRefNode>(field.Field.Type.First);
+
+        Assert.Equal(text, source.Contents.Substring(type.Span.Start, type.Span.Length));
+        Assert.Contains("Outer<int>.Middle<string>.Inner[] Items;", MistPrettyPrinter.Print(root), StringComparison.Ordinal);
+        _ = Assert.IsType<UnsizedArrayRankArrayRankSuffixNode>(type.ArrayRank);
+    }
+
     [Theory]
     [InlineData("Probe . Base", "Probe.Base", false)]
     [InlineData("Probe . Base < int >", "Probe.Base<int>", false)]
     [InlineData("Probe . Outer < int > . Inner < bool >", "Probe.Outer<int>.Inner<bool>", true)]
+    [InlineData("Probe . Outer < int > . Inner < bool > . Base", "Probe.Outer<int>.Inner<bool>.Base", true)]
     [InlineData("Outer < int > . Inner", "Outer<int>.Inner", true)]
     [InlineData("TArgs ...", "TArgs...", false)]
     public void NominalBaseCapturesPrintCompleteQualifiedAndConstructedNames(string entry, string printed, bool enclosing)
@@ -82,6 +97,7 @@ public sealed class QualifiedTypeDomainGrammarTests
                 "class" => TokenKind.CLASS,
                 "int" => TokenKind.INT,
                 "bool" => TokenKind.BOOL,
+                "string" => TokenKind.STRING,
                 ":" => TokenKind.COLON,
                 "." => TokenKind.DOT,
                 "..." => TokenKind.ELLIPSIS,
@@ -92,6 +108,7 @@ public sealed class QualifiedTypeDomainGrammarTests
                 "[" => TokenKind.LEFT_BRACKET,
                 "]" => TokenKind.RIGHT_BRACKET,
                 "|" => TokenKind.PIPE,
+                ";" => TokenKind.SEMICOLON,
                 _ => TokenKind.IDENTIFIER,
             };
             tokens.Add(new Token((int)kind, new SourceSpan(offset, part.Length), new Storm.Runtime.LinePosition(1, offset + 1),

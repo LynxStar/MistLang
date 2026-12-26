@@ -35,17 +35,22 @@ internal static class TypeMemberLookup
         if(type is ITupleType shape && access == StorageAccess.Read && request.Permits(isStatic: false)
             && SpreadProjectionName.TryGetIndex("Item", request.Name, out var position)
             && (shape.ElementTypes.Take(position - 1).Any(element => element is SpreadType)
+                || (position < shape.ElementTypes.Count && shape.ElementTypes[position - 1] is SpreadType)
                 || shape.ElementTypes.ElementAtOrDefault(position - 1) is SpreadType { Operand: TypeParameter { PackLength: 0 } }))
         {
             var tupleType = (shape as NamedTupleType)?.Underlying ?? (TupleType)shape;
             var elements = PackTupleElements.Positions(shape.ElementTypes)!;
-            if(position > elements.Count)
+            var expanded = ReferenceEquals(elements, shape.ElementTypes) ? tupleType : new TupleType(elements);
+            if(elements.Count > 1 && elements.Take(position).Any(element => element is SpreadType { Operand: TypeParameter { PackLength: null } }))
             {
-                return new NotFoundResult();
+                var slot = new Field(request.Name, new TuplePositionType(expanded, position - 1), OwnershipKind.Unrestricted,
+                    new MemberModifiers { Accessibility = Accessibility.Public });
+                return new FieldResult(slot, type, []) { TuplePosition = (expanded, position - 1) };
             }
 
-            var expanded = ReferenceEquals(elements, shape.ElementTypes) ? tupleType : new TupleType(elements);
-            return new FieldResult(expanded.PositionalFields[position - 1], type, []) { TuplePosition = (expanded, position - 1) };
+            return position > elements.Count
+                ? new NotFoundResult()
+                : new FieldResult(expanded.PositionalFields[position - 1], type, []) { TuplePosition = (expanded, position - 1) };
         }
 
         var candidates = new CandidateSet(type is TypeParameter);

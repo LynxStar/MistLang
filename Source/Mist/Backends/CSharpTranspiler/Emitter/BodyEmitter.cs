@@ -3530,6 +3530,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!memberAccess.IsConditional && memberAccess.Member is FieldResult { Field.Type: TuplePositionType position } && memberAccess.Type is not TuplePositionType)
+        {
+            writer.Append($"(({TypeNameEmitter.Emit(memberAccess.Type)})(object)");
+            EmitTypedReceiver(memberAccess.Receiver, writer, diagnostics);
+            writer.Append($".{TupleType.PositionalName(position.Index + 1)})");
+            return;
+        }
+
         if(receiverAs is { } boundBase)
         {
             if(staticReceiver)

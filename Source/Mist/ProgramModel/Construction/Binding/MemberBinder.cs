@@ -30,11 +30,18 @@ internal static class MemberBinder
     /// </summary>
     public static void BindAll(IEnumerable<IMistType> sourceTypes, BuilderContext context)
     {
+        var pending = new List<Method>();
         foreach(var memberType in sourceTypes.OfType<MemberType>())
         {
-            BindDelegates(memberType, context);
+            BindDelegates(memberType, context, pending);
             BindInitializers(memberType, context);
             BindAccessors(memberType, context);
+        }
+
+        foreach(var method in pending)
+        {
+            TupleReadBinding.Bind(method, context);
+            context.StorageWrites.MarkComplete(method);
         }
     }
 
@@ -83,13 +90,21 @@ internal static class MemberBinder
         }
     }
 
-    private static void BindDelegates(MemberType memberType, BuilderContext context)
+    private static void BindDelegates(MemberType memberType, BuilderContext context, List<Method> pending)
     {
         foreach(var boundDelegate in memberType.EnumerateDelegates())
         {
             // Abstract members and intrinsics legitimately have no body to bind.
             if(boundDelegate is { Body: not null } and not CastOperator { ClonesThrough: not null })
             {
+                if(boundDelegate is not Constructor { ChainNode: not null }
+                    && (memberType.TypeParametersList.Exists(TupleReadBinding.Open) || boundDelegate.TypeParametersList.Exists(TupleReadBinding.Open))
+                    && TupleReadBinding.NeedsClosing(boundDelegate.Body.Node))
+                {
+                    pending.Add(boundDelegate);
+                    continue;
+                }
+
                 BodyBinder.BindDelegate(boundDelegate, context);
             }
 

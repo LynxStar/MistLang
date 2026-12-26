@@ -148,6 +148,11 @@ internal static class ShiftedPackElements
             return null;
         }
 
+        if(access.Member is FieldResult { Field.Type: TuplePositionType })
+        {
+            return null;
+        }
+
         var written = tuple.ElementTypes[position];
         return written is SpreadType || !(EmittedType.IsRoot(written) || TypeNameEmitter.Emit(written) == TypeNameEmitter.Emit(slots[position]))
             ? (moved, slots[position])

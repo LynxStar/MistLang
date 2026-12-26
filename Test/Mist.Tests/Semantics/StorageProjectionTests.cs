@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
@@ -8,6 +9,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -218,6 +220,60 @@ public sealed class StorageProjectionTests
 
         Assert.Same(pack.ElementAt(1), Assert.IsType<FieldResult>(second).Field.Type);
         Assert.Same(suffix, Assert.IsType<FieldResult>(third).Field.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InferredLocalAndOverloadFollowTheElementInEachClosingOfTheSameWidth(bool forwarded)
+    {
+        var f = new BindingFragments();
+        var (bundle, pack, _) = Bundle();
+        var boolean = f.Built.Type("Boolean");
+        var octet = f.Built.Type("Byte");
+        var tuple = new TupleType([new SpreadType(pack), boolean]);
+        var body = BindingFragments.At<BlockNode>();
+        body.Statements = [new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+            {
+                Name = BindingFragments.Token("x"),
+                Initializer = BindingFragments.Expression(BindingFragments.Identifier("a"),
+                    new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Item2") }),
+            },
+        }];
+        var method = new Method("Go", f.Built.Type("Void"), [new Parameter("a", tuple)], default)
+        {
+            DeclaringType = bundle,
+            Scope = new MethodScope(bundle.Scope),
+            Body = new Block(body),
+        };
+        bundle.MethodsList.Add(method);
+        var overloads = new[] { octet, boolean }.Select(type =>
+            new Method("F", type, [new Parameter("value", type)], default)).ToArray();
+        var helper = new Method("Show", f.Built.Type("Void"), [], default);
+        var parameter = new TypeParameter("T", 0, bundle.Scope, null) { DeclaringMethod = helper };
+        helper.TypeParametersList.Add(parameter);
+        f.Built.Model.GenericCalls.Record(helper, [boolean]);
+        foreach(var type in new IMistType[] { octet, forwarded ? parameter : boolean })
+        {
+            _ = f.Built.Interner.GetOrCreateConstructedType(bundle,
+                [new LiftedType(f.Built.Type("Type"), new TypePackValue([f.Built.Type("Int32"), type]))]);
+        }
+
+        MemberBinder.BindAll([bundle], f.Builder);
+
+        var choice = Assert.IsType<IfStatement>(Assert.Single(method.Body.Statements));
+        var condition = Assert.IsType<BinaryExpression>(choice.Condition);
+        Assert.Same(boolean, Assert.IsType<TypeLiteralExpression>(condition.Right).ReferencedType);
+        var branches = new[] { Assert.IsType<Block>(choice.ElseBranch), choice.ThenBranch };
+        for(var index = 0; index < branches.Length; index++)
+        {
+            var local = Assert.IsType<LocalDeclarationStatement>(Assert.Single(branches[index].Statements));
+            Assert.Same(overloads[index].ReturnType, local.Local.Type);
+            var call = OverloadResolution.Select(overloads, [local.Initializer!], null, null, f.Built.Interner);
+            Assert.Same(overloads[index], call.Selected);
+        }
     }
 
     [Fact]

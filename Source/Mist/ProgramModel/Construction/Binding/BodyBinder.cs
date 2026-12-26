@@ -16,7 +16,7 @@ internal static class BodyBinder
     /// <summary>
     /// Binds a method, constructor, operator or cast operator body.
     /// </summary>
-    public static void BindDelegate(Method method, BuilderContext context)
+    public static void BindDelegate(Method method, BuilderContext context, TupleReadBinding? tupleReads = null)
     {
         var bodyScope = new BodyScope(method.Scope);
         foreach(var parameter in method.ParametersList)
@@ -58,6 +58,7 @@ internal static class BodyBinder
             method.Body!,
             new BindingContext(bodyScope, returnType)
             {
+                TupleReads = tupleReads,
                 IsAsyncContext = isAsync,
                 ReturnTypeIsFailed = method.ReturnTypeIsFailed,
                 EnclosingMethod = method,

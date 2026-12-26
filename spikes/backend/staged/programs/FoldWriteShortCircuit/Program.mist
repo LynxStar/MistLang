@@ -1,0 +1,38 @@
+using System;
+
+public class Program
+{
+    static bool Note(ref int value, bool answer)
+    {
+        value = value + 1;
+        return answer;
+    }
+
+    static int Pick(int before, bool middle, int after)
+    {
+        if (middle)
+        {
+            return before * 100 + 10 + after;
+        }
+        return before * 100 + after;
+    }
+
+    static void Run(int start)
+    {
+        var x = start;
+        Console.WriteLine(Pick(x, x > 5 || Note(ref x, true), x));
+        x = start;
+        Console.WriteLine(Pick(x, x > 0 || Note(ref x, true), x));
+        x = start;
+        Console.WriteLine(Pick(x, x > 0 && Note(ref x, false), x));
+        x = start;
+        Console.WriteLine(Pick(x, x > 5 && Note(ref x, false), x));
+        x = start;
+        Console.WriteLine(Pick(x, (x > 0 && Note(ref x, false)) || x == 2, x));
+    }
+
+    public static void Main(string[] args)
+    {
+        Run(1);
+    }
+}

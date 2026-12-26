@@ -1,0 +1,49 @@
+public class Probe
+{
+    public int Reads = 0;
+
+    public int Next
+    {
+        get
+        {
+            Reads = Reads + 1;
+            return Reads;
+        }
+    }
+}
+
+public class Program
+{
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    static int Fixed(Probe p)
+    {
+        return Combine(p.Reads, p switch
+        {
+            { Next: 2 } => 4,
+            { Next: 1 } => 5,
+            _ => 6,
+        }, p.Reads);
+    }
+
+    static int Again(Probe p)
+    {
+        return Combine(p.Reads, p switch
+        {
+            { Next: 2 } => 4,
+            { Next: 1 } => p.Next,
+            _ => 6,
+        }, p.Reads);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"fixed arm: {Fixed(new Probe())}");
+        Console.WriteLine($"arm reads again: {Again(new Probe())}");
+        var used = new Probe();
+        Console.WriteLine($"used once: {used.Next}, then {Again(used)}");
+    }
+}

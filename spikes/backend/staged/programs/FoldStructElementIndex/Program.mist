@@ -1,0 +1,46 @@
+using Standard;
+
+namespace FoldStructElementIndex;
+
+type Slot = int >= 0 and <= 1;
+
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count = Count + amount;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Program
+{
+    static int Move(ref Slot at)
+    {
+        at = 0;
+        return 3;
+    }
+
+    static int Join(Tally before, int middle, Tally after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    public static void Main(string[] args)
+    {
+        var cells = new Tally[2];
+        Slot i = 0;
+        cells[i].Add(i = 1);
+        Console.WriteLine($"store in argument: {cells[0].Count} {cells[1].Count}");
+        cells[i].Add(Move(ref i));
+        Console.WriteLine($"call in argument: {cells[0].Count} {cells[1].Count}");
+        Console.WriteLine($"nested: {Join(cells[i], cells[i].Bump(), cells[i])}");
+    }
+}

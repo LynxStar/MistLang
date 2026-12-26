@@ -1,0 +1,4 @@
+name = "FoldControlEagerParts"
+
+[global_usings]
+namespaces = ["Standard"]

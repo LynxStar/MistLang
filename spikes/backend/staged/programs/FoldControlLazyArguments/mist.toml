@@ -1,0 +1,4 @@
+name = "FoldControlLazyArguments"
+
+[global_usings]
+namespaces = ["Standard"]

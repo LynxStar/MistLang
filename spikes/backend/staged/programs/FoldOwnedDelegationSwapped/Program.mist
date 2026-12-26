@@ -1,0 +1,58 @@
+using Standard;
+
+namespace FoldOwnedDelegationSwapped;
+
+public class Counter
+{
+    public int N = 0;
+
+    public int Next()
+    {
+        N = N + 1;
+        return N;
+    }
+}
+
+public linear class Slot
+{
+    int Code;
+
+    public Slot(int a, int b, int c)
+    {
+        this.Code = a * 100 + b * 10 + c;
+        Console.WriteLine($"  three made {a} {b} {c}");
+    }
+
+    public Slot(int a, int b) : this(b, 7, a)
+    {
+        b = b + 1;
+        Console.WriteLine($"  two made {a} {b}");
+    }
+
+    public Slot(int a) : this(a, a)
+    {
+        Console.WriteLine($"  one made {a}");
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Slot({Code}).Drop() called");
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var counter = new Counter();
+        {
+            var slot = new Slot(counter.Next(), counter.Next());
+            Console.WriteLine("  slot made");
+        }
+
+        {
+            var slot = new Slot(counter.Next());
+            Console.WriteLine("  slot made");
+        }
+    }
+}

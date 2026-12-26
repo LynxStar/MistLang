@@ -1,0 +1,52 @@
+public class Log
+{
+    public int Trace = 0;
+
+    public int Say(int digit, int result)
+    {
+        Trace = Trace * 10 + digit;
+        return result;
+    }
+}
+
+public class Program
+{
+    static int Say(int given)
+    {
+        Console.WriteLine($"  say {given}");
+        return given;
+    }
+
+    static string Match(Log log, int a, int b)
+    {
+        return (log.Say(1, a), log.Say(2, b)) switch
+        {
+            (5, 6) => "both",
+            _ => "neither",
+        };
+    }
+
+    static int Cut(int given, int start)
+    {
+        return (Say(given), "abc".Substring(start)) switch
+        {
+            (5, "c") => 1,
+            _ => 2,
+        };
+    }
+
+    static int RunLate()
+    {
+        return Cut(3, 9);
+    }
+
+    public static void Main(string[] args)
+    {
+        var one = new Log();
+        Console.WriteLine($"matching: {Match(one, 5, 6)}, trace {one.Trace}");
+        var two = new Log();
+        Console.WriteLine($"first differs: {Match(two, 4, 6)}, trace {two.Trace}");
+        Console.WriteLine($"cut matches: {Cut(5, 2)}");
+        Console.WriteLine($"unread part threw: {System.Exception.Catch(RunLate) is System.Exception}");
+    }
+}

@@ -1,0 +1,51 @@
+using System;
+using Standard;
+
+namespace FoldOwnedCarrierBetweenSwaps;
+
+public class Source
+{
+    public int[] Held;
+
+    public Source(int[] held)
+    {
+        this.Held = held;
+    }
+
+    public int Swap(int[] next, int code)
+    {
+        Held = next;
+        return code;
+    }
+}
+
+public class Program
+{
+    static int Len<N:ZeroOrPositiveInt>(int before, int[N] data, int after)
+    {
+        return before * 100000 + N * 1000 + data.Length * 10 + after;
+    }
+
+    static int Assign(ref int[] target, int[] other)
+    {
+        target = other;
+        return 1;
+    }
+
+    static int Field(int[] start)
+    {
+        var source = new Source(start);
+        return Len(source.Swap(new int[16], 1), source.Held, source.Swap(new int[17], 2));
+    }
+
+    static int Param(int[] data, int[] other, int[] third)
+    {
+        return Len(Assign(ref data, other), data, Assign(ref data, third));
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"field between two swaps: {Field(new int[15])}");
+        Console.WriteLine($"parameter between two swaps: {Param(new int[15], new int[3], new int[5])}");
+    }
+}

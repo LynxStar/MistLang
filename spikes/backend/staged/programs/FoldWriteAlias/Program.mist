@@ -1,0 +1,47 @@
+using System;
+
+public class Program
+{
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    static int Change(ref int value)
+    {
+        value = 2;
+        return 3;
+    }
+
+    static int Store(ref int left, ref int right)
+    {
+        return Combine(left, right = 2, left);
+    }
+
+    static int Call(ref int left, ref int right)
+    {
+        return Combine(left, Change(ref right), left);
+    }
+
+    static int Watch(readonly ref int seen, ref int target)
+    {
+        return Combine(seen, target = 4, seen);
+    }
+
+    static int Apart(int left, ref int right)
+    {
+        return Combine(left, right = 2, left);
+    }
+
+    public static void Main(string[] args)
+    {
+        var x = 1;
+        Console.WriteLine(Store(ref x, ref x));
+        x = 1;
+        Console.WriteLine(Call(ref x, ref x));
+        x = 1;
+        Console.WriteLine(Watch(ref x, ref x));
+        x = 1;
+        Console.WriteLine(Apart(x, ref x));
+    }
+}

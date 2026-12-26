@@ -1,0 +1,48 @@
+public class Log
+{
+    public int Trace = 0;
+
+    public bool Ask(int value)
+    {
+        Trace = Trace * 10 + value;
+        return value != 0;
+    }
+}
+
+public class Program
+{
+    static bool Show(int before, bool go, int after)
+    {
+        Console.WriteLine($"  test {before} {go} {after}");
+        return go;
+    }
+
+    static int Join(Log log, int[] data)
+    {
+        var joined = 0;
+        for (int i = 0; i < data.Length && log.Ask(data[i]); i = i + 1)
+        {
+            joined = joined * 10 + data[i];
+        }
+
+        return joined;
+    }
+
+    public static void Main(string[] args)
+    {
+        var stopped = new Log();
+        int[] first = [1, 2, 0, 3];
+        Console.WriteLine($"stopped: {Join(stopped, first)}, trace {stopped.Trace}");
+        var whole = new Log();
+        int[] second = [4, 5];
+        Console.WriteLine($"whole: {Join(whole, second)}, trace {whole.Trace}");
+        var n = 1;
+        func<bool> tick = () => { n = n + 1; return n < 4; };
+        while (Show(n, tick(), n))
+        {
+            Console.WriteLine($"  body {n}");
+        }
+
+        Console.WriteLine($"left with {n}");
+    }
+}

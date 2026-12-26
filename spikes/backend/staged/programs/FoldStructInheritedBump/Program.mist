@@ -1,0 +1,62 @@
+using Standard;
+
+namespace FoldStructInheritedBump;
+
+public abstract ITwice
+{
+    int Bump();
+
+    int Twice()
+    {
+        return Bump() * 10 + Bump();
+    }
+}
+
+public struct Root : ITwice
+{
+    public int Count;
+
+    public Root(int count)
+    {
+        Count = count;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+
+    public int Go()
+    {
+        return Twice();
+    }
+}
+
+public struct Leaf : Root
+{
+    public int Extra;
+
+    public Leaf(int count, int extra) : base(count)
+    {
+        Extra = extra;
+    }
+}
+
+public class Program
+{
+    static int Join(Root before, int middle, Root after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    public static void Main(string[] args)
+    {
+        var leaf = new Leaf(4, 9);
+        Console.WriteLine($"converted: {Join(leaf, leaf.Bump(), leaf)}");
+        Root flat = leaf;
+        flat.Bump();
+        Console.WriteLine($"copies: {flat.Count} {leaf.Count} {leaf.Extra}");
+        Console.WriteLine($"default member: {leaf.Go()} {leaf.Count}");
+    }
+}

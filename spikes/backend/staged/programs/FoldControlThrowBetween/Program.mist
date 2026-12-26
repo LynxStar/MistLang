@@ -1,0 +1,48 @@
+public class Program
+{
+    static int Say(int given)
+    {
+        Console.WriteLine($"  say {given}");
+        return given;
+    }
+
+    static bool Seen(string text)
+    {
+        Console.WriteLine($"  seen {text}");
+        return true;
+    }
+
+    static int Join(int a, string b, int c)
+    {
+        Console.WriteLine($"  joined {a} {b} {c}");
+        return a + c;
+    }
+
+    static int Check(int a, bool b, int c)
+    {
+        Console.WriteLine($"  checked {a} {b} {c}");
+        return a + c;
+    }
+
+    static int Middle(int start)
+    {
+        return Join(Say(1), "abc".Substring(start), Say(2));
+    }
+
+    static int Guarded(bool go, int start)
+    {
+        return Check(Say(1), go && Seen("abc".Substring(start)), Say(2));
+    }
+
+    static int RunMiddle() { return Middle(9); }
+    static int RunTaken() { return Guarded(true, 9); }
+    static int RunSkipped() { return Guarded(false, 9); }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"whole: {Middle(1)}");
+        Console.WriteLine($"middle threw: {System.Exception.Catch(RunMiddle) is System.Exception}");
+        Console.WriteLine($"taken threw: {System.Exception.Catch(RunTaken) is System.Exception}");
+        Console.WriteLine($"skipped threw: {System.Exception.Catch(RunSkipped) is System.Exception}");
+    }
+}

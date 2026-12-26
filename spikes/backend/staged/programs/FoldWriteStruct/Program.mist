@@ -1,0 +1,46 @@
+using Standard;
+
+namespace FoldWriteStruct;
+
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count = Count + amount;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Ledger
+{
+    public Tally Left;
+}
+
+public class Program
+{
+    static int Both(Tally before, int middle, Tally after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    public static void Main(string[] args)
+    {
+        var mine = new Tally();
+        mine.Add(1);
+        Console.WriteLine($"local copies: {Both(mine, mine.Bump(), mine)}");
+        var sum = mine.Count * 10 + mine.Bump();
+        Console.WriteLine($"field then call: {sum}");
+        mine.Count += mine.Bump();
+        Console.WriteLine($"compound: {mine.Count}");
+        var ledger = new Ledger();
+        ledger.Left.Add(1);
+        Console.WriteLine($"field copies: {Both(ledger.Left, ledger.Left.Bump(), ledger.Left)}");
+    }
+}

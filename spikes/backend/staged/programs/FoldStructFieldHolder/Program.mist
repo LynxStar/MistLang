@@ -1,0 +1,45 @@
+using Standard;
+
+namespace FoldStructFieldHolder;
+
+public struct Tally
+{
+    public int Count;
+
+    public void Add(int amount)
+    {
+        Count = Count + amount;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Ledger
+{
+    public Tally Left;
+}
+
+public class Program
+{
+    static int Join(Tally before, int middle, Tally after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    public static void Main(string[] args)
+    {
+        var ledger = new Ledger();
+        var first = ledger;
+        var second = new Ledger();
+        func<int> swap = () => { ledger = second; return 5; };
+        ledger.Left.Add(swap());
+        Console.WriteLine($"holder replaced: {first.Left.Count} {second.Left.Count}");
+        Console.WriteLine($"field bumped: {Join(ledger.Left, ledger.Left.Bump(), ledger.Left)}");
+        func<int> back = () => { ledger = first; return 7; };
+        Console.WriteLine($"holder put back: {Join(ledger.Left, back(), ledger.Left)}");
+    }
+}

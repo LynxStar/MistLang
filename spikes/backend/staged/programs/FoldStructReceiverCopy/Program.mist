@@ -1,0 +1,46 @@
+using Standard;
+
+namespace FoldStructReceiverCopy;
+
+public struct Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = count;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Program
+{
+    static int Join(Tally before, int middle, Tally after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    static Tally Same(Tally value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var mine = new Tally(4);
+        Console.WriteLine($"nested: {Join(mine, mine.Bump(), mine)}");
+        var saved = 0;
+        Console.WriteLine($"reused: {Join(mine, saved = mine.Bump(), mine)}");
+        Console.WriteLine($"saved: {saved}");
+        var other = new Tally(1);
+        var got = (mine = other).Bump();
+        Console.WriteLine($"assigned receiver: {got} {mine.Count} {other.Count}");
+        var again = Same(other).Bump();
+        Console.WriteLine($"returned receiver: {again} {other.Count}");
+    }
+}

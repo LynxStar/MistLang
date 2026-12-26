@@ -1,0 +1,45 @@
+using Standard;
+
+namespace FoldStructSelfArgument;
+
+public struct Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = count;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+
+    public int Direct()
+    {
+        return Program.Join(this, Bump());
+    }
+
+    public int Saved()
+    {
+        var before = this;
+        return Program.Join(before, Bump());
+    }
+}
+
+public class Program
+{
+    public static int Join(Tally before, int after)
+    {
+        return before.Count * 10 + after;
+    }
+
+    public static void Main(string[] args)
+    {
+        var mine = new Tally(4);
+        Console.WriteLine($"direct: {mine.Direct()}");
+        Console.WriteLine($"saved: {mine.Saved()}");
+    }
+}

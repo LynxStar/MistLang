@@ -1,0 +1,35 @@
+using System;
+using Standard;
+
+namespace FoldOwnedAwaitedReads;
+
+public class Cell
+{
+    public int N = 1;
+}
+
+public class Program
+{
+    static int Combine(int before, int middle, int after)
+    {
+        return before * 100 + middle * 10 + after;
+    }
+
+    public static async int Slow(Cell cell, int value)
+    {
+        await Task.Delay(1);
+        cell.N = cell.N + value;
+        return cell.N;
+    }
+
+    public static void Main(string[] args)
+    {
+        var cell = new Cell();
+        Console.WriteLine($"reads around a wait: {Combine(cell.N, Slow(cell, 2), cell.N)}");
+        Console.WriteLine($"a read between waits: {Combine(Slow(cell, 1), cell.N, Slow(cell, 1))}");
+        Console.WriteLine($"a wait inside a wait: {Slow(cell, Slow(cell, cell.N))}");
+        var other = new Cell();
+        var x = 1;
+        Console.WriteLine($"a store inside a wait: {Combine(x, Slow(other, x = 2), x)}");
+    }
+}

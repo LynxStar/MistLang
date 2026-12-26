@@ -1,0 +1,47 @@
+public class Program
+{
+    static string Show(int before, bool middle, int after)
+    {
+        return $"{before} {middle} {after}";
+    }
+
+    static string ShowNumber(int before, int middle, int after)
+    {
+        return $"{before} {middle} {after}";
+    }
+
+    static string And(bool first)
+    {
+        var x = 1;
+        func<bool> change = () => { x = 2; return true; };
+        return Show(x, first && change(), x);
+    }
+
+    static string Or(bool first)
+    {
+        var x = 1;
+        func<bool> change = () => { x = 2; return true; };
+        return Show(x, first || change(), x);
+    }
+
+    static string Pick(int n)
+    {
+        var x = 1;
+        func<int> change = () => { x = 2; return 7; };
+        return ShowNumber(x, n switch
+        {
+            1 => 4,
+            _ => change(),
+        }, x);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"and true:  {And(true)}");
+        Console.WriteLine($"and false: {And(false)}");
+        Console.WriteLine($"or true:   {Or(true)}");
+        Console.WriteLine($"or false:  {Or(false)}");
+        Console.WriteLine($"pick 1:    {Pick(1)}");
+        Console.WriteLine($"pick 2:    {Pick(2)}");
+    }
+}

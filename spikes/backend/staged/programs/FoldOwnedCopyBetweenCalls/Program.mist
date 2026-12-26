@@ -1,0 +1,57 @@
+using Standard;
+
+namespace FoldOwnedCopyBetweenCalls;
+
+public owned class Box
+{
+    public int N = 0;
+
+    public Box(int n)
+    {
+        this.N = n;
+    }
+}
+
+public class Program
+{
+    public static int Bump(borrowed Box box)
+    {
+        box.N = box.N + 1;
+        return box.N;
+    }
+
+    static int Middle(int before, owned Box box, int after)
+    {
+        return before * 100 + box.N * 10 + after;
+    }
+
+    static int Outer(owned Box first, int middle, owned Box last)
+    {
+        first.N = first.N + 1;
+        return first.N * 100 + middle * 10 + last.N;
+    }
+
+    static int TwoCopies(borrowed Box box)
+    {
+        return Outer(box, Bump(box), box);
+    }
+
+    static int BetweenCalls(borrowed Box box)
+    {
+        return Middle(Bump(box), box, Bump(box));
+    }
+
+    static int AfterRead(borrowed Box box)
+    {
+        return Middle(box.N, box, Bump(box));
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var a = new Box(3);
+        Console.WriteLine($"two copies: {TwoCopies(a)}");
+        Console.WriteLine($"between calls: {BetweenCalls(a)}");
+        Console.WriteLine($"after a read: {AfterRead(a)}");
+        Console.WriteLine($"left: {a.N}");
+    }
+}

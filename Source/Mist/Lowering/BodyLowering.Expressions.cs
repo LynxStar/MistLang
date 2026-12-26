@@ -115,13 +115,14 @@ internal sealed partial class BodyLowering
         if(!OptionalUnionIsUnit(type))
         {
             _ = Supported(type, "value");
-            if(Owned(type) && !(expression is LocalReferenceExpression or ThisExpression || ReferenceEquals(expression, moved)))
-            {
-                // Nothing here says who would release it.
-                Refuse("release: an owned value that is neither a local, an initializer nor a result");
-            }
         }
 
+        var operation = LowerOperation(expression, type);
+        return AfterEvaluation(expression, operation);
+    }
+
+    private Operation LowerOperation(Expression expression, IMistType type)
+    {
         switch(expression)
         {
             case LiteralExpression { Value: not null } literal:

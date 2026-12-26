@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -359,14 +360,23 @@ internal sealed partial class LoweredBodyPrinter
 
     private string Test(Test test)
     {
-        return test is { Kind: TestKind.IsType, Tested: { } tested }
-            ? $"({Atom(test.Value)} is {TypeNameEmitter.Emit(tested)})"
-            : Unspelled($"printer: test {test.Kind}");
+        return test.Kind switch
+        {
+            TestKind.IsType when test.Tested is { } tested => $"({Atom(test.Value)} is {TypeNameEmitter.Emit(tested)})",
+            TestKind.IsPresent => $"({Atom(test.Value)} is not null)",
+            _ => Unspelled($"printer: test {test.Kind}"),
+        };
     }
 
-    private void PrintRelease(LoweredLocal local)
+    private void PrintRelease(Place target)
     {
-        // The text that ends a value is the existing backend's; blocking only matters to tasks, which never get here.
-        writer.WriteLine(DropInsertion.EndChain(NameOf(local), local.Type, blocking: true));
+        var action = DropInsertion.HasReturnStep(target.Type) ? DropInsertion.ReturnStep : DropInsertion.ExitAction(target.Type);
+        var value = Place(target, writes: false);
+        if(action == "Dispose")
+        {
+            value = $"(({TypeNames.Of("System.IDisposable")}){value})";
+        }
+
+        writer.WriteLine($"{value}.{action}();");
     }
 }

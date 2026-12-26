@@ -1,5 +1,3 @@
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -89,55 +87,13 @@ internal sealed partial class BodyLowering
             Refuse("declaration: discard");
         }
 
-        var release = LifetimeRelease.None;
-        var type = Close(declaration.Local.Type);
-        var varies = TypeParameterOccurrences.In(declaration.Local.Type).Count > 0 && ClassOf(type) != TypeClass.Unsupported;
-        if(varies && !Owned(type) && facts.Plan is not null && Lifetimes.ReleaseOf(declaration) != LifetimeRelease.None)
-        {
-            Decide("release: owed by other type arguments, not by these");
-        }
-
-        if(Owned(type))
-        {
-            _ = ownedLocals.Add(declaration.Local);
-            release = Lifetimes.ReleaseOf(declaration);
-            if(varies && release != LifetimeRelease.None && !TypeClasses.OwesRelease(type))
-            {
-                Decide("release: the plan owes one for some type arguments, and these let the value be forgotten");
-                release = LifetimeRelease.None;
-            }
-            else if(varies && release != LifetimeRelease.None)
-            {
-                Decide("release: owed because of the type arguments");
-            }
-
-            if(release == LifetimeRelease.Guarded)
-            {
-                Refuse("release: guarded, the local gives its value away on some paths only");
-            }
-
-            if(declaration.Initializer is null)
-            {
-                Refuse("release: owned local declared without a value");
-            }
-
-            moved = declaration.Initializer;
-        }
-
         var local = LocalOf(declaration.Local);
-        if(declaration.Initializer is null)
+        var initial = declaration.Initializer is null ? null : Entering(declaration.Initializer, local.Type);
+        Emit(new Declare(declaration, local, initial));
+        if(NeedsPlan(declaration.Local.Type, local.Type))
         {
-            Emit(new Declare(declaration, local, null));
-            return;
-        }
-
-        Emit(new Declare(declaration, local, Entering(declaration.Initializer, local.Type)));
-        if(release == LifetimeRelease.AtExit)
-        {
-            // What follows in the block is written inside the stretch, so every way out of the block is a way out of it.
-            var during = new LoweredBlock(declaration);
-            Emit(new Held(declaration, local, during));
-            current = during.Statements;
+            var release = ClosedRelease(local.Type, Lifetimes.ReleaseOf(declaration), declaration.Local.Type);
+            HoldUntilExit(declaration, declaration.Local, new LocalPlace(declaration, local), release, initial is not null);
         }
     }
 
@@ -148,7 +104,12 @@ internal sealed partial class BodyLowering
     private void Discard(Expression expression)
     {
         var operation = Lower(expression);
-        if(operation is Call or Construct)
+        if(plan?.EndsAtStatement(expression) == true && TypeClasses.OwesRelease(operation.Type))
+        {
+            var value = Capture(operation);
+            Emit(new Release(expression, new LocalPlace(expression, value.Local)));
+        }
+        else if(operation is Call or Construct)
         {
             Emit(new Evaluate(expression, operation));
         }
@@ -283,7 +244,6 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        moved = returned.Value;
         var value = Hold(Entering(returned.Value, Close(returned.TargetType ?? method.ReturnType)));
         Emit(new Return(returned, value));
     }

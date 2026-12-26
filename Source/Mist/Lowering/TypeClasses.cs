@@ -147,9 +147,6 @@ internal static class TypeClasses
         return OwnedTypes.DisciplineOf(Unaliased(type)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
-    /// <summary>
-    /// Whether the type's values may be shared and must still be released, which the spike does not follow.
-    /// </summary>
     public static bool IsRelevant(IMistType type)
     {
         return OwnedTypes.DisciplineOf(Unaliased(type)) == SubstructuralDiscipline.Relevant;

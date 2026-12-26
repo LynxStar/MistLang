@@ -41,6 +41,7 @@ internal enum LoweredLocalKind
     /// A local the lowering introduced. It is assigned exactly once on every path that reads it.
     /// </summary>
     Temporary,
+    OwnershipFlag,
 }
 
 /// <summary>
@@ -60,5 +61,5 @@ internal sealed class LoweredLocal(string name, IMistType type, LoweredLocalKind
     /// </summary>
     public object? Origin { get; } = origin;
 
-    public bool IsTemporary => Kind == LoweredLocalKind.Temporary;
+    public bool IsTemporary => Kind is LoweredLocalKind.Temporary or LoweredLocalKind.OwnershipFlag;
 }

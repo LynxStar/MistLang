@@ -204,6 +204,7 @@ internal sealed partial class BodyLowering
 
         if(PlaceOf(receiver) is { } place)
         {
+            MarkOwnership(receiver);
             return place;
         }
 
@@ -228,8 +229,7 @@ internal sealed partial class BodyLowering
         _ = Supported(target.Type, "assigned place");
         var evaluated = new List<Evaluated> { Mark(target), Mark(Hold(Entering(assignment.Value, target.Type))) };
         var operands = Settle(evaluated);
-        Emit(new Store(assignment, (Place)operands[0], operands[1]));
-        Wrote(operands[0]);
+        Assign(assignment, (Place)operands[0], operands[1]);
         return new Copy(assignment, operands[1]);
     }
 

@@ -67,11 +67,12 @@ internal sealed partial class BodyLowering
                 break;
 
             case Release released:
-                CheckClosed(released.Local.Type);
+                CheckClosed(released.Target);
                 break;
 
-            case Held held:
+            case OnExit held:
                 CheckClosed(held.During);
+                CheckClosed(held.Cleanup);
                 break;
         }
     }

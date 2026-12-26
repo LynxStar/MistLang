@@ -16,7 +16,7 @@ namespace Mist.Lowering;
 /// </summary>
 internal sealed class LoweringFacts(
     CloneDerivation clones, Func<LifetimePlan>? plan = null, IMistType? truth = null, int milestone = 3, TypeSubstitution? closing = null,
-    Func<ConstructedType, bool>? copied = null)
+    Func<ConstructedType, bool>? copied = null, object? ownedReceiver = null, Func<IMistType, bool>? droppable = null)
 {
     /// <summary>
     /// The type arguments of the body being lowered: what each type parameter in scope stands for in the copy this
@@ -24,6 +24,10 @@ internal sealed class LoweringFacts(
     /// so nothing on a lowered node still names a parameter it binds.
     /// </summary>
     public TypeSubstitution Closing { get; } = closing ?? TypeSubstitution.Empty;
+
+    public object? OwnedReceiver { get; } = ownedReceiver;
+
+    public Func<IMistType, bool>? Droppable { get; } = droppable;
 
     public Func<ConstructedType, bool>? Copied { get; } = copied;
 
@@ -88,14 +92,7 @@ internal sealed partial class BodyLowering
 
     private readonly HashSet<Parameter> unmentioned = [];
 
-    private readonly HashSet<LocalVariable> ownedLocals = [];
-
     private LifetimePlan? plan;
-
-    /// <summary>
-    /// The one expression whose owned value is on its way to a holder: an initializer or a returned value.
-    /// </summary>
-    private Expression? moved;
 
     private readonly LoweredLocal? self;
 
@@ -128,11 +125,11 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
-        var block = lowering.Scope(body, () => lowering.LowerStatements(body.Statements));
-        if(lowering.plan is { } asked && asked.Discarded.Any())
+        var block = lowering.Scope(body, () =>
         {
-            lowering.Refuse("release: a value nobody keeps");
-        }
+            lowering.HoldMember();
+            lowering.LowerStatements(body.Statements);
+        });
 
         if(lowering.refusals.Count == 0)
         {
@@ -296,16 +293,12 @@ internal sealed partial class BodyLowering
 
     private TypeClass Supported(IMistType type, string role)
     {
-        var holds = role is "value" or "receiver" or "result" or "owned local" && Owned(type);
+        var holds = Owned(type);
         var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds, facts.Copied);
         if(holds)
         {
             // From here on the body's releases are the plan's to say.
             _ = Lifetimes;
-            if(TypeClasses.IsRelevant(type))
-            {
-                Refuse($"type: relevant value ({role})");
-            }
         }
 
         if(refusal is not null)
@@ -416,7 +409,7 @@ internal sealed partial class BodyLowering
             }
 
             var type = Close(local.Type);
-            _ = Supported(type, ownedLocals.Contains(local) ? "owned local" : "local");
+            _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local);
             locals[local] = found;
         }

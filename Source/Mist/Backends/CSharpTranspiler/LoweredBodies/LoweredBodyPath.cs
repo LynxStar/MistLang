@@ -1,10 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Lowering;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -22,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.LoweredBodies;
 /// find the body behind a wrong output by halving.</item>
 /// </list>
 /// </summary>
-internal static class LoweredBodyPath
+internal static partial class LoweredBodyPath
 {
     private static readonly string? Switch = Environment.GetEnvironmentVariable("MIST_SPIKE_LOWERED_BODIES");
 
@@ -59,7 +58,7 @@ internal static class LoweredBodyPath
             : DropInsertion.StorageOwner(method, concrete);
         var lowered = BodyLowering.Lower(method, body, new LoweringFacts(
             FlowGraphs.Shared.Clones, () => LocalLifetimes.Plan(body, method, holder), FlowGraphs.Shared.WellKnown(WellKnownTypes.Boolean), Milestone,
-            Copies ? copy.Closing : null, Copies ? ActiveCopy.IsDeclared : null));
+            Copies ? copy.Closing : null, Copies ? ActiveCopy.IsDeclared : null, OwnedReceivers.Of(method)?.Owner, DropSynthesis.Droppable));
         reasons.AddRange(lowered.Refusals);
         if(lowered is { Body: { } held, Plan: { } plan })
         {
@@ -90,7 +89,7 @@ internal static class LoweredBodyPath
             reasons.Add("spike: outside the requested range");
         }
 
-        Record(method, body, taken, number, reasons, taken ? Releases(lowered.Body!.Block) : 0, copy, lowered.Decided);
+        Record(method, body, taken, number, reasons, taken ? Steps(lowered.Body!.Block).OfType<Release>().Count() : 0, copy, lowered.Decided);
         if(taken)
         {
             writer.Append(text!);
@@ -139,100 +138,10 @@ internal static class LoweredBodyPath
             reasons.Add("backend: carried or respelled receiver");
         }
 
-        if(OwnedReceivers.Of(method) is not null)
-        {
-            reasons.Add("backend: owned receiver released by the member");
-        }
-
         if(method.DeclaringType is StructType { BaseType: not null })
         {
             reasons.Add("backend: member of a derived struct");
         }
-    }
-
-    /// <summary>
-    /// The existing emitter releases more than the plan's locals: a receiver, parameters and the storage a Drop ends,
-    /// and it revises the plan's answer for some locals. A body where any of that applies stays on the existing path.
-    /// </summary>
-    private static void CheckReleases(Method method, Block body, LoweredBlock lowered, ConcreteType? holder, LifetimePlan plan, List<string> reasons)
-    {
-        if(DropInsertion.ReleasedParameters(method, body, plan).Count > 0)
-        {
-            reasons.Add("backend: parameter released by the member");
-        }
-
-        if(holder is not null && DropInsertion.ReleasedStorage(method, holder, plan).Count > 0)
-        {
-            reasons.Add("backend: storage released by the member");
-        }
-
-        var released = new HashSet<LoweredLocal>();
-        Released(lowered, released);
-        if(Revised(lowered, plan, released))
-        {
-            reasons.Add("backend: release the backend decides differently from the plan");
-        }
-    }
-
-    private static bool Revised(LoweredStatement statement, LifetimePlan plan, HashSet<LoweredLocal> released)
-    {
-        return statement switch
-        {
-            Declare { Origin: LocalDeclarationStatement declaration } declared => DropInsertion.ReleaseOf(declaration, plan) != plan.ReleaseOf(declaration)
-                || (TypeParameterOccurrences.In(declaration.Local.Type).Count > 0
-                    && (DropInsertion.Releases(declared.Local.Type) ? plan.ReleaseOf(declaration) : LifetimeRelease.None)
-                        != (released.Contains(declared.Local) ? LifetimeRelease.AtExit : LifetimeRelease.None)),
-            LoweredBlock block => block.Statements.Exists(inner => Revised(inner, plan, released)),
-            Branch branch => Revised(branch.Then, plan, released) || (branch.Otherwise is not null && Revised(branch.Otherwise, plan, released)),
-            Loop loop => Revised(loop.Body, plan, released),
-            Held held => Revised(held.During, plan, released),
-            _ => false,
-        };
-    }
-
-    private static void Released(LoweredStatement statement, HashSet<LoweredLocal> into)
-    {
-        switch(statement)
-        {
-            case Release release:
-                _ = into.Add(release.Local);
-                break;
-
-            case Held held:
-                _ = into.Add(held.Local);
-                Released(held.During, into);
-                break;
-
-            case LoweredBlock block:
-                block.Statements.ForEach(inner => Released(inner, into));
-                break;
-
-            case Branch branch:
-                Released(branch.Then, into);
-                if(branch.Otherwise is not null)
-                {
-                    Released(branch.Otherwise, into);
-                }
-
-                break;
-
-            case Loop loop:
-                Released(loop.Body, into);
-                break;
-        }
-    }
-
-    private static int Releases(LoweredStatement statement)
-    {
-        return statement switch
-        {
-            Release => 1,
-            Held held => 1 + Releases(held.During),
-            LoweredBlock block => block.Statements.Sum(Releases),
-            Branch branch => Releases(branch.Then) + (branch.Otherwise is null ? 0 : Releases(branch.Otherwise)),
-            Loop loop => Releases(loop.Body),
-            _ => 0,
-        };
     }
 
     private static void Record(Method method, Block body, bool taken, int number, List<string> reasons, int releases, ActiveCopy copy, IReadOnlyList<string> decided)

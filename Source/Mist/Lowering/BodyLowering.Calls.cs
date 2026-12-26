@@ -41,6 +41,7 @@ internal sealed partial class BodyLowering
             case MethodReferenceExpression { DefaultClosing: null }:
                 if(!callee.Modifiers.IsStatic)
                 {
+                    MarkOwnership(invocation.Receiver);
                     if(self is null)
                     {
                         Refuse("call: instance member without a receiver");
@@ -54,7 +55,7 @@ internal sealed partial class BodyLowering
 
                 break;
 
-            case MemberAccessExpression { IsConditional: false, Captures.Count: 0, MovesReceiver: false } access:
+            case MemberAccessExpression { IsConditional: false, Captures.Count: 0 } access:
                 if(NamesType(access.Receiver))
                 {
                     if(!callee.Modifiers.IsStatic)
@@ -195,6 +196,7 @@ internal sealed partial class BodyLowering
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
             evaluated.Add(Mark(Hold(Entering(arguments[i], slot))));
+            MarkOwnership(arguments[i], atArgument: true);
         }
 
         return evaluated;

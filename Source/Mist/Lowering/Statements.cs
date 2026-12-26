@@ -79,25 +79,16 @@ internal sealed class Return(object? origin, Operand? value) : LoweredStatement(
     public Operand? Value { get; } = value;
 }
 
-/// <summary>
-/// Ends the life of the value the local holds, running whatever its type runs at the end. The lowering writes one on
-/// every path that leaves the local's scope while it still owns its value.
-/// </summary>
-internal sealed class Release(object? origin, LoweredLocal local) : LoweredStatement(origin)
+internal sealed class Release(object origin, Place target) : LoweredStatement(origin)
 {
-    public LoweredLocal Local { get; } = local;
+    public Place Target { get; } = target;
 }
 
-/// <summary>
-/// The stretch of a block during which a local holds an owned value: from its declaration to the end of the block. The
-/// life of what the local holds ends when control leaves the stretch by any way, a failure passing through included,
-/// which separate <see cref="Release"/> statements on the ordinary ways out cannot say.
-/// </summary>
-internal sealed class Held(object? origin, LoweredLocal local, LoweredBlock during) : LoweredStatement(origin)
+internal sealed class OnExit(object origin, LoweredBlock during, LoweredBlock cleanup) : LoweredStatement(origin)
 {
-    public LoweredLocal Local { get; } = local;
-
     public LoweredBlock During { get; } = during;
+
+    public LoweredBlock Cleanup { get; } = cleanup;
 }
 
 /// <summary>

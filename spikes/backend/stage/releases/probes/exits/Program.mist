@@ -1,0 +1,76 @@
+using Standard;
+
+namespace Exits;
+
+public linear class Token
+{
+    public int Id;
+    public Token(int id) { Id = id; }
+    public void Drop() { Console.WriteLine($"drop {Id}"); }
+
+    public void Finish(owned Token other) with owned
+    {
+        Console.WriteLine($"finish {Id} and {other.Id}");
+    }
+}
+
+public linear class Pair
+{
+    Token first;
+    Token second;
+    bool early;
+
+    public Pair(bool early)
+    {
+        first = new Token(1);
+        second = new Token(2);
+        this.early = early;
+    }
+
+    public void Drop()
+    {
+        if(early)
+        {
+            second.Drop();
+            Console.WriteLine("early");
+            return;
+        }
+
+        Console.WriteLine("both");
+    }
+}
+
+public class Program
+{
+    static void Send(owned Token first, owned Token second, int n)
+    {
+        Console.WriteLine($"send {n}");
+    }
+
+    static int Fail()
+    {
+        var outer = new Token(3);
+        var inner = new Token(4);
+        Send(inner, new Token(5), System.Convert.ToInt32("fail"));
+        return 0;
+    }
+
+    static owned Token Choose(owned Token input, bool keep)
+    {
+        var fallback = new Token(6);
+        if(keep) { return input; }
+        return fallback;
+    }
+
+    public static void Main()
+    {
+        { var pair = new Pair(false); }
+        { var pair = new Pair(true); }
+        Console.WriteLine($"caught {System.Exception.Catch(Fail) is System.Exception}");
+        { var chosen = Choose(new Token(7), true); }
+        { var chosen = Choose(new Token(8), false); }
+        var last = new Token(9);
+        last.Finish(new Token(10));
+        Send(new Token(11), new Token(12), 1);
+    }
+}

@@ -2,54 +2,99 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed class SpecializationCycles<TSlot, TUse> where TSlot : notnull where TUse : class
 {
-    private readonly Dictionary<TSlot, List<TSlot>> outgoing = [];
-    private readonly HashSet<(TSlot From, TSlot To, bool Strict)> seen = [];
-    private readonly List<(TSlot From, TSlot To, TUse Use)> growing = [];
-
-    public TUse? Add(TSlot from, TSlot to, bool strict, TUse use)
+    private sealed class Slot
     {
-        if(!seen.Add((from, to, strict)))
+        public readonly List<Edge> Outgoing = [];
+    }
+
+    private sealed record Edge(Slot From, Slot To, bool Strict, TUse Use);
+
+    private readonly Dictionary<TSlot, Slot> slots = [];
+    private readonly List<Edge> growing = [];
+
+    private Slot Get(TSlot key)
+    {
+        if(!slots.TryGetValue(key, out var slot))
+        {
+            slot = new Slot();
+            slots.Add(key, slot);
+        }
+
+        return slot;
+    }
+
+    private Edge? Connect(Slot from, Slot to, bool strict, TUse use)
+    {
+        if(from.Outgoing.Exists(edge => edge.To == to && edge.Strict == strict))
         {
             return null;
         }
 
-        if(!outgoing.TryGetValue(from, out var targets))
-        {
-            targets = [];
-            outgoing[from] = targets;
-        }
-
-        targets.Add(to);
+        var edge = new Edge(from, to, strict, use);
+        from.Outgoing.Add(edge);
         if(strict)
         {
-            growing.Add((from, to, use));
+            growing.Add(edge);
         }
 
-        return growing.FirstOrDefault(edge => ReturnsToSource(edge.From, edge.To)).Use;
+        return edge;
     }
 
-    private bool ReturnsToSource(TSlot source, TSlot target)
+    public TUse? Add(TSlot from, TSlot to, bool strict, TUse use)
     {
-        var pending = new Stack<TSlot>();
-        var visited = new HashSet<TSlot>();
-        pending.Push(target);
+        return Connect(Get(from), Get(to), strict, use) is null ? null
+            : growing.FirstOrDefault(edge => Path(edge.To, edge.From, true) is not null)?.Use;
+    }
 
-        while(pending.TryPop(out var slot))
+    public IReadOnlyList<TUse>? Loop(TSlot from, TSlot to, bool strict, TUse use)
+    {
+        var source = Get(from);
+        var target = Get(to);
+        _ = Connect(source, target, strict, use);
+        if(growing.Count == 0 || Path(target, source, strict) is not { } path)
         {
-            if(EqualityComparer<TSlot>.Default.Equals(source, slot))
+            return null;
+        }
+
+        path.Add(use);
+        return path;
+    }
+
+    private readonly Queue<(Slot Slot, bool Grows)> pending = new();
+    private readonly Dictionary<(Slot Slot, bool Grows), (Edge Edge, bool Before)> previous = [];
+
+    private List<TUse>? Path(Slot start, Slot end, bool grows)
+    {
+        pending.Clear();
+        previous.Clear();
+        pending.Enqueue((start, grows));
+        while(pending.TryDequeue(out var position))
+        {
+            var (slot, strict) = position;
+            if(slot == end && strict)
             {
-                return true;
+                var path = new List<TUse>();
+                while(position != (start, grows))
+                {
+                    var (edge, before) = previous[position];
+                    path.Add(edge.Use);
+                    position = (edge.From, before);
+                }
+
+                path.Reverse();
+                return path;
             }
 
-            if(visited.Add(slot) && outgoing.TryGetValue(slot, out var targets))
+            foreach(var edge in slot.Outgoing)
             {
-                foreach(var next in targets)
+                var next = (edge.To, strict || edge.Strict);
+                if(next != (start, grows) && previous.TryAdd(next, (edge, strict)))
                 {
-                    pending.Push(next);
+                    pending.Enqueue(next);
                 }
             }
         }
 
-        return false;
+        return null;
     }
 }

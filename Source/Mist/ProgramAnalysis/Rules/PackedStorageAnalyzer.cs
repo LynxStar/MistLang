@@ -14,6 +14,7 @@ internal sealed class PackedStorageAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        PackedComparisons.Analyze(context);
         var entriesReported = new HashSet<(SyntaxNode Node, string Reason)>();
         var inheritedReported = new HashSet<(object Node, MistDiagnostic Diagnostic)>();
         foreach(var owner in context.Types.OfType<MemberType>())

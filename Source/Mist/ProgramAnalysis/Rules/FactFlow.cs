@@ -35,7 +35,7 @@ internal sealed partial class FactFlow(
 
     private FactState Step(FactState state, FlowStep step)
     {
-        state = state with { Unseen = holders.Unseen, Bag = state.Bag.WithCap(alternativeCap), WideningEntry = null, WideningHeader = null };
+        state = state with { Holders = holders, Unseen = holders.Unseen, Bag = state.Bag.WithCap(alternativeCap), WideningEntry = null, WideningHeader = null };
         if(state.Bag.Unreachable)
         {
             return state;
@@ -113,7 +113,7 @@ internal sealed partial class FactFlow(
                 state = state with { Results = state.Results.SetItem(longForm.Value, result), CompoundInputs = state.CompoundInputs.Remove(compound) };
                 if(effects.MayWrite(compound))
                 {
-                    state = InvalidateFields(state);
+                    state = InvalidateFields(state, compound.Target);
                 }
 
                 state = EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target);
@@ -123,7 +123,7 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 var beforeAssignment = state;
                 state = Assign(state, assignment);
-                state = effects.MayWrite(assignment) ? InvalidateFields(state) : state;
+                state = effects.MayWrite(assignment) ? InvalidateFields(state, assignment.Target) : state;
                 foreach(var (target, value) in Deconstructions.Pairs(assignment))
                 {
                     state = EndReached(EndPlaces(state, target), target);
@@ -448,8 +448,9 @@ internal sealed partial class FactFlow(
         };
     }
 
-    private FactState InvalidateFields(FactState state, bool all = false, bool byRef = true)
+    private FactState InvalidateFields(FactState state, object? operation = null, bool all = false, bool byRef = true)
     {
+        state = ForgetStructReceiver(state, operation);
         foreach(var holder in state.Bindings.Order)
         {
             if((holder is Field field && (all || !field.Modifiers.IsReadonly)) || (byRef && holder is LocalVariable { Parameter.Modifier.IsRef: true }))
@@ -543,7 +544,7 @@ internal sealed partial class FactFlow(
     {
         if(effects.MayWrite(node))
         {
-            state = InvalidateFields(state, byRef: effects.MayWriteUnhanded(node));
+            state = InvalidateFields(state, node, byRef: effects.MayWriteUnhanded(node));
         }
 
         state = InvalidateArguments(state, node);

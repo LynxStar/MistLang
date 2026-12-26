@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -37,6 +38,24 @@ internal sealed partial class FactFlow
         return step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
             && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(creation)
             ? state with { Controlled = state.Controlled.Add(built) } : state;
+    }
+
+    private FactState ForgetStructReceiver(FactState state, object? operation)
+    {
+        var receiver = operation switch
+        {
+            InvocationExpression call => ProgramAnalysis.Operands.ReceiverOf(call),
+            MemberAccessExpression access => access.Receiver,
+            IndexExpression index => index.Receiver,
+            ExtensionPropertyAccessExpression extension => extension.Receiver,
+            _ => null,
+        };
+        if(receiver is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local) && state.Bindings.Get(local) is { } written)
+        {
+            state = Forget(state, written);
+        }
+
+        return state;
     }
 
     private static Value? Named(Term? term)
@@ -110,7 +129,8 @@ internal sealed partial class FactFlow
             }
         }
 
-        var lost = joined.Bindings.Order.Where(holder => IsObjectState(holder) && !controlled.Contains(((MemberHolder)holder).Receiver)).ToList();
+        var lost = joined.Bindings.Order.Where(holder => holder is MemberHolder { Receiver: var owner } && IsObjectState(holder)
+            && Requirement.Unrefined(owner.Type) is not StructType && !controlled.Contains(owner)).ToList();
         return joined with { Controlled = controlled, Bindings = lost.Count == 0 ? joined.Bindings : joined.Bindings.Remove(lost) };
     }
 

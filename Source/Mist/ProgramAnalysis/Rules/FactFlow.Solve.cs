@@ -12,7 +12,7 @@ internal sealed partial class FactFlow
 {
     public FlowSolution<FactState> Solve(FlowGraph graph, FactState entry, IReadOnlyList<Parameter> parameters)
     {
-        entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters);
+        entry = Prepare(entry with { Holders = holders, Unseen = holders.Unseen }, graph, parameters);
         return FlowSolution<FactState>.Solve(graph, this, entry);
     }
 

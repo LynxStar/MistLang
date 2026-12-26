@@ -3,7 +3,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -108,6 +110,15 @@ internal static partial class BodyEmitter
         {
             yield return type;
         }
+    }
+
+    private static bool AddsWithoutEnumerator(NewExpression creation)
+    {
+        return creation.Initializer.Any(entry => entry.Add is not null)
+            && InitializerHierarchy(creation).ToList() is { Count: > 0 } declared
+            && !declared.Exists(type => AbstractInheritance.Reached(SlotLift.Reached(type), interner: null).Any(reached =>
+                reached.Definition.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
+                || reached.Definition.FullyQualifiedName == "System.Collections.IEnumerable"));
     }
 
     private static bool HasName(AttributeData attribute, string name)

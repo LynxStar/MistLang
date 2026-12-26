@@ -35,13 +35,9 @@ internal static class DecimalOperandFacts
 
         if(operand is LocalReferenceExpression local && !OperandFacts.IsMutable(ctx, local.Local))
         {
-            for(var current = scope; current is not null; current = current.Parent)
+            foreach(var held in Held(ctx, scope, local.Local))
             {
-                if(current is BodyScope body && ctx.DecimalFacts.TryGetValue(body, out var facts)
-                    && facts.TryGetValue(local.Local, out var held))
-                {
-                    values = values.And(held);
-                }
+                values = values.And(held);
             }
         }
 
@@ -54,6 +50,17 @@ internal static class DecimalOperandFacts
         }
 
         return values;
+    }
+
+    public static IEnumerable<RealSet> Held(BindingContext ctx, Scope scope, LocalVariable local)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body && ctx.DecimalFacts.TryGetValue(body, out var facts) && facts.TryGetValue(local, out var held))
+            {
+                yield return held;
+            }
+        }
     }
 
     public static void Declared(BindingContext ctx, BodyScope scope, LocalVariable local, Expression? initializer)

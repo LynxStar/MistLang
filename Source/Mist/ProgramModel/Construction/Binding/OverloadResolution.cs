@@ -66,7 +66,8 @@ internal static partial class OverloadResolution
         bool erasesLengths = true,
         bool retypesArrays = false,
         bool judgesLone = false,
-        IReadOnlyList<TypeParameter>? callerConditions = null)
+        IReadOnlyList<TypeParameter>? callerConditions = null,
+        bool readsEnums = false)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -174,6 +175,12 @@ internal static partial class OverloadResolution
                 || (candidate.ErasesLengths && IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask)));
         }
 
+        if(applicable.Count == 0 && readsEnums && arguments.Any(argument => EnumNumber(argument.Type, interner) is not null))
+        {
+            applicable = closed.ConvertAll(candidate => candidate with { ReadsEnums = true })
+                .FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
+        }
+
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -266,7 +273,7 @@ internal static partial class OverloadResolution
             : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false)
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false, bool ReadsEnums = false)
         where T : class, IOverload;
 
     /// <summary>
@@ -647,6 +654,7 @@ internal static partial class OverloadResolution
 
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !OwesSlotProof(arguments[i].Type, parameter, interner)
+                && !(candidate.ReadsEnums && !declared.Modifier.IsRef && TakesEnumNumber(arguments[i].Type, parameter, interner))
                 && !(candidate.ErasesLengths && !declared.Modifier.IsRef && ErasesLength(arguments[i].Type, parameter, interner))
                 && !(arguments[i] is TupleLiteralExpression literal
                     && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
@@ -687,6 +695,7 @@ internal static partial class OverloadResolution
             {
                 TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
                 UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
+                var argument when left.ReadsEnums => CompareEnumNumbers(argument.Type, leftParameter, rightParameter, interner),
                 var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
             };
 

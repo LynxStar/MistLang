@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -68,6 +69,76 @@ public sealed class NativeEnumTests
         Assert.DoesNotContain("value.Other", writer.ToString(), StringComparison.Ordinal);
         Assert.NotNull(StructStamp.ForStaticStorage(made, new DiagnosticBag()));
         Assert.Equal([storage, first], ClassStorageEmitter.InEmissionOrder(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StaticStorageReachesTheEnumOfAnAutoPropertyAtAnyDepth(bool inProperty)
+    {
+        var shapes = new GenericDefaultShapes();
+        var inner = (StructType)shapes.Type("Inner", isStruct: true);
+        _ = Auto(inner, "Mode", Code("Int32", 1));
+        _ = GenericDefaultShapes.Slot(inner, "Text", shapes.String);
+        _ = GenericDefaultShapes.Constructor(inner, shapes.Integer);
+        var middle = Around(inner, "Middle");
+        var outer = Around(middle, "Outer");
+
+        var owner = HandBuiltModel.Class("Owner");
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var first = new Field("First", shapes.Integer, OwnershipKind.Unrestricted, modifiers) { Initializer = HandBuiltModel.Literal(shapes.Integer, 1) };
+        owner.FieldsList.Add(first);
+        var storage = Auto(owner, "Storage", outer, isStatic: true);
+
+        Assert.Contains("(ref \u01c0value) = Probe.Code.Value;", Emitted(inner), StringComparison.Ordinal);
+        Assert.Contains("Name = \"<Mode>k__BackingField\"", Emitted(inner), StringComparison.Ordinal);
+        Assert.Contains($" = {Start(inner)};", Emitted(middle), StringComparison.Ordinal);
+        Assert.Contains($" = {Start(middle)};", Emitted(outer), StringComparison.Ordinal);
+        Assert.NotNull(Start(outer));
+        Assert.Equal([storage, first], ClassStorageEmitter.InEmissionOrder(owner));
+
+        StructType Around(StructType held, string name)
+        {
+            var type = (StructType)shapes.Type(name, isStruct: true);
+            _ = inProperty ? Auto(type, "In", held) : (object)GenericDefaultShapes.Slot(type, "In", held);
+            _ = GenericDefaultShapes.Constructor(type, shapes.Integer);
+            return type;
+        }
+
+        static string? Start(StructType type)
+        {
+            return StructStamp.ForStaticStorage(type, new DiagnosticBag());
+        }
+
+        static string Emitted(StructType type)
+        {
+            var writer = new CSharpWriter();
+            StaticEnumFields.Emit(type, writer);
+            return writer.ToString();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStructInsideKeepsTheEnumItsOwnDefaultStates(bool constructed)
+    {
+        var shapes = new GenericDefaultShapes();
+        var mode = Code("Int32", 1);
+        var other = new EnumMember("Other", false, HandBuiltModel.Literal(mode.UnderlyingType!, 2));
+        mode.MembersList.Add(other);
+        var inner = (StructType)shapes.Type("Inner", isStruct: true);
+        var stated = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), mode), "Other", mode, member: new EnumMemberResult(other, mode));
+        _ = GenericDefaultShapes.Slot(inner, "Mode", mode, stated);
+        if(constructed)
+        {
+            _ = GenericDefaultShapes.Constructor(inner, shapes.Integer);
+        }
+
+        var writer = new CSharpWriter();
+        StaticEnumFields.Emit(inner, writer);
+
+        Assert.Contains($"value.Mode = Probe.Code.{(constructed ? "Value" : "Other")};", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -184,6 +255,18 @@ public sealed class NativeEnumTests
         next.Value = HandBuiltModel.Literal(type.UnderlyingType!, 2);
         Assert.Null(NativeEnum.WhyNot(type));
         Assert.True(NativeEnum.Holds(type));
+    }
+
+    private static Property Auto(ConcreteType owner, string name, IMistType type, bool isStatic = false)
+    {
+        var property = new Property(name, type, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = isStatic })
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
     }
 
     private static EnumType Holding(Expression value, string backing)

@@ -322,12 +322,16 @@ internal static partial class AbstractDispatch
                 foreach(var width in TypeEmitter.RestatedWidths(each.Member, uses, concrete))
                 {
                     using var specialized = width?.Enter();
-                    if(Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics) is { } signature)
+                    foreach(var arguments in Copies(each.Member, definition, closings[0]))
                     {
-                        _ = explicitDispatchers.Add((each.Member, signature));
-                    }
+                        using var copy = TypeEmitter.Copying(each.Member, answer: null, arguments);
+                        if(Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics) is { } signature)
+                        {
+                            _ = explicitDispatchers.Add((each.Member, signature));
+                        }
 
-                    written = true;
+                        written = true;
+                    }
                 }
             }
 
@@ -341,6 +345,17 @@ internal static partial class AbstractDispatch
         }
 
         return written;
+    }
+
+    private static List<IReadOnlyList<IMistType>?> Copies(Method member, AbstractType definition, IMistType closing)
+    {
+        if(!UnionSpecialization.SpecializeAll)
+        {
+            return [null];
+        }
+
+        using var receiver = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing as ConstructedType));
+        return [.. UnionSpecialization.RestatedCopies(member, definition)];
     }
 
     /// <summary>

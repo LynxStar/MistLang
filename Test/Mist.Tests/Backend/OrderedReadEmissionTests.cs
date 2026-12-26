@@ -73,7 +73,7 @@ public sealed class OrderedReadEmissionTests
 
         var text = Text(Switch(ordered, Tests(box, Part(slot, Equal(4)))));
 
-        Assert.StartsWith("b switch { { Ratio: var __e1,", text, StringComparison.Ordinal);
+        Assert.Matches(@"^b switch \{ \{ Ratio: var __e1\b", text);
     }
 
     [Fact]

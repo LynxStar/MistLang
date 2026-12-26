@@ -479,6 +479,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.PatternConstantMismatch"] = "A constant of type 'arg0' cannot be compared with a value of type 'arg1'.",
         ["ProgramAnalysisDiagnostics.PatternBoundNotConstant"] = "The bound of a relational pattern must be a constant.",
         ["ProgramAnalysisDiagnostics.SwitchArmUnreachable"] = "This switch arm is unreachable: an earlier arm already matches everything it could.",
+        ["ProgramAnalysisDiagnostics.PatternMatchesNoValue"] = "No value of type 'arg0' can match this pattern.",
         ["ProgramAnalysisDiagnostics.OperatorNotApplicable"] = "Operator 'arg0' cannot be applied to operands of type 'arg1' and 'arg2'. arg3.",
         ["ProgramAnalysisDiagnostics.OperatorNotApplicable|absent:remedy"] = "Operator 'arg0' cannot be applied to operands of type 'arg1' and 'arg2'.",
         ["ProgramAnalysisDiagnostics.UnknownHasNoOperators"] = "Operator 'arg0' cannot be applied to operands of type 'arg1' and 'arg2': no operators are defined for 'unknown'. Narrow the value with an 'is' pattern first.",

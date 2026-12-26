@@ -223,6 +223,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0731 | Replaced flags syntax | Flags values use bitwise operators and member patterns rather than brackets or array literals. | Error | Fixed | reason: Text | None |
 | MIST0732 | Invalid packed storage | Packed storage requires stampable components and a layout that fits its declared byte length. Individual components cannot be borrowed. | Error | Fixed | reason: Text | None |
 | MIST0734 | Element of unknown type | A numbered element such as 'Item2' of values that spread a pack of unknown length and then hold more, such as 'Ts..., bool', is a different element for each length of the pack, so the body cannot say what type it has. Showing the element, matching it against a pattern and copying it to the same element of another value need no type and are allowed. The body is refused only where the program uses it with a length that makes the element another one. | Error | Fixed | member: Name, pack: Name | None |
+| MIST0735 | Pattern matches no value | The parts of the pattern exclude each other or lie outside the range of the type, as '&gt; 5 and &lt; 3' does, so the test is always false and a switch arm with it never runs. Correct the pattern or remove it. | Error | Fixed | type: Type | None |
 
 ## DEC
 

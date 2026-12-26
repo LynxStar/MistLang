@@ -57,20 +57,47 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests, bool asks = false)
     {
+        var isSettled = root.IsFailed;
+
         foreach(var (pattern, flowing, isNamed) in Flatten(root, input, context.Model.TypeInterner))
         {
+            isSettled |= FlagPatterns.Type(flowing) is not null;
+
             switch(pattern)
             {
                 case TypeTestPattern test:
                     Note(tests, flowing, test.NarrowedType);
-                    JudgeTypeTest(context, test, flowing, about, asksOnly: asks && test.Binding is null && ReferenceEquals(test, root));
+                    isSettled |= JudgeTypeTest(context, test, flowing, about, asksOnly: asks && test.Binding is null && ReferenceEquals(test, root));
                     break;
 
                 case ComparisonPattern comparison:
-                    JudgeComparison(context, comparison, flowing, about, isNamed);
+                    isSettled |= JudgeComparison(context, comparison, flowing, about, isNamed);
                     break;
             }
         }
+
+        if(!isSettled && MatchesNothing(root, input))
+        {
+            context.Report(ProgramAnalysisDiagnostics.PatternMatchesNoValue, root.Node, [about], DiagnosticSnapshot.Type(input));
+        }
+    }
+
+    /// <summary>
+    /// A type test alone is left to its own judgement, and an empty refinement to its declaration. A conjunction that
+    /// tests a type is read again at that type, and one of constants over <c>unknown</c> at the constant's type, since
+    /// C# matches a constant there only with a value of its own type.
+    /// </summary>
+    internal static bool MatchesNothing(Pattern pattern, IMistType input)
+    {
+        return pattern is not TypeTestPattern
+            && (MatchedValues.IsEmpty(pattern, input)
+                || (pattern is TuplePattern { MatchesByElement: true } tuple && tuple.Elements.Any(element => MatchesNothing(element, UnknownType.Instance)))
+                || (pattern is ConjunctionPattern conjunction && conjunction.Operands.Select(operand => operand switch
+                {
+                    TypeTestPattern { TestsAbsence: false } test => test.NarrowedType,
+                    ComparisonPattern comparison when input is UnknownType => comparison.Bound.Type,
+                    _ => null,
+                }).Any(asked => asked is not null && MatchedValues.IsEmpty(pattern, asked))));
     }
 
     private static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Flatten(
@@ -239,7 +266,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return extension?.Name ?? parameter.Name;
     }
 
-    private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
+    private static bool JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
         var tested = test.Constituent is null or ITupleType ? test.NarrowedType : test.Constituent;
         var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
@@ -250,6 +277,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             var described = ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held) ? held : input;
             context.Report(descriptor, test.Node, [about], DiagnosticSnapshot.Type(described), DiagnosticSnapshot.Type(tested));
         }
+
+        return finding is not null;
     }
 
     internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner, bool asksOnly = false)
@@ -295,9 +324,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             || Possible(input, tested, interner);
     }
 
-    private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about, bool isNamed)
+    private static bool JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about, bool isNamed)
     {
-        if(ComparisonFinding(comparison, input, context.Model.TypeInterner, isNamed) is { } descriptor)
+        var finding = ComparisonFinding(comparison, input, context.Model.TypeInterner, isNamed);
+
+        if(finding is { } descriptor)
         {
             var expressions = descriptor.Number == ProgramAnalysisDiagnostics.PatternNotComparable.Number ? new[] { about } : [about, comparison.Bound];
             var args = descriptor.Number == ProgramAnalysisDiagnostics.PatternNotComparable.Number
@@ -305,6 +336,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                 : [DiagnosticSnapshot.Type(comparison.Bound.Type), DiagnosticSnapshot.Type(input)];
             context.Report(descriptor, comparison.Node, expressions, args);
         }
+
+        return finding is not null;
     }
 
     internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner, bool isNamed = false)
@@ -322,6 +355,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
+        }
+
+        if(comparison.Bound.Type is ConstructedType { Definition: EnumType declared } && IsAnotherEnum(Requirement.Unrefined(held), declared, comparison.Bound.Type))
+        {
+            return ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
 
         if((input is UnionType || isNamed) && !isNewtype)
@@ -357,11 +395,12 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         return null;
     }
-        if(comparison.Bound.Type is ConstructedType { Definition: EnumType declared } && IsAnotherEnum(Requirement.Unrefined(held), declared, comparison.Bound.Type))
-        {
-            return ProgramAnalysisDiagnostics.PatternConstantMismatch;
-        }
 
+    private static bool IsAnotherEnum(IMistType held, EnumType declared, IMistType closing)
+    {
+        return EnumClosings.Declared(held) is { } own
+            && (!ReferenceEquals(own, declared) || (held is ConstructedType && !ConversionRelation.IsIdentity(held, closing)));
+    }
 
     private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
     {
@@ -396,12 +435,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner) is { } descriptor)
             {
                 context.Report(descriptor, arm.Node, [switchExpression.Scrutinee]);
-    private static bool IsAnotherEnum(IMistType held, EnumType declared, IMistType closing)
-    {
-        return EnumClosings.Declared(held) is { } own
-            && (!ReferenceEquals(own, declared) || (held is ConstructedType && !ConversionRelation.IsIdentity(held, closing)));
-    }
-
             }
 
             if(arm.Guard is null)

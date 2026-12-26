@@ -275,6 +275,17 @@ internal sealed partial class BodyLowering
 
     private LoweredLocal LocalOf(LocalVariable local)
     {
+        var found = Named(local);
+        if(inner?.Contains(found) == false)
+        {
+            _ = shared.Add(found);
+        }
+
+        return found;
+    }
+
+    private LoweredLocal Named(LocalVariable local)
+    {
         if(local.Parameter is { } parameter && locals.TryGetValue(parameter, out var declared))
         {
             return declared;
@@ -296,6 +307,7 @@ internal sealed partial class BodyLowering
             _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local);
             locals[local] = found;
+            _ = inner?.Add(found);
         }
 
         return found;

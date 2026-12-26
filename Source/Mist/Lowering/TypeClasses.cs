@@ -123,7 +123,7 @@ internal static partial class TypeClasses
         var unaliased = Unaliased(type);
         if(Payload(unaliased) is { } payload)
         {
-            return IsOwned(payload, clones);
+            return OwesRelease(payload);
         }
 
         return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)

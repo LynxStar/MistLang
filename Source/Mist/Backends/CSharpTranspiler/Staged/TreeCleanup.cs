@@ -71,7 +71,7 @@ internal static class TreeCleanup
             }
         }
 
-        return new CsBlock([.. result]);
+        return result is [CsBlock only] ? only : new CsBlock([.. result]);
     }
 
     private static CsExpression Inside(CsExpression expression, Dictionary<CsLocal, int> uses)
@@ -98,6 +98,9 @@ internal static class TreeCleanup
             {
                 CsVariable variable when variable.Local == local => value,
                 CsAwait { Work: CsVariable waited } when waited.Local == local => new CsAwait(value),
+                CsCall { Target: CsMember { Receiver: CsVariable receiver } member } call
+                    when receiver.Local == local && value is CsCall or CsNew && call.Arguments.All(argument => argument is CsVariable or CsLiteral) =>
+                    call with { Target = member with { Receiver = value } },
                 CsCall { Target: CsMember { Receiver: CsTypeName }, Arguments: [CsVariable argument] } call when argument.Local == local =>
                     call with { Arguments = [value] },
                 _ => null,

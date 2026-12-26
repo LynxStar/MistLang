@@ -20,40 +20,58 @@ internal sealed record WaitSafeProgram(Representation Representation, ImmutableD
 /// reference is kept: the local itself outlives the wait. A place built from kept parts is spelled again from them
 /// where it is used, so no C# reference to storage is ever held over a wait. What cannot be kept is refused here.
 /// </summary>
-internal sealed class WaitSafety(Func<IMistType, Held> holds)
+internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bool> waiting)
 {
     private readonly Dictionary<Suspend, ImmutableArray<Survivor>> waits = [];
 
     public static WaitSafeProgram Check(Representation representation)
     {
-        var safety = new WaitSafety(Representation.Holds);
+        var safety = new WaitSafety(Representation.Holds, key => representation.Signatures[key].Async);
         foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
         {
-            var key = member.Signature.Key;
-            if(representation.Analysis.Waiting.Contains(key))
-            {
-                var host = key.Declaration switch
-                {
-                    Constructor => "constructor",
-                    MemberBody { Origin: Property } => "getter",
-                    MemberBody { Origin: Field } => "field initializer",
-                    _ => null,
-                };
-                if(host is not null)
-                {
-                    throw new UnsupportedConstructException($"wait in a {host} ({key.Declaration.Name})");
-                }
-            }
-
+            safety.Admit(member.Signature.Key, member.Body);
             var entering = member.Body.Self is { } self ? member.Body.Parameters.Append(self) : member.Body.Parameters;
-            safety.Survey(member.Body.Block, entering);
+            _ = safety.Survey(member.Body.Block, entering);
         }
 
         return new WaitSafeProgram(representation, safety.waits.ToImmutableDictionary());
     }
 
+    public void Admit(MethodKey key, LoweredBody body)
+    {
+        if(!waiting(key))
+        {
+            return;
+        }
+
+        var host = key.Declaration switch
+        {
+            Constructor => "constructor",
+            MemberBody { Origin: Property } => "getter",
+            MemberBody { Origin: Field } => "field initializer",
+            _ => null,
+        };
+        if(host is not null)
+        {
+            throw new UnsupportedConstructException($"wait in a {host} ({key.Declaration.Name})");
+        }
+
+        if(body.Self is { } self && holds(self.Type) == Held.ByValue && Uses(body.Block).Any(operand => Parts(operand).Contains(self)))
+        {
+            throw new UnsupportedConstructException($"a struct's own storage used by its member that waits ({key.Declaration.Name})");
+        }
+    }
+
     public IReadOnlyDictionary<Suspend, ImmutableArray<Survivor>> Survey(LoweredBlock body, IEnumerable<LoweredLocal> entering)
     {
+        foreach(var step in StepWalk.Statements(body))
+        {
+            if(StepWalk.OperationOf(step) is Call call && waiting(call.Target) && call.Arguments.Any(argument => argument.Passing != ArgumentPassing.Value))
+            {
+                throw new UnsupportedConstructException($"a place lent to a member that waits ({call.Target.Declaration.Name})");
+            }
+        }
+
         Visit(body, [.. entering], []);
         foreach(var function in StepWalk.Functions(body))
         {
@@ -151,15 +169,9 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds)
 
     private Survival Keep(LoweredLocal local)
     {
-        var held = holds(local.Type);
-        if(held == Held.OnStackOnly)
+        if(holds(local.Type) == Held.OnStackOnly)
         {
             throw new UnsupportedConstructException($"a stack-only value alive across a wait ({local.Name})");
-        }
-
-        if(local.Kind == LoweredLocalKind.Self && held == Held.ByValue)
-        {
-            throw new UnsupportedConstructException("a struct's own storage alive across a wait in its member");
         }
 
         return Survival.Kept;

@@ -99,6 +99,7 @@ internal sealed partial class BodyLowering
             Wrote(receiver);
         }
 
+        Disturb();
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
         var target = new MethodKey(callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
@@ -255,6 +256,8 @@ internal sealed partial class BodyLowering
         var parameters = creation.Constructor?.ParametersList ?? [];
         LowerArguments(creation.Arguments, parameters, creation.ParameterTypes, creation.WrittenRef, evaluated, TypeClasses.Unaliased(type) is ConstructedType);
 
-        return new Construct(creation, type, creation.Constructor, Passed(Settle(evaluated), 0, parameters, creation.ParameterTypes));
+        var operands = Settle(evaluated);
+        Disturb();
+        return new Construct(creation, type, creation.Constructor, Passed(operands, 0, parameters, creation.ParameterTypes));
     }
 }

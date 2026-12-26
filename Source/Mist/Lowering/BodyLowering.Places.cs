@@ -149,6 +149,7 @@ internal sealed partial class BodyLowering
 
         var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
         Wrote(holder);
+        Disturb();
         return new GetProperty(read, property, holder, type);
     }
 

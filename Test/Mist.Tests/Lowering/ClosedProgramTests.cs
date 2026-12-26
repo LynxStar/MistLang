@@ -114,10 +114,10 @@ public sealed class ClosedProgramTests
         var other = new MethodKey(method, owner, [HandBuiltModel.Class("Other")]);
         var caller = MethodKey.Plain(new Method("Caller", owner, [], default) { DeclaringType = owner });
 
-        var result = WaitAnalysis.Propagate([
-            (caller, new BodyReferences([], [new(method, owner, [owner])], [], false)),
-            (wait, new BodyReferences([], [], [], true)),
-            (other, new BodyReferences([], [], [], false))]);
+        var result = WaitAnalysis.Propagate<MethodKey>([
+            (caller, false, [new(method, owner, [owner])]),
+            (wait, true, []),
+            (other, false, [])]);
 
         Assert.True(result.SetEquals([wait, caller]));
     }
@@ -131,11 +131,11 @@ public sealed class ClosedProgramTests
         var waits = MethodKey.Plain(new Method("Wait", owner, [], default) { DeclaringType = owner });
         var leaf = MethodKey.Plain(new Method("Leaf", owner, [], default) { DeclaringType = owner });
 
-        var result = WaitAnalysis.Propagate([
-            (a, new BodyReferences([], [b, leaf], [], false)),
-            (b, new BodyReferences([], [a, waits], [], false)),
-            (waits, new BodyReferences([], [], [], true)),
-            (leaf, new BodyReferences([], [], [], false))]);
+        var result = WaitAnalysis.Propagate<MethodKey>([
+            (a, false, [b, leaf]),
+            (b, false, [a, waits]),
+            (waits, true, []),
+            (leaf, false, [])]);
 
         Assert.True(result.SetEquals([a, b, waits]));
     }

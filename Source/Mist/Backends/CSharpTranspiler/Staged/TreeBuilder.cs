@@ -51,7 +51,7 @@ internal sealed class TreeBuilder(Representation representation)
         return variable;
     }
 
-    private CsBlock Block(LoweredBlock block)
+    internal CsBlock Block(LoweredBlock block)
     {
         return new CsBlock([.. block.Statements.Select(Statement)]);
     }

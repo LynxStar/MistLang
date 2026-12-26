@@ -7,13 +7,34 @@ namespace Mist.Lowering;
 
 internal sealed partial class BodyLowering
 {
+    private readonly HashSet<LoweredLocal> shared = [];
+
+    private HashSet<LoweredLocal>? inner;
+
     private IMistType delivered;
+
+    /// <summary>
+    /// A local that a function captures is storage two bodies write. Any call, and any wait, may run the other body, so
+    /// a read of such a local taken before one is settled as if the local had been written there.
+    /// </summary>
+    private void Disturb()
+    {
+        if(shared.Count > 0)
+        {
+            clock++;
+            foreach(var local in shared)
+            {
+                lastWrite[local] = clock;
+            }
+        }
+    }
 
     private LoweredFunction Function(object origin, IReadOnlyList<LoweredLocal> parameters, IMistType result, Action fill)
     {
-        var (enclosingBound, enclosingResult) = (bound, delivered);
+        var (enclosingBound, enclosingResult, enclosingLocals) = (bound, delivered, inner);
         bound = [];
         delivered = result;
+        inner = [.. parameters];
         try
         {
             var block = Scope(origin, fill);
@@ -22,12 +43,15 @@ internal sealed partial class BodyLowering
                 block.Statements.Insert(i, new Declare(bound[i].Origin, bound[i], null));
             }
 
-            return new LoweredFunction(origin, parameters, block, result, Captured(block, parameters));
+            var function = new LoweredFunction(origin, parameters, block, result, Captured(block, parameters));
+            shared.UnionWith(function.Captures);
+            return function;
         }
         finally
         {
             bound = enclosingBound;
             delivered = enclosingResult;
+            inner = enclosingLocals;
         }
     }
 
@@ -120,12 +144,14 @@ internal sealed partial class BodyLowering
         if(OptionalUnionIsUnit(type))
         {
             Emit(new Suspend(wait, new Copy(wait, held), null));
+            Disturb();
             return new Copy(wait, new Constant(wait, null, type, ConstantKind.Unit));
         }
 
         _ = Supported(type, "awaited value");
         var result = Temporary(type, wait);
         Emit(new Suspend(wait, new Copy(wait, held), result));
+        Disturb();
         return new Copy(wait, new LocalValue(wait, result));
     }
 
@@ -150,6 +176,7 @@ internal sealed partial class BodyLowering
         }
 
         var operands = Settle(evaluated);
+        Disturb();
         var passed = operands.Skip(1).Select((operand, index) => new LoweredArgument(operand, ArgumentPassing.Value, null, Close(function.ParameterTypes[index])));
         return new Invoke(invocation, operands[0], [.. passed], TypeOf(invocation));
     }

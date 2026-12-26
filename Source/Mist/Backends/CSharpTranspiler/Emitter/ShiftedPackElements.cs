@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -81,7 +82,7 @@ internal static class ShiftedPackElements
     {
         return shape.ElementTypes.Take(index).Select(Open).FirstOrDefault(pack => pack is not null) is { } pack
             && TypeNameEmitter.TupleSlots(shape) is { } slots && !slots.Any(slot => slot is SpreadType) && index < slots.Count
-            && TypeNameEmitter.Emit(shape.ElementTypes[index]) != TypeNameEmitter.Emit(slots[index])
+            && (TypeNameEmitter.Expand([.. shape.ElementTypes.Take(index)]).Count != index || TypeNameEmitter.Emit(shape.ElementTypes[index]) != TypeNameEmitter.Emit(slots[index]))
                 ? (pack, slots[index])
                 : null;
     }
@@ -91,12 +92,12 @@ internal static class ShiftedPackElements
         var handed = consumer switch
         {
             InterpolatedStringHole => true,
-            LocalDeclarationStatement or ReturnStatement { IsRef: false } => true,
+            LocalDeclarationStatement { Local.DeclarationNode: not InferredVariableDeclarationVariableDeclarationStatementNode } or ReturnStatement { IsRef: false } => true,
             AssignmentExpression { Target: LocalReferenceExpression or FieldReferenceExpression } => true,
             AssignmentExpression { Target: MemberAccessExpression { Member: FieldResult { TuplePosition: null } } target } => Shifted(target) is null,
-            InvocationExpression { Method: { TypeParametersList.Count: 0, DeclaringType: { } owner } called } call =>
-                IsDeclaredAlone(called, owner.MethodsList.Count(method => method.Name == called.Name))
-                    && ReferenceEquals(Definition(Operands.ReceiverOf(call)?.Type ?? BodyEmitter.ImplicitReceiver), owner),
+            InvocationExpression { Method: { } called } call => (Operands.ReceiverOf(call)?.Type ?? BodyEmitter.ImplicitReceiver ?? FieldReceiver.Emitting) is { } asked
+                && TypeMemberLookup.Find(asked, new LookupRequest(called.Name, MemberVisibility.InstanceAndStatic, null)) is MethodGroupResult { Methods: [var only] }
+                && ReferenceEquals(only, called) && IsDeclaredAlone(called, 1),
             NewExpression { IsLeftToCSharp: false, Constructor: { DeclaringType: ConcreteType made } constructor } =>
                 IsDeclaredAlone(constructor, made.ConstructorsList.Count(candidate => !candidate.Modifiers.IsStatic)),
             _ => false,
@@ -110,11 +111,6 @@ internal static class ShiftedPackElements
     private static bool IsDeclaredAlone(Method called, int overloads)
     {
         return overloads == 1 && !ChosenByCSharp(called, overloads) && !called.ParametersList.Any(parameter => parameter.IsFlattened);
-    }
-
-    private static IMistType? Definition(IMistType? type)
-    {
-        return type is ConstructedType closed ? closed.Definition : type;
     }
 
     private static IEnumerable<(MemberAccessExpression Access, IReadOnlyList<int> Path)> Elements(Expression operand, IReadOnlyList<int> path)

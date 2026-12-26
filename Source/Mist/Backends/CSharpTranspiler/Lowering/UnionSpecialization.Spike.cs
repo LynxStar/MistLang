@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -11,6 +12,24 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed partial class UnionSpecialization
 {
     internal static bool SpecializeAll { get; } = Environment.GetEnvironmentVariable("MIST_SPIKE_SPECIALIZE_ALL") == "1";
+
+    internal static bool HasKnownCopies(TypeParameter parameter)
+    {
+        if(!SpecializeAll || SlotRoutes.IsValueRouted(parameter))
+        {
+            return false;
+        }
+
+        // Signatures and callers query the same family even when no copy is in scope.
+        return TypeParameterReach.Declared(parameter) is { DeclaringMethod: null, DeclaringType: MemberType owner }
+            && InstancesOf(owner) is { Count: > 0 } copies && copies.All(Known);
+    }
+
+    private static bool Known(IMistType argument)
+    {
+        return !TypeParameterOccurrences.BearsUnknown(argument) && !TypeParameterOccurrences.BearsCapture(argument)
+            && !SlotSensitivity.MentionsRouted(argument) && TypeParameterReach.Collect(argument).Count == 0;
+    }
 
     internal static ILookup<Method, IReadOnlyList<IMistType>> ReportCalls(ProgramModelClass model)
     {

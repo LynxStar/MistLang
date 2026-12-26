@@ -9,7 +9,8 @@ internal static partial class DefaultWitnesses
 {
     private static IEnumerable<TypeParameter> Elements(TypeParameter parameter, ConcreteType declaration)
     {
-        return (parameter.IsPack || parameter is PackElementType) && UnionSpecialization.Specializes(declaration) ? []
+        return UnionSpecialization.HasKnownCopies(parameter)
+            || ((parameter.IsPack || parameter is PackElementType) && UnionSpecialization.Specializes(declaration)) ? []
             : Filled([parameter], TypeSubstitution.Empty).Select(pair => pair.Parameter);
     }
 

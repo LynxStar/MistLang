@@ -1,0 +1,27 @@
+using Standard;
+
+namespace RuntimeDefault;
+
+public stampable struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Value = N + 1;
+}
+
+public stampable struct Box<T> where T : stampable
+{
+    public T Item;
+}
+
+public class Program
+{
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        var box = default(Box<Cell<n>>);
+        Console.WriteLine(box.Item.Value);
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(3);
+    }
+}

@@ -1,0 +1,23 @@
+using Standard;
+
+namespace Mixed;
+
+public class Box<T, N:ZeroOrPositiveInt> where T : default
+{
+    public T Read() { return default(T); }
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Read(ZeroOrPositiveInt n)
+    {
+        var box = new Box<string, n>();
+        Console.WriteLine(box.Read().Length + box.Size());
+    }
+
+    public static void Main(string[] args)
+    {
+        Read(3);
+    }
+}

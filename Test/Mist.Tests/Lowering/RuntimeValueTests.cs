@@ -141,6 +141,32 @@ public sealed class RuntimeValueTests
     }
 
     [Fact]
+    public void AMethodGroupPassesItsArgumentsAtTheClosedParameterTypes()
+    {
+        var window = Class("Window<>");
+        var size = new TypeParameter("N", 0, new(null), window) { IsDependent = true, Domain = integer };
+        window.TypeParametersList.Add(size);
+        var accept = new Method("Accept", integer, [new Parameter("value", ArrayOf(size))], default) { DeclaringType = window };
+        window.MethodsList.Add(accept);
+        var five = new LiftedType(integer, 5L);
+        var held = new Parameter("held", new ConstructedType(window, [five]));
+        var type = new FunctionType([ArrayOf(five)], integer);
+        var receiver = new LocalReferenceExpression(Node(), new LocalVariable(held.Name, held.Type) { Parameter = held });
+        var group = new FunctionReferenceExpression(Node(), receiver, accept, type);
+        var caller = new Method("Caller", type, [held], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Body = Block(new ReturnStatement(group, type)),
+        };
+
+        var steps = Lower(caller, TypeSubstitution.Empty).Block.Statements;
+
+        var made = Assert.Single(steps.OfType<Declare>().Select(step => step.Initial).OfType<MakeFunction>());
+        var call = Assert.IsType<Call>(Assert.IsType<Declare>(made.Function.Block.Statements[0]).Initial);
+        Assert.Same(five, Assert.IsType<ConstructedType>(Assert.Single(call.Arguments).Slot).TypeArguments[1]);
+    }
+
+    [Fact]
     public void TwoCaptureSitesShareOneKeyAndALiteralHasItsOwn()
     {
         var values = new ValueClosings();

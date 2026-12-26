@@ -66,7 +66,7 @@ internal sealed partial class BodyLowering
         var function = Function(group, parameters, type.ReturnType, () =>
         {
             var arguments = parameters.Select((local, index) =>
-                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, group.Method.ParametersList[index])).ToArray();
+                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, group.Method.ParametersList[index], local.Type)).ToArray();
             var call = new Call(group, target, held, arguments, type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {

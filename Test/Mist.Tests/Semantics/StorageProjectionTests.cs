@@ -204,4 +204,35 @@ public sealed class StorageProjectionTests
         bundle.FieldsList.Add(aggregate);
         return (bundle, pack, aggregate);
     }
+
+    [Fact]
+    public void TuplePositionsCountEveryElementOfAFixedPackBeforeTheSuffix()
+    {
+        var (_, pack, _) = Bundle();
+        pack.PackLength = 2;
+        var suffix = HandBuiltModel.Struct("Suffix");
+        var tuple = new TupleType([new SpreadType(pack), suffix]);
+
+        var second = TypeMemberLookup.Find(tuple, LookupRequest.Member("Item2", MemberVisibility.InstanceOnly, null));
+        var third = TypeMemberLookup.Find(tuple, LookupRequest.Member("Item3", MemberVisibility.InstanceOnly, null));
+
+        Assert.Same(pack.ElementAt(1), Assert.IsType<FieldResult>(second).Field.Type);
+        Assert.Same(suffix, Assert.IsType<FieldResult>(third).Field.Type);
+    }
+
+    [Fact]
+    public void OnlyTheNumberedReadCountsThroughAnOpenPack()
+    {
+        var (_, pack, _) = Bundle();
+        var tuple = new TupleType([new SpreadType(pack), HandBuiltModel.Struct("Suffix")]);
+        var named = new NamedTupleType(tuple, [null, "tail"]);
+
+        var second = TypeMemberLookup.Find(named, LookupRequest.Member("Item2", MemberVisibility.InstanceOnly, null));
+        var written = TypeMemberLookup.Find(named, LookupRequest.Member("Item2", MemberVisibility.InstanceOnly, null), StorageAccess.Write);
+        var tail = TypeMemberLookup.Find(named, LookupRequest.Member("tail", MemberVisibility.InstanceOnly, null));
+
+        Assert.Equal((tuple, 1), Assert.IsType<FieldResult>(second).TuplePosition);
+        Assert.Null(Assert.IsType<FieldResult>(tail).TuplePosition);
+        Assert.Null(Assert.IsType<FieldResult>(written).TuplePosition);
+    }
 }

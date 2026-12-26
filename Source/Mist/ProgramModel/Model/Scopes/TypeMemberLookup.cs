@@ -19,7 +19,7 @@ internal static class TypeMemberLookup
     private readonly record struct Reach(
         MistType Type, int Depth, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> AbstractAncestors, bool FirstVisit);
 
-    public static LookupResult Find(IMistType receiver, LookupRequest request)
+    public static LookupResult Find(IMistType receiver, LookupRequest request, StorageAccess access = StorageAccess.Read)
     {
         if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
         {
@@ -30,6 +30,22 @@ internal static class TypeMemberLookup
             && TupleNewtypes.FindField(tuple, receiver as ConstructedType, request.Name) is { } field)
         {
             return new FieldResult(field, type, []);
+        }
+
+        if(type is ITupleType shape && access == StorageAccess.Read && request.Permits(isStatic: false)
+            && SpreadProjectionName.TryGetIndex("Item", request.Name, out var position)
+            && (shape.ElementTypes.Take(position - 1).Any(element => element is SpreadType)
+                || shape.ElementTypes.ElementAtOrDefault(position - 1) is SpreadType { Operand: TypeParameter { PackLength: 0 } }))
+        {
+            var tupleType = (shape as NamedTupleType)?.Underlying ?? (TupleType)shape;
+            var elements = PackTupleElements.Positions(shape.ElementTypes)!;
+            if(position > elements.Count)
+            {
+                return new NotFoundResult();
+            }
+
+            var expanded = ReferenceEquals(elements, shape.ElementTypes) ? tupleType : new TupleType(elements);
+            return new FieldResult(expanded.PositionalFields[position - 1], type, []) { TuplePosition = (expanded, position - 1) };
         }
 
         var candidates = new CandidateSet(type is TypeParameter);

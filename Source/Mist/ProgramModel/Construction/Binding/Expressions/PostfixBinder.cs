@@ -659,7 +659,7 @@ internal static partial class PostfixBinder
             ;
 
         return MemberResolution.Resolve(
-            receiverType, memberName, visibility, node, context, ctx.Scope, allowExtensionProperties: true);
+            receiverType, memberName, visibility, node, context, ctx.Scope, allowExtensionProperties: true, access: ctx.AccessAt(node));
     }
 
     private static IMistType? SlotValueDomain(Expression receiver)

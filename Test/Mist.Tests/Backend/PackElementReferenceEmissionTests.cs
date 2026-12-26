@@ -55,6 +55,28 @@ public sealed class PackElementReferenceEmissionTests
     }
 
     [Theory]
+    [InlineData(0, true, false)]
+    [InlineData(1, false, false)]
+    [InlineData(2, false, true)]
+    public void APositionalReadKeepsItsIndexAndChecksTheTypeAtThatIndex(int width, bool missing, bool shifted)
+    {
+        var (open, _) = OpenPack();
+        var tuple = new TupleType([new SpreadType(open.TypeParametersList[0]), number]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("whole", tuple));
+        var field = new FieldResult(tuple.PositionalFields[1], tuple, []) { TuplePosition = (tuple, 1) };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item2", number, member: field);
+        var diagnostics = new DiagnosticBag();
+
+        using var closing = Monomorph.For(open.TypeParametersList, [width])!.Enter();
+        var emitted = BodyEmitter.Render(access, diagnostics);
+        ShiftedPackElements.Refuse(new ReturnStatement(access, number), diagnostics);
+
+        Assert.Equal("whole.Item2", emitted);
+        Assert.Equal(missing, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.UnprovenPackIndex.Number));
+        Assert.Equal(shifted, diagnostics.ToImmutableArray().Any(reported => reported.Number == ProgramModelDiagnostics.PackElementOfUnknownType.Number));
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, false)]
     public void AnElementIsRefusedInAClosingTooShortToHoldIt(int width, bool refused)

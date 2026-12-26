@@ -156,6 +156,11 @@ internal static class ShiftedPackElements
 
     private static (TupleType Held, int Position)? Position(MemberAccessExpression access)
     {
+        if(access.Member is FieldResult { TuplePosition: { } counted })
+        {
+            return counted;
+        }
+
         var (stored, position) = access.Member switch
         {
             FieldResult { Field: { StorageSource: { } field, StorageElementIndex: int index } } => (field.Type, index),

@@ -902,7 +902,7 @@ internal sealed partial class UnionSpecialization
 
             var size = Name(candidate).Length;
             var substitution = TypeSubstitution.ForReceiver(candidate);
-            units.Add((substitution, definition, null), size);
+            units.Add((substitution, definition, null), definition, size);
 
             foreach(var method in definition.MethodsList)
             {
@@ -910,7 +910,7 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Add((
                         substitution.Extend(TypeSubstitution.ForMethod(method, arguments)),
-                        definition, method), size);
+                        definition, method), definition, size);
                 }
             }
 
@@ -943,12 +943,12 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Add((
                         TypeSubstitution.ForReceiver(instance).Extend(own),
-                        declaring, method), size);
+                        declaring, method), method, size);
                 }
             }
             else
             {
-                units.Add((own, method, null), size);
+                units.Add((own, method, null), method, size);
             }
         }
 
@@ -958,7 +958,7 @@ internal sealed partial class UnionSpecialization
             foreach(var entry in unwritten.Where(entry => isWritten(entry.Construction)).ToList())
             {
                 _ = unwritten.Remove(entry);
-                units.Add(entry.Unit, size: 0);
+                units.Add(entry.Unit, entry.Unit.Item2, size: 0);
             }
 
             return units.Any;

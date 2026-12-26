@@ -191,6 +191,32 @@ public sealed class UnionSpecializationGrowthTests
         Assert.InRange(names.Count, 1, parameters.Count * LongestName / "Wrap<>".Length);
     }
 
+    // Every reordered copy of Grow has a longer name than the copy of the declaration between, whatever that one is called.
+    [Theory]
+    [InlineData("B")]
+    [InlineData("Bridge")]
+    [InlineData("TheDeclarationBetween")]
+    public void AnEndlessChainThatGrowsThroughAnotherDeclaration_IsNotHeldUpByTheOrdersOfItsArguments(string between)
+    {
+        var grow = Generic("Grow", 8);
+        var bridge = Generic(between, 8);
+        IReadOnlyList<TypeParameter> parameters = grow.TypeParametersList;
+        IReadOnlyList<TypeParameter> forwarded = bridge.TypeParametersList;
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Select(parameter => built.Type($"Type{parameter.Ordinal}"))]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [parameters[1], parameters[0], .. parameters.Skip(2)]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [.. parameters.Skip(1), parameters[0]]);
+        _ = built.Interner.GetOrCreateConstructedType(bridge, [.. parameters]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Wrap(forwarded[0]), .. forwarded.Skip(1)]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+        var names = UnionSpecialization.InstancesOf(grow).Concat(UnionSpecialization.InstancesOf(bridge))
+            .Select(copy => $"{grow.NamespaceName}.{UnionSpecialization.Name(copy)}".Length).ToList();
+        Assert.InRange(names.Max(), LongestName - "Wrap<>".Length + 1, LongestName);
+        Assert.InRange(names.Count, 1, parameters.Count * LongestName / "Wrap<>".Length);
+    }
+
     [Theory]
     [InlineData(1023, false)]
     [InlineData(1024, true)]

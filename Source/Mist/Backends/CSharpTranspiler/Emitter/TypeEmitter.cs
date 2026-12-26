@@ -560,7 +560,9 @@ internal static partial class TypeEmitter
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
             {
-                if(closedConstraints.Take(i).Any(earlier => ConstraintClosureMap.SameFactory(earlier, witness)
+                // In a copy two demands can close to one C# signature, and one static member answers both interfaces.
+                if(closedConstraints.Take(i).Any(earlier => (ConstraintClosureMap.SameFactory(earlier, witness)
+                        || (UnionSpecialization.SpecializeAll && ConstructorConstraintInterfaces.Parameters(earlier.Factory) == ConstructorConstraintInterfaces.Parameters(witness.Factory)))
                     && ConstructorConstraintInterfaces.Member(earlier.Signature) == ConstructorConstraintInterfaces.Member(witness.Signature)))
                 {
                     continue;

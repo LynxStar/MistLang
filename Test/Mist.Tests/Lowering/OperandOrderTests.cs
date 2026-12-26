@@ -1,6 +1,7 @@
 using Mist.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -103,6 +104,38 @@ public sealed class OperandOrderTests
             Declare { Initial: BinaryOperation { Kind: BinaryOperatorKind.Concatenate, Right: LocalValue right } },
             Declare { Initial: null }, Declare { Initial: BinaryOperation { Kind: BinaryOperatorKind.Equal } }, ..]
             && first.Local.Origin == n && value.Local.Origin == input && right.Local == rendered);
+    }
+
+    [Fact]
+    public void ATupleLiteralFixesALocalBeforeItsNextElementRuns()
+    {
+        var n = new Parameter("n", f.Int32);
+        var type = new TupleType([f.Int32, f.Int32]);
+        var tuple = new TupleLiteralExpression(Node(), [LifetimeFragments.Ref(n), f.Call(f.Risky)], [null, null], type);
+
+        var steps = Steps(tuple, n);
+
+        Assert.True(steps is [Declare { Initial: Copy { Value: LocalValue read }, Local: var saved }, Declare { Initial: Call, Local: var ran },
+            Declare { Initial: Construct { Arguments: [{ Value: LocalValue first }, { Value: LocalValue second }] } }, Return]
+            && read.Local.Origin == n && first.Local == saved && second.Local == ran);
+    }
+
+    [Fact]
+    public void AReferenceArgumentStaysAPlaceAndFixesTheHolderItNames()
+    {
+        var cell = Class("Cell");
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = cell };
+        cell.FieldsList.Add(count);
+        var holder = new Parameter("holder", cell);
+        var target = new Parameter("target", f.Int32, new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted));
+        var change = new Method("Change", f.Int32, [target, new Parameter("after", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var place = new MemberAccessExpression(Node(), LifetimeFragments.Ref(holder), "Count", f.Int32, member: new FieldResult(count, cell, []));
+
+        var steps = Steps(f.Call(change, place, f.Call(f.Risky)), holder);
+
+        Assert.True(steps is [Declare { Initial: Copy { Value: LocalValue read }, Local: var saved }, Declare { Initial: Call, Local: var ran },
+            Declare { Initial: Call { Arguments: [{ Passing: ArgumentPassing.Reference, Value: MemberPlace { Holder: LocalValue named } }, { Value: LocalValue second }] } }, Return]
+            && read.Local.Origin == holder && named.Local == saved && second.Local == ran);
     }
 
     private static ClassType FlatOwner()

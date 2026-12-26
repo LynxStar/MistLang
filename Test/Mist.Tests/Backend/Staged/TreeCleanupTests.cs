@@ -52,7 +52,7 @@ public sealed class TreeCleanupTests
 
         var cleaned = TreeCleanup.Clean(method);
 
-        Assert.Equal([new CsVariable(only), zero], cleaned.Initializer!.Arguments);
+        Assert.Equal<CsExpression>([new CsVariable(only), zero], cleaned.Initializer!.Arguments.AsEnumerable());
         Assert.Empty(cleaned.Body.Statements);
 
         var computed = new CsDeclarationStatement(second, new CsCall(new CsMember(new CsTypeName(new CsNamed("Example", "Point")), "Make"), []));

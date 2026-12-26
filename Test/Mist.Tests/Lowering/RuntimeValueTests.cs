@@ -2,6 +2,7 @@ using Mist.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -105,6 +106,38 @@ public sealed class RuntimeValueTests
         Assert.Same(first.Local, Assert.IsType<LocalValue>(passed.Arguments[0].Value).Local);
         Assert.Same(second.Local, Assert.IsType<LocalValue>(passed.Arguments[1].Value).Local);
         _ = Assert.IsType<UnknownValueType>(Assert.Single(passed.Target.Arguments));
+    }
+
+    [Fact]
+    public void ACarrierNamedByALocalIsReadFromTheCopyTakenThereBeforeTheNextArgumentRuns()
+    {
+        var held = new Parameter("held", ArrayOf(new UnknownValueType(integer)));
+        var size = new TypeParameter("N", 0, new(null), owner) { IsDependent = true, Domain = integer };
+        var keep = new Method("Keep", integer, [new Parameter("data", ArrayOf(size)), new Parameter("after", integer)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+        };
+        keep.TypeParametersList.Add(size);
+        var later = new Method("Later", integer, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var carrier = new LocalReferenceExpression(Node(), new LocalVariable(held.Name, held.Type) { Parameter = held });
+        var next = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), later), [], integer, later, []);
+        var length = new TypeParameter("Length", 1, new(null), array) { IsDependent = true, Domain = integer };
+        var access = new MemberAccessExpression(Node(), carrier, "Length", integer, member: new TypeResult(length));
+        var capture = new SlotCapture("length", integer, integer, access, 1);
+        var reference = new MethodReferenceExpression(Node(), keep, [capture.Value]);
+        var call = new InvocationExpression(Node(), reference, [carrier, next], integer, keep, [ArrayOf(capture.Value), integer]) { Captures = [capture] };
+        var caller = new Method("Caller", integer, [held], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Body = Block(new ReturnStatement(call, integer)),
+        };
+
+        var steps = Lower(caller, TypeSubstitution.Empty).Block.Statements;
+
+        Assert.True(steps is [Declare { Initial: Copy { Value: LocalValue source }, Local: var saved },
+            Declare { Initial: ArrayLength { Array: LocalValue measured }, Local: var read }, Declare { Initial: Call { Target.Declaration: var ran } },
+            Declare { Initial: Call { Arguments: [{ Value: LocalValue first }, _, { Value: LocalValue last }] } }, Return]
+            && source.Local.Origin == held && measured.Local == saved && ran == later && first.Local == saved && last.Local == read);
     }
 
     [Fact]

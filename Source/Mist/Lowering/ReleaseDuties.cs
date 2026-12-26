@@ -18,7 +18,7 @@ namespace Mist.Lowering;
 /// </summary>
 internal sealed class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable)
+    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null)
 {
     private HashSet<Expression>? lent;
 
@@ -90,8 +90,31 @@ internal sealed class ReleaseDuties(
         return late;
     }
 
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> is ended by a member the type never declared, which ends what its
+    /// storage holds. Analysis decides which types get one; the member itself is <see cref="MemberBody.Routine"/>.
+    /// </summary>
+    public bool EndsStorage(IMistType type)
+    {
+        return TypeClasses.Declaration(type) is ConcreteType declared && !Declares(declared) && synthesizes?.Invoke(declared) == true;
+    }
+
     public IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> OfStorage()
     {
+        if(method is MemberBody { Origin: ConcreteType made } && EndsStorage(made))
+        {
+            foreach(var slot in InstanceStorage.Layout(made).SelectMany(InstanceStorage.Of))
+            {
+                var held = closing.Apply(slot.Type, interner: null);
+                if(droppable?.Invoke(held) == true)
+                {
+                    yield return (slot, held, LifetimeRelease.AtExit);
+                }
+            }
+
+            yield break;
+        }
+
         if(method is not { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType type })
         {
             yield break;
@@ -180,6 +203,11 @@ internal sealed class ReleaseDuties(
         return owner is Field field && method is Constructor constructor
             ? field.Initializer is not null || constructor.ChainKind == ConstructorChainKind.This
             : null;
+    }
+
+    private static bool Declares(ConcreteType type)
+    {
+        return type.MethodsList.Exists(member => member is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false });
     }
 
     private bool Owes(Expression value)

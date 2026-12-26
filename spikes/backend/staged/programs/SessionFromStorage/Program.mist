@@ -1,0 +1,74 @@
+using Standard;
+
+namespace SessionFromStorage;
+
+public linear class Handle
+{
+    int Fd;
+
+    public Handle(int fd)
+    {
+        this.Fd = fd;
+        Console.WriteLine($"  Handle({fd}) opened");
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Handle({Fd}).Drop() called");
+    }
+
+    public int GetFd()
+    {
+        return Fd;
+    }
+}
+
+public linear class Session
+{
+    Handle Primary;
+    Handle? Backup;
+
+    public Session(int primary, int backup)
+    {
+        this.Primary = new Handle(primary);
+        if (backup < 0)
+        {
+            Console.WriteLine("  Session leaves its constructor after one field");
+            return;
+        }
+
+        this.Backup = new Handle(backup);
+    }
+
+    public int PrimaryFd()
+    {
+        return Primary.GetFd();
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("--- both fields stored ---");
+        {
+            var session = new Session(50, 51);
+            Console.WriteLine($"  Session over Handle({session.PrimaryFd()})");
+        }
+
+        Console.WriteLine("--- the constructor left early ---");
+        {
+            var session = new Session(60, -1);
+            Console.WriteLine($"  Session over Handle({session.PrimaryFd()})");
+        }
+
+        Console.WriteLine("--- handed on and dropped by the callee ---");
+        Close(new Session(70, 71));
+        Console.WriteLine("--- done ---");
+    }
+
+    static void Close(owned Session session)
+    {
+        Console.WriteLine($"  Closing the session over Handle({session.PrimaryFd()})");
+    }
+}

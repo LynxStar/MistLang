@@ -11,7 +11,17 @@ internal sealed partial class BodyLowering
 {
     private Release Ending(object origin, Place place)
     {
-        return new Release(origin, place, Scope(origin, () => EndSteps(origin, place, routine: false)));
+        return new Release(origin, place, Scope(origin, () =>
+        {
+            if(place is LocalPlace || ClassOf(place.Type) == TypeClass.Value)
+            {
+                EndSteps(origin, place, routine: false);
+            }
+            else
+            {
+                EndValue(origin, new Read(origin, place));
+            }
+        }));
     }
 
     /// <summary>
@@ -58,9 +68,10 @@ internal sealed partial class BodyLowering
                 Emit(new Evaluate(origin, call));
             }
         }
-        else if(TypeClasses.Declaration(type) is ConcreteType declared && InstanceStorage.Of(declared).Any(slot => TypeClasses.Releases(Close(slot.Type))))
+        else if(!routine && duties.EndsStorage(type))
         {
-            throw new UnsupportedConstructException("release: cleanup synthesized from storage");
+            var unit = facts.Unit ?? throw new UnsupportedConstructException("release: storage ended without the unit type");
+            Emit(new Evaluate(origin, new Call(origin, MemberBody.Routine(type, unit), held, [], unit)));
         }
     }
 

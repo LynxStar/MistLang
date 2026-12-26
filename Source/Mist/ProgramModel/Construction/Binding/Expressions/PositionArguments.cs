@@ -52,14 +52,38 @@ internal static class PositionArguments
             : new ImplicitConversionExpression(value.Node, value, type, []);
     }
 
-    public static Expression BinaryOperand(Expression value, BindingContext ctx, BuilderContext context)
+    public static (Expression Left, Expression Right) BinaryOperands(
+        Expression left, BinaryOperatorKind op, Expression right, BindingContext ctx, BuilderContext context)
     {
-        if(context.TupleReads.Current is not { } reads || value.Type is TuplePositionType)
+        if(left.Type is TuplePositionType || right.Type is TuplePositionType)
         {
-            return Operand(value, context);
+            var text = context.Resolver.LookupWellKnown(WellKnownTypes.String);
+            var joins = op == BinaryOperatorKind.Add && (TypeIdentity.Same(left.Type, text) || TypeIdentity.Same(right.Type, text));
+            var operands = Choose([left, right], [false, false], ctx, context, select, binary: true);
+            return (operands[0], operands[1]);
+
+            object? select(IReadOnlyList<Expression> pair)
+            {
+                // A union cannot participate in operator lookup, but the open parameter can already have a valid operator.
+                var first = pair[0].Type is UnionType ? left : pair[0];
+                var second = pair[1].Type is UnionType ? right : pair[1];
+                var choice = OperatorAdmissibility.Binary(op, first.Type, second.Type, context.Resolver.LookupWellKnown,
+                    OperatorAdmissibility.ConstantsOf(first, second), context.ProgramModel.TypeInterner);
+                if(choice.Selected is { Declaration.Modifiers.IsIntrinsic: false } declared)
+                {
+                    return declared.Declaration;
+                }
+
+                return joins && choice.Type is not null ? text : null;
+            }
         }
 
-        return Mentions(value.Type) ? Typed(value, reads.Read, ctx, context) : value;
+        return (typed(left), typed(right));
+
+        Expression typed(Expression value)
+        {
+            return Mentions(value.Type) ? Typed(value, context.TupleReads.Read, ctx, context) : value;
+        }
     }
 
     public static Expression Condition(Expression value, Scope scope, BuilderContext context)
@@ -102,7 +126,7 @@ internal static class PositionArguments
 
     public static IReadOnlyList<Expression> Choose(
         IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BindingContext ctx, BuilderContext context,
-        Func<IReadOnlyList<Expression>, object?> select)
+        Func<IReadOnlyList<Expression>, object?> select, bool binary = false)
     {
         if(context.TupleReads.Current is not { } reads)
         {
@@ -118,12 +142,14 @@ internal static class PositionArguments
 
         if(answer(null) is not { } open)
         {
-            return arguments;
+            return binary ? [.. arguments.Select(argument => argument.Type is TuplePositionType
+                ? Operand(argument, context) : Typed(argument, reads.Read, ctx, context))] : arguments;
         }
 
-        if(open is Method { TypeParametersList.Count: 0 } && arguments is [{ Type: TuplePositionType single }]
-            && !writtenRef[0] && reads.CanShare(single, type =>
-                type is ClassType { DeclarationNode: not null, IsIntrinsic: false, BaseType: null, CastOperatorsList.Count: 0 }
+        if(open is Method { TypeParametersList.Count: 0 } or IMistType
+            && SinglePosition(arguments, writtenRef, binary) is { } single
+            && reads.CanShare(single, type =>
+                (binary || type is ConcreteType { DeclarationNode: not null, IsIntrinsic: false, CastOperatorsList.Count: 0 })
                 && ReferenceEquals(open, answer(_ => type))))
         {
             return arguments;
@@ -141,6 +167,11 @@ internal static class PositionArguments
         if(!ReferenceEquals(open, chosen))
         {
             return given(reads.Read);
+        }
+
+        if(binary && open is not Method { TypeParametersList.Count: > 0 })
+        {
+            return arguments;
         }
 
         _ = given(null);
@@ -170,6 +201,17 @@ internal static class PositionArguments
             });
             return !isKnown || !ReferenceEquals(other, chosen);
         }
+    }
+
+    private static TuplePositionType? SinglePosition(IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, bool binary)
+    {
+        return arguments switch
+        {
+            [{ Type: TuplePositionType position }] when !writtenRef[0] => position,
+            [{ Type: TuplePositionType position }, var other] when binary && !Mentions(other.Type) => position,
+            [var other, { Type: TuplePositionType position }] when binary && !Mentions(other.Type) => position,
+            _ => null,
+        };
     }
 
     public static Expression Typed(Expression value, Func<TuplePositionType, IMistType> read, BindingContext ctx, BuilderContext context)

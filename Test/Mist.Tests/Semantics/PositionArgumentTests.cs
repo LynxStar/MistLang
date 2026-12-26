@@ -104,6 +104,9 @@ public sealed class PositionArgumentTests
     [Theory]
     [InlineData("left")]
     [InlineData("right")]
+    [InlineData("uncalled")]
+    [InlineData("hidden")]
+    [InlineData("optional")]
     [InlineData("negate")]
     [InlineData("condition")]
     [InlineData("increment")]
@@ -119,7 +122,16 @@ public sealed class PositionArgumentTests
             "negate" => value,
             _ => f.Built.Type("Int32"),
         };
-        var (owner, pack) = Owner(f, element);
+        var (owner, pack) = Owner(f, form switch
+        {
+            "uncalled" => [],
+            "hidden" => [new ClassType("Hidden", "", null, HandBuiltModel.Class("Other"), null)
+            {
+                Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+            }],
+            "optional" => [f.Built.Interner.GetOrCreateUnionType([element, f.Built.Type("Void")])],
+            _ => [element],
+        });
         _ = f.Local("a", Shape(f, pack));
         _ = f.Local("v", value);
         foreach(var type in new IMistType[] { UnknownType.Instance, element })
@@ -169,6 +181,11 @@ public sealed class PositionArgumentTests
             case "increment":
                 Assert.Same(element, Assert.IsType<CompoundAssignmentExpression>(reading.ExpressionBody).Target.Type);
                 break;
+            case "optional":
+            case "hidden":
+            case "uncalled":
+                Assert.Same(value.OperatorsList[0], Assert.IsType<BinaryExpression>(reading.ExpressionBody).Operator);
+                break;
             case "negate":
                 Assert.Same(value.OperatorsList[2], Assert.IsType<UnaryExpression>(reading.ExpressionBody).Operator);
                 break;
@@ -180,6 +197,30 @@ public sealed class PositionArgumentTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StringAdditionKeepsAnOpenElementOnEitherSide(bool first)
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        var optional = f.Built.Interner.GetOrCreateUnionType([f.Built.Type("Int32"), f.Built.Type("Void")]);
+        var (owner, pack) = Owner(f, optional, text);
+        _ = f.Local("a", Shape(f, pack));
+        _ = f.Local("s", text);
+        var s = BindingFragments.Expression(BindingFragments.Identifier("s"));
+        var addition = first ? MistAstGenerator.MakeAdditive(Item(), s) : MistAstGenerator.MakeAdditive(s, Item());
+        var reading = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(addition) };
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, owner, block: null, text, () =>
+            reading.ExpressionBody = ExpressionBinder.BindExpression(addition, new BindingContext(new BodyScope(f.Scope), null), f.Builder)));
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        var binary = Assert.IsType<BinaryExpression>(reading.ExpressionBody);
+        Assert.Same(text, binary.Type);
+        _ = Assert.IsType<TuplePositionType>((first ? binary.Left : binary.Right).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void PlainClassesChoosingTheSameProjectedOverloadShareOneBody()
     {
@@ -188,6 +229,26 @@ public sealed class PositionArgumentTests
         var second = new ClassType("Second", "Probe", f.Types, null, new BodyTypeTypeDeclarationNode());
 
         var (chosen, narrow) = Bound(f, "projected", first, second);
+
+        Assert.NotNull(chosen);
+        Assert.NotSame(narrow, chosen);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("derived")]
+    [InlineData("struct")]
+    public void ElementsChoosingTheSameProjectedOverloadShareOneBody(string kind)
+    {
+        var f = new BindingFragments();
+        var parent = HandBuiltModel.Class("Parent");
+        IMistType element(string name)
+        {
+            return kind == "struct" ? new StructType(name, "Probe", f.Types, null, new BodyTypeTypeDeclarationNode())
+                : new ClassType(name, "Probe", f.Types, null, new BodyTypeTypeDeclarationNode()) { BaseType = parent };
+        }
+
+        var (chosen, narrow) = Bound(f, "projected", element("First"), element("Second"));
 
         Assert.NotNull(chosen);
         Assert.NotSame(narrow, chosen);
@@ -246,7 +307,8 @@ public sealed class PositionArgumentTests
         }));
         f.Builder.TupleReads.Settle(f.Builder);
 
-        var bound = BodyWalker.DescendantsAndSelf(reading.ExpressionBody!).ToList();
+        Assert.NotNull(reading.ExpressionBody);
+        var bound = BodyWalker.DescendantsAndSelf(reading.ExpressionBody).ToList();
         return indexes
             ? (bound.OfType<IndexExpression>().FirstOrDefault()?.Indexer, target.IndexersList[1])
             : (bound.OfType<InvocationExpression>().FirstOrDefault()?.Method, target.MethodsList[1]);

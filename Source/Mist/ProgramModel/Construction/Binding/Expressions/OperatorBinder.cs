@@ -312,8 +312,11 @@ internal static partial class OperatorBinder
         out ArithmeticProof.Verdict? verdict)
     {
         verdict = null;
-        left = PositionArguments.BinaryOperand(left, ctx, context);
-        right = PositionArguments.BinaryOperand(right, ctx, context);
+        if(context.TupleReads.Current is not null)
+        {
+            (left, right) = PositionArguments.BinaryOperands(left, op, right, ctx, context);
+        }
+
         if(BitwiseOperators.IsBinary(op))
         {
             (left, right) = BitwiseOperands.Contextualize(op, FlagOperand(left, ctx, context), FlagOperand(right, ctx, context));

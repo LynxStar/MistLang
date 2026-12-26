@@ -166,6 +166,12 @@ internal enum ConvertKind
     /// </summary>
     Unwrap,
 
+    Enter,
+
+    Take,
+
+    Spread,
+
     /// <summary>
     /// The same value under another name for its type: an alias, or a refinement the analysis proved.
     /// </summary>
@@ -213,6 +219,12 @@ internal enum TestKind
     /// The optional holds none.
     /// </summary>
     IsAbsent,
+
+    /// <summary>
+    /// The union holds an instance of <see cref="Test.Tested"/>, one of its constituents. The question is put to the
+    /// value held and not to how it entered: a value that entered as an ancestor still answers for what it is.
+    /// </summary>
+    Holds,
 }
 
 /// <summary>

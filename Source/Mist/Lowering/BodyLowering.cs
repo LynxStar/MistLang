@@ -473,6 +473,7 @@ internal sealed partial class BodyLowering
         {
             LocalValue { Local.IsTemporary: false } read when lastWrite.GetValueOrDefault(read.Local) > since => read,
             MemberPlace member => Unsettled(member.Holder, since),
+            PayloadPlace payload => Unsettled(payload.Optional, since),
             ElementPlace element => Unsettled(element.Holder, since) ?? Unsettled(element.Index, since),
             _ => null,
         };
@@ -484,6 +485,7 @@ internal sealed partial class BodyLowering
         {
             _ when ReferenceEquals(operand, read) => captured,
             MemberPlace member => new MemberPlace(member.Origin, Rebased(member.Holder, read, captured), member.Member, member.Type),
+            PayloadPlace payload => new PayloadPlace(payload.Origin, (Place)Rebased(payload.Optional, read, captured), payload.Type),
             ElementPlace element => new ElementPlace(element.Origin, Rebased(element.Holder, read, captured), Rebased(element.Index, read, captured), element.Type),
             _ => operand,
         };

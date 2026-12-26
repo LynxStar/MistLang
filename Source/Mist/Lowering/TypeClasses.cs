@@ -31,13 +31,17 @@ internal enum TypeClass
     /// A struct: the value is its own storage.
     /// </summary>
     Value,
+
+    Optional,
+
+    Union,
 }
 
 /// <summary>
 /// Which types the spike's lowering handles. The answer is about Mist's own rules only: what kind of declaration the
 /// type is, whether it takes type arguments, and whether its values are owned.
 /// </summary>
-internal static class TypeClasses
+internal static partial class TypeClasses
 {
     private static readonly HashSet<string> Primitives =
     [
@@ -91,6 +95,11 @@ internal static class TypeClasses
         if(OptionalUnion.IsVoid(unaliased))
         {
             return (TypeClass.Unit, null);
+        }
+
+        if(unaliased is UnionType union)
+        {
+            return Composite(union, clones, copied);
         }
 
         if(Kind(unaliased, copied) is { } refusal)

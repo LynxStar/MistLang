@@ -12,12 +12,16 @@ internal sealed partial class BodyLowering
     /// The storage an expression names, or null when it names none the spike handles. Reference hops on the way are
     /// read now, in order; hops through value types stay part of the place, since they are the same storage.
     /// </summary>
-    private Place? PlaceOf(Expression expression)
+    private Place? PlaceOf(Expression expression, Operand? opened = null)
     {
         switch(expression)
         {
             case LocalReferenceExpression { IsNarrowed: false } local:
                 return new LocalPlace(local, LocalOf(local.Local));
+
+            case LocalReferenceExpression narrowed:
+                var whole = new LocalPlace(narrowed, LocalOf(narrowed.Local));
+                return Opens(whole) is { } held && Same(held, TypeOf(narrowed)) ? new PayloadPlace(narrowed, whole, TypeOf(narrowed)) : null;
 
             case ThisExpression when self is not null:
                 return new LocalPlace(expression, self);
@@ -33,7 +37,7 @@ internal sealed partial class BodyLowering
                     : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
                     : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
 
-            case MemberAccessExpression { IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false } access:
+            case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
                 var member = access.Member switch
                 {
                     FieldResult { BaseConstructions.Count: 0 } found when Stored(found.Field) => (object)found.Field,
@@ -51,8 +55,8 @@ internal sealed partial class BodyLowering
                     return Static(member) ? new StaticPlace(access, member, TypeOf(access), StaticHolder(DeclaringOf(member), access.Receiver, "access")) : null;
                 }
 
-                return Static(member) || !Declares(TypeOf(access.Receiver), DeclaringOf(member)) ? null
-                    : new MemberPlace(access, Holder(access.Receiver), member, TypeOf(access));
+                return Static(member) || !Declares(opened?.Type ?? TypeOf(access.Receiver), DeclaringOf(member)) ? null
+                    : new MemberPlace(access, opened ?? Holder(access.Receiver), member, opened is null ? TypeOf(access) : Present(access));
 
             default:
                 return null;
@@ -111,15 +115,15 @@ internal sealed partial class BodyLowering
     /// The property a read runs the getter of, with the expression it is read through, or null when the expression is
     /// no such read.
     /// </summary>
-    private static (Property Property, Expression? Receiver)? Getter(Expression expression)
+    private static (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
     {
         var (property, receiver) = expression switch
         {
             PropertyReferenceExpression { Through: null, BaseConstructions.Count: 0 } bare => (bare.Property, null),
             MemberAccessExpression
             {
-                IsConditional: false, IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
-            } access => (found.Property, access.Receiver),
+                IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult { BaseConstructions.Count: 0 } found,
+            } access when access.IsConditional == conditional => (found.Property, access.Receiver),
             _ => (null, null),
         };
 
@@ -134,9 +138,9 @@ internal sealed partial class BodyLowering
         return property is { Getter: not null, StorageSource: null, ProjectedParameter: null, DeclaringBlock: null, DeclaringType: ClassType or StructType };
     }
 
-    private Operation LowerGetter(Expression read, Property property, Expression? receiver)
+    private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
     {
-        var type = TypeOf(read);
+        var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
             return new GetProperty(read, property, null, type) { Holder = StaticHolder(property.DeclaringType!, receiver, "access") };
@@ -147,12 +151,12 @@ internal sealed partial class BodyLowering
             return new Copy(read, Refused("call: instance member without a receiver", type, read));
         }
 
-        if(!Declares(receiver is null ? self!.Type : TypeOf(receiver), property.DeclaringType))
+        if(!Declares(opened?.Type ?? (receiver is null ? self!.Type : TypeOf(receiver)), property.DeclaringType))
         {
             return new Copy(read, Refused("access: member of a generic type reached through a base", type, read));
         }
 
-        var holder = receiver is null ? SelfHolder(read) : Holder(receiver);
+        var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
         Wrote(holder);
         return new GetProperty(read, property, holder, type);
     }
@@ -217,7 +221,7 @@ internal sealed partial class BodyLowering
     {
         if(assignment.IsCoalescing)
         {
-            return new Copy(assignment, Refused("assignment: coalescing", TypeOf(assignment), assignment));
+            return LowerCoalescingAssignment(assignment);
         }
 
         if(PlaceOf(assignment.Target) is not { } target)

@@ -120,6 +120,11 @@ internal static class LoweredBodyPath
             reasons.Add("backend: member emitted async");
         }
 
+        if(method.ParametersList.Exists(parameter => BorrowedCarrier.PassesLoan(parameter, method)))
+        {
+            reasons.Add("backend: parameter that is the lent storage of an optional or a union");
+        }
+
         if(ConstructionLowering.TracksCall(method) || ConstructionLowering.ReceivesFromClr(method))
         {
             reasons.Add("backend: construction-tracking member");

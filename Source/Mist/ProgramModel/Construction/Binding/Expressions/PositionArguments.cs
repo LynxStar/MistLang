@@ -126,7 +126,7 @@ internal static class PositionArguments
 
     public static IReadOnlyList<Expression> Choose(
         IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BindingContext ctx, BuilderContext context,
-        Func<IReadOnlyList<Expression>, object?> select, bool binary = false)
+        Func<IReadOnlyList<Expression>, object?> select, bool binary = false, IReadOnlyList<Method>? candidates = null)
     {
         if(context.TupleReads.Current is not { } reads)
         {
@@ -146,12 +146,12 @@ internal static class PositionArguments
                 ? Operand(argument, context) : Typed(argument, reads.Read, ctx, context))] : arguments;
         }
 
-        if(open is Method { TypeParametersList.Count: 0 } or IMistType
-            && SinglePosition(arguments, writtenRef, binary) is { } single
-            && reads.CanShare(single, type =>
-                (binary || type is ConcreteType { DeclarationNode: not null, IsIntrinsic: false, CastOperatorsList.Count: 0 })
-                && ReferenceEquals(open, answer(_ => type))))
+        var triedPlainClass = false;
+        var projected = open is Method { Modifiers.IsClrProjected: true } && candidates is not null
+            && lambdas.Count == 0 && OnlyBuiltInTargets(arguments, candidates);
+        if(CanKeepOpen(open) && reads.CanShare(agrees))
         {
+            _ = given(null);
             return arguments;
         }
 
@@ -190,6 +190,37 @@ internal static class PositionArguments
             return selected;
         }
 
+        bool agrees(Func<TuplePositionType, IMistType> read)
+        {
+            if(open is not Method { Modifiers: { IsIntrinsic: true } or { IsClrProjected: true } })
+            {
+                return ReferenceEquals(open, answer(read));
+            }
+
+            if(projected && arguments.All(argument => argument.Type is not TuplePositionType position
+                || read(position) is ClassType { DeclarationNode: not null, IsIntrinsic: false, BaseType: null, CastOperatorsList.Count: 0 }))
+            {
+                if(triedPlainClass)
+                {
+                    return true;
+                }
+
+                triedPlainClass = true;
+                return ReferenceEquals(open, answer(read));
+            }
+
+            // The CLR can expose overloads absent from the Mist declaration, such as Console.WriteLine(char[]).
+            var needsType = false;
+            var choice = answer(position =>
+            {
+                var type = read(position);
+                needsType |= Indexability.ArrayElement(type)?.FullyQualifiedName == WellKnownTypes.Char.FullyQualifiedName
+                    || ConversionRelation.DeclaredOn(type).Any(conversion => conversion.Operator.IsImplicit);
+                return type;
+            });
+            return !needsType && ReferenceEquals(open, choice);
+        }
+
         bool disagrees(TypeSubstitution closing)
         {
             var isKnown = true;
@@ -203,15 +234,23 @@ internal static class PositionArguments
         }
     }
 
-    private static TuplePositionType? SinglePosition(IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, bool binary)
+    private static bool CanKeepOpen(object open)
     {
-        return arguments switch
+        return open is Method { TypeParametersList.Count: 0 } or Indexer or IMistType
+            || (open is Method { TypeParametersList: [var parameter], ParametersList: [var argument] }
+                && ReferenceEquals(argument.Type, parameter) && !parameter.IsPack);
+    }
+
+    private static bool OnlyBuiltInTargets(IReadOnlyList<Expression> arguments, IReadOnlyList<Method> candidates)
+    {
+        if(arguments.Any(argument => argument.Type is not TuplePositionType && Mentions(argument.Type)))
         {
-            [{ Type: TuplePositionType position }] when !writtenRef[0] => position,
-            [{ Type: TuplePositionType position }, var other] when binary && !Mentions(other.Type) => position,
-            [var other, { Type: TuplePositionType position }] when binary && !Mentions(other.Type) => position,
-            _ => null,
-        };
+            return false;
+        }
+
+        return candidates.All(method => method.Modifiers.IsClrProjected && method.TypeParametersList.Count == 0
+            && method.ParametersList.All(parameter => EmittedType.IsRoot(parameter.Type) || EmittedType.IsPrimitive(parameter.Type)
+                || (parameter.Type is ConstructedType constructed && WellKnownTypes.HasErasedLength(constructed.Definition))));
     }
 
     public static Expression Typed(Expression value, Func<TuplePositionType, IMistType> read, BindingContext ctx, BuilderContext context)

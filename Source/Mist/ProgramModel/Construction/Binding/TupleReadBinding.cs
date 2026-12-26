@@ -21,31 +21,62 @@ internal sealed class TupleReadBinding(IReadOnlyList<TypeSubstitution> closings,
 
     public IEnumerable<TypeSubstitution>? Alternatives { get; init; }
 
-    private readonly List<(TuplePositionType Position, HashSet<IMistType> Elements)> shared = [];
+    private readonly List<(List<TuplePositionType> Positions, HashSet<TypePackValue> Choices)> shared = [];
 
     public bool StillShared(IEnumerable<TypeSubstitution> all)
     {
         return shared.Count == 0 || all.All(closing => shared.TrueForAll(choice =>
-            Element(closing, choice.Position) is { } type && choice.Elements.Contains(type)));
+            choice.Choices.Contains(Elements(closing, choice.Positions))));
     }
 
-    public bool CanShare(TuplePositionType position, Func<IMistType, bool> agrees)
+    private static TypePackValue Elements(TypeSubstitution closing, List<TuplePositionType> positions)
+    {
+        return new TypePackValue(positions.ConvertAll(position => Element(closing, position) ?? position));
+    }
+
+    public bool CanShare(Func<Func<TuplePositionType, IMistType>, bool> agrees)
     {
         if(Alternatives is null)
         {
             return false;
         }
 
-        var elements = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var positions = new List<TuplePositionType>();
+        var choices = new HashSet<TypePackValue>();
         foreach(var closing in Alternatives)
         {
-            if(ElementIn(closing, position) is not { } type || (elements.Add(type) && !agrees(type)))
+            if(choices.Count > 0 && choices.Contains(Elements(closing, positions)))
+            {
+                continue;
+            }
+
+            var known = true;
+            if(!agrees(read) || !known)
             {
                 return false;
             }
+
+            if(positions.Count == 0)
+            {
+                return true;
+            }
+
+            _ = choices.Add(Elements(closing, positions));
+
+            IMistType read(TuplePositionType position)
+            {
+                if(!positions.Exists(other => SamePosition(other, position)))
+                {
+                    positions.Add(position);
+                }
+
+                var element = ElementIn(closing, position);
+                known &= element is not null;
+                return element ?? position;
+            }
         }
 
-        shared.Add((position, elements));
+        shared.Add((positions, choices));
         return true;
     }
 

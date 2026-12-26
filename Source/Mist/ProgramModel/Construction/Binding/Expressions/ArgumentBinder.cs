@@ -542,7 +542,7 @@ internal static class ArgumentBinder
             inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
 
         return sole is null && candidates.Count > 1
-                ? bound with { Arguments = PositionArguments.Choose(bound.Arguments, bound.WrittenRef, ctx, context, choose) }
+                ? bound with { Arguments = PositionArguments.Choose(bound.Arguments, bound.WrittenRef, ctx, context, choose, candidates: candidates) }
                 : bound;
 
         object? choose(IReadOnlyList<Expression> arguments)

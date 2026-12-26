@@ -255,6 +255,77 @@ public sealed class PositionArgumentTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData("projected")]
+    [InlineData("generic")]
+    [InlineData("tuple")]
+    [InlineData("lambda")]
+    [InlineData("index")]
+    [InlineData("index tuple")]
+    [InlineData("local")]
+    public void ConstructedElementsChoosingTheOpenOverloadShareOneBody(string form)
+    {
+        var f = new BindingFragments();
+        var list = HandBuiltModel.Class("List<>");
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var first = f.Built.Interner.GetOrCreateConstructedType(list, [f.Built.Type("String")]);
+        var second = f.Built.Interner.GetOrCreateConstructedType(list, [f.Built.Type("Int32")]);
+
+        var (chosen, narrow) = Bound(f, form, first, second);
+
+        Assert.NotNull(chosen);
+        Assert.NotSame(narrow, chosen);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void SharingRequiresTheWholeCombinationOfPositionsToHaveBeenTried()
+    {
+        var f = new BindingFragments();
+        var (_, pack) = Owner(f);
+        var shape = Shape(f, pack);
+        var first = new TuplePositionType(shape, 0);
+        var second = new TuplePositionType(shape, 1);
+        var number = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        TypeSubstitution closing(IMistType left, IMistType right)
+        {
+            return TypeSubstitution.ForParameters([pack], [new LiftedType(f.Built.Type("Type"), new TypePackValue([left, right]))]);
+        }
+
+        var a = closing(number, text);
+        var b = closing(text, number);
+        var reads = new TupleReadBinding([a]) { Alternatives = [a, b] };
+
+        Assert.True(reads.CanShare(read => !ReferenceEquals(read(first), read(second))));
+        Assert.True(reads.StillShared([a, b]));
+        Assert.False(reads.StillShared([a, b, closing(number, number)]));
+    }
+
+    [Fact]
+    public void AnIntrinsicCallRetainsTheCharacterArrayForClrOverloadSelection()
+    {
+        var f = new BindingFragments();
+        var number = f.Built.Type("Int32");
+        var chars = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("Array<,>"),
+            [f.Built.Type("Char"), f.Built.Interner.GetOrCreateUnknownValue(number)]);
+        var (owner, pack) = Owner(f, chars);
+        _ = f.Local("a", Shape(f, pack));
+        var intrinsic = new Method("Write", number, [new Parameter("x", UnknownType.Instance)],
+            DeclarationFragments.Public with { IsIntrinsic = true });
+        var reading = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(Item()) };
+        Assert.True(f.Builder.TupleReads.TryDefer(reading, reading, owner, block: null, chars, () =>
+        {
+            var binding = new BindingContext(new BodyScope(f.Scope), null);
+            var item = ExpressionBinder.BindExpression(Item(), binding, f.Builder);
+            reading.ExpressionBody = PositionArguments.Choose(item, binding, f.Builder, _ => intrinsic);
+        }));
+        f.Builder.TupleReads.Settle(f.Builder);
+
+        Assert.Same(chars, reading.ExpressionBody!.Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private static (object? Chosen, object Narrow) Bound(BindingFragments f, string form, params IMistType[] elements)
     {
         var (owner, pack) = Owner(f, elements);
@@ -277,6 +348,14 @@ public sealed class PositionArgumentTests
                 DeclaringType = target,
                 Getter = new PropertyAccessor(),
             });
+        }
+
+        if(form == "generic")
+        {
+            var method = target.MethodsList[0];
+            var parameter = new TypeParameter("T", 0, target.Scope, null) { DeclaringMethod = method };
+            method.TypeParametersList.Add(parameter);
+            method.ParametersList[0] = new Parameter("x", parameter);
         }
 
         _ = f.Local("target", target);

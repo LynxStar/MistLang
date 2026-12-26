@@ -310,6 +310,11 @@ internal static partial class TypeNameEmitter
     private static IMistType Specialized(PackElementType element)
     {
         var monomorph = Monomorph.InScope();
+        if(UnionSpecialization.SpecializeAll && Closed(element.Pack) is LiftedType { Value: TypePackValue })
+        {
+            // A copy closes the pack itself, so an element still open here lies past that closing's width.
+            return UnknownType.Instance;
+        }
 
         return monomorph?.Element(element.Pack, element.Index)
             ?? (monomorph?.Binds(element.Pack) == true ? UnknownType.Instance : element.Pack);

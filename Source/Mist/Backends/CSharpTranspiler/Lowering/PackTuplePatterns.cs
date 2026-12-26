@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -27,7 +28,10 @@ internal static class PackTuplePatterns
             return (false, tuple.TestedType);
         }
 
-        var width = Monomorph.InScope()?.Expansion(pack).Count ?? 0;
+        // A copy made per closing has no width scope; its closing lists the pack's elements.
+        var width = UnionSpecialization.SpecializeAll && Emitter.TypeNameEmitter.Closed((IMistType)pack) is LiftedType { Value: TypePackValue closed }
+            ? closed.Elements.Length
+            : Monomorph.InScope()?.Expansion(pack).Count ?? 0;
 
         if(width == tuple.Elements.Count)
         {

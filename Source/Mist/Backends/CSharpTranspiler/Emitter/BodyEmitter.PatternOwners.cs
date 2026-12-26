@@ -9,13 +9,42 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static bool MissesCopiedWidth(Expression condition)
+    {
+        return UnionSpecialization.SpecializeAll
+            && condition is IsPatternExpression { Scrutinee: var subject, Pattern: TypeTestPattern { NarrowedType: var tested } }
+            && (subject as TypeReferenceExpression)?.ReferencedType is TypeParameter { IsPack: true } pack
+            && TypeNameEmitter.Closed(pack) is LiftedType { Value: TypePackValue closing }
+            && Unaliased(tested) is ConstructedType sized && LengthErasure.ErasedLength(sized) is { } length
+            && length != closing.Elements.Length;
+    }
+
     private static void EmitIfOrOwning(IfStatement branch, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(MissesCopiedWidth(branch.Condition))
+        {
+            // The copy's closing fixes the width, so the branch written for another width is left out with the calls no copy answers.
+            if(branch.ElseBranch is IfStatement next)
+            {
+                EmitIfOrOwning(next, writer, diagnostics);
+            }
+            else if(branch.ElseBranch is Block unmatchedWidth)
+            {
+                using(writer.Block())
+                {
+                    EmitBlock(unmatchedWidth, writer, diagnostics);
+                }
+            }
+
+            return;
+        }
+
         using var position = Evaluating(branch);
         EmitRenewed(branch, writer);
         EmitRefReplays(branch, writer);

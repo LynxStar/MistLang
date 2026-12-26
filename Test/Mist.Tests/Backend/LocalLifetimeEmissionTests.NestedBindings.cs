@@ -14,7 +14,7 @@ public sealed partial class LocalLifetimeEmissionTests
     {
         var task = Task("Task<>", SubstructuralDiscipline.Relevant);
         var inElseIf = Declare(f.Local("branchTask", task), f.Call(Producer(task)));
-        var atLoopExit = Declare(f.Local("loopTask", task), f.Call(Producer(task)));
+        var atLoopExit = Declare(f.Local("loopToken"), f.New(1));
         var inLoopBody = Declare(f.Local("bodyTask", task), f.Call(Producer(task)));
         var inFunction = Declare(f.Local("functionTask", task), f.Call(Producer(task)));
 

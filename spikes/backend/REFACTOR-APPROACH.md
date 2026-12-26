@@ -159,12 +159,35 @@ What decides whether this design sprawls is what each further construct costs. B
 
 ### What it found that the design did not expect
 
-- **The new emitter's C# is longer.** For a program's own code it writes 20 to 60 percent more lines than the standard pipeline: `HelloMist` 316 against 189, `ClosingRoutedCalls` 706 against 444. Every read is a temporary of its own and the folding pass merges only a temporary that sits directly before its single use. A spike on this is running (MIST-4591). It also prints every name in full (`global::L01.Counter`), against the ruling that emitted C# uses the shortest name that binds.
+- **The new emitter's C# was longer, and one rule fixed most of it.** At the integration it wrote 20 to 60 percent more lines than the standard pipeline for a program's own code, because every read is a temporary of its own. See "Folding" below. It still prints every name in full (`global::L01.Counter`), against the ruling that emitted C# uses the shortest name that binds.
 - **Some language decisions live inside the old emitter.** When a `with` block releases its value is decided there, so analysis has no answer to hand over. Each such decision has to move into analysis before the new emitter can use it. Nobody has counted them.
 - **The check is not independent of the lowering.** Both read the same list of what a body owes. Where that list was wrong, both agreed, and one wrong body got through. The comparison with the standard pipeline caught it.
 - **Same output as the standard pipeline cannot be the bar everywhere.** The new emitter differs on purpose in seven programs: the six evaluation-order ones, and a constructor that fails after storing a linear field, which the old emitter never releases.
 - **Refinements lower as their base type.** That matches the ruling that refinements are checked at compile time only, but not every place a refinement can carry a run-time test was examined.
 - **The merge of three branches broke one program with no text conflict**, and the fix was a new rule in the folding stage. Parallel work on the lowering collides more than the plan assumed.
+
+### Folding
+
+One more task (MIST-4591) put every decision to fold a temporary back into one file of 253 lines, `TemporaryFolding.cs`. `spike/staged-emitter` now holds it, at `4ced0b56f`.
+
+The rule: a temporary is written inline only if it is used once and can move past everything between where it was computed and where it is used. Anything that could run code blocks the move: a call, a getter, an element read, a wait. The default is to leave the temporary alone. So a gap in the rule costs a longer line, not a wrong answer. The old emitter works the other way: it nests by default and keeps lists of what might run code, and its ordering defects are the forms those lists miss.
+
+| | Before the rule | After | Standard's own code |
+|---|---|---|---|
+| All 23 programs, lines of C# | 5,097 | 3,811 | 3,843 |
+| Temporaries | 1,288 | 430 | not counted |
+| `HelloMist` | 316 | 196 | 189 |
+| `ClosingRoutedCalls` | 706 | 470 | 444 |
+| `ConstructionStates` | 424 | 404 | 285 |
+| `SessionFromStorage` | 221 | 196 | 132 |
+
+Code with guarded releases and ownership flags is still a third to a half longer than today's. Everything else is level.
+
+I reran it: every program prints what it printed before, and 39,511 tests pass.
+
+Because this is the one stage where a mistake gives a wrong program, four reviewers then read the rule and wrote 20 programs meant to make folding change an answer. None found a hole by reading. 17 of the 20 run on the new emitter, and all 17 print the same before and after folding.
+
+One of those programs found a defect somewhere else. A struct member that passes itself by value and then changes itself, `Join(this, Bump())`, prints 55 on the new emitter where 45 is right. The lowering copies a local at the moment it is read, but its list of what to copy left out a struct's own `this`. The design's claim is that this list is short and closed where the old emitter's lists are open. The list was still incomplete, and nothing in the code made the gap visible. A task is running to make the list total, so that a kind nobody decided about fails loudly (MIST-4592).
 
 ### What it does not show
 

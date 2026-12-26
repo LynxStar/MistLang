@@ -1,0 +1,225 @@
+using Mist.Lowering;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.Lowering;
+
+[Trait("Tier", "1")]
+public sealed class ReleaseTests
+{
+    private readonly LifetimeFragments f = new();
+
+    private static LifetimePlan Plan(params LocalDeclarationStatement[] declarations)
+    {
+        return new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
+    }
+
+    private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null)
+    {
+        var facts = new LoweringFacts(new([]), () => plan, f.Boolean, closing: closing, ownedReceiver: receiver);
+        var result = BodyLowering.Lower(method, method.Body!, facts);
+        Assert.Empty(result.Refusals);
+        return result.Body!.Block.Statements;
+    }
+
+    [Fact]
+    public void AReturnDisarmsOnlyTheGuardOfTheValueHandedOn()
+    {
+        var first = LifetimeFragments.Declare(f.Local("a"), f.New(1));
+        var second = LifetimeFragments.Declare(f.Local("b"), f.New(2));
+        var moved = LifetimeFragments.Ref(first.Local);
+        var body = Block(first, second, f.If(Block(LifetimeFragments.Return(moved))));
+        var method = new Method("Pick", f.Token, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink, Body = body };
+        var plan = Plan(first, second);
+        plan.Owe(first.Local);
+        plan.Owe(second.Local);
+        plan.Mark(moved, first.Local, false);
+
+        var steps = Lower(method, plan);
+
+        var flag = Assert.IsType<Declare>(steps[1]);
+        Assert.True(flag.Initial is Copy { Value: Constant { Value: true } });
+        var outer = Assert.IsType<OnExit>(steps[2]);
+        var guard = Assert.IsType<Branch>(Assert.Single(outer.Cleanup.Statements));
+        Assert.Same(flag.Local, Assert.IsType<LocalValue>(guard.Condition).Local);
+        Assert.Same(first, Assert.IsType<Release>(Assert.Single(guard.Then.Statements)).Origin);
+        var inner = Assert.IsType<OnExit>(outer.During.Statements[1]);
+        Assert.Same(second, Assert.IsType<Release>(Assert.Single(inner.Cleanup.Statements)).Origin);
+        var path = Assert.IsType<Branch>(Assert.Single(inner.During.Statements)).Then;
+        Assert.True(path.Statements is [Declare, Store { Value: Constant { Value: false } }, Return]);
+        Assert.Same(flag.Local, Assert.IsType<Store>(path.Statements[1]).Target.Root);
+    }
+
+    [Fact]
+    public void ParametersEndLastToFirstBeforeTheReceiver()
+    {
+        var receiver = new object();
+        var first = LifetimeFragments.Owned("a", f.Token);
+        var second = LifetimeFragments.Owned("b", f.Token);
+        var method = new Method("Finish", f.Void, [first, second], default) { DeclaringType = f.Token, Body = Block() };
+        var plan = Plan();
+        foreach(var owner in new[] { receiver, first, second })
+        {
+            plan.Cover(owner);
+            plan.Owe(owner);
+        }
+
+        var outer = Assert.IsType<OnExit>(Assert.Single(Lower(method, plan, receiver)));
+        var middle = Assert.IsType<OnExit>(Assert.Single(outer.During.Statements));
+        var inner = Assert.IsType<OnExit>(Assert.Single(middle.During.Statements));
+        Assert.Same(second, Assert.IsType<Release>(Assert.Single(inner.Cleanup.Statements)).Origin);
+        Assert.Same(first, Assert.IsType<Release>(Assert.Single(middle.Cleanup.Statements)).Origin);
+        Assert.True(outer.Cleanup.Statements is [Release { Target: LocalPlace { Local.Kind: LoweredLocalKind.Self } }]);
+    }
+
+    [Fact]
+    public void StorageIsReadAtExitInDeclarationOrder()
+    {
+        var method = f.HolderDrop(Block());
+        var plan = Plan();
+        foreach(var field in new[] { f.First, f.Second })
+        {
+            plan.Cover(field);
+            plan.Owe(field);
+        }
+
+        var outer = Assert.IsType<OnExit>(Assert.Single(Lower(method, plan)));
+        var inner = Assert.IsType<OnExit>(Assert.Single(outer.During.Statements));
+        var first = Assert.IsType<Release>(Assert.Single(inner.Cleanup.Statements));
+        var second = Assert.IsType<Release>(Assert.Single(outer.Cleanup.Statements));
+        Assert.Same(f.First, Assert.IsType<MemberPlace>(first.Target).Field);
+        Assert.Same(f.Second, Assert.IsType<MemberPlace>(second.Target).Field);
+    }
+
+    [Fact]
+    public void ARelevantParameterCanOweAReleaseWithoutAutomaticCoverage()
+    {
+        var input = new Parameter("input", f.Shared);
+        var method = f.Function("Observe", Block(), input);
+        var plan = Plan();
+        plan.Cover(input, automaticallyDrops: false);
+        plan.Follow(input);
+        plan.Owe(input);
+
+        var held = Assert.IsType<OnExit>(Assert.Single(Lower(method, plan)));
+        Assert.Same(input, Assert.IsType<Release>(Assert.Single(held.Cleanup.Statements)).Origin);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheSameGenericPlanKeepsOnlyTheLinearClosingsRelease(bool linear)
+    {
+        var open = f.Open();
+        open.ConstraintsList.Clear();
+        open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        var input = LifetimeFragments.Owned("input", open);
+        var declaration = LifetimeFragments.Declare(f.Local("held", open), LifetimeFragments.Ref(input));
+        var method = f.Function("Keep", Block(declaration), input);
+        method.TypeParametersList.Add(open);
+        var plan = Plan(declaration);
+        plan.Owe(declaration.Local);
+        var closed = linear ? f.Token : f.Once;
+
+        var steps = Lower(method, plan, closing: TypeSubstitution.Empty.With(open, closed));
+
+        Assert.Same(closed, Assert.IsType<Declare>(steps[0]).Local.Type);
+        Assert.Equal(linear, steps is [Declare, OnExit { Cleanup.Statements: [Release] }]);
+        Assert.Equal(linear ? 2 : 1, steps.Count);
+    }
+
+    [Fact]
+    public void ANewOperandStaysHeldUntilTheLaterArgumentSucceeds()
+    {
+        var value = f.New(1);
+        var later = f.Call(f.Risky);
+        var send = f.Call(f.Pair, value, later);
+        var plan = Plan();
+        plan.Cover(value);
+        plan.HoldOperand(value);
+        plan.Owe(value);
+        plan.Mark(later, value, false, atArgument: true);
+
+        var steps = Lower(f.Function("Send", Block(LifetimeFragments.Run(send))), plan);
+
+        var scope = Assert.IsType<OnExit>(steps[2]);
+        Assert.True(scope.During.Statements is [Declare { Initial: Call }, Store { Value: Constant { Value: false } }, Evaluate { Operation: Call }]);
+        Assert.True(scope.Cleanup.Statements is [Branch { Then.Statements: [Release] }]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplaceEvaluatesTheInputBeforeReadingAndEndsOnlyADiscardedResult(bool discard)
+    {
+        var replacement = new ReplaceExpression(Node(), LifetimeFragments.Ref(f.First), f.New(2), f.Token);
+        var plan = Plan();
+        if(discard)
+        {
+            plan.EndAtStatement(replacement);
+        }
+
+        var method = new Method("Rotate", discard ? f.Void : f.Token, [], default)
+        {
+            DeclaringType = f.Holder,
+            Body = Block(discard ? LifetimeFragments.Run(replacement) : LifetimeFragments.Return(replacement)),
+        };
+
+        var steps = Lower(method, plan);
+
+        var incoming = Assert.IsType<Declare>(steps[0]);
+        Assert.IsType<Construct>(incoming.Initial);
+        var old = Assert.IsType<Declare>(steps[1]);
+        Assert.IsType<Read>(old.Initial);
+        var store = Assert.IsType<Store>(steps[2]);
+        Assert.Same(incoming.Local, Assert.IsType<LocalValue>(store.Value).Local);
+        if(discard)
+        {
+            Assert.IsType<Release>(steps[^1]);
+        }
+        else
+        {
+            Assert.Same(old.Local, Assert.IsType<LocalValue>(Assert.IsType<Return>(steps[^1]).Value).Local);
+            Assert.DoesNotContain(steps, step => step is Release);
+        }
+    }
+
+    [Fact]
+    public void SwapCapturesBothSidesBeforeEitherWriteAndNeverEndsTheContents()
+    {
+        var swap = new SwapExpression(Node(), LifetimeFragments.Ref(f.First), LifetimeFragments.Ref(f.Second), f.Void);
+        var method = new Method("Swap", f.Void, [], default) { DeclaringType = f.Holder, Body = Block(LifetimeFragments.Run(swap)) };
+
+        var steps = Lower(method, Plan());
+
+        Assert.True(steps is [Declare { Initial: Read }, Declare { Initial: Read }, Store, Store]);
+        var first = Assert.IsType<Store>(steps[2]);
+        var second = Assert.IsType<Store>(steps[3]);
+        Assert.Same(f.First, Assert.IsType<MemberPlace>(first.Target).Field);
+        Assert.Same(f.Second, Assert.IsType<MemberPlace>(second.Target).Field);
+        Assert.Same(Assert.IsType<Declare>(steps[1]).Local, Assert.IsType<LocalValue>(first.Value).Local);
+        Assert.Same(Assert.IsType<Declare>(steps[0]).Local, Assert.IsType<LocalValue>(second.Value).Local);
+    }
+
+    [Fact]
+    public void AssignmentInstallsTheIncomingValueEvenIfEndingTheOldOneFails()
+    {
+        var write = LifetimeFragments.Store(f.First, f.New(9));
+        var method = new Method("Reset", f.Void, [], default) { DeclaringType = f.Holder, Body = Block(LifetimeFragments.Run(write)) };
+        var plan = Plan();
+        plan.Replace(write, null, Holding.Owned);
+
+        var steps = Lower(method, plan);
+
+        var replace = Assert.IsType<OnExit>(steps[^1]);
+        Assert.True(replace.During.Statements is [Declare { Initial: Mist.Lowering.Test }, Branch { Then.Statements: [Release] }]);
+        Assert.True(replace.Cleanup.Statements is [Store { Target: MemberPlace }]);
+    }
+}

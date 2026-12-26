@@ -53,7 +53,7 @@ public sealed class CompilerDriver : ICompilerDriver
     {
         var pipeline = options.Pipeline switch
         {
-            PipelineMode.Standard => standardPipeline,
+            PipelineMode.Standard or PipelineMode.Staged => standardPipeline,
             _ => throw new InvalidOperationException($"Unknown pipeline: {options.Pipeline}."),
         };
 

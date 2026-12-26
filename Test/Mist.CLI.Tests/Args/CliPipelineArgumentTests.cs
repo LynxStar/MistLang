@@ -15,14 +15,16 @@ public sealed class CliPipelineArgumentTests
     }
 
     [Theory]
-    [InlineData("standard")]
-    [InlineData("Standard")]
-    public void StandardIsNamed(string value)
+    [InlineData("standard", "standard")]
+    [InlineData("Standard", "standard")]
+    [InlineData("staged", "staged")]
+    [InlineData("Staged", "staged")]
+    public void RecognizedPipelineIsNormalized(string value, string expected)
     {
         var result = CliArgumentParser.Parse(["build", "--pipeline", value]);
 
         Assert.Empty(result.Errors);
-        Assert.Equal("standard", result.Arguments!.Pipeline);
+        Assert.Equal(expected, result.Arguments!.Pipeline);
     }
 
     [Theory]
@@ -33,7 +35,7 @@ public sealed class CliPipelineArgumentTests
         var result = CliArgumentParser.Parse(["build", "--pipeline", value]);
 
         Assert.Null(result.Arguments);
-        Assert.Equal($"Unknown pipeline: '{value}'. Valid pipelines: standard", Assert.Single(result.Errors).Message);
+        Assert.Equal($"Unknown pipeline: '{value}'. Valid pipelines: standard, staged", Assert.Single(result.Errors).Message);
     }
 
     [Fact]

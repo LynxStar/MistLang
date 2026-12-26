@@ -140,6 +140,11 @@ public sealed class StandardPipeline : ICompilationPipeline
 
     private static Emission Emit(IProgramModel programModel, SlotRefinements refinements, Func<string, Type?> clrType, PipelineInput input)
     {
+        if(input.Options.Pipeline == PipelineMode.Staged)
+        {
+            return StagedEmission.Emit((ProgramModelClass)programModel, refinements, input);
+        }
+
         var emitter = new CSharpEmitterV2(
             programModel, input.Options, input.ResolvedAssemblyPaths, input.Diagnostics, clrType,
             input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets, refinements);

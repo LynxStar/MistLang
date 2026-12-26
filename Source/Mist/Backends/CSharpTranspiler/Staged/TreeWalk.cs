@@ -1,0 +1,44 @@
+namespace Mist.Backends.CSharpTranspiler.Staged;
+
+internal static class TreeWalk
+{
+    public static IEnumerable<CsExpression> Expressions(CsStatement? statement)
+    {
+        return statement switch
+        {
+            null or CsBreak => [],
+            CsBlock block => block.Statements.SelectMany(Expressions),
+            CsDeclarationStatement declare => Visit(declare.Initial),
+            CsAssign assign => Visit(assign.Target).Concat(Visit(assign.Value)),
+            CsEvaluate evaluate => Visit(evaluate.Value),
+            CsIf branch => Visit(branch.Condition).Concat(Expressions(branch.Then)).Concat(Expressions(branch.Else)),
+            CsWhile loop => Visit(loop.Condition).Concat(Expressions(loop.Body)),
+            CsReturn returned => Visit(returned.Value),
+            CsDelegation chain => chain.Arguments.SelectMany(Visit),
+            _ => throw new InvalidOperationException(statement.GetType().Name),
+        };
+    }
+
+    private static IEnumerable<CsExpression> Visit(CsExpression? expression)
+    {
+        if(expression is null)
+        {
+            return [];
+        }
+
+        IEnumerable<CsExpression> children = expression switch
+        {
+            CsLiteral or CsVariable or CsThis or CsTypeName => [],
+            CsMember member => Visit(member.Receiver),
+            CsElement element => Visit(element.Array).Concat(Visit(element.Index)),
+            CsNewArray array => Visit(array.Size),
+            CsNew creation => creation.Arguments.SelectMany(Visit),
+            CsCall call => Visit(call.Target).Concat(call.Arguments.SelectMany(Visit)),
+            CsCast cast => Visit(cast.Value),
+            CsUnary unary => Visit(unary.Value),
+            CsBinary binary => Visit(binary.Left).Concat(Visit(binary.Right)),
+            _ => throw new InvalidOperationException(expression.GetType().Name),
+        };
+        return children.Prepend(expression);
+    }
+}

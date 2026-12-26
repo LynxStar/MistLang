@@ -26,7 +26,7 @@ public static class CliHelp
         output.WriteLine("  --output <dir>     Output directory for emitted files");
         output.WriteLine("  --bin <dir>        Binary output directory");
         output.WriteLine("  --mode <mode>      Compiler mode: compile, lex");
-        output.WriteLine("  --pipeline <name>  Compilation pipeline: standard (default: standard)");
+        output.WriteLine("  --pipeline <name>  Compilation pipeline: standard, staged (default: standard)");
         output.WriteLine("  --platform <os>    Platform to compile for: windows, linux, macos (default: this machine)");
         output.WriteLine("  --rid <rid>        Runtime identifier whose native assets are deployed, e.g. linux-x64 (default: this machine)");
         output.WriteLine("  --diagnostic-format text|json  Diagnostic format (default: text)");

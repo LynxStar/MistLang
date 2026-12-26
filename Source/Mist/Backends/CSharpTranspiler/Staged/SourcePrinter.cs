@@ -1,0 +1,269 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
+using Mist.Backends.Contracts;
+using Mist.Lowering;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.Backends.CSharpTranspiler.Staged;
+
+internal sealed record SourceFile(string Name, DeclarationOrigin Origin, string Content);
+
+internal sealed record Sources(string? MainType, ImmutableArray<SourceFile> Files);
+
+internal sealed class SourcePrinter
+{
+    private readonly StringBuilder source = new();
+    private readonly Dictionary<CsLocal, string> names = [];
+    private readonly HashSet<string> used = [];
+    private readonly HashSet<CsNamed> imports = [];
+    private int depth;
+
+    public static Sources Print(CsProgram program)
+    {
+        var main = program.Main is { } type ? Qualified(type) : null;
+        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter().PrintFile(file))]);
+    }
+
+    private SourceFile PrintFile(CsFile file)
+    {
+        var declaration = file.Declaration;
+        var type = declaration.Type;
+        var references = declaration.Methods.SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();
+        foreach(var name in references.Select(reference => reference.Type).Distinct().OrderBy(Qualified, StringComparer.Ordinal))
+        {
+            if(name.Namespace is "System" or "System.Globalization" && name.Name != type.Name
+                && !declaration.Fields.Any(field => field.Name == name.Name) && !declaration.Methods.Any(method => method.Signature.Name == name.Name))
+            {
+                _ = imports.Add(name);
+                Line($"using {Identifier(name.Name)} = global::{Qualified(name)};");
+            }
+        }
+
+        if(type.Namespace.Length > 0)
+        {
+            Line($"namespace {Namespace(type.Namespace)};");
+        }
+
+        var modifier = declaration.Static ? "static " : declaration.Sealed && !declaration.Struct ? "sealed " : "";
+        Line($"{Access(declaration.Access)} {modifier}{(declaration.Struct ? "struct" : "class")} {Identifier(type.Name)}");
+        Open();
+        foreach(var field in declaration.Fields)
+        {
+            var storage = (field.Static ? "static " : "") + (field.Readonly ? "readonly " : "");
+            Line($"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)};");
+        }
+
+        foreach(var method in declaration.Methods)
+        {
+            Method(method);
+        }
+
+        Close();
+        return new SourceFile(Qualified(type) + ".g.cs", file.Origin, source.ToString());
+    }
+
+    private void Method(CsMethod method)
+    {
+        names.Clear();
+        used.Clear();
+        used.UnionWith(imports.Select(type => type.Name));
+        var signature = method.Signature;
+        var parameters = string.Join(", ", method.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
+        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{Type(signature.Result)} {Identifier(signature.Name)}";
+        var chain = method.Initializer is { } initializer ? $" : this({Arguments(initializer.Arguments)})" : "";
+        Line($"{Access(method.Access)} {(signature.Static ? "static " : "")}{head}({parameters}){chain}");
+        Block(method.Body);
+    }
+
+    private void Block(CsBlock block)
+    {
+        Open();
+        foreach(var step in block.Statements)
+        {
+            switch(step)
+            {
+                case CsBlock nested:
+                    Block(nested);
+                    break;
+                case CsDeclarationStatement declaration:
+                    var initial = declaration.Initial is null ? "" : $" = {Expression(declaration.Initial)}";
+                    Line($"{Type(declaration.Local.Type)} {Name(declaration.Local)}{initial};");
+                    break;
+                case CsAssign write:
+                    Line($"{Expression(write.Target)} = {Expression(write.Value)};");
+                    break;
+                case CsEvaluate evaluate:
+                    Line($"{Expression(evaluate.Value)};");
+                    break;
+                case CsIf branch:
+                    Line($"if ({Expression(branch.Condition)})");
+                    Block(branch.Then);
+                    if(branch.Else is { } other)
+                    {
+                        Line("else");
+                        Block(other);
+                    }
+
+                    break;
+                case CsWhile loop:
+                    Line($"while ({Expression(loop.Condition)})");
+                    Block(loop.Body);
+                    break;
+                case CsBreak:
+                    Line("break;");
+                    break;
+                case CsReturn result:
+                    Line(result.Value is null ? "return;" : $"return {Expression(result.Value)};");
+                    break;
+                default:
+                    throw new UnsupportedConstructException(step.GetType().Name);
+            }
+        }
+
+        Close();
+    }
+
+    private string Expression(CsExpression expression)
+    {
+        return expression switch
+        {
+            CsThis => "this",
+            CsLiteral literal => Literal(literal),
+            CsVariable local => Name(local.Local),
+            CsTypeName name => imports.Contains(name.Type) ? Identifier(name.Type.Name) : Type(name.Type),
+            CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}",
+            CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
+            CsNewArray array => $"new {Type(array.Element)}[{Expression(array.Size)}]",
+            CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
+            CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
+            CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
+            CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
+            CsBinary binary => $"({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
+            _ => throw new UnsupportedConstructException(expression.GetType().Name),
+        };
+    }
+
+    private static string Literal(CsLiteral literal)
+    {
+        return literal.Value switch
+        {
+            string text => "\"" + text + "\"",
+            char character => SymbolDisplay.FormatLiteral(character, true),
+            bool boolean => boolean ? "true" : "false",
+            double real => real.ToString("R", CultureInfo.InvariantCulture) + "D",
+            float single => single.ToString("R", CultureInfo.InvariantCulture) + "F",
+            decimal number => number.ToString(CultureInfo.InvariantCulture) + "M",
+            IFormattable integer => integer.ToString(null, CultureInfo.InvariantCulture) + (literal.Type switch
+            {
+                CsNamed { Name: "Int64" } => "L",
+                CsNamed { Name: "UInt64" } => "UL",
+                CsNamed { Name: "UInt32" } => "U",
+                _ => "",
+            }),
+            _ => throw new UnsupportedConstructException($"literal {literal.Value.GetType().Name}"),
+        };
+    }
+
+    private string Arguments(ImmutableArray<CsExpression> arguments)
+    {
+        return string.Join(", ", arguments.Select(Expression));
+    }
+
+    private string Name(CsLocal local)
+    {
+        if(!names.TryGetValue(local, out var name))
+        {
+            var candidate = local.Hint;
+            for(var suffix = 1; !used.Add(candidate); suffix++)
+            {
+                candidate = $"{local.Hint}_{suffix}";
+            }
+
+            name = Identifier(candidate);
+            names.Add(local, name);
+        }
+
+        return name;
+    }
+
+    private static string Identifier(string name)
+    {
+        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+    }
+
+    private static string Namespace(string name)
+    {
+        return string.Join(".", name.Split('.').Select(Identifier));
+    }
+
+    private static string Qualified(CsNamed type)
+    {
+        return type.Namespace.Length == 0 ? Identifier(type.Name) : $"{Namespace(type.Namespace)}.{Identifier(type.Name)}";
+    }
+
+    private static string Type(CsType type)
+    {
+        return type switch
+        {
+            CsVoid => "void",
+            CsArray array => Type(array.Element) + "[]",
+            CsNamed { Namespace: "System", Name: "Int32" } => "int",
+            CsNamed { Namespace: "System", Name: "Boolean" } => "bool",
+            CsNamed { Namespace: "System", Name: "Char" } => "char",
+            CsNamed { Namespace: "System", Name: "Double" } => "double",
+            CsNamed { Namespace: "System", Name: "String" } => "string",
+            CsNamed named => "global::" + Qualified(named),
+            _ => throw new UnsupportedConstructException(type.GetType().Name),
+        };
+    }
+
+    private static string Access(Accessibility access)
+    {
+        return access switch
+        {
+            Accessibility.Public => "public",
+            Accessibility.Private => "private",
+            Accessibility.Protected => "protected",
+            Accessibility.Internal => "internal",
+            _ => throw new UnsupportedConstructException($"access {access}"),
+        };
+    }
+
+    private static string Operator(CsBinaryKind kind)
+    {
+        return kind switch
+        {
+            CsBinaryKind.Add => "+",
+            CsBinaryKind.Subtract => "-",
+            CsBinaryKind.Multiply => "*",
+            CsBinaryKind.Divide => "/",
+            CsBinaryKind.Remainder => "%",
+            CsBinaryKind.Equal => "==",
+            CsBinaryKind.NotEqual => "!=",
+            CsBinaryKind.Less => "<",
+            CsBinaryKind.Greater => ">",
+            CsBinaryKind.LessOrEqual => "<=",
+            CsBinaryKind.GreaterOrEqual => ">=",
+            _ => throw new UnsupportedConstructException($"operator {kind}"),
+        };
+    }
+
+    private void Open()
+    {
+        Line("{");
+        depth++;
+    }
+
+    private void Close()
+    {
+        depth--;
+        Line("}");
+    }
+
+    private void Line(string text)
+    {
+        _ = source.Append(' ', depth * 4).AppendLine(text);
+    }
+}

@@ -1,0 +1,57 @@
+using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler;
+using Mist.Backends.CSharpTranspiler.Staged;
+using Mist.Common.Diagnostics;
+using Mist.Driver.Contracts;
+using Mist.Lowering;
+using Mist.ProgramAnalysis;
+using Model = Mist.ProgramModel.Model.ProgramModel;
+
+namespace Mist.Driver;
+
+internal static class StagedEmission
+{
+    public static Emission Emit(Model model, SlotRefinements refinements, PipelineInput input)
+    {
+        var diagnostics = input.Diagnostics;
+        diagnostics.Stage = PipelineStage.Backend;
+        try
+        {
+            var analysis = new AnalysisHandoff(model, refinements);
+            var closed = CloseDeclarations.Build(model.SelfAssembly!, analysis);
+            var analyzed = WaitAnalysis.Run(closed);
+            var representation = Representation.Choose(analyzed);
+            var safe = WaitSafety.Check(representation);
+            var tree = TreeBuilder.Build(safe);
+            var cleaned = TreeCleanup.Run(tree);
+            var sources = SourcePrinter.Print(cleaned);
+            return Compile(sources, input, model.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0));
+        }
+        catch(UnsupportedConstructException unsupported)
+        {
+            diagnostics.ReportTyped(BackendDiagnostics.UnsupportedStagedConstruct, new Absent(AbsenceReason.Unavailable), new TextValue(unsupported.Message));
+            return new Emission(new CompilerResult(false, null, diagnostics.ToImmutableArray()), 0);
+        }
+    }
+
+    private static Emission Compile(Sources sources, PipelineInput input, bool carriesEntryPoint)
+    {
+        var options = input.Options;
+        var directory = options.OutputDirectory;
+        _ = Directory.CreateDirectory(directory);
+        var origins = new Dictionary<string, DeclarationOrigin>();
+        foreach(var file in sources.Files)
+        {
+            var path = Path.Combine(directory, file.Name);
+            File.WriteAllText(path, file.Content);
+            origins.Add(path, file.Origin);
+        }
+
+        var project = ProjectFileEmitter.Emit(options, carriesEntryPoint, sources.MainType);
+        File.WriteAllText(Path.Combine(directory, $"{options.ProjectName}.csproj"), project);
+        var output = new CSharpOutput(options, input.ResolvedAssemblyPaths, input.Diagnostics,
+            input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets);
+        var result = output.Compile(sources.MainType, origins, out var deployed);
+        return new Emission(result, origins.Count, deployed);
+    }
+}

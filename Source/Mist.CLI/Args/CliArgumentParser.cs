@@ -96,7 +96,7 @@ public static class CliArgumentParser
                 if(TryConsumeRequiredValue(args, ref i, errors, out var value))
                 {
                     pipeline = value.ToLowerInvariant();
-                    if(pipeline is not "standard")
+                    if(pipeline is not ("standard" or "staged"))
                     {
                         errors.Add(new CliParseError(CommandDiagnostics.UnknownPipeline, [new NameValue(value)]));
                     }

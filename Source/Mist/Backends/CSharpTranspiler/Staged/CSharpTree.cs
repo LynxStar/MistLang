@@ -1,0 +1,104 @@
+using System.Collections.Immutable;
+using Mist.Backends.Contracts;
+using Mist.ProgramModel.Model.Enums;
+
+namespace Mist.Backends.CSharpTranspiler.Staged;
+
+internal abstract record CsType;
+
+internal sealed record CsNamed(string Namespace, string Name) : CsType;
+
+internal sealed record CsArray(CsType Element) : CsType;
+
+internal sealed record CsVoid : CsType;
+
+internal sealed record CsProgram(CsNamed? Main, ImmutableArray<CsFile> Files);
+
+internal sealed record CsFile(DeclarationOrigin Origin, CsDeclaration Declaration);
+
+internal sealed record CsDeclaration(
+    CsNamed Type, Accessibility Access, bool Struct, bool Static, bool Sealed,
+    ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods);
+
+internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name);
+
+internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters);
+
+internal sealed record CsMethod(
+    Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body);
+
+internal sealed class CsLocal(string hint, CsType type, bool temporary)
+{
+    public string Hint { get; } = hint;
+
+    public CsType Type { get; } = type;
+
+    public bool Temporary { get; } = temporary;
+}
+
+internal abstract record CsStatement;
+
+internal sealed record CsBlock(ImmutableArray<CsStatement> Statements) : CsStatement;
+
+internal sealed record CsDeclarationStatement(CsLocal Local, CsExpression? Initial) : CsStatement;
+
+internal sealed record CsAssign(CsExpression Target, CsExpression Value) : CsStatement;
+
+internal sealed record CsEvaluate(CsExpression Value) : CsStatement;
+
+internal sealed record CsIf(CsExpression Condition, CsBlock Then, CsBlock? Else) : CsStatement;
+
+internal sealed record CsWhile(CsExpression Condition, CsBlock Body) : CsStatement;
+
+internal sealed record CsBreak : CsStatement;
+
+internal sealed record CsReturn(CsExpression? Value) : CsStatement;
+
+internal sealed record CsDelegation(CsSignature Target, ImmutableArray<CsExpression> Arguments) : CsStatement;
+
+internal abstract record CsExpression;
+
+internal sealed record CsLiteral(object Value, CsType Type) : CsExpression;
+
+internal sealed record CsThis : CsExpression;
+
+internal sealed record CsVariable(CsLocal Local) : CsExpression;
+
+internal sealed record CsTypeName(CsNamed Type) : CsExpression;
+
+internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpression;
+
+internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;
+
+internal sealed record CsNewArray(CsType Element, CsExpression Size) : CsExpression;
+
+internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments) : CsExpression;
+
+internal sealed record CsCall(CsExpression Target, ImmutableArray<CsExpression> Arguments) : CsExpression;
+
+internal sealed record CsCast(CsType Type, CsExpression Value) : CsExpression;
+
+internal sealed record CsUnary(CsUnaryKind Kind, CsExpression Value) : CsExpression;
+
+internal sealed record CsBinary(CsBinaryKind Kind, CsExpression Left, CsExpression Right) : CsExpression;
+
+internal enum CsUnaryKind
+{
+    Not,
+    Negate,
+}
+
+internal enum CsBinaryKind
+{
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Equal,
+    NotEqual,
+    Less,
+    Greater,
+    LessOrEqual,
+    GreaterOrEqual,
+}

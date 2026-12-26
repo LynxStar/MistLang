@@ -1,0 +1,152 @@
+using System.Collections.Immutable;
+using Mist.Lowering;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+using Conversion = Mist.Lowering.Convert;
+
+namespace Mist.Backends.CSharpTranspiler.Staged;
+
+internal sealed class TreeBuilder(Representation representation)
+{
+    private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
+
+    public static CsProgram Build(WaitSafeProgram safe)
+    {
+        var layout = safe.Representation;
+        var builder = new TreeBuilder(layout);
+        var program = layout.Analysis.Program;
+        var main = program.Entry is { } entry ? layout.Signatures[entry].Owner : null;
+        return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf)]);
+    }
+
+    private CsFile FileOf(ClosedType type)
+    {
+        var declared = type.Declaration;
+        var modifiers = declared.Modifiers;
+        var fields = type.Fields.Select(field => new CsField(field.Modifiers.Accessibility,
+            field.Modifiers.IsStatic, field.Modifiers.IsReadonly, representation.Types[field.Type], field.Name));
+        var declaration = new CsDeclaration((CsNamed)representation.Types[declared], modifiers.Accessibility,
+            declared is StructType, modifiers.IsStatic, modifiers.IsSealed, [.. fields], [.. type.Members.Select(MethodOf)]);
+        return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
+    }
+
+    private CsMethod MethodOf(ClosedMember member)
+    {
+        var method = member.Declaration;
+        var signature = representation.Signatures[method];
+        return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null, Block(member.Body.Block));
+    }
+
+    private CsLocal Local(LoweredLocal local)
+    {
+        if(!locals.TryGetValue(local, out var variable))
+        {
+            variable = new CsLocal(local.Name, representation.Types[local.Type], local.Kind == LoweredLocalKind.Temporary);
+            locals.Add(local, variable);
+        }
+
+        return variable;
+    }
+
+    private CsBlock Block(LoweredBlock block)
+    {
+        return new CsBlock([.. block.Statements.Select(Statement)]);
+    }
+
+    private CsStatement Statement(LoweredStatement step)
+    {
+        return step switch
+        {
+            LoweredBlock block => Block(block),
+            Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
+            Store store => new CsAssign(Value(store.Target), Value(store.Value)),
+            Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
+            Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
+            Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
+            Break => new CsBreak(),
+            Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
+            DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
+            _ => throw new UnsupportedConstructException($"step {step.GetType().Name}"),
+        };
+    }
+
+    private CsExpression Expression(Operation operation)
+    {
+        return operation switch
+        {
+            Copy copy => Value(copy.Value),
+            Read read => Value(read.Place),
+            Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
+            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
+            ArrayLength length => new CsMember(Value(length.Array), "Length"),
+            Call call => Invoke(call),
+            BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
+            UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
+            UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
+            Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
+            Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
+            Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
+                new CsCast(representation.Types[cast.Type], Value(cast.Value)),
+            _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
+        };
+    }
+
+    private static CsCall InvariantText(CsExpression value)
+    {
+        var convert = new CsTypeName(new CsNamed("System", "Convert"));
+        var culture = new CsTypeName(new CsNamed("System.Globalization", "CultureInfo"));
+        return new CsCall(new CsMember(convert, "ToString"), [value, new CsMember(culture, "InvariantCulture")]);
+    }
+
+    private CsCall Invoke(Call call)
+    {
+        var method = representation.Signatures[call.Method];
+        var target = call.Receiver is null ? new CsTypeName(method.Owner) : Value(call.Receiver);
+        return new CsCall(new CsMember(target, method.Name), Arguments(call.Arguments));
+    }
+
+    private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)
+    {
+        return [.. arguments.Select(argument => argument.Passing == ArgumentPassing.Value
+            ? Value(argument.Value) : throw new UnsupportedConstructException($"argument passed by {argument.Passing}"))];
+    }
+
+    private CsExpression Value(Operand operand)
+    {
+        return operand switch
+        {
+            Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>
+                new CsLiteral(value, representation.Types[literal.Type]),
+            LocalValue local => Reference(local.Local),
+            LocalPlace place => Reference(place.Local),
+            MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
+            StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName((CsNamed)representation.Types[holder]), field.Name),
+            ElementPlace element => new CsElement(Value(element.Holder), Value(element.Index)),
+            _ => throw new UnsupportedConstructException($"operand {operand.GetType().Name}"),
+        };
+    }
+
+    private CsExpression Reference(LoweredLocal local)
+    {
+        return local.Kind == LoweredLocalKind.Self ? new CsThis() : new CsVariable(Local(local));
+    }
+
+    private static CsBinaryKind Operator(BinaryOperatorKind kind)
+    {
+        return kind switch
+        {
+            BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate => CsBinaryKind.Add,
+            BinaryOperatorKind.Subtract => CsBinaryKind.Subtract,
+            BinaryOperatorKind.Multiply => CsBinaryKind.Multiply,
+            BinaryOperatorKind.Divide => CsBinaryKind.Divide,
+            BinaryOperatorKind.Modulo => CsBinaryKind.Remainder,
+            BinaryOperatorKind.Equal => CsBinaryKind.Equal,
+            BinaryOperatorKind.NotEqual => CsBinaryKind.NotEqual,
+            BinaryOperatorKind.LessThan => CsBinaryKind.Less,
+            BinaryOperatorKind.GreaterThan => CsBinaryKind.Greater,
+            BinaryOperatorKind.LessThanOrEqual => CsBinaryKind.LessOrEqual,
+            BinaryOperatorKind.GreaterThanOrEqual => CsBinaryKind.GreaterOrEqual,
+            _ => throw new UnsupportedConstructException($"binary operator {kind}"),
+        };
+    }
+}

@@ -150,7 +150,7 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
             return;
         }
 
-        if(type is not ConcreteType declaration || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
+        if(ProgramModel.OptionalUnion.IsVoid(type) || type is not ConcreteType declaration || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
         {
             return;
         }
@@ -158,7 +158,8 @@ internal sealed class CloseDeclarations(Func<Method, LoweredBody> lower)
         var obstacle = declaration switch
         {
             { TypeParametersList.Count: > 0 } => "generic type",
-            { BaseType: not null } or { BaseAbstractTypes.Count: > 0 } => "inheritance",
+            { BaseType: not null } => "inheritance",
+            _ when declaration.BaseAbstractTypes.Any(parent => parent != declaration.DerivedCloneConformance) => "abstract conformance",
             { IsOwned: true } => "owned type",
             { PropertiesList.Count: > 0 } => "property",
             { IndexersList.Count: > 0 } => "indexer",

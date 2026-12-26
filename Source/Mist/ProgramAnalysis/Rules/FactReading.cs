@@ -169,7 +169,17 @@ internal sealed partial class FactReading(LiftedReturns lifted)
 
     private static object? ControlledMember(FactState state, MemberAccessExpression access, Value owner)
     {
-        return state.Controlled.Contains(owner) && access is { IsConditional: false, IsFailed: false } ? ObjectMembers.OwnState(access.Member) : null;
+        if(access is { IsConditional: true } or { IsFailed: true })
+        {
+            return null;
+        }
+
+        return state.Controlled.Contains(owner) || (access is
+        {
+            Receiver: LocalReferenceExpression { Local: var local },
+            Member: FieldResult { Field: { Modifiers.IsRef: false } field },
+        } && state.Holders.OwnsStruct(local) && !state.Unseen.Contains(field))
+            ? ObjectMembers.OwnState(access.Member) : null;
     }
 
     private Term Held(ref FactState state, Expression expression, object holder)

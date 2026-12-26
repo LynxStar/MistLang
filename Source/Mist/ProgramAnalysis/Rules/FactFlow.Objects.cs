@@ -4,6 +4,8 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -37,6 +39,68 @@ internal sealed partial class FactFlow
         return step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
             && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(creation)
             ? state with { Controlled = state.Controlled.Add(built) } : state;
+    }
+
+    private FactState ForgetStructReceiver(FactState state, object? operation)
+    {
+        var receiver = operation switch
+        {
+            InvocationExpression call => ProgramAnalysis.Operands.ReceiverOf(call),
+            MemberAccessExpression access => access.Receiver,
+            IndexExpression index => index.Receiver,
+            ExtensionPropertyAccessExpression extension => extension.Receiver,
+            _ => null,
+        };
+        return receiver is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local) ? ForgetMembers(state, local) : state;
+    }
+
+    private static FactState ForgetMembers(FactState state, LocalVariable local)
+    {
+        return state.Bindings.Get(local) is { } written ? Forget(state, written) : state;
+    }
+
+    // A written element's count is read before the value stored in it, so the index ends the facts as well as the store.
+    private FactState ForgetImplicitReceivers(FactState state, FlowStep step)
+    {
+        var calling = step switch
+        {
+            { Kind: FlowStepKind.Match or FlowStepKind.End, SelectionTarget: { } selection } => selection,
+            { Kind: FlowStepKind.Run, Node: ForEachStatement or IsPatternExpression } => step.Node,
+            { Kind: FlowStepKind.Evaluate or FlowStepKind.Assume } => step.Node,
+            _ => null,
+        };
+        if(calling is null)
+        {
+            return state;
+        }
+
+        state = ImplicitlyWritten(calling).Aggregate(state, ForgetMembers);
+        return countedIndexes.TryGetValue(calling, out var index) ? ImplicitlyWritten(index).Aggregate(state, ForgetMembers) : state;
+    }
+
+    private List<LocalVariable> ImplicitlyWritten(object node)
+    {
+        if(!implicitlyWritten.TryGetValue(node, out var written))
+        {
+            written = [.. ImplicitReceiverCalls.Of(node)
+                .Where(call => ProgramAnalysis.Operands.Unwrapped(call.Receiver) is LocalReferenceExpression { Local: var local } && holders.OwnsStruct(local)
+                    && !effects.KeepsReceiver(call.Member))
+                .Select(call => ((LocalReferenceExpression)ProgramAnalysis.Operands.Unwrapped(call.Receiver)).Local).Distinct()];
+            implicitlyWritten.Add(node, written);
+        }
+
+        return written;
+    }
+
+    private static Dictionary<object, IndexExpression> CountedIndexes(FlowGraph? graph)
+    {
+        var indexes = new Dictionary<object, IndexExpression>(ReferenceEqualityComparer.Instance);
+        foreach(var index in graph?.Blocks.SelectMany(block => block.Steps).Select(step => ImplicitReceiverCalls.CountedIndex(step.Node)).OfType<IndexExpression>() ?? [])
+        {
+            indexes[index.Index] = index;
+        }
+
+        return indexes;
     }
 
     private static Value? Named(Term? term)
@@ -110,7 +174,8 @@ internal sealed partial class FactFlow
             }
         }
 
-        var lost = joined.Bindings.Order.Where(holder => IsObjectState(holder) && !controlled.Contains(((MemberHolder)holder).Receiver)).ToList();
+        var lost = joined.Bindings.Order.Where(holder => holder is MemberHolder { Receiver: var owner } && IsObjectState(holder)
+            && Requirement.Unrefined(owner.Type) is not StructType && !controlled.Contains(owner)).ToList();
         return joined with { Controlled = controlled, Bindings = lost.Count == 0 ? joined.Bindings : joined.Bindings.Remove(lost) };
     }
 

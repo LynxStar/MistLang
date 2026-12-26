@@ -157,6 +157,7 @@ internal sealed class BindingContext
         : this(scope, returnType ?? enclosing.ReturnType)
     {
         Flags = enclosing.Flags;
+        Enums = enclosing.Enums;
         ArithmeticFacts = enclosing.ArithmeticFacts;
         DecimalFacts = enclosing.DecimalFacts;
         IntegerConstants = enclosing.IntegerConstants;
@@ -173,6 +174,8 @@ internal sealed class BindingContext
     }
 
     public FlagsReading Flags { get; }
+
+    public EnumReading Enums { get; } = new();
 
     /// <summary>
     /// Whether what is being bound is a part of the value the target type is for rather than that value. The

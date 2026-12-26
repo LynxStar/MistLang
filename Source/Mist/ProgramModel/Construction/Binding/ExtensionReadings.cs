@@ -52,7 +52,7 @@ internal sealed class ExtensionReadings
             List<object?> met =
             [
                 call, group.MemberName, ctx.TargetType, ctx.TargetTypeIsFailed, ctx.ReturnType, ctx.ReturnTypeIsFailed,
-                ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice,
+                ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice, ctx.Enums.IsWithheld,
             ];
 
             foreach(var local in Visible(names, ctx.Scope))

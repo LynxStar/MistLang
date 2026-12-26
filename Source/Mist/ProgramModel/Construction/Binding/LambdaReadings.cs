@@ -22,6 +22,8 @@ internal sealed class LambdaReadings
     internal sealed record Reading(Expression Bound, bool Failed)
     {
         public bool WantedFlags { get; init; }
+
+        public bool WantedEnums { get; init; }
     }
 
     public Reading Try(LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, BindingContext ctx, Func<Reading> bind)
@@ -44,14 +46,15 @@ internal sealed class LambdaReadings
 
         if(!readings.TryGetValue(meeting, out var reading))
         {
-            var wanted = ctx.Flags.WasWanted;
-            ctx.Flags.WasWanted = false;
-            reading = ctx.IndexReadings.Trying(bind, followed: false) with { WantedFlags = ctx.Flags.WasWanted };
-            ctx.Flags.WasWanted = wanted;
+            var wanted = (ctx.Flags.WasWanted, ctx.Enums.WasWanted);
+            (ctx.Flags.WasWanted, ctx.Enums.WasWanted) = (false, false);
+            reading = ctx.IndexReadings.Trying(bind, followed: false) with { WantedFlags = ctx.Flags.WasWanted, WantedEnums = ctx.Enums.WasWanted };
+            (ctx.Flags.WasWanted, ctx.Enums.WasWanted) = wanted;
             readings.Add(meeting, reading);
         }
 
         ctx.Flags.WasWanted |= reading.WantedFlags;
+        ctx.Enums.WasWanted |= reading.WantedEnums;
         return reading;
     }
 
@@ -66,7 +69,7 @@ internal sealed class LambdaReadings
         List<object?> met =
         [
             lambda, isTarget, given.Count, .. given, ctx.EnclosingMethod, ctx.IsAsyncContext, ctx.ExitCodeType, ctx.SettledMethodGroup,
-            ctx.IsErrorPattern, ctx.ResultMatch, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice,
+            ctx.IsErrorPattern, ctx.ResultMatch, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice, ctx.Enums.IsWithheld,
         ];
 
         foreach(var local in Meeting.Visible(names, ctx.Scope))

@@ -50,7 +50,9 @@ internal static class IndexBinder
         var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
         var indexers = reachable.Count == 0 ? declared : reachable;
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
-        var choice = indexers.Count == 0 ? null : tried?.Choice ?? Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
+        var choice = indexers.Count == 0 ? null : tried?.Choice
+            ?? ctx.Enums.Choose([index], context, () => Indexability.Select(
+                indexers, receiver.Type, index, context, ctx, paths, readsEnums: !ctx.Enums.IsWithheld), chosen => chosen);
 
         if(choice is not null && ArrayArguments.IsUnanswered(choice) && ArrayArguments.IsNonEmpty(index))
         {
@@ -187,7 +189,8 @@ internal static class IndexBinder
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, IndexTarget.Tried? tried, BindingContext ctx, BuilderContext context)
     {
         return tried is null
-            ? Indexability.Select(indexers, receiverType, index, context)
+            ? Indexability.Select(
+                indexers, receiverType, index, context, binding: null, Indexability.Paths(receiverType, Indexability.IsRange(index.Type)), readsEnums: true)
             : IndexTarget.Reselect(indexers, receiverType, tried, ctx, context);
     }
 

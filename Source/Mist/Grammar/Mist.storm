@@ -166,7 +166,7 @@ rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Mo
 // Bases take a type position's nominal name forms, including a constructed enclosing type, plus a trailing
 // pack spread; no other type shape is a base.
 rule BaseTypeRef = name:QualifiedIdentifier enclosing:BaseTypeEnclosing?
-    typeArgs:TypeArgumentList? spread:ELLIPSIS?;
+    typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)? spread:ELLIPSIS?;
 
 rule BaseTypeEnclosing = outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier;
 
@@ -470,7 +470,7 @@ rule ElementTypeRef
     = pure:PURE? primitiveType:PrimitiveType as PrimitiveElementTypeRef
     | UNKNOWN as UnknownElementTypeRef
     | ResultlessFunctionType as ResultlessFuncElementTypeRef
-    | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? as NamedElementTypeRef
+    | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? as NamedElementTypeRef
     | pure:PURE? FUNC typeArgs:TypeArgumentList as FuncElementTypeRef
     | &TupleTypeStart tuple:SingleTypeRef as TupleElementTypeRef
     | &UnionTypeStart LEFT_PARENTHESIS union:TypeReference RIGHT_PARENTHESIS as UnionElementTypeRef
@@ -491,7 +491,7 @@ rule SingleTypeRef
     // A nested type through an instantiation, `Box<int>.Wrapper`. Ahead of the named form because
     // that one takes the arguments and stops, leaving `.Wrapper` unread; this one commits only when
     // `>` is followed by `.`, which no named reference can be, so it takes nothing from it.
-    | outer:QualifiedIdentifier outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NestedGenericSingleTypeRef
+    | outer:QualifiedIdentifier outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)? arrayRank:ArrayRankSuffix? optional:QUESTION? as NestedGenericSingleTypeRef
     | ResultlessFunctionType arrayRank:ArrayRankSuffix? QUESTION? as ResultlessFuncSingleTypeRef
     | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NamedSingleTypeRef
     | LEFT_PARENTHESIS inner:TypeReference RIGHT_PARENTHESIS arrayRank:ArrayRankSuffix? optional:QUESTION? as ParenthesizedTypeRef
@@ -740,8 +740,8 @@ rule Primary
     | NEW type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET            as ArrayCreationExpression
     | STACKALLOC type:ElementTypeRef LEFT_BRACKET size:Expression RIGHT_BRACKET     as StackallocExpression
     | NEW type:PrimitiveType LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as PrimitiveObjectCreationExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
-    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:ObjectCreationNested? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as ObjectCreationExpression
+    | NEW type:QualifiedIdentifier typeArgs:TypeArgumentList? nested:(&DOT ObjectCreationNested)? initializer:PropertyInitializerBlock as ObjectCreationExpressionNoArgs
     | NEW LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS initializer:PropertyInitializerBlock? as TargetTypedNewExpression
     | NEW LEFT_BRACE properties:AnonymousPropertyList RIGHT_BRACE as AnonymousTypeExpression
     | NEW initializer:PropertyInitializerBlock as TargetTypedNewExpressionNoArgs
@@ -761,7 +761,7 @@ rule Primary
     | typeRef:TypeReference                                                        as TypeLiteralExpression
     ;
 
-rule ObjectCreationNested = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList?;
+rule ObjectCreationNested = DOT name:QualifiedIdentifier typeArgs:TypeArgumentList? continuation:(&DOT ObjectCreationNested)?;
 
 rule TupleLiteralElement
     = name:IDENTIFIER COLON value:Expression  as NamedTupleLiteralElement

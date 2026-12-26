@@ -418,11 +418,7 @@ public sealed partial class MistPrettyPrinter
             case ObjectCreationExpressionPrimaryNode objCreation:
                 {
                     var type = ExtractQualifiedName(objCreation.Type);
-                    var typeArgs = EmitTypeArgumentList(objCreation.TypeArgs);
-                    if(objCreation.Nested is { } nested)
-                    {
-                        typeArgs += $".{ExtractQualifiedName(nested.Name)}{EmitTypeArgumentList(nested.TypeArgs)}";
-                    }
+                    var typeArgs = EmitTypeArgumentList(objCreation.TypeArgs) + EmitNestedTypeSuffix(objCreation.Nested);
 
                     var args = EmitArgumentList(objCreation.Arguments);
                     if(objCreation.Initializer is not null)
@@ -436,11 +432,7 @@ public sealed partial class MistPrettyPrinter
             case ObjectCreationExpressionNoArgsPrimaryNode objCreationNoArgs:
                 {
                     var type = ExtractQualifiedName(objCreationNoArgs.Type);
-                    var typeArgs = EmitTypeArgumentList(objCreationNoArgs.TypeArgs);
-                    if(objCreationNoArgs.Nested is { } nested)
-                    {
-                        typeArgs += $".{ExtractQualifiedName(nested.Name)}{EmitTypeArgumentList(nested.TypeArgs)}";
-                    }
+                    var typeArgs = EmitTypeArgumentList(objCreationNoArgs.TypeArgs) + EmitNestedTypeSuffix(objCreationNoArgs.Nested);
 
                     var assignments = EmitPropertyAssignmentList(objCreationNoArgs.Initializer);
                     return $"new {type}{typeArgs} {{ {assignments} }}";

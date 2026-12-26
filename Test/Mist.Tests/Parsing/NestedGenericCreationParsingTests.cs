@@ -14,6 +14,8 @@ public sealed class NestedGenericCreationParsingTests
     [InlineData("new O < int > . Deep < string > ( )", "O<int>.Deep<string>")]
     [InlineData("new O < int > . Deep . Leaf ( )", "O<int>.Deep.Leaf")]
     [InlineData("new O < int > . Deep { N = 2 }", "O<int>.Deep")]
+    [InlineData("new O < int > . Deep < string > . Leaf ( )", "O<int>.Deep<string>.Leaf")]
+    [InlineData("new O < int > . Deep < string > . Leaf < bool > . Next < long > . Last { N = 2 }", "O<int>.Deep<string>.Leaf<bool>.Next<long>.Last")]
     public void AConstructorRetainsTheConstructedEnclosingType(string text, string expectedType)
     {
         var node = CreationParsing.Parse(text);
@@ -38,6 +40,15 @@ public sealed class NestedGenericCreationParsingTests
     public void ExistingCreationsKeepTheirNodeKinds(string text, Type expected)
     {
         Assert.IsType(expected, CreationParsing.Parse(text));
+    }
+
+    [Fact]
+    public void AnArrayCreationKeepsTheSizeAfterTheNestedElementType()
+    {
+        var node = Assert.IsType<ArrayCreationExpressionPrimaryNode>(
+            CreationParsing.Parse("new O < int > . Deep < string > . Leaf [ 3 ]"));
+
+        Assert.Contains("new O<int>.Deep<string>.Leaf[3]", CreationParsing.Print(node), StringComparison.Ordinal);
     }
 
     [Fact]

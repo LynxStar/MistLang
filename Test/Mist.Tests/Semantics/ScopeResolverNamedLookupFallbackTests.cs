@@ -251,10 +251,20 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     public void AnUnresolvedOuterDefinitionFailsANestedReferenceWithOnlyItsOwnReport()
     {
         var f = new BindingFragments();
-        var reference = BindingFragments.At<NestedGenericSingleTypeRefSingleTypeRefNode>(20);
-        reference.Outer = BindingFragments.Name("Missing");
-        reference.OuterArgs = BindingFragments.TypeArguments("Int32");
-        reference.Nested = BindingFragments.Name("Inner");
+        const string text = "Probe.Missing<Int32>.Inner";
+        var missing = BindingFragments.Token("Missing");
+        var reference = new NestedGenericSingleTypeRefSingleTypeRefNode
+        {
+            Origin = new ParsedOrigin(new SourceText("hand-built.mist", text)),
+            Span = new Storm.Runtime.SourceSpan(0, text.Length),
+            Outer = new QualifiedIdentifierNode
+            {
+                IDENTIFIER = BindingFragments.Token("Probe"),
+                IDENTIFIERs = [new Storm.Runtime.Token(missing.Kind, new Storm.Runtime.SourceSpan(6, 7), missing.Start, missing.End, missing.Channel, missing.Lexeme)],
+            },
+            OuterArgs = BindingFragments.TypeArguments("Int32"),
+            Nested = BindingFragments.Name("Inner"),
+        };
 
         var resolution = f.Builder.Resolver.ResolveWithFailure(new TypeReferenceNode { First = reference }, f.Types);
 
@@ -262,7 +272,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
         Assert.Equal("MIST0298", diagnostic.Number.Value);
-        Assert.Equal(21, diagnostic.Position().Start.Column);
+        Assert.Equal(7, diagnostic.Position().Start.Column);
+        Assert.Equal(14, diagnostic.Position().End.Column);
     }
 
     [Theory]

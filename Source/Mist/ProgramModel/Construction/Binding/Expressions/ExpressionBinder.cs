@@ -304,7 +304,7 @@ internal static class ExpressionBinder
         if(nested is not null && typeArgList is not null)
         {
             type = context.Resolver.WithValues(values,
-                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested.Name, nested.TypeArgs, ctx.Scope, node));
+                () => context.Resolver.ResolveNestedGeneric(typeNode, typeArgList, nested, ctx.Scope, node));
         }
         else if(typeArgList is not null)
         {
@@ -679,6 +679,8 @@ internal static class ExpressionBinder
         {
             PrimitiveElementTypeRefElementTypeRefNode primitiveRef => context.Resolver.ResolveReservedAlias(primitiveRef.PrimitiveType),
             UnknownElementTypeRefElementTypeRefNode => UnknownType.Instance,
+            NamedElementTypeRefElementTypeRefNode { TypeArgs: { } outerArgs, Nested: { } nested } namedRef =>
+                context.Resolver.ResolveNestedGeneric(namedRef.Name, outerArgs, nested, ctx.Scope, namedRef),
             NamedElementTypeRefElementTypeRefNode namedRef => PackPosition.AsSingleType(
                 context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
             FuncElementTypeRefElementTypeRefNode funcRef => context.Resolver.ResolveFunction(

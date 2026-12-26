@@ -11,6 +11,20 @@ namespace Mist.Tests.Backend;
 
 public sealed class AsyncCallGraphDecisionTests
 {
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyALiftIntroducesAClosureForItsOperand(bool lift)
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var task = new ConstructedType(built.Type("Task<>"), [integer]);
+        var expression = new AsyncExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(lift ? integer : task), task, lift);
+
+        Assert.Equal(lift, AsyncCallGraph.IsClosure(expression));
+    }
+
     /// <summary>
     /// A lambda, a lifted functor, an async block and a local function run later, in a context of
     /// their own, so their contents are not the enclosing body's. A suppressing <c>async f(x)</c>

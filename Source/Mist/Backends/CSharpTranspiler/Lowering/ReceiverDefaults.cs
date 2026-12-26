@@ -38,6 +38,11 @@ internal static class ReceiverDefaults
         return !uses.HandsOutReceiver && NamesTheSame(structure, uses, closing) && uses.Defaults.TrueForAll(admits);
     }
 
+    public static bool CapturesReceiver(Method method)
+    {
+        return Known.GetValue(method, Survey).CapturesReceiver;
+    }
+
     public static bool Reaches(Method method)
     {
         return Known.GetValue(method, Survey).ReachesReceiver;
@@ -76,7 +81,7 @@ internal static class ReceiverDefaults
             ThisReach.Reaches(method.Body!),
             nodes.Exists(node => (node is ThisExpression && !receivers.Contains(node))
                 || (node is FunctionReferenceExpression && ThisReach.Reaches(node))),
-            nodes.Exists(node => node is LambdaExpression or AsyncBlockExpression && ThisReach.Reaches(node)),
+            nodes.Exists(node => AsyncCallGraph.IsClosure(node) && ThisReach.Reaches(node)),
             [.. nodes.SelectMany(NestedUnionDependencies.NamedTypes).Concat(members.Select(member => member.Owner)).OfType<IMistType>().Distinct()],
             [.. members.Where(member => member.Access is Accessibility.Private or Accessibility.Protected).Distinct()],
             [.. calls.Select(call => call.Method!.SourceDeclaration ?? call.Method!).Where(called => called is { Body: not null, DeclaringType: AbstractType }).Distinct()],

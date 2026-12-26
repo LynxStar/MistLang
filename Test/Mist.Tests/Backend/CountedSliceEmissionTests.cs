@@ -46,7 +46,7 @@ public sealed class CountedSliceEmissionTests
             Assert.Equal("await s[0..1]", BodyEmitter.Render(f.Sliced(), diagnostics));
             Assert.Equal("(await s[0..1])", BodyEmitter.RenderAt(f.Sliced(), PostfixPrecedence, diagnostics));
             Assert.Equal("await s[0..1]", BodyEmitter.RenderAt(f.Sliced(), PostfixPrecedence - 1, diagnostics));
-            Assert.True(AsyncLifts.NeedsAwait(f.Sliced()));
+            Assert.NotEmpty(BodyEmitter.EvaluatedAwaits(f.Sliced()));
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());

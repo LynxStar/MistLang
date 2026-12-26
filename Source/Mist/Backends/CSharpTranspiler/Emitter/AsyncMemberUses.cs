@@ -17,7 +17,7 @@ internal static class AsyncMemberUses
     {
         foreach(var field in EmittedSources.Types(model).OfType<ConcreteType>().SelectMany(type => type.FieldsList))
         {
-            if(!field.Modifiers.IsStatic && field.Initializer is { } initializer && AsyncLifts.NeedsAwait(initializer))
+            if(!field.Modifiers.IsStatic && field.Initializer is { } initializer && BodyEmitter.EvaluatedAwaits(initializer).Any())
             {
                 AsyncMemberPosition.Refuse(initializer.Node, "a synchronous initializer", diagnostics);
                 return true;

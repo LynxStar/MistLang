@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -112,9 +114,23 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    private static void EmitLift(AsyncExpression lift, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var result = TaskResult.Of(lift.Type) ?? lift.Operand.Type;
+        var awaits = EvaluatedAwaits(lift.Operand).Any();
+        var constructs = ConstructionLowering.Carries(result);
+        var schedule = constructs
+            ? $"{ConstructionLowering.Runtime()}.{(awaits ? "ScheduleAsync" : "Schedule")}"
+            : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{(awaits ? "" : TaskProjection.RunArgument(lift.Type))}";
+        var lambda = new LambdaExpression(lift.Node, [], lift.Operand, null, false, new FunctionType([], awaits ? lift.Type : result)) { IsAsync = awaits };
+        writer.Append($"{schedule}(");
+        EmitLambda(lambda, writer, diagnostics, constructionValue: constructs);
+        writer.Append(")");
+    }
+
     private static void EmitLambda(
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics,
-        (string Function, string Receiver)? localFunction = null)
+        (string Function, string Receiver)? localFunction = null, bool constructionValue = false)
     {
         if(nominalLambdas?.Remove(lambda) == true)
         {
@@ -127,7 +143,7 @@ internal static partial class BodyEmitter
 
         using var query = ConstructionLowering.EnterQuery(lambda);
         var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
-        var track = target is IFunctionType function && (ConstructionLowering.WithinQuery ? CarriesConstruction(function) : TracksDelegate(function));
+        var track = !constructionValue && target is IFunctionType function && (ConstructionLowering.WithinQuery ? CarriesConstruction(function) : TracksDelegate(function));
         var call = track ? TemporaryName() : null;
         using var construction = EnterConstructionCall(call);
         using var lifetimes = EnterLifetimes(lambda);
@@ -149,7 +165,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{ConstructionLowering.Runtime()}.Remember<{TypeNameEmitter.Emit(target)}>(");
             }
 
-            WithCleanupAwaits(lambda.IsAsync, lambda.Result ?? (object?)lambda.Body, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
+            WithCleanupAwaits(lambda.IsAsync, lambda.Result ?? (object?)lambda.Body, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction, constructionValue));
 
             if(track && localFunction is null)
             {
@@ -195,7 +211,7 @@ internal static partial class BodyEmitter
     /// </summary>
     private static void EmitLambdaBody(
         LambdaExpression lambda, string? call, CSharpWriter writer, DiagnosticBag diagnostics,
-        (string Function, string Receiver)? localFunction)
+        (string Function, string Receiver)? localFunction, bool constructionValue)
     {
         var parameters = lambda.Parameters.Select(
             parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Identifier(parameter)}");
@@ -230,7 +246,15 @@ internal static partial class BodyEmitter
             {
                 var mark = ElementMark(lambda, diagnostics);
                 writer.Append(mark is null ? " " : $" ({mark} || true) && (");
-                EmitEntering(result, slot, writer, diagnostics);
+                if(constructionValue)
+                {
+                    EmitConstructionValue(result, slot!, writer, diagnostics);
+                }
+                else
+                {
+                    EmitEntering(result, slot, writer, diagnostics);
+                }
+
                 writer.Append(mark is null ? "" : ")");
                 return;
             }
@@ -255,7 +279,7 @@ internal static partial class BodyEmitter
                         }
 
                         EmitWithPatternOwners(owners, () => EmitApart(result, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
-                            constructionReturn: !discarded && slot is not null && ReturnsConstruction(slot) ? call : null), owing, diagnostics), owing);
+                            constructionReturn: !discarded && slot is not null && ReturnsConstruction(slot) ? call : null, constructionValue: constructionValue), owing, diagnostics), owing);
                     }, owing);
                 });
                 if(discarded && unit)

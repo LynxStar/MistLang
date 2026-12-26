@@ -235,6 +235,11 @@ internal sealed class AsyncCallGraph
         }
     }
 
+    internal static bool IsClosure(object node)
+    {
+        return node is LambdaExpression or AsyncExpression { IsLift: true } or AsyncBlockExpression;
+    }
+
     internal static IEnumerable<object> OwnNodes(object root)
     {
         var pending = new Stack<object>();
@@ -242,7 +247,7 @@ internal sealed class AsyncCallGraph
         while(pending.TryPop(out var node))
         {
             yield return node;
-            if(node is LambdaExpression or AsyncExpression { IsLift: true } or AsyncBlockExpression or LocalFunctionStatement)
+            if(IsClosure(node) || node is LocalFunctionStatement)
             {
                 continue;
             }

@@ -309,6 +309,11 @@ internal static partial class BodyEmitter
         return false;
     }
 
+    internal static IEnumerable<Expression> EvaluatedAwaits(object body)
+    {
+        return AsyncCallGraph.OwnNodes(body).Select(node => EvaluatedAwait(node, awaitsConditionalTasks: true)).OfType<Expression>();
+    }
+
     internal static Expression? EvaluatedAwait(object node, bool awaitsConditionalTasks)
     {
         return node switch

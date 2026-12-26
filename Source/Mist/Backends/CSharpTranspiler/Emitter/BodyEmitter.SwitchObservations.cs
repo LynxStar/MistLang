@@ -20,6 +20,8 @@ internal static partial class BodyEmitter
 
         public bool HasReads => Cells.Any();
 
+        public bool Repeated { get; private set; }
+
         private IEnumerable<Observation> Cells => reads.Where(read => !read.Inline);
 
         public void Declare(CSharpWriter writer)
@@ -262,6 +264,7 @@ internal static partial class BodyEmitter
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
             if(previous is not null)
             {
+                Repeated = true;
                 previous.Inline |= located;
                 return ReferenceEquals(previous.Receiver, receiver) ? previous : previous with { Receiver = receiver };
             }

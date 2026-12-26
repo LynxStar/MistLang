@@ -334,27 +334,22 @@ internal static partial class BodyEmitter
 
         live = storage?.Copy is not null || storage?.Selection is not null || RetestsLocation(choice, storage)
             || (storage is not null && !copies && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
+        var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
+        if(reads is null && (live || (!readReceiver && !copyOptional && !retainOptional && !copies))
+            && EmitObservedSubject(choice, storage, writer, diagnostics) is { } observed)
+        {
+            live = true;
+            return observed;
+        }
+
         if(live)
         {
             var copy = storage!.Copy is null ? null : $"{RenderAt(choice.Scrutinee, RelationalPrecedence, diagnostics)} is var {storage.Copy}";
             var selected = string.Join(" && ", new[] { storage.Selection, copy, reads?.Cells(storage.Tested) }.OfType<string>());
-            if(reads is null && ObserveRepeatedReads(choice, storage) is var (observations, tests))
-            {
-                writer.Append($"({string.Join(" && ", new[] { storage.Selection, observations.Declarations(storage.Location) }.OfType<string>())})");
-                return new ObservedStorage(storage, tests);
-            }
-
             writer.Append(selected.Length > 0 ? $"({selected})" : "true");
         }
         else
         {
-            var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
-            if(reads is null && !readReceiver && !copyOptional && !retainOptional && !copies && EmitOrderedSubject(choice, storage, writer, diagnostics) is { } ordered)
-            {
-                live = true;
-                return ordered;
-            }
-
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
             using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
@@ -372,9 +367,14 @@ internal static partial class BodyEmitter
         (emitGuard, forceGuard) = FallbackGuard(arm, choice, emitGuard, forceGuard, writer);
         using var sharing = storage is SharedStorage shared ? shared.Reads.Enter() : null;
         var observed = storage as ObservedStorage;
-        storage = observed?.Located ?? (storage is SharedStorage { Located: var located } ? located : storage);
+        storage = storage switch
+        {
+            ObservedStorage observedStorage => observedStorage.Located,
+            SharedStorage sharedStorage => sharedStorage.Located,
+            _ => storage,
+        };
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
-        if(observed?.Tests.TryGetValue(arm, out var observation) == true)
+        if(observed?.Plan.Tests.TryGetValue(arm, out var observation) == true)
         {
             var test = SwitchObservations.Render(observation, observed.Location, diagnostics);
             writer.Append($"var _ when {(test == "true" ? "true is var _" : test)}");

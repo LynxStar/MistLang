@@ -38,28 +38,28 @@ internal static partial class BodyEmitter
         });
     }
 
-    private static ObservedStorage? EmitOrderedSubject(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static ObservedStorage? EmitObservedSubject(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!ReadsAfterTest(choice) || choice.Arms.Any(arm => WritesTestedCopy(arm.Pattern)))
+        var subject = storage?.Location ?? (ReadsAfterTest(choice) ? TemporaryName() : null);
+        if(PlanSwitchReads(choice, PackTuplePatterns.Reached(choice).ToArray(), storage, SwitchReadSite.Native) is not { } plan)
         {
             return null;
         }
 
-        var located = storage ?? new PatternStorage(TemporaryName());
-        if(ObserveRepeatedReads(choice, located, ordered: true) is not var (reads, tests))
-        {
-            return null;
-        }
-
+        subject ??= TemporaryName();
         writer.Append("(");
         if(storage is null)
         {
             EmitScrutinee(choice.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, tested: choice.Arms.Select(arm => arm.Pattern));
-            writer.Append($" is var {located.Location} && ");
+            writer.Append($" is var {subject} && ");
+        }
+        else if(storage.Selection is { } selection)
+        {
+            writer.Append($"{selection} && ");
         }
 
-        writer.Append($"{reads.Declarations(located.Location)})");
-        return new ObservedStorage(located, tests);
+        writer.Append($"{plan.Reads.Declarations(subject)})");
+        return new ObservedStorage(storage, subject, plan);
     }
 
     private static bool EmitOrderedStruct(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)

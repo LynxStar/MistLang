@@ -10,31 +10,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static Dictionary<SwitchArm, SwitchObservations.Decision>? ObserveSequentialArms(
-        SwitchExpression choice, IReadOnlyList<SwitchArm> arms, CSharpWriter writer)
-    {
-        var observations = new SwitchObservations();
-        var plan = LifetimeLowering.Active;
-        var decisions = new Dictionary<SwitchArm, SwitchObservations.Decision>(ReferenceEqualityComparer.Instance);
-        foreach(var arm in arms)
-        {
-            if(observations.Plan(arm, choice.Scrutinee.Type, RequiredArmBindings(arm, plan).Materialized) is not { } decision)
-            {
-                return null;
-            }
-
-            decisions.Add(arm, decision);
-        }
-
-        if(!observations.HasReads)
-        {
-            return null;
-        }
-
-        observations.Declare(writer);
-        return decisions;
-    }
-
     private sealed partial class SwitchObservationsFlow
     {
         private readonly SwitchObservations observations;

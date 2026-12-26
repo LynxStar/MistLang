@@ -179,7 +179,7 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
-    public void AFieldNoGuardCanChangeKeepsOneNativeTestForEachArm()
+    public void ALentFieldSharesTheObservationEvenWithoutAGuard()
     {
         var structure = Affine();
         var whole = Whole(structure);
@@ -187,8 +187,12 @@ public sealed partial class StructLeaseEmissionTests
 
         var code = EmitValue(FieldChoice(structure, "", whole, held, Peek(whole), Number(3)));
 
-        Assert.Contains(".Held is { Count: 2 } => 3, ", code, StringComparison.Ordinal);
-        Assert.Contains(".Held is { Count: 1 } => Peek(", code, StringComparison.Ordinal);
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\((?<value>__e\d+) = __e\d+\.Held\.Count\)");
+        Assert.Equal(2, reads.Count);
+        Assert.Equal(reads[0].Value, reads[1].Value);
+        var value = reads[0].Groups["value"].Value;
+        Assert.Contains($"{value} is 2))) => 3", code, StringComparison.Ordinal);
+        Assert.Contains($"{value} is 1))) => Peek(", code, StringComparison.Ordinal);
     }
 
     private SwitchExpression FieldChoice(StructType structure, string carrier, LocalVariable whole, Property next, Expression matched, Expression other)

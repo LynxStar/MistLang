@@ -6,7 +6,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -139,6 +138,8 @@ internal static partial class BodyEmitter
         }
 
         var manual = false;
+        var enclosing = EnclosingType ?? FieldReceiver.Emitting;
+        var owner = enclosing is null ? null : Definition(enclosing) as MistType;
         var seen = new HashSet<MemberType>();
         while(constraints.TryDequeue(out var constraint))
         {
@@ -147,11 +148,16 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            if(member.MethodsList.Exists(method => method is
-                { Name: "Drop", ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } })
+            if(member.MethodsList.Find(method => method is
+                { Name: "Drop", ParametersList.Count: 0, TypeParametersList.Count: 0, Modifiers.IsStatic: false }) is { } drop
                 && DropInsertion.ExitAction(constraint) == "Drop")
             {
-                return constraint;
+                if(MemberAccess.Admits(owner, owner?.Assembly, drop.Modifiers.Accessibility, member, constraint))
+                {
+                    return constraint;
+                }
+
+                manual |= member.Assembly.HasMistSource;
             }
 
             manual |= member is ClassType { Assembly.HasMistSource: true }

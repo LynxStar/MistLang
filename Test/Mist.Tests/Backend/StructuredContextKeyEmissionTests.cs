@@ -5,6 +5,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -180,6 +181,33 @@ public sealed class StructuredContextKeyEmissionTests
         var emitted = EmitWith(outer);
 
         Assert.Contains(".Drop();", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Internal, "beside", true)]
+    [InlineData(Accessibility.Internal, "elsewhere", false)]
+    [InlineData(Accessibility.Private, "inside", true)]
+    [InlineData(Accessibility.Private, "beside", false)]
+    [InlineData(Accessibility.Protected, "inside", true)]
+    [InlineData(Accessibility.Protected, "beside", false)]
+    public void WithNeverDisposesPastADeclaredDrop(Accessibility accessibility, string from, bool reachable)
+    {
+        var home = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var resource = HandBuiltModel.Class("Resource");
+        resource.Assembly = home;
+        resource.MethodsList.Add(new Method("Drop", model.Type("Void"), [], new MemberModifiers { Accessibility = accessibility }) { DeclaringType = resource });
+        var other = HandBuiltModel.Class("Other");
+        other.Assembly = from == "elsewhere" ? new MistAssembly("Elsewhere", MistAssemblyKind.Self) : home;
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(resource));
+        parameter.ConstraintsList.Add(new TypeConstraint(Disposable()));
+
+        using var holding = FieldReceiver.Holding(from == "inside" ? resource : other, "Holder", []);
+        var emitted = EmitWith(parameter);
+
+        Assert.Equal(reachable, emitted.Contains(".Drop();", StringComparison.Ordinal));
         Assert.DoesNotContain(".Dispose()", emitted, StringComparison.Ordinal);
     }
 

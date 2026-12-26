@@ -104,8 +104,7 @@ internal static partial class ConstructionLowering
         listCallbackValues = null;
         queriedLambdas = null;
         markedElements = null;
-        renamedElements = null;
-        elementReads = null;
+        written = default;
         WithinQuery = false;
     }
 
@@ -155,7 +154,7 @@ internal static partial class ConstructionLowering
         DiscoverLentIndexes(nodes);
         passed.AddRange(nodes.OfType<IndexExpression>().SelectMany(IndexedByValue));
         RecordAliases(passed, views, closedOnly: false);
-        DiscoverQueryElements(model, nodes);
+        DiscoverMarkedElements(nodes);
         lentTypes.UnionWith(lent.Where(parameter => PassesAliases(parameter.Type)).SelectMany(parameter => AliasKeys(parameter.Type)));
     }
 

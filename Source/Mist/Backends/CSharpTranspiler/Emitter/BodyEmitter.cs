@@ -1220,6 +1220,12 @@ internal static partial class BodyEmitter
 
     private static void EmitDirectCore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics, bool nativeSetter = false)
     {
+        if(expression is InvocationExpression query && ConstructionLowering.IsWrittenTwice(query))
+        {
+            EmitQueryPerExecutor(query, writer, diagnostics);
+            return;
+        }
+
         if(!nativeSetter && AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
         {
             return;
@@ -1976,10 +1982,6 @@ internal static partial class BodyEmitter
                 diagnostics.ReportAtNodeTyped(
                     BackendDiagnostics.MethodGroupReachedEmission, methodGroup.Node, null, new NameValue(methodGroup.MemberName));
                 writer.Append($"/* unresolved method group: {methodGroup.MemberName} */");
-                break;
-
-            case LocalReferenceExpression localRef when ConstructionLowering.ReadOf(localRef) is { } element:
-                writer.Append(ElementRead(localRef, element, diagnostics));
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):

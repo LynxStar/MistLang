@@ -371,6 +371,7 @@ internal static partial class BodyEmitter
     private static string StatementLead(Expression expression)
     {
         return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null || RestoresAssociatedResult(expression)
+            || (expression is InvocationExpression query && ConstructionLowering.IsWrittenTwice(query))
             || (DiscardedResult.NeedsDiscard(expression) && !LifetimeLowering.Active.EndsAtStatement(expression))
             || (expression is NewExpression && UnitHoisting.Substitution(expression) is not null)
             || (expression is AssignmentExpression { IsCoalescing: false } assignment

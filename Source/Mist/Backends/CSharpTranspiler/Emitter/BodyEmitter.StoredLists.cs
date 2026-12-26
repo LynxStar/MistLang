@@ -38,17 +38,24 @@ internal static partial class BodyEmitter
             ConvertedReceivers.Of(invocation.Method, callee.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, callee.Receiver));
     }
 
-    private static string ElementRead(LocalReferenceExpression read, ConstructionLowering.ElementRead element, DiagnosticBag diagnostics)
+    private static void EmitQueryPerExecutor(InvocationExpression query, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var later = element.Marked.Aggregate(LocalRead(read), (value, marked) =>
-            $"{ConstructionLowering.Runtime()}.{ConstructionLowering.LaterElement}({value}, {MarkedRead(LocalRead(marked), ConstructionLowering.ReadOf(marked), diagnostics)})");
-        return MarkedRead(later, element, diagnostics);
-    }
+        var source = ((MemberAccessExpression)query.Receiver).Receiver;
+        var read = TemporaryName();
+        writer.Append($"({ConstructionLowering.Runtime()}.{ConstructionLowering.RunsInMemory}({Render(source, diagnostics)}, out var {read}) ? ");
+        using var bound = new BoundCallScope(new() { [source] = read });
+        using(ConstructionLowering.Write(query, forProvider: false))
+        {
+            EmitDirectCore(query, writer, diagnostics);
+        }
 
-    private static string MarkedRead(string value, ConstructionLowering.ElementRead? element, DiagnosticBag diagnostics)
-    {
-        return element is not { IsHeld: true } ? value
-            : $"{ConstructionLowering.Runtime()}.{ConstructionLowering.LendingElement}({value}{(element.Source is null ? "" : $", {Render(element.Source, diagnostics)}")})";
+        writer.Append(" : ");
+        using(ConstructionLowering.Write(query, forProvider: true))
+        {
+            EmitDirectCore(query, writer, diagnostics);
+        }
+
+        writer.Append(")");
     }
 
     private static void EmitListStore(AssignmentExpression assignment, IndexExpression target, CSharpWriter writer, DiagnosticBag diagnostics)

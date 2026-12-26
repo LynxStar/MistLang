@@ -84,10 +84,10 @@ internal static partial class BodyEmitter
             {
                 EmitScopeRelease(held, release, withBlock, releaseSource, writer);
             }
-            else if(DropInsertion.ReleasesInstalled(withBlock.Value.Type)
+            else if(DropInsertion.ReleasesInWith(withBlock.Value.Type)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
-                EmitGuarded(flag, DropInsertion.Release(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
+                EmitGuarded(flag, DropInsertion.ReleaseInstalled(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
             }
         }
     }
@@ -105,7 +105,7 @@ internal static partial class BodyEmitter
         }
 
         var declaration = $"{TypeNameEmitter.Emit(key)} {bound} = ";
-        if(!DropInsertion.ReleasesInstalled(value.Type))
+        if(!DropInsertion.ReleasesInWith(value.Type))
         {
             EmitPatternSequenced(scope, value, declaration, writer, diagnostics, slot: key);
             return null;
@@ -148,12 +148,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
+                writer.WriteLine(DropInsertion.ReleaseInstalled(name, type, AwaitsReleases));
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
+            writer.WriteLine(DropInsertion.ReleaseInstalled(name, type, AwaitsReleases));
         }
     }
 }

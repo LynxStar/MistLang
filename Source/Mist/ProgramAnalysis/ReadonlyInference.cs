@@ -261,6 +261,8 @@ internal sealed partial class ReadonlyInference(
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
             IndexExpression { Indexer: { } indexer } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(indexer.Setter, indexer.Modifiers, indexer.DeclaringType),
             IndexExpression => HolderOf(origins, target) is not Origin.Own,
+            PropertyReferenceExpression property when Builds(member) && AutoStorage(property.Property) => false,
+            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult property } when Builds(member) && AutoStorage(property.Property) => false,
             BackingFieldReferenceExpression or PropertyReferenceExpression => true,
             MemberAccessExpression { Member: PropertyResult { Property: var set } } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(set.Setter, set.Modifiers, set.DeclaringType),
             ExtensionPropertyAccessExpression { Property: var extended } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(extended.Setter, extended.Modifiers, extended.DeclaringType),
@@ -421,6 +423,16 @@ internal sealed partial class ReadonlyInference(
         };
     }
 
+    private static bool AutoStorage(Property property)
+    {
+        return property is
+        {
+            Modifiers: { IsStatic: false, IsRef: false, IsClrProjected: false, IsIntrinsic: false },
+            Getter.IsAuto: true,
+            Setter: null or { IsAuto: true },
+        };
+    }
+
     private static bool Privileged(object member, Expression target, Field written)
     {
         var (built, statics) = member switch
@@ -431,8 +443,10 @@ internal sealed partial class ReadonlyInference(
             _ => (null, false),
         };
 
-        return built is not null && ReferenceEquals(written.DeclaringType, built) && written.Modifiers.IsStatic == statics
-            && (statics || target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression });
+        return built is not null && written.Modifiers.IsStatic == statics
+            && (statics ? ReferenceEquals(written.DeclaringType, built)
+                : target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression }
+                    && (!written.Modifiers.IsRef || ReferenceEquals(written.DeclaringType, built)));
     }
 
     private bool Unproven(Method? callee, List<object> callees)

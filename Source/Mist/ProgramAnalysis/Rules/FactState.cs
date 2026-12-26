@@ -43,6 +43,7 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
     public ImmutableDictionary<Value, Knowledge> Details { get; init; } = ImmutableDictionary<Value, Knowledge>.Empty;
     public ImmutableDictionary<object, Term> Results { get; init; } = ImmutableDictionary<object, Term>.Empty;
     public ImmutableDictionary<CompoundAssignmentExpression, Term> CompoundInputs { get; init; } = ImmutableDictionary<CompoundAssignmentExpression, Term>.Empty;
+    public BodyHolders Holders { get; init; } = BodyHolders.None;
     public IReadOnlySet<object> Unseen { get; init; } = UnseenWrites.None;
     public ImmutableDictionary<LocalVariable, Expression> PatternSources { get; init; } = ImmutableDictionary<LocalVariable, Expression>.Empty;
     public ImmutableDictionary<SlotCapture, IntegralSet> Kept { get; init; } = ImmutableDictionary<SlotCapture, IntegralSet>.Empty;

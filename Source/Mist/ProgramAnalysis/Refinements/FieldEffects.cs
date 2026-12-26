@@ -82,6 +82,22 @@ internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
             return false;
         }
 
+        return Keeps(selected);
+    }
+
+    public bool KeepsReceiver(object member)
+    {
+        return member switch
+        {
+            Method method => Keeps(method),
+            Property property => Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
+            Indexer indexer => Keeps(indexer.Getter, indexer, indexer.Modifiers, indexer.DeclaringType),
+            _ => false,
+        };
+    }
+
+    private bool Keeps(Method selected)
+    {
         var method = selected.SourceDeclaration ?? selected;
 
         return method.Modifiers.IsReadonly || method is CastOperator { CopiesClone: true }

@@ -23,11 +23,9 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 {
     private readonly Dictionary<UnboundLambdaExpression, IReadOnlyList<IMistType?>> stated = [];
 
-    private readonly Dictionary<(UnboundLambdaExpression, IMistType), Trial> byTarget = [];
+    private readonly Dictionary<(UnboundLambdaExpression, IMistType), LambdaReadings.Reading> byTarget = [];
 
-    private readonly List<(UnboundLambdaExpression Lambda, IReadOnlyList<IMistType> Parameters, Trial Outcome)> byParameters = [];
-
-    private sealed record Trial(Expression Bound, bool Failed);
+    private readonly List<(UnboundLambdaExpression Lambda, IReadOnlyList<IMistType> Parameters, LambdaReadings.Reading Outcome)> byParameters = [];
 
     public IReadOnlyList<IMistType?> StatedParameterTypes(UnboundLambdaExpression lambda)
     {
@@ -57,7 +55,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
         if(trial is null)
         {
-            trial = Bind(() => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, ctx, context));
+            trial = Try(lambda.Lambda, parameterTypes, isTarget: false, () => LambdaBinder.BindWithParameters(lambda.Lambda, parameterTypes, ctx, context), ctx, context);
             byParameters.Add((lambda, parameterTypes, trial));
         }
 
@@ -86,7 +84,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
         if(!byTarget.TryGetValue((lambda, parameterType), out var trial))
         {
-            trial = Bind(() => BindAgainst(lambda, parameterType, ctx, context));
+            trial = TryAgainst(lambda, parameterType, ctx, context);
             byTarget[(lambda, parameterType)] = trial;
         }
 
@@ -195,30 +193,34 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             return null;
         }
 
-        var (bound, failed) = Run(() =>
-        {
-            using(ctx.PushTargetType(null))
-            {
-                return LambdaBinder.Bind(node, ctx, context);
-            }
-        }, context);
+        var (bound, failed) = TryAgainst(new UnboundLambdaExpression(node), null, ctx, context);
 
         return !failed && bound is LambdaExpression { Type: IFunctionType { ReturnType: not ErrorType } }
             ? bound.Type
             : null;
     }
 
-    private Trial Bind(Func<Expression> bind)
+    internal static LambdaReadings.Reading TryAgainst(
+        UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context)
     {
-        var (bound, failed) = Run(() =>
-        {
-            using(ctx.PushTargetType(null))
-            {
-                return bind();
-            }
-        }, context);
+        return Try(lambda.Lambda, [target], isTarget: true, () => BindAgainst(lambda, target, ctx, context), ctx, context);
+    }
 
-        return new Trial(bound, failed || bound is ErrorExpression);
+    private static LambdaReadings.Reading Try(
+        LambdaExpressionNode lambda, IReadOnlyList<IMistType?> given, bool isTarget, Func<Expression> bind, BindingContext ctx, BuilderContext context)
+    {
+        return ctx.LambdaReadings.Try(lambda, given, isTarget, ctx, () =>
+        {
+            var (bound, failed) = Run(() =>
+            {
+                using(ctx.PushTargetType(null))
+                {
+                    return bind();
+                }
+            }, context);
+
+            return new LambdaReadings.Reading(bound, failed || bound is ErrorExpression);
+        });
     }
 
     private static (T Bound, bool Failed) Run<T>(Func<T> trial, BuilderContext context)

@@ -81,7 +81,12 @@ internal static class Defaultability
 
     public static IReadOnlyList<TypeParameter> ZeroNeeded(ConcreteType declaration)
     {
-        var needed = Needed(declaration, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
+        return ZeroNeeded(declaration, new Dependencies());
+    }
+
+    private static IReadOnlyList<TypeParameter> ZeroNeeded(ConcreteType declaration, Dependencies dependencies)
+    {
+        var needed = Needed(declaration, dependencies);
 
         return InScope(declaration).SelectMany(parameter => ZeroesOf(parameter, needed)).ToList();
     }
@@ -188,22 +193,89 @@ internal static class Defaultability
         return DeclarationOf(type) is TupleNewtype { Shape: { } shape } && shape.ElementTypes.Any(element => element is SpreadType) ? NewtypeShape(type) : null;
     }
 
-    private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed)
+    internal static IEqualityComparer<IMistType> ClosingComparer { get; } = EqualityComparer<IMistType>.Create(SameClosing, ClosingHash);
+
+    private static bool SameClosing(IMistType? left, IMistType? right)
     {
+        if(ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        return (left, right) switch
+        {
+            (ConstructedType first, ConstructedType second) => ReferenceEquals(first.Definition, second.Definition)
+                && first.ClrNonVectorArrayRank == second.ClrNonVectorArrayRank
+                && SameClosing(first.Enclosing, second.Enclosing)
+                && first.TypeArguments.SequenceEqual(second.TypeArguments, ClosingComparer),
+            (ITupleType first, ITupleType second) => first.ElementTypes.SequenceEqual(second.ElementTypes, ClosingComparer),
+            (UnionType first, UnionType second) => first.Constituents.SequenceEqual(second.Constituents, ClosingComparer),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure
+                && SameClosing(first.ClrDelegateType, second.ClrDelegateType)
+                && SameClosing(first.ReturnType, second.ReturnType)
+                && first.ParameterTypes.SequenceEqual(second.ParameterTypes, ClosingComparer),
+            (QualifiedType first, QualifiedType second) => first.Ownership == second.Ownership && SameClosing(first.ReferentType, second.ReferentType),
+            (SpreadType first, SpreadType second) => SameClosing(first.Operand, second.Operand),
+            (LiftedType { Value: TypePackValue a } first, LiftedType { Value: TypePackValue b } second)
+                => ReferenceEquals(first.Type, second.Type) && a.Elements.SequenceEqual(b.Elements, ClosingComparer),
+            _ => false,
+        };
+    }
+
+    private static int ClosingHash(IMistType? type)
+    {
+        return type switch
+        {
+            null => 0,
+            ConstructedType constructed => HashCode.Combine(
+                ReferenceEqualityComparer.Instance.GetHashCode(constructed.Definition), constructed.ClrNonVectorArrayRank,
+                ClosingHash(constructed.Enclosing), ArgumentsHash(constructed.TypeArguments)),
+            ITupleType tuple => ArgumentsHash(tuple.ElementTypes),
+            UnionType union => HashCode.Combine(typeof(UnionType), ArgumentsHash(union.Constituents)),
+            FunctionType function => HashCode.Combine(function.IsPure, ClosingHash(function.ClrDelegateType),
+                ClosingHash(function.ReturnType), ArgumentsHash(function.ParameterTypes)),
+            QualifiedType qualified => HashCode.Combine(qualified.Ownership, ClosingHash(qualified.ReferentType)),
+            SpreadType spread => HashCode.Combine(typeof(SpreadType), ClosingHash(spread.Operand)),
+            LiftedType { Value: TypePackValue pack } lifted => HashCode.Combine(ReferenceEqualityComparer.Instance.GetHashCode(lifted.Type), ArgumentsHash(pack.Elements)),
+            _ => ReferenceEqualityComparer.Instance.GetHashCode(type),
+        };
+    }
+
+    private static int ArgumentsHash(IReadOnlyList<IMistType> arguments)
+    {
+        var hash = new HashCode();
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            hash.Add(ClosingHash(arguments[i]));
+        }
+
+        return hash.ToHashCode();
+    }
+
+    private sealed class Synthesis
+    {
+        public HashSet<IMistType> Successful { get; } = new(ClosingComparer);
+        public HashSet<ConcreteType> Acyclic { get; } = new(ReferenceEqualityComparer.Instance);
+        public Dependencies Dependencies { get; } = new();
+    }
+
+    private static bool IsDefaultable(ConcreteType type, TypeSubstitution arguments, bool assumed, Synthesis? synthesized = null)
+    {
+        synthesized ??= new Synthesis();
         if(type is TupleNewtype { Shape: { } shape })
         {
-            return HasZero(arguments.Apply(shape, interner: null), assumed);
+            return HasZero(arguments.Apply(shape, interner: null), assumed, synthesized);
         }
 
         return !type.IsIntrinsic
             && StatesAZero(type)
-            && !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance))
-            && BaseHasDefault(type, arguments, assumed)
-            && InstanceStorage.Of(type).All(slot => CanDefault(type, slot, arguments, assumed))
+            && (synthesized.Acyclic.Contains(type) || !Reaches(type, type, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance), synthesized))
+            && BaseHasDefault(type, arguments, assumed, synthesized)
+            && InstanceStorage.Of(type).All(slot => CanDefault(type, slot, arguments, assumed, synthesized))
             ;
     }
 
-    private static bool CanDefault(ConcreteType type, InstanceStorage slot, TypeSubstitution arguments, bool assumed)
+    private static bool CanDefault(ConcreteType type, InstanceStorage slot, TypeSubstitution arguments, bool assumed, Synthesis? synthesized = null)
     {
         // A dependent holder's default must not be refused for a slot whose declaration already failed.
         if(slot.TypeIsFailed)
@@ -215,13 +287,13 @@ internal static class Defaultability
 
         if(entry is DefaultBindingEntry binding)
         {
-            return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed);
+            return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed, synthesized);
         }
 
         var held = arguments.Apply(slot.Type, interner: null);
         return entry is not null || slot.Initializer is not null
             || (PackedStorage.Region(slot.Member) is not null && Stampability.IsStampable(held) && !DeclaredStart.Within(held))
-            || HasZero(held, assumed);
+            || HasZero(held, assumed, synthesized);
     }
 
     public static bool HasZero(IMistType type)
@@ -229,11 +301,11 @@ internal static class Defaultability
         return HasZero(type, assumed: false);
     }
 
-    private static bool HasZero(IMistType type, bool assumed)
+    private static bool HasZero(IMistType type, bool assumed, Synthesis? synthesized = null)
     {
         if(type is RefinedType refined)
         {
-            return HasZero(refined.BaseType, assumed);
+            return HasZero(refined.BaseType, assumed, synthesized);
         }
 
         if(type is TypeParameter parameter)
@@ -246,29 +318,41 @@ internal static class Defaultability
             return assumed || IsDefaultConstrained(pack);
         }
 
-        return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed)))
+        return (type is ITupleType tuple && tuple.ElementTypes.All(element => HasZero(element, assumed, synthesized)))
             || OptionalUnion.ContainsVoid(type)
             || type is ConcreteType { IsIntrinsic: true }
             || (EnumClosings.Declared(type) is { } enumeration && (enumeration.IsFlags || enumeration.MembersList.Exists(variant => variant.IsDefault)))
-            || Synthesizes(type, assumed)
+            || Synthesizes(type, assumed, synthesized)
             ;
     }
 
-    private static bool Synthesizes(IMistType type, bool assumed)
+    private static bool Synthesizes(IMistType type, bool assumed, Synthesis? synthesized)
     {
-        return type switch
+        if(synthesized?.Successful.Contains(type) == true)
+        {
+            return true;
+        }
+
+        var result = type switch
         {
             ConstructedType constructed => RefinementClosings.UnspecifiedSlot(constructed) is null
                 && DeclarationOf(constructed) is { } declaration
-                && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
-            ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
+                && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed, synthesized),
+            ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed, synthesized),
             _ => false,
         };
+
+        if(result && synthesized is not null)
+        {
+            _ = synthesized.Successful.Add(type);
+        }
+
+        return result;
     }
 
-    private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed)
+    private static bool BaseHasDefault(ConcreteType type, TypeSubstitution arguments, bool assumed, Synthesis? synthesized = null)
     {
-        return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed);
+        return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed, synthesized);
     }
 
     public static IEnumerable<IMistType> ZeroSources(ConcreteType type)
@@ -308,64 +392,100 @@ internal static class Defaultability
         }
     }
 
-    private static HashSet<TypeParameter> Needed(ConcreteType declaration, HashSet<ConcreteType> visiting)
+    private sealed class Dependencies
     {
-        var needed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        public HashSet<ConcreteType> Visiting { get; } = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<ConcreteType, HashSet<TypeParameter>> Complete { get; } = new(ReferenceEqualityComparer.Instance);
+        public int Cycles { get; set; }
+    }
 
-        if(visiting.Add(declaration))
+    private static HashSet<TypeParameter> Needed(ConcreteType declaration, Dependencies dependencies)
+    {
+        if(dependencies.Complete.TryGetValue(declaration, out var complete))
         {
-            foreach(var written in StorageZeroSources(declaration).Select(Unrefined))
-            {
-                needed.UnionWith(NeededBy(written, visiting));
-            }
+            return complete;
+        }
 
-            _ = visiting.Remove(declaration);
+        var needed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        if(!dependencies.Visiting.Add(declaration))
+        {
+            dependencies.Cycles++;
+            return needed;
+        }
+
+        var cycles = dependencies.Cycles;
+        foreach(var written in StorageZeroSources(declaration).Select(Unrefined))
+        {
+            needed.UnionWith(NeededBy(written, dependencies));
+        }
+
+        _ = dependencies.Visiting.Remove(declaration);
+        // Cutting a cycle short makes every answer on that path specific to its starting point.
+        if(cycles == dependencies.Cycles)
+        {
+            dependencies.Complete.Add(declaration, needed);
         }
 
         return needed;
     }
 
-    private static IEnumerable<TypeParameter> NeededBy(IMistType type, HashSet<ConcreteType> visiting)
+    private static IEnumerable<TypeParameter> NeededBy(IMistType type, Dependencies dependencies)
     {
         return type switch
         {
             TypeParameter parameter => [parameter],
-            RefinedType refined => NeededBy(refined.BaseType, visiting),
-            SpreadType spread => NeededBy(spread.Operand, visiting),
-            LiftedType { Value: TypePackValue closed } => closed.Elements.SelectMany(element => NeededBy(element, visiting)).ToList(),
-            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, visiting)).ToList(),
-            _ when NewtypeShape(type) is { } shape => NeededBy(shape, visiting),
-            ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, visiting)
-                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), visiting))
+            RefinedType refined => NeededBy(refined.BaseType, dependencies),
+            SpreadType spread => NeededBy(spread.Operand, dependencies),
+            LiftedType { Value: TypePackValue closed } => closed.Elements.SelectMany(element => NeededBy(element, dependencies)).ToList(),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(element => NeededBy(element, dependencies)).ToList(),
+            _ when NewtypeShape(type) is { } shape => NeededBy(shape, dependencies),
+            ConstructedType constructed when DeclarationOf(constructed) is { } declaration => Needed(declaration, dependencies)
+                .SelectMany(parameter => NeededBy(TypeSubstitution.ForReceiver(constructed).Apply(parameter, interner: null), dependencies))
                 .ToList(),
-            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, visiting),
+            _ when DeclarationOf(type) is { DeclaringType: not null } nested => Needed(nested, dependencies),
             _ => [],
         };
     }
 
-    private static bool Reaches(ConcreteType from, ConcreteType target, HashSet<ConcreteType> visited)
+    private static bool Reaches(ConcreteType from, ConcreteType target, HashSet<ConcreteType> visited, Synthesis synthesized)
     {
-        foreach(var next in ZeroSources(from).SelectMany(DeclarationsNeededBy))
+        var acyclic = true;
+        foreach(var next in ZeroSources(from).SelectMany(source => DeclarationsNeededBy(source, synthesized.Dependencies)))
         {
-            if(ReferenceEquals(next, target) || (visited.Add(next) && Reaches(next, target, visited)))
+            if(ReferenceEquals(next, target))
             {
                 return true;
             }
+
+            if(!synthesized.Acyclic.Contains(next))
+            {
+                if(visited.Add(next) && Reaches(next, target, visited, synthesized))
+                {
+                    return true;
+                }
+
+                acyclic &= synthesized.Acyclic.Contains(next);
+            }
+        }
+
+        if(acyclic)
+        {
+            _ = synthesized.Acyclic.Add(from);
         }
 
         return false;
     }
 
-    private static IEnumerable<ConcreteType> DeclarationsNeededBy(IMistType type)
+    private static IEnumerable<ConcreteType> DeclarationsNeededBy(IMistType type, Dependencies dependencies)
     {
         if((type as ITupleType ?? NewtypeShape(type)) is { } tuple)
         {
-            return tuple.ElementTypes.SelectMany(element => DeclarationsNeededBy(Unrefined(element)));
+            return tuple.ElementTypes.SelectMany(element => DeclarationsNeededBy(Unrefined(element), dependencies));
         }
 
         if(type is LiftedType { Value: TypePackValue closed })
         {
-            return closed.Elements.SelectMany(element => DeclarationsNeededBy(Unrefined(element)));
+            return closed.Elements.SelectMany(element => DeclarationsNeededBy(Unrefined(element), dependencies));
         }
 
         if(DeclarationOf(type) is not { } declaration)
@@ -380,8 +500,8 @@ internal static class Defaultability
 
         var arguments = TypeSubstitution.ForReceiver(constructed);
 
-        return ZeroNeeded(declaration)
-            .SelectMany(parameter => DeclarationsNeededBy(Unrefined(arguments.Apply(parameter, interner: null))))
+        return ZeroNeeded(declaration, dependencies)
+            .SelectMany(parameter => DeclarationsNeededBy(Unrefined(arguments.Apply(parameter, interner: null)), dependencies))
             .Prepend(declaration);
     }
 

@@ -114,6 +114,11 @@ internal static class StorageDefaults
     /// </summary>
     public static bool ZeroAdmitted(IMistType type)
     {
+        return ZeroAdmitted(type, new HashSet<IMistType>(Defaultability.ClosingComparer));
+    }
+
+    private static bool ZeroAdmitted(IMistType type, HashSet<IMistType> admitted)
+    {
         if(type is RefinedType)
         {
             return RefinedZero.IsAdmitted(type);
@@ -121,16 +126,22 @@ internal static class StorageDefaults
 
         if(type is ITupleType tuple)
         {
-            return tuple.ElementTypes.All(ZeroAdmitted);
+            return tuple.ElementTypes.All(element => ZeroAdmitted(element, admitted));
         }
 
-        if(Defaultability.DeclarationOf(type) is not { } declaration)
+        if(Defaultability.DeclarationOf(type) is not { } declaration || admitted.Contains(type))
         {
             return true;
         }
 
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
-        return Defaultability.StorageZeroSources(declaration).All(source => ZeroAdmitted(closing.Apply(source, interner: null)));
+        if(!Defaultability.StorageZeroSources(declaration).All(source => ZeroAdmitted(closing.Apply(source, interner: null), admitted)))
+        {
+            return false;
+        }
+
+        _ = admitted.Add(type);
+        return true;
     }
 
     public static IEnumerable<(object Member, IMistType Type, SyntaxNode? Node)> StaticWithoutRefinementValue(ConcreteType owner)

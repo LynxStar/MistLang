@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -7,7 +8,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 
 internal static partial class MatchedSpaces
 {
-    private static ValueAlgebra<object>? Members(IMistType structure, bool nullable)
+    private static ValueAlgebra<object>? Members(IMistType structure, bool nullable, bool refusing)
     {
         var definition = (structure as ConstructedType)?.Definition ?? structure;
 
@@ -16,14 +17,14 @@ internal static partial class MatchedSpaces
             return null;
         }
 
-        var product = MemberProduct(structure);
+        var product = MemberProduct(structure, refusing);
 
         return nullable && IsReference(definition) ? WithNull(product) : product;
     }
 
     // Dimensions use declaration identity: hidden or unrelated members can share names, while the
     // same member on the same receiver resolves to one declaration across arms.
-    private static ValueAlgebra<object> MemberProduct(IMistType structure)
+    private static ValueAlgebra<object> MemberProduct(IMistType structure, bool refusing)
     {
         var boxes = new Boxes([]);
         var dimensions = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
@@ -37,7 +38,7 @@ internal static partial class MatchedSpaces
             (values, other) => boxes.Subtract(values, other) is { Count: 0 },
             (pattern, self) => pattern switch
             {
-                PropertyPattern { IsFailed: false } property => Read(property, structure, boxes, dimensions, self),
+                PropertyPattern { IsFailed: false } property => Read(property, structure, boxes, dimensions, self, refusing),
                 TypeTestPattern test when Tests(test, structure) => MatchedValues.Tested(test, self),
                 _ => null,
             }).Erased();
@@ -48,7 +49,8 @@ internal static partial class MatchedSpaces
         IMistType structure,
         Boxes boxes,
         Dictionary<object, int> dimensions,
-        ValueAlgebra<IReadOnlyList<object?[]>> self)
+        ValueAlgebra<IReadOnlyList<object?[]>> self,
+        bool refusing)
     {
         var shape = self.Everything;
 
@@ -71,10 +73,12 @@ internal static partial class MatchedSpaces
                 return null;
             }
 
-            if(!dimensions.TryGetValue(member, out var dimension))
+            var read = refusing && member is Property ? subpattern : member;
+
+            if(!dimensions.TryGetValue(read, out var dimension))
             {
-                dimension = boxes.Add(Element(subpattern.MemberType));
-                dimensions[member] = dimension;
+                dimension = boxes.Add(Element(subpattern.MemberType, refusing));
+                dimensions[read] = dimension;
             }
 
             var element = boxes[dimension];

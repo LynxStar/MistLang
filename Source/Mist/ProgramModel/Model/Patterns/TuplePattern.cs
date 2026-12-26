@@ -26,6 +26,12 @@ internal sealed class TuplePattern(
     public IMistType? TestedType { get; } = testedType;
 
     /// <summary>
+    /// Whether an element is left <c>unknown</c>, so no one tuple type is what matching establishes and the
+    /// scrutinee is asked for its length and for each element on its own.
+    /// </summary>
+    public bool MatchesByElement => TestedType is not null && NarrowedType is UnknownType;
+
+    /// <summary>
     /// The pack whose width matching tests, where the scrutinee is a pack of open width
     /// (<c>args is (int a, int b)</c> over <c>params TArgs args</c>). Each element then matches the
     /// pack's element at its index, and the pattern matches only where the pack holds exactly as many

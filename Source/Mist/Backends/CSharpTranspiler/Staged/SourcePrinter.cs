@@ -82,7 +82,7 @@ internal sealed class SourcePrinter
             head = $"implicit operator {Type(signature.Result!)}";
         }
 
-        var declaration = $"{access}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
+        var declaration = $"{access}{(method.Override ? "override " : "")}{(signature.Static ? "static " : "")}{(signature.Async && !method.Bodyless ? "async " : "")}{head}";
         if(method.Bodyless)
         {
             var initial = method.Initial is null ? "" : $" = {Expression(method.Initial)};";
@@ -124,6 +124,12 @@ internal sealed class SourcePrinter
                     break;
                 case CsEvaluate evaluate:
                     Line($"{Top(evaluate.Value)};");
+                    break;
+                case CsCatch attempt:
+                    Line("try");
+                    Block(attempt.Body);
+                    Line($"catch ({Type(attempt.Error.Type)} {Name(attempt.Error)})");
+                    Block(attempt.Handler);
                     break;
                 case CsTry guarded:
                     Line("try");
@@ -183,6 +189,7 @@ internal sealed class SourcePrinter
             CsLambda lambda => Lambda(lambda),
             CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
             CsDefault missing => $"default({Type(missing.Type)})",
+            CsIs test => $"({Expression(test.Value)} is {Type(test.Type)})",
             CsNotNull test => $"({Expression(test.Value)} is not null)",
             CsThis => "this",
             CsLiteral literal => Literal(literal),

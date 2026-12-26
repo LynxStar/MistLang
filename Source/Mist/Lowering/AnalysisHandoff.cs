@@ -48,6 +48,11 @@ internal sealed record BodyRequest(
 
 internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
 {
+    public IEnumerable<Method> Overrides(ConcreteType type)
+    {
+        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member).OfType<Method>();
+    }
+
     public BodyRequest Request(Method method, TypeSubstitution closing)
     {
         var body = method.Body ?? throw new UnsupportedConstructException($"bodyless member {method.Name}");

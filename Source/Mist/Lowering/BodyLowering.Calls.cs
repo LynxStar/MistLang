@@ -17,6 +17,11 @@ internal sealed partial class BodyLowering
             return LowerWait(invocation, task);
         }
 
+        if(invocation.CatchAdapter is { Awaits: false })
+        {
+            return LowerAttempt(invocation);
+        }
+
         if(invocation.Method is not { } callee)
         {
             return LowerValueCall(invocation);
@@ -35,7 +40,7 @@ internal sealed partial class BodyLowering
             Refuse("call: closing, spread or catch machinery");
         }
 
-        var evaluated = new List<Evaluated>();
+        var evaluated = new List<Operand>();
         var hasReceiver = false;
         switch(invocation.Receiver)
         {
@@ -49,7 +54,7 @@ internal sealed partial class BodyLowering
                     }
                     else
                     {
-                        evaluated.Add(Mark(SelfHolder(invocation.Receiver)));
+                        evaluated.Add(Snapshot(SelfHolder(invocation.Receiver)));
                         hasReceiver = true;
                     }
                 }
@@ -70,7 +75,7 @@ internal sealed partial class BodyLowering
                 }
                 else
                 {
-                    evaluated.Add(Mark(opened ?? Holder(access.Receiver)));
+                    evaluated.Add(Snapshot(opened ?? Holder(access.Receiver)));
                     hasReceiver = true;
                 }
 
@@ -83,28 +88,21 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
         }
 
-        var writer = hasReceiver && OnSelf(evaluated[0].Operand) ? facts.Writer : null;
+        var writer = hasReceiver && OnSelf(evaluated[0]) ? facts.Writer : null;
         var result = yields ?? TypeOf(invocation);
         LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee));
 
-        var operands = Settle(evaluated);
-        var receiver = hasReceiver ? operands[0] : null;
-        if(receiver is not null)
+        var receiver = hasReceiver ? evaluated[0] : null;
+        if(receiver is not null && gated.Remove(invocation, out var updates))
         {
-            if(gated.Remove(invocation, out var updates))
-            {
-                var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
-                Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
-            }
-
-            Wrote(receiver);
+            var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
+            Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
         }
 
-        Disturb();
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         var target = MemberTable.Resolve(selected, writer);
-        return new Call(invocation, target, receiver, Passed(operands, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
+        return new Call(invocation, target, receiver, Passed(evaluated, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes), result);
     }
 
     private bool OnSelf(Operand? receiver)
@@ -185,9 +183,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("unresolved constructor delegation");
         }
 
-        var evaluated = new List<Evaluated>();
+        var evaluated = new List<Operand>();
         LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
-        var arguments = Passed(Settle(evaluated), 0, target.ParametersList, chain.ChainParameterTypes);
+        var arguments = Passed(evaluated, 0, target.ParametersList, chain.ChainParameterTypes);
         if(chain.ChainKind == ConstructorChainKind.This)
         {
             Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
@@ -205,7 +203,7 @@ internal sealed partial class BodyLowering
 
     private void LowerArguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound, IReadOnlyList<bool> writtenRef,
-        List<Evaluated> evaluated, bool parameterized)
+        List<Operand> evaluated, bool parameterized)
     {
         if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
         {
@@ -222,29 +220,49 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
         }
 
+        var start = evaluated.Count;
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            var argument = Entering(arguments[i], slot);
+            var input = arguments[i] is CloneExpression copy ? copy.Source : arguments[i];
+            var argument = Entering(input, slot);
             if(LendingConvention.ByLocation(parameters[i]) && ClassOf(slot) == TypeClass.Reference)
             {
                 var loan = Capture(argument);
-                evaluated.Add(Mark(new LocalPlace(arguments[i], loan.Local)));
+                evaluated.Add(new LocalPlace(arguments[i], loan.Local));
             }
             else
             {
-                evaluated.Add(Mark(Hold(argument)));
+                evaluated.Add(Snapshot(Hold(argument)));
             }
 
-            MarkOwnership(arguments[i], atArgument: true);
+            if(arguments[i] is not CloneExpression)
+            {
+                MarkOwnership(arguments[i], atArgument: true);
+            }
+        }
+
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            if(arguments[i] is CloneExpression copy)
+            {
+                var input = evaluated[start + i];
+                if(copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Type, TypeOf(copy)) || !TypeClasses.FlatCopy(input.Type))
+                {
+                    throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
+                }
+
+                evaluated[start + i] = Hold(AfterEvaluation(copy, new Clone(copy, input)));
+                MarkOwnership(copy, atArgument: true);
+            }
         }
     }
 
-    private List<LoweredArgument> Passed(Operand[] operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
+    private List<LoweredArgument> Passed(List<Operand> operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
     {
         var slots = (bound ?? []).Select(Close).ToList();
         var passed = new List<LoweredArgument>();
-        for(var i = from; i < operands.Length; i++)
+        for(var i = from; i < operands.Count; i++)
         {
             var passing = operands[i] is Place ? ArgumentPassing.Reference : ArgumentPassing.Value;
             passed.Add(new LoweredArgument(operands[i], passing, parameters.ElementAtOrDefault(i - from), slots.ElementAtOrDefault(i - from)));
@@ -275,12 +293,10 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("construction: not a class or struct");
         }
 
-        var evaluated = new List<Evaluated>();
+        var evaluated = new List<Operand>();
         var parameters = creation.Constructor?.ParametersList ?? [];
         LowerArguments(creation.Arguments, parameters, creation.ParameterTypes, creation.WrittenRef, evaluated, TypeClasses.Unaliased(type) is ConstructedType);
 
-        var operands = Settle(evaluated);
-        Disturb();
-        return new Construct(creation, type, creation.Constructor, Passed(operands, 0, parameters, creation.ParameterTypes));
+        return new Construct(creation, type, creation.Constructor, Passed(evaluated, 0, parameters, creation.ParameterTypes));
     }
 }

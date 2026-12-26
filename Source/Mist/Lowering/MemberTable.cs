@@ -32,7 +32,8 @@ internal sealed record MemberTable(
         var getters = Getters(owner, declaration.PropertiesList, census);
         var inheritedSlots = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
         var bindings = answers.Concat(inheritedSlots).DistinctBy(binding => binding.Slot).ToImmutableArray();
-        var methods = inherited.Concat(own).Concat(getters).Concat(bindings.Select(binding => binding.Target)).Distinct();
+        var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
+        var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields],
             [.. methods], [.. (parent?.Contracts ?? []).Concat(ContractsOf(declaration, census)).Distinct(Defaultability.ClosingComparer)], bindings);
     }
@@ -163,6 +164,11 @@ internal sealed record MemberTable(
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
+        if(selected.Declaration.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0 } supplied)
+        {
+            return selected with { Owner = supplied };
+        }
+
         if(selected.Declaration.DeclaringType is not AbstractType contract)
         {
             return selected;

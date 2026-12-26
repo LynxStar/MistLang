@@ -109,6 +109,7 @@ internal static class StepWalk
             UnaryOperation unary => [unary.Operand],
             BinaryOperation binary => [binary.Left, binary.Right],
             Call call => call.Arguments.Select(argument => argument.Value).Prepend(call.Receiver),
+            Attempt attempt => [attempt.Function, .. attempt.Arguments],
             Invoke invoke => invoke.Arguments.Select(argument => argument.Value).Prepend(invoke.Function),
             GetProperty get => [get.Receiver],
             Construct construct => construct.Arguments.Select(argument => argument.Value),

@@ -308,6 +308,7 @@ internal sealed partial class BodyPaths
         return operation switch
         {
             StorageDefault or MakeFunction or Start => [],
+            Attempt attempt => [attempt.Function, .. attempt.Arguments],
             Invoke invoke => [invoke.Function, .. invoke.Arguments.Select(argument => argument.Value)],
             Copy copy => [copy.Value],
             Read read => [read.Place],

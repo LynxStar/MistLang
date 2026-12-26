@@ -28,8 +28,13 @@ internal sealed partial class TreeBuilder(Representation representation)
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
         var owner = (CsNamed)representation.Types[type.Type];
-        var methods = type.Members.Select(MethodOf).Concat(type.Signatures.Select(SignatureOf))
+        var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) }).Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
+        if(layout.Copy is { } copy)
+        {
+            methods = methods.Append(CopyMethod(copy));
+        }
+
         var declaration = new CsDeclaration(owner, modifiers.Accessibility, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
@@ -84,12 +89,15 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return operation switch
         {
+            Clone clone when representation.Layouts[TypeClasses.Unaliased(clone.Type)].Copy is { } method =>
+                new CsCall(new CsMember(Value(clone.Value), method.Name), []),
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
             Start started => TaskStorage.Start(Lambda(started.Work)),
+            Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size)),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
@@ -98,6 +106,10 @@ internal sealed partial class TreeBuilder(Representation representation)
             BinaryOperation binary => new CsBinary(Operator(binary.Kind), Value(binary.Left), Value(binary.Right)),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
+            Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
+            Conversion { Kind: ConvertKind.ResultValue } result => new CsMember(Value(result.Value), "Item2"),
+            Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Item1"),
+            Conversion { Kind: ConvertKind.Take } take => new CsCast(representation.Types[take.Type], Value(take.Value)),
             Test { Kind: TestKind.IsPresent } test => Optional(test.Value).HasValue(Value(test.Value)),
             Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Optional(test.Value).HasValue(Value(test.Value))),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),

@@ -21,9 +21,8 @@ internal sealed partial class BodyLowering
 
             case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } index
                 when TypeClasses.ArrayElement(TypeOf(index.Receiver)) is { } element:
-                var array = Mark(Value(index.Receiver));
-                var operands = Settle([array, Mark(Value(index.Index))]);
-                return new ElementPlace(index, operands[0], operands[1], element);
+                var array = Snapshot(Value(index.Receiver));
+                return new ElementPlace(index, array, Snapshot(Value(index.Index)), element);
 
             case ThisExpression when self is not null:
                 return new LocalPlace(expression, self);
@@ -155,8 +154,6 @@ internal sealed partial class BodyLowering
         }
 
         var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
-        Wrote(holder);
-        Disturb();
         return GetterCall(read, property, holder, type);
     }
 
@@ -228,12 +225,10 @@ internal sealed partial class BodyLowering
         }
 
         _ = Supported(target.Type, "assigned place");
-        var evaluated = new List<Evaluated> { Mark(target) };
+        var place = (Place)Snapshot(target);
         var incoming = taken is null ? Hold(Entering(assignment.Value, target.Type)) : Converted(taken, taken.Type, target.Type, assignment.Value);
-        evaluated.Add(Mark(incoming));
-        var operands = Settle(evaluated);
-        Assign(assignment, (Place)operands[0], operands[1]);
-        return new Copy(assignment, operands[1]);
+        Assign(assignment, place, incoming);
+        return new Copy(assignment, incoming);
     }
 
     private Operation LowerCompound(CompoundAssignmentExpression compound)
@@ -260,8 +255,8 @@ internal sealed partial class BodyLowering
         }
 
         var joins = TypeClasses.Is(target.Type, ProgramModel.WellKnownTypes.String);
-        var evaluated = new List<Evaluated> { Mark(target) };
-        var before = Hold(new Read(compound.Target, target));
+        var place = (Place)Snapshot(target);
+        var before = Hold(new Read(compound.Target, place));
         var value = Value(compound.Value);
         if(joins)
         {
@@ -272,10 +267,8 @@ internal sealed partial class BodyLowering
             value = Converted(value, TypeOf(compound.Value), Close(parameter), compound.Value);
         }
 
-        var place = (Place)Settle(evaluated)[0];
         var after = Hold(new BinaryOperation(compound, joins ? BinaryOperatorKind.Concatenate : compound.OperatorKind, before, value, target.Type));
         Emit(new Store(compound, place, after));
-        Wrote(place);
         return new Copy(compound, compound.IncrementForm == IncrementForm.Postfix ? before : after);
     }
 }

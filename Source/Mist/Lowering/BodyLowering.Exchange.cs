@@ -18,7 +18,6 @@ internal sealed partial class BodyLowering
 
         var old = Capture(new Read(replace, slot));
         Emit(new Store(replace, slot, incoming));
-        Wrote(slot);
         return new Copy(replace, old);
     }
 
@@ -45,8 +44,6 @@ internal sealed partial class BodyLowering
         var right = Capture(new Read(swap.Right, second));
         Emit(new Store(swap, first, right));
         Emit(new Store(swap, second, left));
-        Wrote(first);
-        Wrote(second);
 
         var changes = new List<Store>();
         foreach(var side in duties.SwappedAt(swap))

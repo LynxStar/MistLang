@@ -18,6 +18,8 @@ internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initi
 internal sealed record ClosedType(IMistType Type, MemberType Declaration, MemberTable Table,
     ImmutableArray<ClosedMember> Members, ImmutableArray<SignatureOnly> Signatures)
 {
+    public ImmutableHashSet<Method> Overrides { get; init; } = [];
+
     public ImmutableArray<ClosedField> Fields => Table.Fields;
 }
 
@@ -30,7 +32,7 @@ internal sealed record ClosedProgram(
 internal sealed class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
-    Action<ClosedSignature, BodyRefusals>? inspect = null)
+    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null)
 {
     private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
     private readonly Dictionary<IMistType, ClosedType> declarations = new(Defaultability.ClosingComparer);
@@ -57,7 +59,7 @@ internal sealed class CloseDeclarations(
         }
 
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
-            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)));
+            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Overrides);
         return closure.From(entry, units.SelectMany(unit => unit.Types));
 
         BodyRequest bodyRequest(ClosedSignature signature)
@@ -252,6 +254,13 @@ internal sealed class CloseDeclarations(
             return;
         }
 
+        if(ResultTypes.Of(type) is { } result)
+        {
+            Reach(result.Success);
+            Reach(result.Error);
+            return;
+        }
+
         if(type is UnionType union)
         {
             foreach(var part in union.Constituents)
@@ -284,7 +293,14 @@ internal sealed class CloseDeclarations(
         }
 
         var table = Table(type, declaration);
-        declarations.Add(type, new ClosedType(type, declaration, table, [], []));
+        var closed = new ClosedType(type, declaration, table, [], []);
+        if(declaration is ClassType { BaseType: { Assembly.Kind: MistAssemblyKind.Ambient } parent } derived)
+        {
+            Reach(parent);
+            closed = closed with { Overrides = [.. overrides?.Invoke(derived) ?? []] };
+        }
+
+        declarations.Add(type, closed);
         foreach(var contract in table.Contracts)
         {
             Reach(contract);
@@ -341,7 +357,7 @@ internal sealed class CloseDeclarations(
         }
 
         MemberTable? parent = null;
-        if(concrete.BaseType is { } baseType && (census is null || concrete is StructType))
+        if(concrete is StructType { BaseType: { } baseType })
         {
             var ancestor = TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null);
             Reach(ancestor);

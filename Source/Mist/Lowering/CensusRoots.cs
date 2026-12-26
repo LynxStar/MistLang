@@ -63,7 +63,7 @@ internal static class CensusRoots
             yield return "open generic type";
         }
 
-        if(declaration is ClassType { BaseType: not null })
+        if(declaration is ClassType { BaseType: { Assembly.Kind: not MistAssemblyKind.Ambient } })
         {
             yield return "class inheritance";
         }
@@ -73,7 +73,7 @@ internal static class CensusRoots
             yield return "ref struct";
         }
 
-        if(declaration is ConcreteType { IsOwned: true })
+        if(declaration is ConcreteType { IsOwned: true } && !TypeClasses.FlatCopy(type))
         {
             yield return "owned type";
         }
@@ -83,12 +83,12 @@ internal static class CensusRoots
             yield return "abstract operator";
         }
 
-        if(declaration.IndexersList.Count > 0)
+        if(declaration.IndexersList.Exists(indexer => !MemberBody.Supports(indexer)))
         {
             yield return "indexer";
         }
 
-        if(declaration.CastOperatorsList.Count > 0)
+        if(declaration.CastOperatorsList.Exists(op => op.Body is null || !op.Modifiers.IsStatic))
         {
             yield return "declared operator";
         }

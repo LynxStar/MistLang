@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ClosedDeclarations;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
@@ -140,6 +141,11 @@ public sealed class StandardPipeline : ICompilationPipeline
 
     private static Emission Emit(IProgramModel programModel, SlotRefinements refinements, Func<string, Type?> clrType, PipelineInput input)
     {
+        if(Environment.GetEnvironmentVariable("MIST_SPIKE_CLOSED_DECLARATIONS") == "1")
+        {
+            Families.Report(Families.Collect((ProgramModelClass)programModel).Values);
+        }
+
         var emitter = new CSharpEmitterV2(
             programModel, input.Options, input.ResolvedAssemblyPaths, input.Diagnostics, clrType,
             input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets, refinements);

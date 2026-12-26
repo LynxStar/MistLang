@@ -54,14 +54,15 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var fieldName = StoredField.Name(field);
-        if(!storage.EndsWith("." + fieldName, StringComparison.Ordinal))
+        var suffix = "." + StoredField.Name(field);
+        var receiver = storage == AbsorbedStorage.Place(field) ? "this"
+            : storage.EndsWith(suffix, StringComparison.Ordinal) ? storage[..^suffix.Length] : null;
+        if(receiver is null)
         {
             return null;
         }
 
         var type = TypeNameEmitter.Closed(place.Type);
-        var receiver = storage[..^(fieldName.Length + 1)];
         if(ConstructionLowering.Tracks(field, type) || ConstructionLowering.TracksInstance(field, type))
         {
             return $"{receiver}.{ConstructionLowering.FieldName(field)}";

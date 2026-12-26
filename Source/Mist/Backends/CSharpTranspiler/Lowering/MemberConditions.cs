@@ -5,10 +5,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-/// <summary>
-/// Whether a closing meets the <c>where</c> clauses a member states on its declaring type's parameters. A type that
-/// mentions such a condition is written only by members the clause guards, and a copy whose closing breaks it omits them.
-/// </summary>
 internal sealed class MemberConditions
 {
     private readonly Dictionary<IMistType, IReadOnlyList<TypeParameter>> known = new(ReferenceEqualityComparer.Instance);

@@ -1,0 +1,154 @@
+using Standard;
+
+namespace CopiesAtCalls;
+
+public owned class Box
+{
+    public int N = 0;
+
+    public Box(int n)
+    {
+        this.N = n;
+    }
+}
+
+public owned class Engine
+{
+    int Rpm;
+
+    public Engine(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int GetRpm()
+    {
+        return Rpm;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Engine({Rpm}).Drop() called");
+    }
+}
+
+public owned class Crate
+{
+    public Box Inner;
+    public int Tag;
+
+    public Crate(owned Box inner, int tag)
+    {
+        this.Inner = inner;
+        this.Tag = tag;
+    }
+}
+
+public owned struct Vec2
+{
+    public int X;
+    public int Y;
+
+    public Vec2(int x, int y)
+    {
+        this.X = x;
+        this.Y = y;
+    }
+}
+
+public linear class Handle
+{
+    int Fd;
+
+    public Handle(int fd)
+    {
+        this.Fd = fd;
+        Console.WriteLine($"  Handle({fd}) opened");
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"  Handle({Fd}).Drop() called");
+    }
+}
+
+public linear class Holder
+{
+    Handle Inner;
+    int Seen;
+
+    public Holder(borrowed Box box, int fd)
+    {
+        this.Inner = new Handle(fd);
+        this.Seen = Program.Take(box, Program.Bump(box));
+    }
+
+    public int Get()
+    {
+        return Seen;
+    }
+}
+
+public class Program
+{
+    public static int Bump(borrowed Box box)
+    {
+        box.N = box.N + 1;
+        return box.N;
+    }
+
+    public static int Take(owned Box box, int after)
+    {
+        return box.N * 10 + after;
+    }
+
+    static string Pack(borrowed Box box)
+    {
+        var crate = new Crate(box, Bump(box));
+        return $"inner {crate.Inner.N}, tag {crate.Tag}, box {box.N}";
+    }
+
+    static int Use(owned Engine engine)
+    {
+        return engine.GetRpm();
+    }
+
+    static int Lend(borrowed Engine engine)
+    {
+        return Use(engine);
+    }
+
+    static int Sum(owned Vec2 v)
+    {
+        return v.X + v.Y;
+    }
+
+    static int LendVec(borrowed Vec2 v)
+    {
+        return Sum(v);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("--- a copy inside a constructor that owes a slot ---");
+        owned var a = new Box(3);
+        {
+            var holder = new Holder(a, 9);
+            Console.WriteLine($"  seen {holder.Get()}");
+        }
+
+        Console.WriteLine("--- a copy handed to the constructor of an owned class ---");
+        owned var b = new Box(3);
+        Console.WriteLine($"  {Pack(b)}");
+
+        Console.WriteLine("--- a copy of an owned class that declares Drop ---");
+        owned var e = new Engine(5);
+        Console.WriteLine($"  rpm {Lend(e)}");
+
+        Console.WriteLine("--- an owned struct lent and handed on ---");
+        owned var v = new Vec2(3, 4);
+        Console.WriteLine($"  sum {LendVec(v)}");
+
+        Console.WriteLine("--- done ---");
+    }
+}

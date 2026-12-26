@@ -1,0 +1,42 @@
+using Standard;
+
+namespace CopyOfNestedOwned;
+
+public owned class Engine
+{
+    public int Rpm;
+
+    public Engine(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+}
+
+public owned class Car
+{
+    public Engine Inner;
+
+    public Car(owned Engine inner)
+    {
+        this.Inner = inner;
+    }
+}
+
+public class Program
+{
+    static int Use(owned Car car)
+    {
+        return car.Inner.Rpm;
+    }
+
+    static int Lend(borrowed Car car)
+    {
+        return Use(car);
+    }
+
+    public static void Main(string[] args)
+    {
+        owned var c = new Car(new Engine(5));
+        Console.WriteLine($"  rpm {Lend(c)}");
+    }
+}

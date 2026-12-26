@@ -1688,3 +1688,346 @@ if (t5)
 * Standard `AllFeaturesV2` exited 0 with empty stderr. Its 3,863 lines
   (112,314 bytes) matched `samples/__baselines__/AllFeaturesV2.out`
   byte for byte.
+
+## MIST-4590 — The three hard cases together
+
+`spike/staged-emitter` now holds the work of MIST-4587 (values known only at
+run time), MIST-4588 (owned types and construction tracking) and MIST-4589
+(evaluation order). Every program prints what its branch reported, the three
+refused programs are refused with the same construct, and the check found
+nothing in any body. The write clock is gone and nothing had to be brought
+back. Code revision is `787791bc8`; later commits change only Markdown and
+three new programs under `spikes/`.
+
+| Program | Result under `--pipeline staged` |
+| --- | --- |
+| `HelloMist`, `GenericOptionals`, `AsyncDropChaining`, `StructInheritance`, `AbstractTypes`, `InheritedDefault`, `ChosenPlaceAcrossWait`, `PlacesAcrossWaits`, `CleanupThatWaits` | Same output as standard. |
+| `ClosingRoutedCalls`, `SessionFromStorage`, `ConstructionStates`, `OwnedTypes`, `DropSemanticsSections` | Same output as standard. |
+| `L00`, `L01`, `L02`, `L03`, `L05`, `L06` | The Expected column of `programs/RESULTS.md`, byte for byte what the MIST-4589 compiler prints. |
+| `ConstructorThatThrows` | Standard's nine lines plus `Handle(60).Drop() called`. Both exit 134. |
+| `StructMemberThatWaits`, `WaitInGetter`, `WaitingFunctionToSuppliedCode` | One `MIST0736` each, same construct as before. |
+
+### Conflicts and how each was resolved
+
+I merged the order branch first, because its way of fixing a read is the
+one that stays. That merge had no conflict.
+
+Merging the construction branch:
+
+* `BodyLowering.Calls.cs`: kept the refusal of a chain that hands a
+  parameter on beside a computed argument, in front of the order branch's
+  operand list.
+* `BodyLowering.Releases.cs`: kept both flag stores in `Assign` and dropped
+  the two `Wrote` calls beside them.
+* `CensusRoots.cs`: the order branch had narrowed the `owned type` obstacle
+  to types without a flat copy, the construction branch had removed it.
+  Removed.
+* `NOTES.md`: both reports kept.
+* Not a conflict, but broken by the merge: `SessionFromStorage` was refused.
+  See "One thing the merge broke" below.
+
+Merging the run-time values branch:
+
+* `AnalysisHandoff.cs`: the request keeps `Values` and hands `Synthesizes`
+  to the duties.
+* `ClosedProgram.cs`: `CloseDeclarations` takes the supplied overrides and
+  the value closings, and the one call passes both.
+* `MemberTable.cs`: the methods include indexer getters and the fields end
+  with the run-time fields.
+* `BodyLowering.Calls.cs`, the call: the target is resolved before the
+  arguments, as the run-time values need, from the order branch's operand
+  list. No `Settle`, no `Disturb`.
+* `BodyLowering.Calls.cs`, the arguments: the order branch's read and
+  transfer, with the carrier callback and the by-reference input added to
+  it. `Passing` kept, `Passed` over the operand list.
+* `BodyLowering.Expressions.cs`: the rows that read a run-time parameter or
+  slot come first, then the order branch's array length and result rows. A
+  static method reference keeps `LowerReference` and a method group on a
+  receiver keeps `LowerGroup`.
+* `BodyLowering.Places.cs`: an element place over an array or a span, with
+  `Snapshot` where the branch had `Mark` and `Settle`.
+* `NOTES.md`: the three reports are in task order, each byte for byte as its
+  branch wrote it.
+* `STAGES.md`: rewritten. See "One STAGES.md" below.
+
+### From the write clock to reads fixed as they happen
+
+| Code | Branch | Was | Now |
+| --- | --- | --- | --- |
+| A by-reference argument in `LowerArguments` | MIST-4587 | `Mark(location)`, settled after all arguments | `ReadInput` returns `Snapshot(location)`: the locals that name the place are copied, the place stays a place. |
+| The carrier read in `LowerArguments` | MIST-4587 | Called with `evaluated[^1].Operand` after `Mark` | Called with the input's settled operand inside the read loop, before the next input is read and before any transfer. |
+| The call in `LowerInvocation` | MIST-4587 | `evaluated[0].Operand.Type`, `Settle`, `Disturb` | The operand list itself. |
+| `LowerTuple` in `BodyLowering.Values.cs` | MIST-4587 | `Mark` per element, then `Settle` | `Snapshot` per element as it is read. |
+| The element place over a span | MIST-4587 | `Mark` and `Settle` of array and index | `Snapshot` of each. |
+| `Assign` in `BodyLowering.Releases.cs` | MIST-4588 | `Wrote(target)` after each store | Nothing: there is no record of writes. |
+| `LowerChain` | MIST-4588 | `List<Evaluated>`, `Settle` | The operand list. |
+
+Nothing could not be expressed. These needed no port because they never
+used the clock: the stated capture (evaluated into a temporary), the
+forwarded slot, `InitializeSlots`, `LowerArray` (each element is stored as
+it is read), `LowerGroup` (the receiver is captured into a temporary),
+reference locals and reference returns.
+
+One read is deliberately not copied: a forwarded slot reads the value
+parameter of the enclosing method directly. That local stands for a type
+argument and the language has no assignment to it.
+
+A search of `Source/Mist/Lowering` and the staged backend folder for
+`Mark`, `Settle`, `Wrote`, `Disturb`, `Evaluated`, `lastWrite`, `Unsettled`,
+`Rebased` and `clock` as whole words finds nothing.
+
+### Reads off a carrier
+
+The read still happens at the argument that carries the value. In
+`ClosingRoutedCalls.Evaluation` the emitted C# for `DefaultThenTouch` is, in
+order: read `capture.Size` and store it in the cell, call `Carry`, read the
+length of what it returned, call `Touch`, then call the member.
+
+```csharp
+int t28 = capture.Size;
+global::RuntimeDependentValues.GridCell__1 t29 = default(global::RuntimeDependentValues.GridCell__1);
+t29.__value_N = t28;
+global::RuntimeDependentValues.CaptureSource t30 = capture;
+int[] t31 = data;
+int[] t32 = t30.Carry(t31);
+int t26 = t32.Length;
+global::RuntimeDependentValues.CaptureSource t33 = capture;
+t33.Touch__15();
+int result = global::RuntimeDependentValues.ClosingRoutedCalls.DefaultThenTouch__10(t29, t32, default(global::System.ValueTuple), t26);
+```
+
+What the port adds is that the length is read from the copy taken at that
+input. `programs/CarrierThenWrite` holds the case: the carrier is a local, a
+field or a parameter, and the next argument replaces it with a shorter
+array. Both pipelines print 1516 three times, the length of the array that
+was passed. `ACarrierNamedByALocalIsReadFromTheCopyTakenThereBeforeTheNextArgumentRuns`
+holds the steps at Tier 1.
+
+### Copies at calls for owned values
+
+Nothing was extended. The rule is the order branch's: a compiler-inserted
+copy of an owned class with no base, a derived clone, only primitive
+instance fields and no release duty. The construction branch makes owned
+types ordinary declarations, so the rule now meets programs neither branch
+could emit. `programs/CopiesAtCalls` holds the four that work, and
+`programs/CopyOfNestedOwned` one that is refused.
+
+| Shape | Order branch alone | Construction branch alone | Merged |
+| --- | --- | --- | --- |
+| A flat copy inside a constructor that owes a slot (`Take(box, Bump(box))` in `Holder`) | `release: cleanup synthesized from storage` | `expression: CloneExpression` | Works. The copy is made at the transfer, after `Bump`, inside the region that ends the slot on failure. |
+| A flat copy handed to the constructor of an owned class that keeps it (`new Crate(box, Bump(box))`) | `owned type on Crate` | `expression: CloneExpression` | Works. |
+| A copy of an owned class with primitive fields and a declared `Drop` | Works | `expression: CloneExpression` | Works. |
+| An owned struct lent and handed on to an owned parameter | `owned type on Vec2` | Works | Works. The binder inserts no copy step. |
+| A copy of an owned class that holds an owned class | `owned type on Car` | `expression: CloneExpression` | Refused: `copy into an owned parameter with nontrivial storage`. |
+| A copy of a closed generic owned class, with or without a run-time slot | — | — | Refused with the same name. |
+| A copy outside a call (`owned var mine = box;`) | `expression: CloneExpression` | The same | The same. |
+
+All working rows print the same as standard.
+
+### One thing the merge broke
+
+`Session(int only) : this(only, 0)` was refused after the first two merges:
+`constructor delegation after other steps or inside a guarded region`. With
+reads fixed as they happen, `only` is copied into a temporary before the
+delegation, so the delegation was no longer the first step. The copy is
+right and stays in the steps. Stage 8 now names such reads in the
+delegation: when every step before a delegation is a single-use temporary
+that reads a parameter or a literal and is named in it, nothing runs
+between the reads and the delegation, so they move into it. Anything else
+before a delegation is refused as before. This is the one place I changed a
+stage's behaviour. `ParameterReadsDirectlyBeforeADelegationAreNamedInIt`
+holds both halves.
+
+### A defect of the run-time values branch the census showed
+
+The first census on the merged branch had one body rejected by the check:
+`ClosingOperations.OwnSlot()`, rule 4, `an argument in Declare of t5
+mentions the open type Array<Int32, N>`. The MIST-4587 compiler rejects the
+same body. `LowerGroup` passed the arguments of a method group at the
+callee's declared parameter types, which are open on a generic owner. It
+now passes them at the closed types of the function. The body lowers.
+`AMethodGroupPassesItsArgumentsAtTheClosedParameterTypes` holds it.
+
+### One STAGES.md
+
+The three contract-change sections are gone and their content sits in the
+contract it changes. Each contract is stated once. Two things follow for
+the reports above, which are kept as written: the MIST-4587 and MIST-4589
+reports link to headings in `STAGES.md` that no longer exist, and the
+MIST-4588 report names a section "Contract changes in MIST-4588" that is
+now part of stage 1, stage 3, the check and stages 7 and 8.
+
+Statements that were corrected while folding:
+
+* "Order" described `Settle`. It now describes `Snapshot`.
+* Stage 6 listed its refusals without the two the run-time values branch
+  added (a reference local alive across a wait, a reference signature on a
+  member that waits).
+* "A caught function that waits is refused" stood under stages 5, 7 and 9.
+  Stage 3 refuses it.
+* Stage 8's delegation rule includes the hosting described above.
+
+### Size
+
+Lines count as before, one more than `wc -l` per file. Added and deleted are
+`git diff --numstat 6aa37229a`. The stage 2 count now includes
+`ValueClosings.cs`, stage 3 the four new `BodyLowering` files and stage 7
+`TreeBuilder.Attempts.cs`.
+
+| Stage | Files | Lines now | Added | Deleted |
+| --- | ---: | ---: | ---: | ---: |
+| 1. Analysis hand-off | 1 | 98 | 26 | 3 |
+| 2. Closed declarations | 5 | 828 | 173 | 16 |
+| 3. Body steps | 28 | 4,801 | 851 | 299 |
+| 4. Wait propagation | 1 | 185 | 0 | 0 |
+| 5. Representation | 4 | 372 | 53 | 4 |
+| 6. Wait safety | 1 | 198 | 6 | 1 |
+| 7. Tree, builder and walk | 5 | 481 | 82 | 10 |
+| 8. Tree cleanup | 1 | 207 | 41 | 3 |
+| 9. Names and printing | 1 | 345 | 26 | 6 |
+| **Stages 1–9** | **47** | **7,515** | **1,258** | **342** |
+| The check (`BodyCheck`, `BodyShape`, `BodyPaths` in three files) | 5 | 1,684 | 22 | 4 |
+| Release duties (`ReleaseDuties`) | 1 | 348 | 104 | 3 |
+| Census | 4 | 453 | 3 | 8 |
+
+Stages 1–9 grew by 916 lines for three hard cases, 14% of what was there.
+Stage 3 took 552 of them. Stages 4 and 6 are all but untouched. Tests add
+835 lines in seven files: `ConstructionTests` (292), `OperandOrderTests`
+(293), `RuntimeValueTests` (198), `TreeCleanupTests` (35) and three small
+changes.
+
+Emitted C#, counted over `.cs` files from `mist run --output`. "Standard,
+own" is what standard writes for the program's own declarations: the files
+outside `Standard/` and outside its top-level support files. "Before" is
+what the branch that added the program wrote, or `6aa37229a` for the nine
+earlier programs.
+
+| Program | Staged | Staged before | Standard, own | Standard, all |
+| --- | ---: | ---: | ---: | ---: |
+| `HelloMist` | 316 | 252 | 189 | 2,223 |
+| `GenericOptionals` | 178 | 160 | 108 | 2,232 |
+| `AsyncDropChaining` | 226 | 217 | 222 | 2,254 |
+| `StructInheritance` | 398 | 391 | 399 | 2,694 |
+| `AbstractTypes` | 229 | 219 | 214 | 2,246 |
+| `InheritedDefault` | 83 | 83 | 120 | 2,152 |
+| `ChosenPlaceAcrossWait` | 68 | 64 | 104 | 2,136 |
+| `PlacesAcrossWaits` | 55 | 53 | 79 | 2,111 |
+| `CleanupThatWaits` | 89 | 82 | 86 | 2,118 |
+| `ClosingRoutedCalls` | 706 | 589 | 444 | 3,563 |
+| `SessionFromStorage` | 221 | 214 | 132 | 2,164 |
+| `ConstructionStates` | 424 | 419 | 285 | 3,451 |
+| `OwnedTypes` | 224 | 211 | 179 | 2,211 |
+| `DropSemanticsSections` | 538 | 516 | 422 | 2,770 |
+| `ConstructorThatThrows` | 122 | 118 | 87 | 2,119 |
+| `L00` | 130 | 130 | 65 | 2,097 |
+| `L01` | 112 | 112 | 115 | 2,220 |
+| `L02` | 65 | 65 | 68 | 2,100 |
+| `L03` | 205 | 205 | 73 | 2,105 |
+| `L05` | 252 | 252 | 105 | 2,137 |
+| `L06` | 144 | 144 | 71 | 2,103 |
+| `CopiesAtCalls` | 230 | – | 203 | 2,235 |
+| `CarrierThenWrite` | 82 | – | 73 | 2,109 |
+
+The nine earlier programs match what the order branch already wrote for
+them, line for line in count. The growth against "before" is the cost of
+reads fixed as they happen: each named local read as an input is a
+statement of its own, and stage 8 folds only a single-use temporary that
+sits directly before its consumer.
+
+### Census
+
+`CENSUS.md` has the numbers and the blocker table beside the previous ones.
+In short: 1,491 of 2,148 reached bodies lower (1,294 of 2,094 before),
+3,486 of 10,436 statements (2,818 of 10,300), the check accepts every
+lowered body, nothing crashed, and declaration refusals fell from 542 to
+344. No body that lowered before the merges or on any of the three branches
+is refused now. Ten bodies lower only on the merged branch.
+
+### What got worse
+
+* **More C# per program.** `ClosingRoutedCalls` grew from 589 to 706 lines
+  and `HelloMist` from 252 to 316. The output is unchanged.
+* **Refined types lower as their base type everywhere**, not only where the
+  run-time values program needs it. I checked the two ways that could go
+  wrong: a cast to a refinement that is not proven is refused by analysis
+  (MIST0272) on both pipelines, and a pattern that tests a refinement is
+  refused by name under staged. I did not examine every place a refinement
+  can carry a run-time test.
+* **The check and the duties agree where the duties are wrong.** That is
+  the weakness the MIST-4588 report named. Nothing in this task narrows it.
+* Nothing in the output of the 21 running programs changed against what
+  each branch printed.
+
+### What I did not get to
+
+* The duties of a constructor chain clause are still not packaged, so a
+  chain with a computed argument is still refused in stage 8, and one that
+  also hands a parameter on in stage 3.
+* Stage 8 still folds only an adjacent single-use temporary. The snapshot
+  copies would mostly fold with a rule that looks further back, and that
+  rule needs to know which steps between can write the local. I left it.
+* Loans are still read twice (stage 3 and the duties).
+* I did not measure what the check or the extra temporaries cost in compile
+  time. The census over `AllFeaturesV2` takes about 12 seconds.
+* `CHECK.md` is still the MIST-4582 report as written.
+* A carrier that reaches its parameter through an inserted copy is not
+  recognized as the carrier: its slot would be evaluated from the capture's
+  own expression, before the ordinary arguments. I saw it only by reading
+  `CarrierIndex`. No program I could write reaches it, because the one copy
+  that is admitted is of a class with no type arguments.
+
+### Defects seen in the old emitter
+
+None new. The six order programs still show the ones MIST-4557 recorded,
+and `ConstructorThatThrows` the one MIST-4588 recorded.
+
+### Verification for MIST-4590
+
+macOS arm64, SDK `10.0.113` selected by a `global.json` outside the
+worktree. Builds, tests and program runs used `taskpolicy -a`. Program runs
+and tests had `DOTNET_ROLL_FORWARD=Major` set, because only runtime 10.0.13
+is installed here.
+
+* `mist run <program> --quiet` under both selectors exited 0 with empty
+  stderr and `cmp` matched for `HelloMist` (31 lines, 459 bytes),
+  `GenericOptionals` (11, 209), `AsyncDropChaining` (43, 1,479),
+  `StructInheritance` (40, 1,086), `AbstractTypes` (23, 634),
+  `InheritedDefault` (2, 46), `ChosenPlaceAcrossWait` (4, 59),
+  `PlacesAcrossWaits` (4, 64), `CleanupThatWaits` (11, 230),
+  `ClosingRoutedCalls` (16, 974), `SessionFromStorage` (24, 703),
+  `ConstructionStates` (40, 929), `OwnedTypes` (15, 398),
+  `DropSemanticsSections` (47, 1,592), `CopiesAtCalls` (11, 315) and
+  `CarrierThenWrite` (3, 127).
+* `L00`, `L01`, `L02`, `L03`, `L05` and `L06` under staged print the
+  Expected column: every label reads `read before`, `threw: True` with no
+  `bump ran`, `N 1, matched True` or `one, reads 1`. The staged output is
+  byte for byte what the MIST-4589 compiler prints, and so is the standard
+  output.
+* `ConstructorThatThrows` exits 134 on both. `diff` shows the one added
+  line, `Handle(60).Drop() called`.
+* Staged printed one `MIST0736` each and no output for
+  `StructMemberThatWaits` (`a struct's own storage used by its member that
+  waits (AddSlow)`), `WaitInGetter` (`wait in a getter (Current)`),
+  `WaitingFunctionToSuppliedCode` (`a function value that waits handed to
+  supplied code (For)`) and `CopyOfNestedOwned` (`copy into an owned
+  parameter with nontrivial storage`).
+* The check: every staged build above went through `BodyCheck.Lower` with
+  no `MIST0423`. In census mode the 24 programs of the brief lower 242
+  bodies, the two new running programs 28, and none is rejected. The census
+  over `AllFeaturesV2` has 1,491 lowered bodies and none rejected.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out`, 3,863 lines and 112,314 bytes.
+* `dotnet build Mist.slnx` reported zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0.
+* `dotnet test Mist.slnx` passed all 39,481 cases in four assemblies
+  (38,167, 935, 333 and 46).
+* Five new tests, all Tier 1 with hand-built input: one in
+  `TreeCleanupTests`, two in `OperandOrderTests` (a tuple literal, a
+  by-reference argument) and two in `RuntimeValueTests` (the carrier, the
+  method group). No new test compiles a program.
+* A search of `Source/Mist/Lowering`, the staged backend folder and the two
+  staged driver files found neither old emitter namespace and no
+  `ThreadStatic`. `Source/Mist/Lowering` names nothing from `Mist.Backends`
+  and has no C# wording. The static fields are the same four immutable ones
+  as before: two sets in `TypeClasses`, the array of exits in `BodyPaths`
+  and the task type name in stage 5. None of the three branches added one.

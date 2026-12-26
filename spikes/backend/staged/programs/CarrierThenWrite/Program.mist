@@ -1,0 +1,61 @@
+using System;
+using Standard;
+
+namespace CarrierThenWrite;
+
+type Range = int > 10 and < 30;
+
+public class Source
+{
+    public int[] Held;
+
+    public Source(int[] held)
+    {
+        this.Held = held;
+    }
+
+    public int Swap()
+    {
+        Held = new int[2];
+        return 1;
+    }
+}
+
+public class Program
+{
+    static int Len<N:ZeroOrPositiveInt>(int[N] data, int after)
+    {
+        return N * 100 + after + data.Length;
+    }
+
+    static int Assign(ref int[] target, int[] other)
+    {
+        target = other;
+        return 1;
+    }
+
+    static int Local(Range n)
+    {
+        int[] data = new int[n];
+        func<int> swap = () => { data = new int[2]; return 1; };
+        return Len(data, swap());
+    }
+
+    static int Field(Range n)
+    {
+        var source = new Source(new int[n]);
+        return Len(source.Held, source.Swap());
+    }
+
+    static int Param(int[] data, int[] other)
+    {
+        return Len(data, Assign(ref data, other));
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"local replaced by a later argument: {Local(15)}");
+        Console.WriteLine($"field replaced by a later argument: {Field(15)}");
+        Console.WriteLine($"parameter replaced through a reference: {Param(new int[15], new int[3])}");
+    }
+}

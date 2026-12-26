@@ -230,7 +230,7 @@ internal sealed partial class UnionSpecialization
                     && !substitution.Bindings.Values.Any(TypeParameterOccurrences.BearsUnknown);
             }
 
-            IReadOnlyList<ConstructedType> candidates = only switch
+            var candidates = only switch
             {
                 null => constructions.Of(sources),
                 ConstructedType type => [type],

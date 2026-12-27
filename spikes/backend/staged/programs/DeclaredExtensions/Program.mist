@@ -1,0 +1,37 @@
+public class Meter
+{
+    public int N;
+    public Meter(int n) { N = n; }
+}
+
+extension(Meter self)
+{
+    public int Plus(int offset) { return self.N + offset; }
+    public int Doubled => self.N * 2;
+    public static Meter Start() { return new Meter(6); }
+}
+
+public class Box<T>
+{
+    public T Value;
+    public Box(T value) { Value = value; }
+}
+
+<T> extension(Box<T> self)
+{
+    public T Read() { return self.Value; }
+    public U Echo<U>(U value) { return value; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var meter = Meter.Start();
+        Console.WriteLine(meter.Plus(3));
+        Console.WriteLine(meter.Doubled);
+        var box = new Box<string>("item");
+        Console.WriteLine(box.Read());
+        Console.WriteLine(box.Echo(21));
+    }
+}

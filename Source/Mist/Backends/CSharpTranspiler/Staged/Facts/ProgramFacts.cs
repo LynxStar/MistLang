@@ -36,6 +36,11 @@ internal sealed class ProgramFacts(Model model)
         return (new BodyContent(content), duties);
     }
 
+    public static LocalVariable? ExtensionReceiver(Method method)
+    {
+        return ExtensionReceivers.Input(method);
+    }
+
     public static object? Receiver(Method method)
     {
         return OwnedReceivers.Of(method)?.Owner;

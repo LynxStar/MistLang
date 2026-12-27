@@ -47,9 +47,11 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
             return values?.Canonical(closed) ?? closed;
         }
 
+        var receiver = ProgramFacts.ExtensionReceiver(Declaration);
         var result = Declaration is Constructor ? Owner : apply(Declaration.ReturnType);
         return new ClosedSignature(this, closing, result,
-            [.. Declaration.ParametersList.Select(parameter => apply(parameter.Type)),
+            [.. receiver is null ? Array.Empty<IMistType>() : [apply(receiver.Type)],
+                .. Declaration.ParametersList.Select(parameter => apply(parameter.Type)),
                 .. ProgramFacts.Parameters(Declaration, closing).Select(ProgramFacts.Domain)], writer);
     }
 }

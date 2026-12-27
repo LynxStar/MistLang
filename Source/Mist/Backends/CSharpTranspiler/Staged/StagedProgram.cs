@@ -16,16 +16,12 @@ internal static class StagedProgram
         var (supported, selected) = ProgramFacts.Entry(project);
         var entry = supported ? selected : census is not null ? CensusRoots.RefusedEntry(project, census)
             : throw new UnsupportedConstructException("top-level statements or an unresolved entry point");
-        var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project], census);
-        if(census is null && units.Any(unit => unit.Extensions.Count > 0))
-        {
-            throw new UnsupportedConstructException("extension blocks");
-        }
-
+        var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project]);
         var closings = new ValueClosings();
+        var carriers = units.SelectMany(unit => unit.Extensions).Select(closings.Carriers.Of);
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
             (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Facts.Overrides, closings);
-        return closure.From(entry, units.SelectMany(unit => unit.Types));
+        return closure.From(entry, units.SelectMany(unit => unit.Types).Concat(carriers));
 
         BodyRequest bodyRequest(ClosedSignature signature)
         {

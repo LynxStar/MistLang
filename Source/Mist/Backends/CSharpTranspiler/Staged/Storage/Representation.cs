@@ -137,7 +137,7 @@ internal sealed record Representation(
             var result = typeOf(signature.Result);
             return new CsSignature((CsNamed)typeOf(key.Owner), name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
+                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>

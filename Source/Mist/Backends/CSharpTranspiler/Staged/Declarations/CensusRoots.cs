@@ -14,15 +14,10 @@ internal static class CensusRoots
         return null;
     }
 
-    public static List<CompilationUnit> Units(MistAssembly project, IEnumerable<MistAssembly> assemblies, StagedCensus census)
+    public static List<CompilationUnit> Units(MistAssembly project, IEnumerable<MistAssembly> assemblies)
     {
         var units = new List<CompilationUnit>(project.CompilationUnits);
         units.AddRange(assemblies.Where(assembly => assembly.Kind == MistAssemblyKind.Reference).SelectMany(assembly => assembly.CompilationUnits));
-        foreach(var extension in units.SelectMany(unit => unit.Extensions))
-        {
-            census.Refuse(extension.CarrierName, "", "User", "extension blocks");
-        }
-
         return units;
     }
 

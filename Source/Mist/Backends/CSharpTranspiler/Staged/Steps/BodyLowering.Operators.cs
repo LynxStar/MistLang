@@ -13,15 +13,30 @@ internal sealed partial class BodyLowering
 {
     private Call ConversionCall(Expression origin, IMistType slot)
     {
-        if(facts.Content.Operator(origin) is not
-            { Member: CastOperator { Modifiers.IsStatic: true, Body: not null, DeclaringType: ConcreteType owner } op } plan)
+        if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } } plan)
         {
             throw new UnsupportedConstructException("conversion without a declared body");
         }
 
+        return DeclaredCall(origin, plan, [slot]);
+    }
+
+    private MethodKey OperatorKey(MemberRun plan)
+    {
+        if(plan.Member is not Method { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op)
+        {
+            throw new UnsupportedConstructException("operator: declared operator");
+        }
+
         var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
-        var target = new MethodKey(op, holder is null ? owner : Close(holder), []);
-        var arguments = LowerArguments(plan, op.ParametersList, [slot], Parameterized(op));
+        var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
+        return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
+    }
+
+    private Call DeclaredCall(Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)
+    {
+        var target = OperatorKey(plan);
+        var arguments = LowerArguments(plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration));
         return new Call(origin, target, null, arguments, TypeOf(origin));
     }
 

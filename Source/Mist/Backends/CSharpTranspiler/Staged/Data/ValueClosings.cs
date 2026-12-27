@@ -11,6 +11,8 @@ internal sealed class ValueClosings
 {
     private readonly TypeInterner types = new();
 
+    public ExtensionCarriers Carriers { get; } = new();
+
     public IMistType Canonical(IMistType type)
     {
         return Canonical(type, null);

@@ -55,7 +55,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var signature = representation.Signatures[member.Signature.Key];
         return new CsMethod(method.Modifiers.Accessibility, signature, [.. member.Body.Parameters.Select(Local)], null,
-            Block(member.Body.Block), method is MemberBody { Origin: Property });
+            Block(member.Body.Block), method is MemberBody { Origin: Property, DeclaringBlock: null });
     }
 
     internal static bool CapturesOwnStorage(LoweredBody body)

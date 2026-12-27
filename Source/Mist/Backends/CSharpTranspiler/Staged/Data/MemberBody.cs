@@ -47,6 +47,7 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
         var method = new MemberBody(property, property.Name, property.Type, property.Modifiers)
         {
             DeclaringType = property.DeclaringType,
+            DeclaringBlock = property.DeclaringBlock,
             Body = getter.IsAuto || (property.DeclaringType is AbstractType && getter.Body is null && getter.ExpressionBody is null)
                 ? null : getter.Body ?? Returning(getter.ExpressionBody, property.Type, property.Name),
         };

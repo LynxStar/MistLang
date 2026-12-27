@@ -128,6 +128,7 @@ internal sealed partial class BodyLowering
                 new Read(expression, place),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
                 LowerGetter(expression, property, receiver),
+            ExtensionPropertyAccessExpression extension => ExtensionGetter(extension, type),
             UnaryExpression unary => LowerUnary(unary),
             BinaryExpression binary => LowerBinary(binary),
             ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(expression),
@@ -195,6 +196,11 @@ internal sealed partial class BodyLowering
 
     private Operation LowerUnary(UnaryExpression unary)
     {
+        if(unary.AmbiguousOperators.Count == 0 && facts.Content.Operator(unary) is { Member: Operator { IsSupplied: false } } plan)
+        {
+            return DeclaredCall(unary, plan, unary.ParameterTypes);
+        }
+
         if(!BuiltIn(unary.Operator) || unary.AmbiguousOperators.Count > 0)
         {
             throw new UnsupportedConstructException("operator: declared operator");
@@ -212,12 +218,9 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.AmbiguousOperators.Count == 0 && facts.Content.Operator(binary) is
-            { Member: Operator { IsSupplied: false, Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op } plan)
+            { Member: Operator { IsSupplied: false } } plan)
         {
-            var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
-            var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
-            var arguments = LowerArguments(plan, op.ParametersList, binary.ParameterTypes, Parameterized(op));
-            return new Call(binary, key, null, arguments, type);
+            return DeclaredCall(binary, plan, binary.ParameterTypes);
         }
 
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)

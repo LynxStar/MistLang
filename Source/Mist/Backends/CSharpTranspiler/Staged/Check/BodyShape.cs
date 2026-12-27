@@ -276,6 +276,11 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
     private void Operand(Operand operand, Use use, string site)
     {
         Closed(operand.Type, $"an operand in {site}");
+        if(operand is Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent })
+        {
+            Closed(referent, $"a type literal in {site}");
+        }
+
         switch(operand)
         {
             case Constant or LocalValue:

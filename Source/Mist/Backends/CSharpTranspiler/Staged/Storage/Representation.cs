@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -18,6 +17,8 @@ internal sealed record Representation(
     ImmutableDictionary<IMistType, FunctionStorage> Functions,
     ImmutableDictionary<IMistType, TypeLayout> Layouts)
 {
+    public ImmutableDictionary<IMistType, CarrierLayout> Carriers { get; init; } = ImmutableDictionary<IMistType, CarrierLayout>.Empty;
+
     public static CsType Stored(CsType type)
     {
         return type is CsVoid ? new CsNamed("System", "ValueTuple") : type;
@@ -28,7 +29,8 @@ internal sealed record Representation(
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
         {
             _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
-            ITupleType => Held.ByValue,
+            QualifiedType qualified => Holds(qualified.ReferentType),
+            UnionType or ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType or EnumType => Held.ByValue,
             Newtype => throw new UnsupportedConstructException($"how a value of {type.Name} is held"),
@@ -41,6 +43,7 @@ internal sealed record Representation(
         var program = analysis.Program;
         var types = new Dictionary<IMistType, CsType>(Defaultability.ClosingComparer);
         var optionals = new Dictionary<IMistType, OptionalStorage>(Defaultability.ClosingComparer);
+        var carriers = new Dictionary<IMistType, CarrierLayout>(Defaultability.ClosingComparer);
         var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
         var reserved = program.Declarations.Select(item => item.Declaration.Name).ToHashSet(StringComparer.Ordinal);
         var serial = 0;
@@ -94,11 +97,18 @@ internal sealed record Representation(
                 return storage.Type;
             }
 
+            if(ReferenceEquals(type, value) && CarrierLayout.Choose(type, reserved, unique) is { } carrier)
+            {
+                carriers.Add(type, carrier);
+                types.Add(type, carrier.Type);
+                return carrier.Type;
+            }
+
             if(value is FunctionType function)
             {
                 if(!functions.TryGetValue(value, out var shape))
                 {
-                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
+                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf).Select(Stored)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
                     functions.Add(value, shape);
                 }
 
@@ -170,7 +180,10 @@ internal sealed record Representation(
                     : layout;
             }, Defaultability.ClosingComparer);
         return new Representation(analysis, types.ToImmutableDictionary(types.Comparer), optionals.ToImmutableDictionary(optionals.Comparer), signatures,
-            functions.ToImmutableDictionary(functions.Comparer), layouts);
+            functions.ToImmutableDictionary(functions.Comparer), layouts)
+        {
+            Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
+        };
     }
 
     private static CsType ChooseType(IMistType type, Func<IMistType, CsType> represent)
@@ -187,7 +200,7 @@ internal sealed record Representation(
 
         if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
         {
-            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);
+            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent).Select(Stored)]);
         }
 
         if(TypeClasses.SpanElement(type) is { } item)
@@ -211,20 +224,9 @@ internal sealed record Representation(
             return TaskStorage.Of(represent(awaited)).Type;
         }
 
-        if(ResultTypes.Of(type) is { } result && TypeClasses.IsPrimitive(result.Success) && result.Error is ClassType)
-        {
-            return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
-        }
-
         if(type is EnumType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null } enumeration)
         {
             return new CsNamed(enumeration.NamespaceName, enumeration.Name);
-        }
-
-        if(type is UnionType { Constituents.Count: 2 } union && union.Constituents.Any(TypeClasses.IsPrimitive)
-            && union.Constituents.Any(part => part is ClassType))
-        {
-            return new CsNamed("System", "Object");
         }
 
         if(type is ConstructedType constructed)

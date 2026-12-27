@@ -1,0 +1,4 @@
+name = "UnionsEndings"
+
+[global_usings]
+namespaces = ["Standard"]

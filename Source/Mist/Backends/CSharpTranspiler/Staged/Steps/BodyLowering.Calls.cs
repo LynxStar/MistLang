@@ -146,10 +146,6 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("call: generic method with an open type argument");
         }
-        else if(typeArguments.Exists(TypeParameterOccurrences.BearsUnknown))
-        {
-            throw new UnsupportedConstructException("call: generic method closed with unknown");
-        }
 
         if(callee.DeclaringType is null)
         {
@@ -317,6 +313,11 @@ internal sealed partial class BodyLowering
 
     private Operation LowerNew(NewExpression creation)
     {
+        if(TypeOf(creation) is ConstructedType { Definition: ClassType } closed && closed.TypeArguments.Any(argument => argument is UnknownType))
+        {
+            throw new UnsupportedConstructException("construction of a generic view closed with unknown");
+        }
+
         var content = facts.Content.Of(creation);
         if(content.HasEntries && content.Construction.Any(action => action.Phase == ConstructionPhase.Entry
             && action.Site is not ObjectInitializerAssignment { Add: null, IsTargetFailed: false, Member: PropertyResult or FieldResult }))

@@ -65,13 +65,13 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(match.Opens is not { } payload || (match.Test != SubjectTest.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType))))
+        if(match.Opens is not { } payload)
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
         }
 
-        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : Asked(typed, TestKind.Holds, subject, payload);
+        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : RuntimeTest(typed, subject, payload);
         if(OptionalUnionIsUnit(payload))
         {
             if(match.Local is { IsDiscard: false })
@@ -84,7 +84,7 @@ internal sealed partial class BodyLowering
 
         var extraction = match.Test == SubjectTest.Present ? ConvertKind.Unwrap : ConvertKind.Take;
         List<(ConvertKind Kind, IMistType To)> narrows = [(extraction, payload)];
-        if(ConversionFacts.Preserves(payload, target))
+        if(ConversionFacts.Preserves(payload, target) && (Same(payload, target) || ConversionFacts.RequiredLength(target) is null))
         {
             if(match.Local is { IsDiscard: false } binding)
             {
@@ -99,7 +99,8 @@ internal sealed partial class BodyLowering
             () => holds,
             () =>
             {
-                var (inner, further) = Tested(typed, Hold(new Convert(typed, extraction, subject, payload)), opened: true);
+                var (inner, further) = TestedCore(typed, Hold(new Convert(typed, extraction, subject, payload)),
+                    facts.Content.Match(typed, payload) with { Binding = match.Binding }, opened: true);
                 narrows.AddRange(further ?? []);
                 return inner;
             },

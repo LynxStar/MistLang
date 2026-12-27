@@ -1,0 +1,14 @@
+public class Program
+{
+    public static void Work()
+    {
+        Console.WriteLine("work");
+    }
+
+    public static void Main()
+    {
+        var unit = Work();
+        Type name = int;
+        Console.WriteLine($"{unit} {name.Name}");
+    }
+}

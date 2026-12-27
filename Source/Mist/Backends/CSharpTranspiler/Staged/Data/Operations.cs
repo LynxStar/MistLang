@@ -125,6 +125,12 @@ internal enum ConvertKind
     ResultValue,
 
     ResultTag,
+
+    Success,
+
+    Failure,
+
+    UnitType,
 }
 
 internal sealed class Convert(object? origin, ConvertKind kind, Operand value, IMistType type) : Operation(origin, type)
@@ -148,6 +154,8 @@ internal enum TestKind
     IsAbsent,
 
     Holds,
+
+    Entry,
 }
 
 internal sealed class Test(object? origin, TestKind kind, Operand value, IMistType? tested, IMistType boolean) : Operation(origin, boolean)

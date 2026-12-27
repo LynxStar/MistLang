@@ -41,7 +41,7 @@ internal sealed partial class BodyLowering
 
         if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
         {
-            throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
+            return new Copy(expression, MapPresent(expression, Hold(operation), type, slot));
         }
 
         return new Convert(expression, route[^1].Kind, Along(route[..^1], Hold(operation), expression), slot);
@@ -61,7 +61,7 @@ internal sealed partial class BodyLowering
 
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
-            throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
+            return MapPresent(origin, value, from, to);
         }
 
         return Along(route, value, origin);
@@ -116,16 +116,16 @@ internal sealed partial class BodyLowering
     {
         return expression switch
         {
+            ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
+                LowerAction(expression, type),
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
             ElementReadExpression element when locals.TryGetValue(element, out var projected) => new Copy(element, new LocalValue(element, projected)),
             LocalReferenceExpression { IsNarrowed: true } narrowed => LowerNarrowed(narrowed),
             LocalReferenceExpression local => new Copy(local, new LocalValue(local, LocalOf(local.Local))),
-            VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional =>
+            VoidLiteralExpression { Reading: VoidReading.Absence } =>
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Absent)),
             VoidLiteralExpression { Reading: VoidReading.Singleton } when OptionalUnionIsUnit(type) =>
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit)),
-            VoidLiteralExpression { Reading: VoidReading.Absence } =>
-                throw new UnsupportedConstructException("absence: in a union wider than an optional"),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
             DefaultExpression when TypeClasses.Declaration(type) is EnumType => StorageInitial(expression, type),
@@ -164,7 +164,7 @@ internal sealed partial class BodyLowering
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
                 LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
-            DefaultExpression initial when facts.Content.Of(initial).Absent && ClassOf(type) == TypeClass.Optional =>
+            DefaultExpression initial when facts.Content.Of(initial).Absent =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
             DefaultExpression initial when facts.Content.Of(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
@@ -183,6 +183,8 @@ internal sealed partial class BodyLowering
                 when TypeClasses.Unaliased(TypeOf(cast.Operand)) is EnumType => EnumConversion(cast, type),
             CastExpression { Operator: not null, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
                 ConversionCall(cast, slot),
+            ImplicitConversionExpression unit when OptionalUnionIsUnit(TypeOf(unit.Operand)) && TypeClasses.Is(type, WellKnownTypes.Type) =>
+                Entering(unit.Operand, type),
             ImplicitConversionExpression { Operator: not null, ParameterType: { } slot } conversion =>
                 ConversionCall(conversion, slot),
             ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(widened.Operand, type),
@@ -245,6 +247,13 @@ internal sealed partial class BodyLowering
     private Operation LowerBinary(BinaryExpression binary)
     {
         var type = TypeOf(binary);
+        if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
+            && ((OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+                || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
+        {
+            return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(binary.Left)), Value(binary.Right), type) { ValueEquality = true };
+        }
+
         if(binary.AmbiguousOperators.Count == 0 && facts.Content.Operator(binary) is
             { Member: Operator { IsSupplied: false } } plan)
         {

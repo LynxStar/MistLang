@@ -56,8 +56,35 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
     }
 
+    private static IEnumerable<Forwarder> ViewForwarders(ClosedType type, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
+    {
+        foreach(var view in type.Views)
+        {
+            foreach(var (slot, signature) in signatures.Where(pair => ConversionFacts.SameClosing(pair.Key.Owner, view.Type)))
+            {
+                var target = slot with { Owner = type.Type };
+                if(!signatures.TryGetValue(target, out var implementation))
+                {
+                    throw new UnsupportedConstructException($"missing implementation of generic view member {signature.Name}");
+                }
+
+                if(!ConversionFacts.Forwards(target, slot))
+                {
+                    throw new UnsupportedConstructException($"generic view adaptation of {signature.Name}");
+                }
+
+                yield return new Forwarder(signature, implementation, slot.Declaration is MemberBody { Origin: Property });
+            }
+        }
+    }
+
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
+        if(type.IsView)
+        {
+            return new TypeLayout(CsKind.Interface, [], [], []);
+        }
+
         var kind = type.Declaration switch
         {
             StructType { IsRef: true } => CsKind.RefStruct,
@@ -88,7 +115,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
 
         var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures));
-        var bases = type.Table.Contracts.Select(represent);
+        forwards = forwards.Concat(ViewForwarders(type, signatures));
+        var bases = type.Table.Contracts.Concat(type.Views.Select(view => view.Type)).Select(represent);
         if(type.Declaration is ClassType { BaseType: { } parent })
         {
             bases = bases.Prepend(represent(type.Table.Base?.Owner ?? parent));

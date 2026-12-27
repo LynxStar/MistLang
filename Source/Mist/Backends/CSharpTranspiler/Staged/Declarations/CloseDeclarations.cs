@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Declarations;
 
-internal sealed class CloseDeclarations(
+internal sealed partial class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
     Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null,
@@ -99,6 +99,7 @@ internal sealed class CloseDeclarations(
         var closed = declarations.Values.Select(type => type with
         {
             Members = [.. byOwner[type.Type]],
+            Views = [.. Views(type)],
             Signatures = [.. byType[type.Type]],
         });
         return new ClosedProgram(start, [.. closed], [.. types], [.. supplied]);
@@ -159,6 +160,12 @@ internal sealed class CloseDeclarations(
         if(method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || TypeClasses.NativeContract(key.Owner))
         {
             supplied.Add(signature);
+            return;
+        }
+
+        if(declarations.GetValueOrDefault(key.Owner) is { IsView: true } view)
+        {
+            ReachViewSlot(view, signature);
             return;
         }
 
@@ -326,6 +333,16 @@ internal sealed class CloseDeclarations(
 
         var table = Table(type, declaration);
         var closed = new ClosedType(type, declaration, table, [], []);
+        if(type is ConstructedType construction && declaration is ClassType && construction.TypeArguments.Any(argument => argument is UnknownType))
+        {
+            if(table.Base is not null || !table.Contracts.IsEmpty)
+            {
+                throw new UnsupportedConstructException("generic view with inherited members");
+            }
+
+            closed = closed with { IsView = true };
+        }
+
         if(declaration is ClassType { BaseType: { Assembly.Kind: MistAssemblyKind.Ambient } parent } derived)
         {
             Reach(parent);
@@ -333,6 +350,14 @@ internal sealed class CloseDeclarations(
         }
 
         declarations.Add(type, closed);
+        foreach(var view in Views(closed).ToArray())
+        {
+            foreach(var slot in signatures.Where(slot => Defaultability.ClosingComparer.Equals(slot.Signature.Key.Owner, view.Type)).ToArray())
+            {
+                Reach(slot.Signature.Key with { Owner = type });
+            }
+        }
+
         if(table.Bindings.Any(binding => binding.Slot.Declaration.TypeParametersList.Count > 0))
         {
             foreach(var slot in signatures.Select(item => item.Signature.Key).Where(key => !key.Arguments.IsEmpty).ToArray())
@@ -360,7 +385,7 @@ internal sealed class CloseDeclarations(
         {
             census?.Reach(type, field.Declaration);
             Reach(field.Type);
-            if(field.Initializer is { } initializer)
+            if(!closed.IsView && field.Initializer is { } initializer)
             {
                 Reach(initializer);
             }

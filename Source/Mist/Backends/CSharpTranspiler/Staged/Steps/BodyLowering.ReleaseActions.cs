@@ -36,6 +36,37 @@ internal sealed partial class BodyLowering
                 Emit(new Branch(origin, test, Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.Unwrap, held, present.Payload))), null));
                 break;
 
+            case ValueEnding.Alternatives alternatives:
+                void endAlternative(int index)
+                {
+                    var payload = alternatives.Payloads[index];
+                    var matches = RuntimeTest(origin, held, payload);
+                    var found = Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.Take, held, payload)));
+                    var rest = index + 1 < alternatives.Payloads.Count ? Scope(origin, () => endAlternative(index + 1)) : null;
+                    Emit(new Branch(origin, matches, found, rest));
+                }
+
+                if(alternatives.Payloads.Count > 0)
+                {
+                    endAlternative(0);
+                }
+
+                break;
+
+            case ValueEnding.ResultPayload outcome:
+                var tag = Hold(new Convert(origin, ConvertKind.ResultTag, held, Truth));
+                var success = Scope(origin, () =>
+                {
+                    if(outcome.Success is { } value)
+                    {
+                        EndValue(origin, new Convert(origin, ConvertKind.ResultValue, held, value));
+                    }
+                });
+                var failure = outcome.Failure is { } error
+                    ? Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.ResultValue, held, error))) : null;
+                Emit(new Branch(origin, tag, success, failure));
+                break;
+
             case ValueEnding.Await wait:
                 var result = wait.EndResult ? Temporary(wait.Result, origin) : null;
                 Emit(new Suspend(origin, new Copy(origin, held), result));

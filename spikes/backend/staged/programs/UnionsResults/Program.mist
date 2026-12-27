@@ -1,0 +1,35 @@
+public class Program
+{
+    public static Result<int, string> Read(bool fail)
+    {
+        Console.WriteLine("read");
+        if (fail)
+        {
+            return "stop";
+        }
+        return 6;
+    }
+
+    public static Result<int, string> Twice(bool fail)
+    {
+        var n = Read(fail)!;
+        Console.WriteLine("twice");
+        return n + n;
+    }
+
+    public static void Show(Result<int, string> result)
+    {
+        string line = result switch
+        {
+            int n => $"number {n}",
+            string error => $"failure {error}"
+        };
+        Console.WriteLine(line!);
+    }
+
+    public static void Main()
+    {
+        Show(Twice(false));
+        Show(Twice(true));
+    }
+}

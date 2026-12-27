@@ -8,10 +8,12 @@ internal abstract record OptionalStorage(CsType Type)
 {
     public static OptionalStorage Choose(IMistType payload, CsType type)
     {
-        return TypeClasses.Declaration(payload) switch
+        return Representation.Holds(payload) switch
         {
-            StructType or EnumType => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
-            ClassType => new Reference(type),
+            Held.ByValue when TypeClasses.Declaration(payload) is StructType { Assembly.HasMistSource: true } && !TypeClasses.IsPrimitive(payload) =>
+                new Slot(type, new CsNamed("System", "Boolean")),
+            Held.ByValue => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
+            Held.ByReference => new Reference(type),
             _ => throw new UnsupportedConstructException($"optional of {payload.Name}"),
         };
     }
@@ -23,6 +25,24 @@ internal abstract record OptionalStorage(CsType Type)
     public abstract CsExpression HasValue(CsExpression optional);
 
     public abstract CsExpression Unwrap(CsExpression optional);
+
+    internal sealed record Slot(CsType Payload, CsNamed Flag) : OptionalStorage(new CsConstructed(new CsNamed("System", "ValueTuple"), [Flag, Payload]))
+    {
+        public override CsExpression Present(CsExpression value)
+        {
+            return new CsNew(Type, [new CsLiteral(true, Flag), value]);
+        }
+
+        public override CsExpression HasValue(CsExpression optional)
+        {
+            return new CsMember(optional, "Item1");
+        }
+
+        public override CsExpression Unwrap(CsExpression optional)
+        {
+            return new CsMember(optional, "Item2");
+        }
+    }
 
     private sealed record NullableValue(CsType Storage) : OptionalStorage(Storage)
     {

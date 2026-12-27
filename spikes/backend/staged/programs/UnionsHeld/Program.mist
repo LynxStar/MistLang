@@ -1,0 +1,58 @@
+type Positive = int > 0;
+
+public class Box<T>
+{
+    public T Item;
+
+    public Box(T item)
+    {
+        Item = item;
+    }
+}
+
+public class Program
+{
+    public static void Show(int | bool | string | void value)
+    {
+        if (value is void)
+        {
+            Console.WriteLine("absent");
+        }
+        if (value is int raw && raw is Positive n)
+        {
+            Console.WriteLine($"positive {n}");
+        }
+        Console.WriteLine((value as string) ?? "no text");
+    }
+
+    public static void Widen(int? source)
+    {
+        long? larger = source;
+        Console.WriteLine(larger ?? -1);
+    }
+
+    public static void Main()
+    {
+        Widen(3);
+        Widen(void);
+        int? zero = 0;
+        unknown stored = zero;
+        if (stored is int number)
+        {
+            Console.WriteLine($"zero {number}");
+        }
+        var original = new Box<string>("text");
+        Box<unknown> view = original;
+        Console.WriteLine(view.Item as string ?? "missing");
+        unknown other = view;
+        if (other is Box<string> box)
+        {
+            Console.WriteLine(box.Item);
+        }
+        int | bool pair = 4;
+        Show(pair);
+        Show(-1);
+        Show(void);
+        Show("ok");
+    }
+}

@@ -1,0 +1,11 @@
+public class Program
+{
+    public static void Main()
+    {
+        func<int, int> | string choice = (int n) => n + 1;
+        if (choice is func<int, int> add)
+        {
+            Console.WriteLine(add(8));
+        }
+    }
+}

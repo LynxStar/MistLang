@@ -1,0 +1,4 @@
+name = "UnionsTypes"
+
+[global_usings]
+namespaces = ["Standard"]

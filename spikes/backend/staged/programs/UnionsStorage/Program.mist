@@ -1,0 +1,29 @@
+public struct Counter
+{
+    public int Number;
+
+    public Counter(int number)
+    {
+        Number = number;
+    }
+
+    public void Add()
+    {
+        Number = Number + 1;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Counter? some = new Counter(2);
+        some?.Add();
+        Console.WriteLine(some?.Number ?? -1);
+        unknown boxed = some;
+        Console.WriteLine((boxed as Counter)?.Number ?? -1);
+        Counter? none = void;
+        unknown empty = none;
+        Console.WriteLine(empty is void);
+    }
+}

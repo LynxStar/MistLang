@@ -265,10 +265,6 @@ internal sealed partial class BodyLowering
         {
             Refuse($"{refusal} ({role})");
         }
-        else if(found == TypeClass.Unit && role is not ("result" or "parameter"))
-        {
-            Refuse($"type: unit value ({role})");
-        }
 
         return found;
     }

@@ -13,6 +13,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Tests.Backend.Staged.Steps;
 
@@ -357,12 +358,41 @@ public sealed class OptionalAndUnionLoweringTests
     }
 
     [Fact]
-    public void AnOptionalOfATypeTheLoweringDoesNotHoldIsRefusedByThatType()
+    public void AnAbsentOwnedOptionalCarriesNoPayload()
     {
         var owned = Optional(HandBuiltModel.OwnedClass("Handle"));
 
-        var failure = Assert.Throws<UnsupportedConstructException>(() => Lower(owned, [], new ReturnStatement(Absent(owned), owned)));
-        Assert.StartsWith("type: optional of owned value", failure.Message, StringComparison.Ordinal);
+        var lowered = Lower(owned, [], new ReturnStatement(Absent(owned), owned));
+
+        Assert.Equal("return absent", LoweredSteps.Of(lowered));
+    }
+
+    [Fact]
+    public void PropagationReadsOneResultAndReturnsTheBoundFailureBeforeUsingSuccess()
+    {
+        var type = new ConstructedType(built.Type("Result<,>"), [number, text]);
+        var parameter = new Parameter("result", type);
+        var error = new ElementReadExpression(HandBuiltModel.Node(), text);
+        var failure = new ReturnStatement(new ResultConstructionExpression(HandBuiltModel.Node(), error, type, ResultCase.Failure), type);
+        var read = new ResultPropagationExpression(HandBuiltModel.Node(), Read(parameter), new ResultTypes(type, number, text), error, failure);
+        var success = new ResultConstructionExpression(HandBuiltModel.Node(), read, type, ResultCase.Success);
+
+        var lowered = Lower(type, [parameter], new ReturnStatement(success, type));
+
+        Assert.True(lowered.Block.Statements is
+        [
+            Declare saved,
+            Declare { Initial: Conversion { Kind: ConvertKind.ResultTag } },
+            Branch { Otherwise: { } failurePath },
+            Declare { Initial: Conversion { Kind: ConvertKind.ResultValue, Value: LocalValue passed } },
+            Declare { Initial: Conversion { Kind: ConvertKind.Success } },
+            Return,
+        ] && saved.Local == passed.Local && failurePath.Statements is
+        [
+            Declare { Initial: Conversion { Kind: ConvertKind.ResultValue, Value: LocalValue failed } } payload,
+            Declare { Initial: Conversion { Kind: ConvertKind.Failure, Value: LocalValue forwarded } },
+            Return returned,
+        ] && saved.Local == failed.Local && payload.Local == forwarded.Local && returned.Origin == failure);
     }
 
     private TypeTestPattern Held(IMistType constituent, LocalVariable? binding)

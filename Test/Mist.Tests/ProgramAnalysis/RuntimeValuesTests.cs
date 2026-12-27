@@ -49,6 +49,25 @@ public sealed class RuntimeValuesTests
     }
 
     [Fact]
+    public void ABoxCanHoldAnyStorageOfTheTestedValueSlotsButMustKeepItsTypeArguments()
+    {
+        var item = new TypeParameter("T", 0, new(null), holder);
+        var size = new TypeParameter("N", 1, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.AddRange([item, size]);
+        var exact = new ConstructedType(holder, [number, new LiftedType(number, 3L)]);
+        var other = new ConstructedType(holder, [number, new LiftedType(number, 7L)]);
+        var unrelated = new ConstructedType(holder, [model.Type("String"), new LiftedType(number, 3L)]);
+
+        var storage = Assert.IsType<ConstructedType>(RuntimeValues.BoxedClosing(UnknownType.Instance, exact));
+
+        Assert.True(RuntimeValues.CanHold(storage, exact));
+        Assert.True(RuntimeValues.CanHold(exact, storage));
+        Assert.False(RuntimeValues.CanHold(other, exact));
+        Assert.False(RuntimeValues.CanHold(unrelated, storage));
+        Assert.Null(RuntimeValues.BoxedClosing(exact, other));
+    }
+
+    [Fact]
     public void ALiteralAgainstStoredDataRequiresAnExactSlotCheck()
     {
         var slot = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };

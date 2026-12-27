@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
@@ -132,6 +133,10 @@ internal enum ConvertKind
 
     UnitType,
 
+    ClosingSlot,
+
+    TakeClosing,
+
     TupleLength,
 
     TupleItem,
@@ -142,6 +147,8 @@ internal sealed class Convert(object? origin, ConvertKind kind, Operand value, I
     public ConvertKind Kind { get; } = kind;
 
     public int? Position { get; init; }
+
+    public (IMistType Owner, TypeParameter Slot)? Closing { get; init; }
 
     public Operand Value { get; } = value;
 }
@@ -156,6 +163,8 @@ internal enum TestKind
     Regex,
 
     IsTuple,
+
+    Closing,
 
     IsType,
 

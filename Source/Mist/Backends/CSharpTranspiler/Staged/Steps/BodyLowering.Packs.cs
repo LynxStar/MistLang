@@ -54,17 +54,11 @@ internal sealed partial class BodyLowering
         var type = facts.Values.Canonical(pack.Type);
         var count = run.For(pack.Formal).Count();
         var elements = passed.GetRange(pack.Ordinal, count);
-        Operand value;
-        if(TypeClasses.ArrayElement(type) is { } element)
-        {
-            value = PackArray(run.Site, type, element, elements.Select(argument => argument.Value).ToArray());
-        }
-        else
-        {
-            value = type is ITupleType tuple && tuple.ElementTypes.Count == count
+        var value = TypeClasses.ArrayElement(type) is { } element
+            ? PackArray(run.Site, type, element, elements.Select(argument => argument.Value).ToArray())
+            : type is ITupleType tuple && tuple.ElementTypes.Count == count
                 ? Hold(new Construct(run.Site, type, null, elements))
                 : throw new UnsupportedConstructException("call: open or non-array parameter pack");
-        }
 
         passed.RemoveRange(pack.Ordinal, count);
         passed.Insert(pack.Ordinal, new LoweredArgument(value, ArgumentPassing.Value, pack.Formal, type));

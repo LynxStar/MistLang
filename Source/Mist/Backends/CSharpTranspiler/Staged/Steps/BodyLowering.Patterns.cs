@@ -311,17 +311,31 @@ internal sealed partial class BodyLowering
             return TestedComposite(frame, typed, subject, target, match);
         }
 
+        IReadOnlyList<SlotTest>? required(IMistType carrier)
+        {
+            var constraints = facts.Content.SlotTests(carrier, match.Target);
+            return constraints is null && typed.Captures.Count > 0
+                ? throw new UnsupportedConstructException("pattern: missing evidence for dependent slots")
+                : constraints;
+        }
+
+        if(ProgramFacts.BoxedClosing(subject.Type, match.Target) is { } erased)
+        {
+            var constraints = required(erased);
+            var holds = Asked(typed, TestKind.Closing, subject, target);
+            var accepted = All(frame, typed, [_ => holds, nested =>
+                TestSlots(nested, typed, subject, constraints ?? [], match.Local is { IsDiscard: false } local
+                    ? () => Bind(nested, local, Hold(new Convert(typed, ConvertKind.TakeClosing, subject, target)), typed)
+                    : null, target)], null);
+            return (accepted, [(ConvertKind.TakeClosing, target)]);
+        }
+
         if(facts.Content.SlotTests(subject.Type, match) is { } tests)
         {
-            return (TestSlots(frame, typed, subject, tests, match.Local), null);
+            return (TestSlots(frame, typed, subject, tests, match.Local is { } local ? () => Bind(frame, local, subject, typed) : null), null);
         }
 
-        var after = facts.Content.SlotTests(target, match.Target);
-        if(typed.Captures.Count > 0 && after is null)
-        {
-            throw new UnsupportedConstructException("pattern: missing evidence for dependent slots");
-        }
-
+        var after = required(target);
         var varies = frame.Varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
         var known = ConversionFacts.KnownTest(subject.Type, target, varies);
         if(known == true && ConversionFacts.RequiredLength(target) is { } length)
@@ -354,7 +368,10 @@ internal sealed partial class BodyLowering
         if(after is not null)
         {
             var guarded = All(frame, typed, [_ => test, nested =>
-                TestSlots(nested, typed, Hold(new Convert(typed, ConvertKind.Take, subject, target)), after, match.Local)], null);
+            {
+                var value = Hold(new Convert(typed, ConvertKind.Take, subject, target));
+                return TestSlots(nested, typed, value, after, match.Local is { } local ? () => Bind(nested, local, value, typed) : null);
+            }], null);
             return (guarded, [(ConvertKind.Take, target)]);
         }
 

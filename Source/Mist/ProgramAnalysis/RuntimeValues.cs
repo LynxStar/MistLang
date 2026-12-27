@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -66,7 +67,7 @@ internal static class RuntimeValues
             return null;
         }
 
-        var source = written is ConstructedType original && original.Definition == declared ? original : input;
+        var source = written is ConstructedType original && original.Definition == declared ? original : null;
         var tests = new List<SlotTest>();
         var proved = false;
         foreach(var slot in declared.TypeParametersList)
@@ -80,7 +81,7 @@ internal static class RuntimeValues
                     return null;
                 }
 
-                if(refinements.Of(source.TypeArguments[slot.Ordinal], slot) is { } known && known.And(values).Equals(known))
+                if(source is not null && refinements.Of(source.TypeArguments[slot.Ordinal], slot) is { } known && known.And(values).Equals(known))
                 {
                     proved = true;
                     continue;
@@ -111,6 +112,39 @@ internal static class RuntimeValues
         }
 
         return proved || tests.Count > 0 ? tests : null;
+    }
+
+    public static ConstructedType? BoxedClosing(IMistType subject, IMistType target)
+    {
+        if(Requirement.Unrefined(subject) is not UnknownType
+            || Requirement.Unrefined(target) is not ConstructedType { Definition: ConcreteType { IsSupplied: false } owner } asked
+            || !owner.TypeParametersList.Exists(slot => slot is { IsDependent: true, IsPack: false }))
+        {
+            return null;
+        }
+
+        var arguments = owner.TypeParametersList.Select(slot => slot is { IsDependent: true, IsPack: false }
+            ? new UnknownValueType(Domain(slot)!) : asked.TypeArguments[slot.Ordinal]);
+        return new ConstructedType(owner, [.. arguments], asked.Enclosing);
+    }
+
+    public static bool CanHold(IMistType candidate, IMistType target)
+    {
+        if(candidate is not ConstructedType { Definition: ConcreteType owner } stored
+            || target is not ConstructedType asked || owner != asked.Definition
+            || stored.TypeArguments.Count != owner.TypeParametersList.Count || asked.TypeArguments.Count != stored.TypeArguments.Count
+            || !Defaultability.ClosingComparer.Equals(stored.Enclosing, asked.Enclosing))
+        {
+            return false;
+        }
+
+        return owner.TypeParametersList.TrueForAll(slot =>
+        {
+            var held = stored.TypeArguments[slot.Ordinal];
+            var wanted = asked.TypeArguments[slot.Ordinal];
+            return slot is { IsDependent: true, IsPack: false } && (held is not LiftedType || wanted is not LiftedType)
+                || TypeIdentity.Same(held, wanted);
+        });
     }
 
     public static IMistType? RuntimeDomain(IMistType argument, TypeParameter? slot = null)

@@ -353,6 +353,16 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return FlowContent.HasGetter(property);
     }
 
+    public static ConstructedType? BoxedClosing(IMistType subject, IMistType target)
+    {
+        return RuntimeValues.BoxedClosing(subject, target);
+    }
+
+    public static bool CanHold(IMistType candidate, IMistType target)
+    {
+        return RuntimeValues.CanHold(candidate, target);
+    }
+
     public static (bool Length, LiftedType? Literal) Carrier(IMistType owner, TypeParameter slot)
     {
         return RuntimeValues.Carrier(owner, slot);

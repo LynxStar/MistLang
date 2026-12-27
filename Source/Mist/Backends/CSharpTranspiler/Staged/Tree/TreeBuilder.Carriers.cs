@@ -1,5 +1,6 @@
 using Mist.Backends.Contracts;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -75,8 +76,44 @@ internal sealed partial class TreeBuilder
             : new CsNew(storage, [tag, value]);
     }
 
+    private IEnumerable<ClosedType> Closings(IMistType target)
+    {
+        return representation.Analysis.Program.Declarations.Where(type => ProgramFacts.CanHold(type.Type, target));
+    }
+
+    private CsExpression HoldsClosing(Operand subject, IMistType target)
+    {
+        var boxed = Boxed(subject);
+        return Closings(target).Select<ClosedType, CsExpression>(type => new CsIs(boxed, representation.Types[type.Type]))
+            .DefaultIfEmpty(new CsLiteral(false, BooleanType)).Aggregate((left, right) => new CsBinary(CsBinaryKind.OrElse, left, right));
+    }
+
+    private CsExpression ClosingSlot(Conversion read)
+    {
+        var (owner, slot) = read.Closing!.Value;
+        var boxed = Boxed(read.Value);
+        CsExpression? result = null;
+        foreach(var form in Closings(owner).Reverse())
+        {
+            var type = representation.Types[form.Type];
+            CsExpression value = ProgramFacts.Carrier(form.Type, slot).Literal is { } literal
+                ? new CsLiteral(literal.Value, representation.Types[read.Type])
+                : form.Fields.FirstOrDefault(field => field.Slot == slot) is { } stored
+                    ? new CsMember(new CsCast(type, boxed), stored.Declaration.Name)
+                    : throw new UnsupportedConstructException("pattern: boxed closing without a readable slot");
+            result = result is null ? value : new CsConditional(new CsIs(boxed, type), value, result);
+        }
+
+        return result ?? throw new UnsupportedConstructException("pattern: no representation for a boxed closing");
+    }
+
     private CsExpression Extract(Conversion take)
     {
+        if(take.Kind == ConvertKind.TakeClosing && Closings(take.Type).Any(type => representation.Types[type.Type] != representation.Types[take.Type]))
+        {
+            throw new UnsupportedConstructException("pattern: binding across distinct boxed closing layouts");
+        }
+
         var result = take.Kind == ConvertKind.ResultValue;
         var source = take.Value;
         var storage = Representation.Stored(representation.Types[take.Type]);

@@ -264,6 +264,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Complement, Value(unary.Operand))),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Negate, Value(unary.Operand))),
             Test { Kind: TestKind.Regex, Pattern: { } body } regex => PatternTest(body, Value(regex.Value)),
+            Test { Kind: TestKind.Closing, Tested: { } target } probe => HoldsClosing(probe.Value, target),
+            Conversion { Kind: ConvertKind.ClosingSlot } slot => ClosingSlot(slot),
             Test { Kind: TestKind.IsTuple } tuple => new CsIs(Value(tuple.Value), TupleInterface),
             Conversion { Kind: ConvertKind.TupleLength } tuple => new CsMember(new CsCast(TupleInterface, Value(tuple.Value)), "Length"),
             Conversion { Kind: ConvertKind.TupleItem, Position: { } index } tuple =>
@@ -275,7 +277,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
             Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread or ConvertKind.Success or ConvertKind.Failure } wrap => Wrap(wrap),
-            Conversion { Kind: ConvertKind.ResultValue or ConvertKind.Take or ConvertKind.Narrow } take => Extract(take),
+            Conversion { Kind: ConvertKind.ResultValue or ConvertKind.Take or ConvertKind.TakeClosing or ConvertKind.Narrow } take => Extract(take),
             Conversion { Kind: ConvertKind.UnitType } => new CsTypeOf(new CsVoid()),
             Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Success"),
             Test { Kind: TestKind.IsPresent } test => Presence(test.Value),

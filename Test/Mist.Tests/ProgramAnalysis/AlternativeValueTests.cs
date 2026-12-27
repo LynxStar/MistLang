@@ -117,6 +117,19 @@ public sealed class AlternativeContentTests
     private readonly FlowContent content = new(CloneDerivation.Empty, TypeSubstitution.Empty);
 
     [Fact]
+    public void AProvenCorrelationProjectsOnlyTheSelectedPayload()
+    {
+        var number = model.Type("Int32");
+        var text = model.Type("String");
+        var chosen = new TupleType([number, text]);
+        var union = new UnionType([new TupleType([number, number]), chosen]);
+        var any = new CatchAllPattern(Node(), UnknownType.Instance, null);
+        var pattern = new TuplePattern(Node(), [any, any], chosen, null, null) { CorrelatedInput = union, Constituent = chosen };
+
+        Assert.True(TypeIdentity.Same(chosen, Assert.Single(content.Tuple(pattern, union).Alternatives)));
+    }
+
+    [Fact]
     public void CorrelationPreservesWholeAlternativesOfTheRequestedWidth()
     {
         var number = model.Type("Int32");

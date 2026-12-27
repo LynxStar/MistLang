@@ -128,9 +128,7 @@ internal sealed partial class BodyLowering
         {
             var value = Hold(new Convert(site, ConvertKind.Take, subject, target));
             return All(nested, site, [.. probe.Lengths.Select<LengthTest, Func<StepScope, Operand>>(check => _ =>
-            {
-                return LengthIs(site, ProjectPart(site, value, check.Path), check.Length);
-            })], null);
+                LengthIs(site, ProjectPart(site, value, check.Path), check.Length))], null);
         }], null);
     }
 

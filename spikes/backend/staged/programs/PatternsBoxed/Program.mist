@@ -1,0 +1,20 @@
+type Small = int > 1 and < 5;
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Read() { return N; }
+}
+public class Program
+{
+    public static void Test(Small n, unknown boxed)
+    {
+        Console.WriteLine($"{boxed is Cell<n>} {boxed is Cell<3>} {boxed is Cell<unknown>}");
+    }
+    public static void Mixed(Small n)
+    {
+        Test(2, new Cell<n>());
+        Test(2, new Cell<3>());
+        Test(2, new Cell<7>());
+        Test(2, "other");
+    }
+    public static void Main() { Mixed(3); }
+}

@@ -1,0 +1,4 @@
+name = "PatternsBoxed"
+
+[global_usings]
+namespaces = ["Standard"]

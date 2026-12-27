@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -12,8 +11,22 @@ internal sealed class ConstructionPlan(StepContent step)
     public bool Absent => step.Construction.Any(action => action.Phase == ConstructionPhase.Absent);
     public bool Zero => step.Construction.Any(action => action.Phase == ConstructionPhase.Zero);
     public bool HasEntries => step.Construction.Any(action => action.Phase == ConstructionPhase.Entry);
-    public bool Sibling => step.Construction is [{ Phase: ConstructionPhase.Sibling }, ..];
-    public bool Delegates => Sibling || step.Construction is [{ Phase: ConstructionPhase.Base }, ..];
+
+    public void Enter(Action<Constructor, bool> chain, Action body)
+    {
+        foreach(var action in step.Construction)
+        {
+            switch(action.Phase)
+            {
+                case ConstructionPhase.Base or ConstructionPhase.Sibling:
+                    chain((Constructor)action.Site, action.Phase == ConstructionPhase.Sibling);
+                    break;
+                case ConstructionPhase.Body:
+                    body();
+                    break;
+            }
+        }
+    }
 
     public void Follow(IReadOnlyList<ClosedField> fields, Action<SlotCapture, ClosedField> capture,
         Action<TypeParameter, ClosedField> forward, Action allocate, Action<ClosedField, SlotCapture?> install)

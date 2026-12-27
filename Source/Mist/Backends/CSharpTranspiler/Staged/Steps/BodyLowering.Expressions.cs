@@ -278,9 +278,9 @@ internal sealed partial class BodyLowering
 
     private Operand Text(Operand value, Expression origin, IMistType text)
     {
-        if(Opens(value) is { } payload)
+        if(facts.Content.Formatting(origin) is { } choice && Opens(value) is { } payload)
         {
-            return TextOfOptional(value, payload, origin, text);
+            return TextOfOptional(choice, value, payload, origin, text);
         }
 
         return TypeClasses.Is(TypeOf(origin), WellKnownTypes.String) || value is Constant { Kind: ConstantKind.SourceText }

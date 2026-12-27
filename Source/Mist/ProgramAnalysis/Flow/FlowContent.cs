@@ -233,7 +233,7 @@ internal sealed partial class FlowContent
             Order = [.. Schedule(run)],
         })]));
         if(step is { Kind: FlowStepKind.Evaluate, Node: DefaultExpression } or { Kind: FlowStepKind.Run, Node: Constructor }
-            || node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }])
+            || (node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }]))
         {
             result = result with { Construction = [.. Constructing(node)] };
         }

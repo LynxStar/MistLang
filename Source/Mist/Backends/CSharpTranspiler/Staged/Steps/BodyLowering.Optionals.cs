@@ -64,7 +64,7 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(match.Opens is not { } payload || !match.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType)))
+        if(match.Opens is not { } payload || (!match.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType))))
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
@@ -119,19 +119,24 @@ internal sealed partial class BodyLowering
             : throw new UnsupportedConstructException($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}");
     }
 
-    private Operand TextOfOptional(Operand value, IMistType payload, Expression origin, IMistType text)
+    private Operand TextOfOptional(ChoicePlan choice, Operand value, IMistType payload, Expression origin, IMistType text)
     {
         var result = Temporary(text, origin);
         var place = new LocalPlace(origin, result);
         Emit(new Declare(origin, result, null));
         var present = Asked(origin, TestKind.IsPresent, value);
-        var held = Scope(origin, () =>
+        LoweredBlock open()
         {
-            var opened = Hold(new Convert(origin, ConvertKind.Unwrap, value, payload));
-            Emit(new Store(origin, place, TypeClasses.Is(payload, WellKnownTypes.String) ? opened : Hold(new Convert(origin, ConvertKind.Text, opened, text))));
-        });
+            return Scope(origin, () =>
+            {
+                var opened = Hold(new Convert(origin, ConvertKind.Unwrap, value, payload));
+                Emit(new Store(origin, place, TypeClasses.Is(payload, WellKnownTypes.String) ? opened : Hold(new Convert(origin, ConvertKind.Text, opened, text))));
+            });
+        }
+
         var nothing = new Constant(origin, WellKnownTypes.Void.Name, text, ConstantKind.SourceText);
-        Emit(new Branch(origin, present, held, Scope(origin, () => Emit(new Store(origin, place, nothing)))));
+        var (positive, negative) = choice.Presence(open, _ => Scope(origin, () => Emit(new Store(origin, place, nothing))));
+        Emit(new Branch(origin, present, positive, negative));
         return new LocalValue(origin, result);
     }
 
@@ -155,13 +160,12 @@ internal sealed partial class BodyLowering
         var place = new LocalPlace(coalesce, result);
         Emit(new Declare(coalesce, result, null));
         var present = Asked(coalesce, TestKind.IsPresent, subject);
-        var held = Scope(coalesce, () =>
+        var (positive, negative) = choice.Presence(() => Scope(coalesce, () =>
         {
             var opened = Hold(new Convert(coalesce, ConvertKind.Unwrap, subject, payload));
             Emit(new Store(coalesce, place, Converted(opened, payload, type, coalesce)));
-        });
-        var otherwise = Scope(choice.Fallback, () => Emit(new Store(coalesce, place, Hold(Entering(choice.Fallback, type)))));
-        Emit(new Branch(coalesce, present, held, otherwise));
+        }), fallback => Scope(fallback, () => Emit(new Store(coalesce, place, Hold(Entering(fallback!, type))))));
+        Emit(new Branch(coalesce, present, positive, negative));
         return new Copy(coalesce, new LocalValue(coalesce, result));
     }
 
@@ -240,7 +244,7 @@ internal sealed partial class BodyLowering
         }
 
         var holds = Asked(origin, TestKind.IsPresent, subject);
-        var held = Scope(origin, () =>
+        var (positive, negative) = choice.Presence(() => Scope(origin, () =>
         {
             var value = present(stored is null
                 ? Reached(Hold(new Convert(origin, ConvertKind.Unwrap, subject, payload)))
@@ -253,10 +257,9 @@ internal sealed partial class BodyLowering
             {
                 Emit(new Evaluate(origin, value));
             }
-        });
-        var otherwise = !choice.SuppliesAbsence ? null
-            : Scope(origin, () => Emit(new Store(origin, new LocalPlace(origin, result!), new Constant(origin, null, type, ConstantKind.Absent))));
-        Emit(new Branch(origin, holds, held, otherwise));
+        }), _ => result is null ? null
+            : Scope(origin, () => Emit(new Store(origin, new LocalPlace(origin, result), new Constant(origin, null, type, ConstantKind.Absent)))));
+        Emit(new Branch(origin, holds, positive!, negative));
         return new Copy(origin, result is null ? new Constant(origin, null, type, ConstantKind.Unit) : new LocalValue(origin, result));
     }
 }

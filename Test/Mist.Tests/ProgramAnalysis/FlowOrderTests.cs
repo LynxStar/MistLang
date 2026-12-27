@@ -150,14 +150,22 @@ public sealed class FlowOrderTests
     public void CollectionIsObtainedOnceAndCurrentIsOnTheSuccessfulMoveEdge()
     {
         var item = new LocalVariable("item", type);
-        var each = new ForEachStatement(item, Literal(type), Block())
+        var drop = new Method("Drop", type, [], default) { DeclaringType = type };
+        type.MethodsList.Add(drop);
+        var each = new ForEachStatement(item, Literal(type), Block(new BreakStatement()))
         {
             GetEnumerator = new Method("GetEnumerator", type, [], default),
             MoveNext = new Method("MoveNext", type, [], default),
             Current = new Property("Current", type, default) { Getter = new() },
         };
-        var order = View(each).Of(each).Round;
-        Assert.Equal([RoundPhase.Collect, RoundPhase.Move, RoundPhase.Current, RoundPhase.Body], order.Select(action => action.Phase));
+        var graph = FlowGraphBuilder.Build(each);
+        var view = new FlowContent(graph);
+        var order = view.Of(each).Round;
+        Assert.Equal([RoundPhase.Collect, RoundPhase.Move, RoundPhase.Current, RoundPhase.Body, RoundPhase.End], order.Select(action => action.Phase));
+        Assert.Same(drop, order[^1].Member!.Member);
+        var exits = graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind == FlowStepKind.End && step.Node == each).ToList();
+        Assert.Equal(2, exits.Count);
+        Assert.All(exits, exit => Assert.Same(order[^1].Member, Assert.Single(exit.Content(view).Runs)));
         Assert.Equal([each.GetEnumerator, each.MoveNext, each.Current], order.Take(3).Select(action => action.Member!.Member));
         Assert.Same(item, order[2].Site);
     }
@@ -222,5 +230,31 @@ public sealed class FlowOrderTests
         var task = new AsyncExpression(Node(), value, type, false);
         Assert.Equal(new FlowActivation(ActivationKind.Start, value), View(start).Of(start).Activation);
         Assert.Equal(new FlowActivation(ActivationKind.ExistingTask, value), View(task).Of(task).Activation);
+    }
+
+    [Fact]
+    public void OptionalFormattingOpensOnlyThePresentValue()
+    {
+        var operand = Literal(new UnionType([type, new HandBuiltModel().Type("Void")]));
+        var view = View(operand);
+        Assert.Equal(new GuardedValue(operand, GuardResult.Format, GuardResult.AbsentText), view.Formatting(operand));
+        Assert.Null(view.Formatting(Literal(type)));
+    }
+
+    [Fact]
+    public void AStatedArgumentCaptureNamesTheReadThatAlreadyEvaluatesIt()
+    {
+        var source = Literal(type);
+        var capture = new SlotCapture("N", type, type, source, 0);
+        var method = new Method("Use", type, [new Parameter("value", type)], new MemberModifiers { IsStatic = true });
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [source], type, method, [type])
+        {
+            Captures = [capture],
+        };
+        var order = Assert.Single(View(call).Of(call).Runs).Order;
+        Assert.Equal([CallPhase.Arguments, CallPhase.Read, CallPhase.Capture, CallPhase.Transfer, CallPhase.Invoke],
+            order.Select(action => action.Phase));
+        Assert.Equal(order[1].Index, order[2].Index);
+        Assert.Null(FlowContent.CarrierSlot(capture));
     }
 }

@@ -161,13 +161,8 @@ internal sealed partial class BodyLowering
         return holder;
     }
 
-    private void LowerChain()
+    private void LowerChain(Constructor chain, bool sibling)
     {
-        if(method is not Constructor chain || facts.Content.Construction(chain) is not { Delegates: true } construction)
-        {
-            return;
-        }
-
         var plan = facts.Content.Call(chain);
         if(plan.Member is not Constructor target)
         {
@@ -180,7 +175,7 @@ internal sealed partial class BodyLowering
         }
 
         var arguments = LowerArguments(plan, target.ParametersList, chain.ChainParameterTypes, false);
-        if(construction.Sibling)
+        if(sibling)
         {
             Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
             return;

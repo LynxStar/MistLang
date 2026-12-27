@@ -99,8 +99,12 @@ internal sealed partial class BodyLowering
         {
             if(reads.TryGetValue(capture, out var local))
             {
-                var operation = operand is not null && BodyContent.CarrierSlot(capture) is { } source
-                    ? ReadSlot(call, operand, source) : Entering(capture.Initializer, local.Type);
+                var operation = operand switch
+                {
+                    null => Entering(capture.Initializer, local.Type),
+                    _ when BodyContent.CarrierSlot(capture) is { } source => ReadSlot(call, operand, source),
+                    _ => new Copy(call, Converted(operand, operand.Type, local.Type, call)),
+                };
                 Emit(new Declare(call, local, operation));
             }
         };

@@ -25,6 +25,8 @@ internal enum GuardResult
     False,
     Read,
     Payload,
+    Format,
+    AbsentText,
     Access,
     Absent,
     Skip,
@@ -64,7 +66,7 @@ internal sealed partial class FlowContent
 
                 break;
 
-            case TupleLiteralExpression tuple when Close(tuple.Type) is ITupleType shape:
+            case TupleLiteralExpression tuple when Ancestry.Unwrap(Close(tuple.Type)) is ITupleType shape:
                 foreach(var (index, element) in tuple.Elements.Index())
                 {
                     yield return new(OperandUse.Read, element, shape.ElementTypes.ElementAtOrDefault(index), index);
@@ -91,6 +93,12 @@ internal sealed partial class FlowContent
                 yield return new(OperandUse.Allocate, stack);
                 break;
         }
+    }
+
+    public GuardedValue? Formatting(Expression site)
+    {
+        return OptionalUnion.IsOptional(PurityJudge.DefinitionOf(Close(site.Type)))
+            ? new(site, GuardResult.Format, GuardResult.AbsentText) : null;
     }
 
     private GuardedValue? Choice(Expression site)

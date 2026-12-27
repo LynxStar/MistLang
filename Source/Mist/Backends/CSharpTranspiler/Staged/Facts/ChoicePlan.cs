@@ -25,10 +25,21 @@ internal sealed class ChoicePlan(GuardedValue choice)
         return (arm(choice.Positive), arm(choice.Negative));
     }
 
-    public Expression Fallback => choice is { Positive: GuardResult.Payload, Negative: GuardResult.Read }
-        ? choice.Alternative! : throw new InvalidOperationException("Expected a coalescing guard.");
+    public (T Positive, T Negative) Presence<T>(Func<T> open, Func<Expression?, T> missing)
+    {
+        T arm(GuardResult result)
+        {
+            return result switch
+            {
+                GuardResult.Access or GuardResult.Payload or GuardResult.Format => open(),
+                GuardResult.Read => missing(choice.Alternative),
+                GuardResult.Absent or GuardResult.Skip or GuardResult.AbsentText => missing(null),
+                _ => throw new InvalidOperationException("Expected a presence guard."),
+            };
+        }
 
-    public bool SuppliesAbsence => choice is { Positive: GuardResult.Access, Negative: GuardResult.Absent };
+        return (arm(choice.Positive), arm(choice.Negative));
+    }
 }
 
 internal sealed partial class BodyContent
@@ -36,5 +47,10 @@ internal sealed partial class BodyContent
     public ChoicePlan? Choice(Expression site)
     {
         return content.Of(site).Choice is { } choice ? new(choice) : null;
+    }
+
+    public ChoicePlan? Formatting(Expression site)
+    {
+        return content.Formatting(site) is { } choice ? new(choice) : null;
     }
 }

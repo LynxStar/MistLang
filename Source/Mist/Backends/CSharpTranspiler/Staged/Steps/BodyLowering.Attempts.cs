@@ -41,6 +41,7 @@ internal sealed partial class BodyLowering
         {
             throw new UnsupportedConstructException("function reference with value parameters");
         }
+
         var parameters = new List<LoweredLocal>();
         var passed = new List<LoweredArgument>();
         foreach(var index in plan.Forwarded)

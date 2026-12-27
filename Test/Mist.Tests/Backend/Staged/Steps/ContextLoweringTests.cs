@@ -35,7 +35,7 @@ public sealed class ContextLoweringTests
         Assert.Same(cell, push.Target);
         Assert.Same(installed, Assert.IsType<LocalValue>(push.Value).Local);
         var nested = Assert.IsType<OnExit>(held.During.Statements[2]);
-        Assert.IsType<Return>(Assert.Single(nested.During.Statements));
+        _ = Assert.IsType<Return>(Assert.Single(nested.During.Statements));
         var restore = Assert.IsType<Store>(Assert.Single(nested.Cleanup.Statements));
         Assert.Same(cell, restore.Target);
         Assert.Same(saved.Local, Assert.IsType<LocalValue>(restore.Value).Local);

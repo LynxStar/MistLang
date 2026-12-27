@@ -67,9 +67,7 @@ internal sealed partial class BodyLowering
         var element = TypeClasses.ArrayElement(type) ?? throw new UnsupportedConstructException("array relocation without an element");
         Operand? source = null;
         run.Follow(() => { }, (_, input) => source = Snapshot(Value(input.Source!)), (_, _) => { }, (capture, index) =>
-        {
-            locals[capture] = Capture(index < 0 ? Lower(capture.Initializer) : new ArrayLength(call, source!, facts.Integer)).Local;
-        });
+            locals[capture] = Capture(index < 0 ? Lower(capture.Initializer) : new ArrayLength(call, source!, facts.Integer)).Local);
         var result = Capture(new AllocateArray(call, element, SlotValue(call, length), type));
         IndexedLoop(call, Hold(new ArrayLength(call, source!, facts.Integer)), position =>
         {

@@ -1,16 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal readonly record struct ExitSchedule(bool CanFail, IReadOnlyList<(object Owner, OwnershipState State)> Holdings);
-
-internal partial interface IReleaseDuties
-{
-    ExitSchedule ExitAt(object? site);
-
-    ExitSchedule FailureOf(Operation operation, bool cleanup);
-}
+internal readonly record struct ExitSchedule(bool CanFail, IEnumerable<KeyValuePair<object, Holding>> Holdings);
 
 internal sealed partial class ReleaseDuties
 {
@@ -31,7 +25,6 @@ internal sealed partial class ReleaseDuties
 
     public ExitSchedule ExitAt(object? site)
     {
-        return site is null ? new(false, []) : new(site is Expression expression && plan.CanFail(expression),
-            [.. lifetimes.AtExit(site).Select(pair => (pair.Key, State(pair.Value)))]);
+        return site is null ? new(false, []) : new(site is Expression expression && plan.CanFail(expression), lifetimes.AtExit(site));
     }
 }

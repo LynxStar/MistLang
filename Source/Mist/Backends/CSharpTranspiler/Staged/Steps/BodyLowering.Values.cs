@@ -167,16 +167,16 @@ internal sealed partial class BodyLowering
 
         var values = new Dictionary<object, Operand>();
         LocalValue? result = null;
-        var construction = facts.Content.Of(initial).Construction;
+        var step = facts.Content.Of(initial);
         var fields = ValueClosings.Fields(storage.Type).ToArray();
-        foreach(var action in construction)
+        foreach(var action in step.Construction)
         {
             switch(action.Phase)
             {
                 case ConstructionPhase.Capture:
                     var source = (SlotCapture)action.Site;
-                    var destination = construction.FirstOrDefault(item => item.Phase == ConstructionPhase.Install && item.Argument == source.Value);
-                    if(fields.FirstOrDefault(field => field.Slot == destination?.Site) is { } target)
+                    var destination = step.InstallationOf(source);
+                    if(fields.FirstOrDefault(field => field.Slot == destination) is { } target)
                     {
                         values[source] = Capture(Entering(source.Initializer, target.Type));
                     }

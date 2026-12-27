@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -24,18 +25,21 @@ internal sealed partial class BodyLowering
                 continue;
             }
 
-            if(state == OwnershipState.Conditional)
+            if(state.IsConditional)
             {
                 throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
-            HoldUntilExit(owner, owner, new LocalPlace(owner, local), release, state == OwnershipState.Owned);
+            if(release.IsOwed)
+            {
+                HoldUntilExit(owner, owner, new LocalPlace(owner, local), release.IsGuarded, state.IsOwned);
+            }
         }
     }
 
     private void HoldStorage()
     {
-        var storage = self is null ? [] : duties.OfStorage().Reverse().ToList();
+        var storage = self is null ? [] : duties.Storage.Reverse().ToList();
         foreach(var field in duties.ReplacedFields.Where(field => !storage.Exists(slot => ReferenceEquals(slot.Slot.Member, field))))
         {
             _ = Flag(field, duties.FieldHeldOnEntry(field) == true);
@@ -51,7 +55,7 @@ internal sealed partial class BodyLowering
 
             _ = Supported(closed, "released storage");
             var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
-            HoldUntilExit(slot.Member, slot.Member, place, release, duties.FieldHeldOnEntry(slot.Member) ?? true);
+            HoldUntilExit(slot.Member, slot.Member, place, release.IsGuarded, duties.FieldHeldOnEntry(slot.Member) ?? true);
             if(duties.Builds(slot.Member) && flags.TryGetValue(slot.Member, out var built))
             {
                 filled.Add(built);
@@ -80,14 +84,9 @@ internal sealed partial class BodyLowering
         return flag;
     }
 
-    private void HoldUntilExit(object origin, object owner, Place place, ReleaseWhen release, bool acquired)
+    private void HoldUntilExit(object origin, object owner, Place place, bool guarded, bool acquired)
     {
-        if(release == ReleaseWhen.None)
-        {
-            return;
-        }
-
-        var guard = release == ReleaseWhen.Guarded ? Flag(owner, acquired) : null;
+        var guard = guarded ? Flag(owner, acquired) : null;
         var during = new LoweredBlock(origin);
         var cleanup = Scope(origin, () => End(origin, place, guard));
         Emit(new OnExit(origin, during, cleanup));
@@ -123,9 +122,8 @@ internal sealed partial class BodyLowering
         }
 
         var held = duties.OfHeld(expression);
-        var holds = held != ReleaseWhen.None;
         var marks = duties.MarksAfter(expression);
-        if(!holds && marks.Count == 0)
+        if(!held.IsOwed && marks.Count == 0)
         {
             return operation;
         }
@@ -133,9 +131,9 @@ internal sealed partial class BodyLowering
         if(!OptionalUnionIsUnit(operation.Type))
         {
             var value = Capture(operation);
-            if(holds)
+            if(held.IsOwed)
             {
-                HoldUntilExit(expression, expression, new LocalPlace(expression, value.Local), held, true);
+                HoldUntilExit(expression, expression, new LocalPlace(expression, value.Local), held.IsGuarded, true);
             }
 
             operation = new Copy(expression, value);

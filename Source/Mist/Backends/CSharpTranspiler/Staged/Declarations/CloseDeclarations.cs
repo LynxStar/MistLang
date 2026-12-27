@@ -340,6 +340,6 @@ internal sealed class CloseDeclarations(
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, ProgramFacts.Answers(type, parent, census), census, values);
+        return MemberTable.Create(type, concrete, parent, InheritedMembers.Answers(type, parent, census), census, values);
     }
 }

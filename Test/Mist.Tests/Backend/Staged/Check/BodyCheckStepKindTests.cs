@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Check;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -39,7 +38,7 @@ public sealed class BodyCheckStepKindTests
         return block;
     }
 
-    private BodyRequest Request(LifetimePlan? plan = null, Method? method = null, TemporaryOwners? temporaries = null, MemberTable? writer = null)
+    private BodyRequest Request(LifetimePlan? plan = null, Method? method = null, LoanSources? temporaries = null, MemberTable? writer = null)
     {
         method ??= f.Function("Probe", Block());
         return TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, plan ?? LifetimePlan.Empty, new([]), f.Boolean, f.Int32,
@@ -352,7 +351,7 @@ public sealed class BodyCheckStepKindTests
         var loan = new LoweredLocal("loan", f.Token, LoweredLocalKind.Temporary, lent);
         var ownsLoan = new LoweredLocal("ownsLoan", f.Boolean, LoweredLocalKind.OwnershipFlag, lent);
         var ownsMade = new LoweredLocal("ownsMade", f.Boolean, LoweredLocalKind.OwnershipFlag, filled.Local);
-        var owners = new TemporaryOwners(_ => [], root => root == filled.Initializer ? [lent] : [], _ => [], _ => []);
+        var owners = new LoanSources(_ => [], root => root == filled.Initializer ? [lent] : [], _ => [], _ => []);
         var one = new LoweredArgument(new Constant(null, 2, f.Int32), ArgumentPassing.Value, null);
         var value = Temporary("value", f.Token);
         var fills = new List<LoweredStatement>

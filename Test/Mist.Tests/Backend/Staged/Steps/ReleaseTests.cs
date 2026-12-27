@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -23,7 +22,7 @@ public sealed class ReleaseTests
         return new LifetimePlan(declarations.ToDictionary(declaration => declaration.Local));
     }
 
-    private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null, TemporaryOwners? temporaries = null)
+    private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null, LoanSources? temporaries = null)
     {
         var request = TestRequests.Create(method, method.Body!, closing ?? TypeSubstitution.Empty, plan, new([]),
             f.Boolean, f.Int32, receiver, temporaries);
@@ -234,7 +233,7 @@ public sealed class ReleaseTests
         var call = new InvocationExpression(Node(), select, [], f.Int32, read, []);
         var id = LifetimeFragments.Declare(f.Local("id", f.Int32), call);
         var method = f.Function("Temporary", Block(id, LifetimeFragments.Run(f.Call(f.Risky))));
-        var owners = new TemporaryOwners(_ => [], root => root == call ? [made] : [], _ => [made], _ => [made]);
+        var owners = new LoanSources(_ => [], root => root == call ? [made] : [], _ => [made], _ => [made]);
 
         var steps = Lower(method, Plan(), temporaries: owners);
 
@@ -256,7 +255,7 @@ public sealed class ReleaseTests
         var method = f.Function("Fill", Block(made, LifetimeFragments.Run(f.Call(f.Risky))));
         var plan = Plan(made);
         plan.Owe(made.Local);
-        var owners = new TemporaryOwners(_ => [], root => root == made.Initializer ? [lent] : [], _ => [], _ => []);
+        var owners = new LoanSources(_ => [], root => root == made.Initializer ? [lent] : [], _ => [], _ => []);
 
         var steps = Lower(method, plan, temporaries: owners);
 

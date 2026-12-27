@@ -202,7 +202,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
             }
 
-            if(plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) == ArgumentPassing.Output))
+            if(plan.Inputs.Any(input => input.Mode == InputMode.Output))
             {
                 Refuse("call: output argument");
             }

@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.ProgramAnalysis;
@@ -7,12 +6,12 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -26,22 +25,20 @@ internal sealed class ProgramFacts(Model model)
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member).OfType<Method>();
     }
 
-    public IReleaseDuties Duties(Method method, Block body, TypeSubstitution closing, object? owner, TemporaryOwners temporaries, BodyContent content)
+    public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner)
     {
         using var scope = FlowGraphs.Enter(model);
+        var sources = new LoanSources(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers));
+        var content = new FlowContent(FlowGraphs.Shared.GraphOf(body), closing);
         var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
-        return new ReleaseDuties(method, body, closing, plan, model.Clones, owner, temporaries,
+        var duties = new ReleaseDuties(method, body, closing, plan, model.Clones, owner, sources,
             Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes), content);
+        return (new BodyContent(content), duties);
     }
 
     public static object? Receiver(Method method)
     {
         return OwnedReceivers.Of(method)?.Owner;
-    }
-
-    public TemporaryOwners Temporaries()
-    {
-        return new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers));
     }
 
     public static (bool Supported, Method? Method) Entry(MistAssembly project)
@@ -97,21 +94,6 @@ internal sealed class ProgramFacts(Model model)
         };
     }
 
-    public static IEnumerable<MethodKey> InheritedMethods(MemberTable? parent, IMistType owner)
-    {
-        return InheritedMembers.InheritedMethods(parent, owner);
-    }
-
-    public static ImmutableArray<SlotBinding> Bindings(MemberTable? parent, IMistType owner, IEnumerable<SlotBinding> answers)
-    {
-        return InheritedMembers.Bindings(parent, owner, answers);
-    }
-
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
-    {
-        return InheritedMembers.Answers(owner, parent, census);
-    }
-
     public static MemberTable? Writer(MemberTable? table, Method method)
     {
         return table is null ? null : InheritedMembers.Writer(table, method);
@@ -128,12 +110,6 @@ internal sealed class ProgramFacts(Model model)
         var (method, owner) = FlowContent.Select(selected.Declaration, selected.Owner, writer is null ? null : binding)
             ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
         return new MethodKey(method, owner, selected.Arguments);
-    }
-
-    public BodyContent Content(Block body, TypeSubstitution closing)
-    {
-        using var scope = FlowGraphs.Enter(model);
-        return new BodyContent(new FlowContent(FlowGraphs.Shared.GraphOf(body), closing));
     }
 
     public static ArgumentPassing Transport(InputMode mode)

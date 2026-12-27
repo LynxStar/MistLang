@@ -14,11 +14,12 @@ namespace Mist.Tests.Backend.Staged;
 internal static class TestRequests
 {
     public static BodyRequest Create(Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-        IMistType truth, IMistType integer, object? ownedReceiver = null, TemporaryOwners? temporaries = null,
+        IMistType truth, IMistType integer, object? ownedReceiver = null, LoanSources? temporaries = null,
         Func<IMistType, bool>? droppable = null, IMistType? unit = null, IMistType? receiver = null, MemberTable? writer = null,
         Func<ConcreteType, bool>? synthesizes = null)
     {
-        var duties = new ReleaseDuties(method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes);
-        return new BodyRequest(method, body, closing, new BodyContent(new FlowContent(closing)), duties, clones, truth, integer, ownedReceiver, unit, receiver, writer);
+        var content = new FlowContent(closing);
+        var duties = new ReleaseDuties(method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes, content);
+        return new BodyRequest(method, body, closing, new BodyContent(content), duties, clones, truth, integer, ownedReceiver, unit, receiver, writer);
     }
 }

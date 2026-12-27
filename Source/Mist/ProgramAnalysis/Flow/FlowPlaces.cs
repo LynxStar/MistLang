@@ -37,9 +37,9 @@ internal sealed partial class FlowContent
             case LocalReferenceExpression local:
                 var variable = local.Local;
                 var storage = LocalSlot(local, variable);
-                if(variable.IsRef || (variable.Parameter is { } parameter && FlowContent.Declared(parameter) != InputMode.Value))
+                if(variable.IsRef || (variable.Parameter is { } parameter && Declared(parameter) != InputMode.Value))
                 {
-                    storage = storage.Dereference(variable.IsReadonly || (variable.Parameter is { } declared && FlowContent.Declared(declared) == InputMode.Readonly));
+                    storage = storage.Dereference(variable.IsReadonly || (variable.Parameter is { } declared && Declared(declared) == InputMode.Readonly));
                 }
 
                 return local.IsNarrowed ? storage.Project(new(HopKind.Payload, site, type) { Conditional = true }, Acquisition.Direct)

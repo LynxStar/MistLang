@@ -64,7 +64,7 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
 
     private static readonly ImmutableArray<Exit> Exits = [.. Enum.GetValues<Exit>()];
 
-    private readonly IReleaseDuties duties = request.Duties;
+    private readonly ReleaseDuties duties = request.Duties;
 
     private (int Slot, LoweredLocal Local)[] tracked = [];
 

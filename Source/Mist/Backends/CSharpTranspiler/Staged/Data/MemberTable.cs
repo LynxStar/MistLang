@@ -27,11 +27,11 @@ internal sealed record MemberTable(
             var type = closing.Apply(field.Type, interner: null);
             return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
         });
-        var inherited = ProgramFacts.InheritedMethods(parent, owner);
+        var inherited = InheritedMembers.InheritedMethods(parent, owner);
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
         var getters = Getters(owner, declaration.PropertiesList, census);
-        var bindings = ProgramFacts.Bindings(parent, owner, answers);
+        var bindings = InheritedMembers.Bindings(parent, owner, answers);
         var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
         var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. parent?.Fields.Where(InheritedMembers.Inherited) ?? [], .. fields, .. ValueClosings.Fields(owner)],

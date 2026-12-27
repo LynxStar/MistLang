@@ -32,28 +32,6 @@ internal sealed partial class BodyContent(FlowContent content)
         return Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;
     }
 
-    public IEnumerable<(int Offset, ListPatternElement? Element, Indexer? Getter, Property? Count)> List(ListPattern list)
-    {
-        var reads = Of(list).Pattern!;
-        if(reads.HasSlice && reads.Count)
-        {
-            throw new UnsupportedConstructException("list pattern with a slice or optional input");
-        }
-
-        foreach(var test in reads.Tests)
-        {
-            if(test is ListPosition item)
-            {
-                var getter = Of(item.Element).Runs.FirstOrDefault()?.Member as Indexer;
-                yield return (item.Offset, item.Element, getter, null);
-            }
-            else
-            {
-                yield return (list.Elements.Count, null, null, Getter(list));
-            }
-        }
-    }
-
     public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
     {
         return content.SharedPaths(patterns);

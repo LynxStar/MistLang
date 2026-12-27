@@ -81,7 +81,7 @@ internal sealed partial class FlowContent
                 {
                     (_, null) => InputMode.Open,
                     (null, _) => InputMode.Value,
-                    _ => FlowContent.Passing(formal, target),
+                    _ => Passing(formal, target),
                 };
                 if(mode == InputMode.Value && written == true)
                 {
@@ -104,7 +104,7 @@ internal sealed partial class FlowContent
             if(parameter.HasNativeDefault)
             {
                 result.Add(new BoundInput(InputRole.Default, ordinal, null, parameter, ordinal, null,
-                    types.ElementAtOrDefault(ordinal), null, FlowContent.Declared(parameter)));
+                    types.ElementAtOrDefault(ordinal), null, Declared(parameter)));
             }
         }
 
@@ -117,7 +117,7 @@ internal sealed partial class FlowContent
         return [.. parameters.Select((parameter, index) =>
         {
             var type = Close(targets?.ElementAtOrDefault(index) ?? parameter.Type);
-            return new BoundInput(role, index, null, parameter, index, null, type, null, FlowContent.Passing(parameter, type))
+            return new BoundInput(role, index, null, parameter, index, null, type, null, Passing(parameter, type))
             {
                 GeneratedBy = source,
             };

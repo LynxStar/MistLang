@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -44,27 +45,30 @@ internal sealed partial class BodyLowering
 
     private Operand Listed(ListPattern list, Operand subject)
     {
-        if(Opens(subject) is not null)
+        var reads = facts.Content.Of(list).Pattern!;
+        if(Opens(subject) is not null || (reads.HasSlice && reads.Count))
         {
             throw new UnsupportedConstructException("list pattern with a slice or optional input");
         }
 
         var array = TypeClasses.ArrayElement(subject.Type);
         var tests = new List<Func<Operand>>();
-        foreach(var read in facts.Content.List(list))
+        foreach(var read in reads.Tests)
         {
             tests.Add(() =>
             {
-                var index = new Constant(list, read.Offset, facts.Integer);
-                if(read.Element is not { } element)
+                if(read is not ListPosition position)
                 {
-                    Operation length = read.Count is { } count ? GetterCall(list, count, subject, facts.Integer)
+                    var size = new Constant(list, list.Elements.Count, facts.Integer);
+                    Operation length = facts.Content.Getter(list) is { } count ? GetterCall(list, count, subject, facts.Integer)
                         : array is not null ? new ArrayLength(list, subject, facts.Integer)
                         : throw new UnsupportedConstructException("list pattern without a count");
-                    return Hold(new BinaryOperation(list, BinaryOperatorKind.Equal, Hold(length), index, Truth));
+                    return Hold(new BinaryOperation(list, BinaryOperatorKind.Equal, Hold(length), size, Truth));
                 }
 
-                Operation item = read.Getter is { } getter ? Indexed(element, getter, subject, index, Close(element.ScrutineeType!))
+                var element = position.Element;
+                var index = new Constant(list, position.Offset, facts.Integer);
+                Operation item = facts.Content.Of(element).Runs.FirstOrDefault()?.Member is Indexer getter ? Indexed(element, getter, subject, index, Close(element.ScrutineeType!))
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");
                 return Matches(element.Subpattern!, Hold(item));

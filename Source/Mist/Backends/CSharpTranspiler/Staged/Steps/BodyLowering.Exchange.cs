@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -52,8 +51,8 @@ internal sealed partial class BodyLowering
 
             var held = side.Holding switch
             {
-                OwnershipState.Owned => Answer(swap, true),
-                OwnershipState.Unowned => Answer(swap, false),
+                { IsOwned: true } => Answer(swap, true),
+                { IsUnowned: true } => Answer(swap, false),
                 _ when side.Source is not null && flags.TryGetValue(side.Source, out var source) => Snapshot(new LocalValue(swap, source)),
                 _ => throw new UnsupportedConstructException("swap: source ownership unavailable"),
             };

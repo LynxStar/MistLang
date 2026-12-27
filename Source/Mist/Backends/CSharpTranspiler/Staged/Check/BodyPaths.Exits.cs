@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
 
@@ -27,7 +28,7 @@ internal sealed partial class BodyPaths
             }
 
             var value = cells[slots[flag]];
-            if((value == Yes && state == OwnershipState.Unowned) || (value == No && state == OwnershipState.Owned))
+            if((value == Yes && state.IsUnowned) || (value == No && state.IsOwned))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"ownership of {duty.Name} disagrees with the source at an exit");
             }

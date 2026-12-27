@@ -20,7 +20,7 @@ internal sealed partial class BodyLowering
 
     private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
-    private readonly IReleaseDuties duties;
+    private readonly ReleaseDuties duties;
 
     private readonly LoweredLocal? self;
 

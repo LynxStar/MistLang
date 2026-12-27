@@ -124,7 +124,7 @@ internal sealed partial class BodyLowering
         {
             var lent = PrepareLoans(initial);
             Emit(new Declare(declaration, local, null));
-            HoldUntilExit(declaration, declaration.Local, place, hold.When, hold.Acquired);
+            HoldUntilExit(declaration, declaration.Local, place, hold.Release.IsGuarded, hold.Acquired);
             WithLoans(initial, lent, () =>
             {
                 Emit(new Store(declaration, place, Hold(Entering(initial, local.Type))));
@@ -134,7 +134,10 @@ internal sealed partial class BodyLowering
         }
 
         Initialize(declaration, local, initializer);
-        HoldUntilExit(declaration, declaration.Local, place, hold.When, hold.Acquired);
+        if(hold.Release.IsOwed)
+        {
+            HoldUntilExit(declaration, declaration.Local, place, hold.Release.IsGuarded, hold.Acquired);
+        }
     }
 
     private void Discard(Expression expression)

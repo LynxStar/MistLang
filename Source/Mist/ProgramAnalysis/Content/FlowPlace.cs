@@ -77,9 +77,9 @@ internal sealed record FlowPlace(object Site, PlaceRoot Root, IMistType Type, Ac
     public ImmutableArray<PlacePart> Parts { get; init; } = [];
     public object? Member { get; init; }
     public bool IsReadonlyReference { get; init; }
-    public bool ReceiverByAddress { get; init; }
-    public bool PayloadByAddress { get; init; }
-    public bool RootFixed { get; init; }
+    public required bool ReceiverByAddress { get; init; }
+    public required bool PayloadByAddress { get; init; }
+    public required bool RootFixed { get; init; }
     public bool FixedValue => Access == Acquisition.Copy || (Hops.IsEmpty && RootFixed);
     public bool OpensStorage => PayloadByAddress && HasStorage;
     public bool StaticMember => Root.Kind == RootKind.Static && Parts.IsEmpty && Member is not null;

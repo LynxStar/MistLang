@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -389,7 +389,7 @@ internal sealed partial class BodyPaths
     {
         if(request.OwnedReceiver is { } receiver && ReferenceEquals(release.Origin, receiver))
         {
-            return ReferenceEquals(key, body.Self) ? Guarded(duties.OfReceiver(), receiver) : null;
+            return ReferenceEquals(key, body.Self) && duties.OfReceiver() is { IsOwed: true } owned ? ExpectedHold(owned.IsGuarded, receiver) : null;
         }
 
         if(key is LoweredLocal yield && yielded.Contains(yield))
@@ -399,44 +399,39 @@ internal sealed partial class BodyPaths
 
         if(key is not LoweredLocal local)
         {
-            var stored = duties.OfStorage().Where(slot => ReferenceEquals(slot.Slot.Member, key) && ReferenceEquals(release.Origin, key)).ToList();
-            return stored.Count == 0 ? null : Guarded(stored[0].Release, key);
+            var stored = duties.Storage.Where(slot => ReferenceEquals(slot.Slot.Member, key) && ReferenceEquals(release.Origin, key)).ToList();
+            return stored.Count == 0 ? null : ExpectedHold(stored[0].Release.IsGuarded, key);
         }
 
         switch(release.Origin)
         {
             case LocalDeclarationStatement declaration when ReferenceEquals(local.Origin, declaration.Local):
-                return Guarded(duties.Local(declaration).When, declaration.Local);
+                return duties.Local(declaration).Release is { IsOwed: true } heldLocal ? ExpectedHold(heldLocal.IsGuarded, declaration.Local) : null;
 
             case Parameter parameter when ReferenceEquals(local.Origin, parameter):
-                return Guarded(duties.Of(parameter), parameter);
+                return duties.Of(parameter) is { IsOwed: true } heldParameter ? ExpectedHold(heldParameter.IsGuarded, parameter) : null;
 
             case AssignmentExpression assignment when duties.ReplacementOf(assignment) is { } replacement:
                 var flag = replacement is { Conditional: true, Owner: { } replaced } ? flags.GetValueOrDefault(replaced) : null;
                 return new Expected(null, flag, flag is not null);
 
-            case Expression expression when duties.OfHeld(expression) is var owed and not ReleaseWhen.None:
-                return Guarded(owed, expression);
+            case Expression expression when duties.OfHeld(expression) is { IsOwed: true } owed:
+                return ExpectedHold(owed.IsGuarded, expression);
 
             case Expression expression when duties.EndsAtStatement(expression):
                 return new Expected(null, null, false);
 
             case Expression expression when duties.Lends(expression):
-                return Guarded(ReleaseWhen.Guarded, expression);
+                return ExpectedHold(true, expression);
 
             default:
                 return null;
         }
     }
 
-    private Expected? Guarded(ReleaseWhen release, object owner)
+    private Expected ExpectedHold(bool guarded, object owner)
     {
-        return release switch
-        {
-            ReleaseWhen.None => null,
-            ReleaseWhen.AtExit => new Expected(owner, null, false),
-            _ => new Expected(owner, flags.GetValueOrDefault(owner), true),
-        };
+        return new Expected(owner, guarded ? flags.GetValueOrDefault(owner) : null, guarded);
     }
 
     private void Omissions()
@@ -446,14 +441,14 @@ internal sealed partial class BodyPaths
             report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
         }
 
-        if(body.Self is { } self && duties.OfReceiver() != ReleaseWhen.None && !held.ContainsKey(self))
+        if(body.Self is { } self && duties.OfReceiver().IsOwed && !held.ContainsKey(self))
         {
             report(BodyRule.ReleasedExactlyOnce, "the receiver is never released");
         }
 
         foreach(var parameter in body.Parameters)
         {
-            if(parameter.Origin is Parameter declaration && duties.Of(declaration) != ReleaseWhen.None && !held.ContainsKey(parameter))
+            if(parameter.Origin is Parameter declaration && duties.Of(declaration).IsOwed && !held.ContainsKey(parameter))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{parameter.Name} is never released");
             }
@@ -462,13 +457,13 @@ internal sealed partial class BodyPaths
         foreach(var declare in declarations)
         {
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }
-                && ReferenceEquals(statement.Local, variable) && duties.Local(statement).When != ReleaseWhen.None && !held.ContainsKey(local))
+                && ReferenceEquals(statement.Local, variable) && duties.Local(statement).Release.IsOwed && !held.ContainsKey(local))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
             }
         }
 
-        foreach(var (slot, _, _) in duties.OfStorage())
+        foreach(var (slot, _, _) in duties.Storage)
         {
             if(body.Self is not null && !held.ContainsKey(slot.Member))
             {
@@ -484,8 +479,8 @@ internal sealed partial class BodyPaths
             Constant { Value: bool owned } => duties.Marks(store.Origin, owner, owned)
                 || (owned ? duties.StoresInto(store.Origin, owner) : duties.Delivers(store.Origin, owner))
                 || (owned && (duties.Rearms(store.Origin, owner) || duties.Fills(store.Origin, owner) || (ReferenceEquals(store.Origin, owner) && duties.Lends(owner))))
-                || (duties.Swapped(store.Origin, owner) is { } settled && settled.Holding == (owned ? OwnershipState.Owned : OwnershipState.Unowned)),
-            LocalValue carried => duties.Swapped(store.Origin, owner) is { Source: { } source, Holding: OwnershipState.Conditional }
+                || (duties.Swapped(store.Origin, owner) is { } settled && (owned ? settled.Holding.IsOwned : settled.Holding.IsUnowned)),
+            LocalValue carried => duties.Swapped(store.Origin, owner) is { Source: { } source, Holding.IsConditional: true }
                 && copies.GetValueOrDefault(carried.Local) is { } copied && ReferenceEquals(copied, flags.GetValueOrDefault(source)),
             _ => false,
         };

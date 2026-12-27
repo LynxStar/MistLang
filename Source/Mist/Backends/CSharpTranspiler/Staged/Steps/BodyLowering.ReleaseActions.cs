@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -31,12 +31,12 @@ internal sealed partial class BodyLowering
         var ending = duties.Ending(type);
         switch(ending)
         {
-            case ReleaseAction.Present present:
+            case ValueEnding.Present present:
                 var test = Hold(new Test(origin, TestKind.IsPresent, held, null, Truth));
                 Emit(new Branch(origin, test, Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.Unwrap, held, present.Payload))), null));
                 break;
 
-            case ReleaseAction.Await wait:
+            case ValueEnding.Await wait:
                 var result = wait.EndResult ? Temporary(wait.Result, origin) : null;
                 Emit(new Suspend(origin, new Copy(origin, held), result));
                 if(result is not null)
@@ -46,14 +46,14 @@ internal sealed partial class BodyLowering
 
                 break;
 
-            case ReleaseAction.Call { Recursive: true } when !routine:
-            case ReleaseAction.Storage when !routine:
+            case ValueEnding.Call { Recursive: true } when !routine:
+            case ValueEnding.Storage when !routine:
                 var unit = facts.Unit ?? throw new UnsupportedConstructException("release: " +
-                    (ending is ReleaseAction.Storage ? "storage ended" : "repeating chain") + " without the unit type");
+                    (ending is ValueEnding.Storage ? "storage ended" : "repeating chain") + " without the unit type");
                 Emit(new Evaluate(origin, new Call(origin, MemberBody.Routine(type, unit), held, [], unit)));
                 break;
 
-            case ReleaseAction.Call action:
+            case ValueEnding.Call action:
                 var call = new Call(origin, new MethodKey(action.Drop, type, []), held, [], action.Result);
                 if(action.EndResult)
                 {

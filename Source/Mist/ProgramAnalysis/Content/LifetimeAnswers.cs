@@ -1,9 +1,11 @@
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using ConstructionFact = Mist.ProgramAnalysis.Flow.ConstructionFact;
+using Holding = Mist.ProgramAnalysis.Flow.Holding;
+using LifetimeRelease = Mist.ProgramAnalysis.Flow.LifetimeRelease;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -13,7 +15,10 @@ internal readonly record struct LocalHold(LifetimeRelease Release, bool BeforeIn
 
 internal readonly record struct StorageHold(InstanceStorage Slot, IMistType Type, LifetimeRelease Release);
 
-internal readonly record struct ReplacementDuty(object? Owner, ConstructionFact Before, bool TestPresence, bool InstallOnFailure);
+internal readonly record struct ReplacementDuty(object? Owner, ConstructionFact Before, bool TestPresence, bool InstallOnFailure)
+{
+    public bool Conditional => Before == ConstructionFact.PathDependent;
+}
 
 internal readonly record struct LoanScope(IReadOnlyList<Expression> Scope, IReadOnlyList<Expression> Evaluation);
 
@@ -33,3 +38,19 @@ internal abstract record ValueEnding
 /// then the slot receiving it takes the answer its source kept at run time.
 /// </summary>
 internal readonly record struct SwappedHolding(object Owner, object? Source, Holding Holding);
+
+internal static class LifetimeStates
+{
+    extension(Holding state)
+    {
+        public bool IsOwned => state == Holding.Owned;
+        public bool IsUnowned => state == Holding.Unowned;
+        public bool IsConditional => state == (Holding.Owned | Holding.Unowned);
+    }
+
+    extension(LifetimeRelease release)
+    {
+        public bool IsOwed => release != LifetimeRelease.None;
+        public bool IsGuarded => release == LifetimeRelease.Guarded;
+    }
+}

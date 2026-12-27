@@ -1,9 +1,10 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -83,5 +84,10 @@ internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
                     break;
             }
         }
+    }
+
+    public object? InstallationOf(SlotCapture source)
+    {
+        return Construction.FirstOrDefault(item => item.Phase == ConstructionPhase.Install && item.Argument == source.Value)?.Site;
     }
 }

@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -29,7 +28,7 @@ internal sealed partial class BodyLowering
             var local = Temporary(type, value);
             loans.Add(value, local);
             Emit(new Declare(value, local, null));
-            HoldUntilExit(value, value, new LocalPlace(value, local), ReleaseWhen.Guarded, false);
+            HoldUntilExit(value, value, new LocalPlace(value, local), guarded: true, acquired: false);
         }
     }
 

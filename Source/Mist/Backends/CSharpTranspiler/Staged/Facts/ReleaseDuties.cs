@@ -11,40 +11,40 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
+internal readonly record struct OwnershipMark(object Owner, bool Owned, InvocationExpression? Gate, bool Conditional);
+
 internal sealed partial class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null, BodyContent? view = null) : IReleaseDuties
+    object? ownedReceiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes, FlowContent content)
 {
     private readonly BodyLifetimes lifetimes = new(method, body, closing, plan, clones, ownedReceiver,
-        temporaries is null ? null : new LoanSources(temporaries.Fresh, temporaries.Lent, temporaries.Initializing, temporaries.InitializerReceivers),
-        droppable, synthesizes, view?.Flow ?? new FlowContent(closing), (method as MemberBody)?.Origin as ConcreteType);
+        sources, droppable, synthesizes, content, (method as MemberBody)?.Origin as ConcreteType);
 
     public IEnumerable<Field> ReplacedFields => lifetimes.ReplacedFields;
 
-    public IEnumerable<(object Owner, ReleaseWhen Release, OwnershipState State)> Entry()
+    public IEnumerable<EntryHold> Entry()
     {
-        return lifetimes.Entry().Select(hold => (hold.Owner, When(hold.Release), State(hold.State)));
+        return lifetimes.Entry();
     }
 
-    public ReleaseWhen OfReceiver()
+    public LifetimeRelease OfReceiver()
     {
-        return When(lifetimes.Receiver);
+        return lifetimes.Receiver;
     }
 
-    public ReleaseWhen Of(Parameter parameter)
+    public LifetimeRelease Of(Parameter parameter)
     {
-        return When(lifetimes.Of(parameter));
+        return lifetimes.Of(parameter);
     }
 
-    public OwnershipState EntryOf(Parameter parameter)
+    public Holding EntryOf(Parameter parameter)
     {
-        return State(plan.EntryOf(parameter));
+        return plan.EntryOf(parameter);
     }
 
-    public LocalRelease Local(LocalDeclarationStatement declaration)
+    public LocalHold Local(LocalDeclarationStatement declaration)
     {
-        var hold = lifetimes.Local(declaration);
-        return new(When(hold.Release), hold.BeforeInitializer, hold.Acquired, hold.UsedTask);
+        return lifetimes.Local(declaration);
     }
 
     public bool EndsYield(IMistType type)
@@ -52,27 +52,16 @@ internal sealed partial class ReleaseDuties(
         return lifetimes.EndsYield(type);
     }
 
-    public ReleaseAction? Ending(IMistType type)
+    public ValueEnding? Ending(IMistType type)
     {
-        return lifetimes.Ending(type) switch
-        {
-            ValueEnding.Present present => new ReleaseAction.Present(present.Payload),
-            ValueEnding.Await wait => new ReleaseAction.Await(wait.Result, wait.EndResult),
-            ValueEnding.Call call => new ReleaseAction.Call(call.Drop, call.Result, call.EndResult, call.Recursive),
-            ValueEnding.Storage => new ReleaseAction.Storage(),
-            null => null,
-            _ => throw new InvalidOperationException("Unknown ending."),
-        };
+        return lifetimes.Ending(type);
     }
 
-    public IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> OfStorage()
-    {
-        return lifetimes.Storage.Select(slot => (slot.Slot, slot.Type, When(slot.Release)));
-    }
+    public IReadOnlyList<StorageHold> Storage => lifetimes.Storage;
 
-    public ReleaseWhen OfHeld(Expression operand)
+    public LifetimeRelease OfHeld(Expression operand)
     {
-        return When(lifetimes.OfHeld(operand));
+        return lifetimes.OfHeld(operand);
     }
 
     public bool EndsAtStatement(Expression value)
@@ -80,17 +69,14 @@ internal sealed partial class ReleaseDuties(
         return lifetimes.EndsAtStatement(value);
     }
 
-    public Replacement? ReplacementOf(AssignmentExpression assignment)
+    public ReplacementDuty? ReplacementOf(AssignmentExpression assignment)
     {
-        return lifetimes.Replacement(assignment) is { } duty
-            ? new(duty.Owner, duty.Before == ConstructionFact.PathDependent, duty.TestPresence, duty.InstallOnFailure)
-            : null;
+        return lifetimes.Replacement(assignment);
     }
 
-    public (IReadOnlyList<Expression> Scope, IReadOnlyList<Expression> Evaluation) Loans(Expression root)
+    public LoanScope Loans(Expression root)
     {
-        var scope = lifetimes.Loans.At(root);
-        return (scope.Scope, scope.Evaluation);
+        return lifetimes.Loans.At(root);
     }
 
     public bool Lends(object? value)
@@ -119,12 +105,12 @@ internal sealed partial class ReleaseDuties(
         return at is LocalDeclarationStatement declaration && ReferenceEquals(declaration.Local, owner) && lifetimes.Local(declaration).BeforeInitializer;
     }
 
-    public IReadOnlyList<SwapSide> SwappedAt(SwapExpression swap)
+    public IReadOnlyList<SwappedHolding> SwappedAt(SwapExpression swap)
     {
-        return [.. plan.SwappedAt(swap).Select(side => new SwapSide(side.Owner, side.Source, State(side.Holding)))];
+        return plan.SwappedAt(swap);
     }
 
-    public SwapSide? Swapped(object? at, object owner)
+    public SwappedHolding? Swapped(object? at, object owner)
     {
         if(at is SwapExpression swap)
         {
@@ -163,27 +149,5 @@ internal sealed partial class ReleaseDuties(
     public bool Builds(object? owner)
     {
         return lifetimes.Builds(owner);
-    }
-
-    private static ReleaseWhen When(LifetimeRelease release)
-    {
-        return release switch
-        {
-            LifetimeRelease.None => ReleaseWhen.None,
-            LifetimeRelease.AtExit => ReleaseWhen.AtExit,
-            LifetimeRelease.Guarded => ReleaseWhen.Guarded,
-            _ => throw new InvalidOperationException($"Unknown release {release}"),
-        };
-    }
-
-    private static OwnershipState State(Holding holding)
-    {
-        return holding switch
-        {
-            Holding.Owned => OwnershipState.Owned,
-            Holding.Unowned => OwnershipState.Unowned,
-            Holding.Owned | Holding.Unowned => OwnershipState.Conditional,
-            _ => OwnershipState.Unknown,
-        };
     }
 }

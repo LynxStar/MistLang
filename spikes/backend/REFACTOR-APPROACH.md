@@ -223,6 +223,47 @@ Of the 38,129 cases in `Mist.Tests`, 10,876 sit in the 697 files that name the o
 
 The new code has 178 cases for about 10,000 lines. The old folders have 10,876 for 117,908. That comparison flatters the new code, which is young and has had no edge-case campaign run against it.
 
+## Language questions the old emitter answers itself
+
+The rule of the new design is that the backend decides only how to spell a program in C#. Everything about what the program does has to be answered on the compiler side: in analysis, or in the lowering stages that know nothing of C#. Building the first piece showed the old emitter breaks that rule (the release at the end of a `with` block), and nobody had counted how often.
+
+A read-only survey counted it. Seven readers each took one theme across the old `Emitter` and `Lowering` folders, and a checker grouped their 131 reports into 42 questions and opened the code for each. Nothing was built or run, and the line counts are rough. The full table is in `backend-restructure-map.md`.
+
+| Verdict | Questions | Old backend lines, roughly |
+|---|---:|---:|
+| Confirmed: the backend answers a question about the program | 34 | 18,800 |
+| Refuted: a C# or .NET limit, which is the backend's own job | 7 | 11,000 |
+| Not checked | 1 | 900 |
+
+Of the 34 confirmed:
+
+- **10 have no answer anywhere else.** What the old emitter happens to do is the only definition.
+- **17 extend an answer analysis has in part.**
+- **7 are a second copy of an answer analysis also computes.** The clearest is what ending a value runs: `PurityJudge.Exits` says in its header that it mirrors the backend's `DropInsertion`, and the two already test different things. "Does this wait" has at least three separate answers.
+
+The eleven largest, and where the first piece puts each:
+
+| Question | Old lines | Answered elsewhere | In the new emitter |
+|---|---:|---|---|
+| Was this storage really constructed, so that ending it runs its release | 2,800 | In part | A true/false local in the steps, from analysis. Built for locals, fields and constructors. |
+| Is a property that several switch arms test read once | 2,400 | No (the spec states the rule) | The lowering. Built for properties, lists and tuples. |
+| Which body a call runs inside an inherited default | 1,600 | In part | One table of closed members. Built for structs. |
+| What a field or `default(T)` holds when the program wrote nothing | 1,100 | In part | The lowering. Partly built. |
+| Does a pattern test the struct itself or a copy | 1,000 | In part | `Reads.cs`. Built. |
+| What is released when a constructor fails part-way | 1,000 | In part | A flag per field. Built; chains with computed arguments refused. |
+| When an inserted release that waits completes | 800 | In part | Steps. Built for the programs it has. |
+| Does an operation see a place as it was, or as a later operand left it | 700 | In part | `Reads.cs`. Built. |
+| What ending a value runs | 650 | Yes, a second copy | From analysis only. Partly built. |
+| Does a borrowed struct share the lender's storage or copy it | 630 | In part | `Reads.cs`. Built. |
+| Does this wait | 560 | Yes, three copies | One whole-program pass. Built. |
+
+**What this means for the plan.**
+
+- These 34 questions are the list of what the compiler side has to own. Each needs exactly one home. The first piece already gives one to the eleven largest, at least in part.
+- The ten with no other answer need a written rule before the old emitter is deleted, or its behaviour goes with it. They are: switch reads, operand order around a wait, a default that writes its struct receiver, the order of field initializers and constructors, the order of releases and stores, the order of static initializers, release through a base-typed slot, a constant pattern in a generic body, what `Console.Write` prints for a value with numeric conversions, and two refusals (`MIST0009`, `MIST0702`) that are language rules raised only in the backend.
+- Two of those ten are inconsistent inside the old emitter today. Whether a default's writes reach the caller's struct depends on unrelated things in the default's body, such as whether it holds a lambda. Field initializers run before the base constructor in an ordinary class and after it in some generic ones.
+- The seven refuted groups are real backend work that stays in the emitter: carrying a loan across a wait (3,100 lines), refusals for .NET generics limits (3,000), holding references across a wait (1,900), and what a run-time type test must recheck (1,700).
+
 ## What the critics added
 
 - **A check on the lowered form.** Each owned local released once on every way out, every operand evaluated before use, no type left open. It finds the release-after-throw defect that passed the baseline, without running a program.

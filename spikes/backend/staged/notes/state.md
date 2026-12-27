@@ -4,7 +4,7 @@ Stage 3 gives each statement and nested function its own binding scope.
 A statement can open a protected region that takes the rest of its block.
 Its bindings and its output destination therefore have different lifetimes.
 
-## What changed
+## Scope and output
 
 | Previous field | How the value travels | Why |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Its bindings and its output destination therefore have different lifetimes.
 | `BodyLowering.closedTests` | `StepScope.Evaluate` passes a callback that marks a local Boolean and also notifies enclosing tests. It returns the operand and the Boolean together. | Each caller needs to know whether any type test closed during this evaluation. No body-wide counter or subtraction is needed. |
 | `BodyLowering.self` | Readonly `receiverLocal` and `implicitReceiver` identify the declared receiver and the possible parameter. `Self` resolves the latter through the existing local map. | The receiver in the body header must stay distinct from the parameter used as a receiver in a conversion. |
 | `BodyLowering.flags`, `gated`, `filled` | `Releases` owns the collections and the emitted changes. Callers request `Acquired`, `ApplyGatedMarks`, `SwapFlags`, `Assign` or `Deliver`. | A conditional handoff happens only on the present path. A swap snapshots both flags before either store. |
-| `BodyPaths.loops` | `Repeat` passes a fresh read set to the index walk and unions it into the enclosing set on return. | A nested loop contributes reads to its parent without a stack to restore. |
+| `BodyPaths.loops` | `IndexScope` passes a fresh read set to the index walk and unions it into the enclosing set on return. | A nested loop contributes reads to its parent without a stack to restore. |
 | `BodyPaths.tracked` | `SlotOf` adds tracked Boolean temporaries to a readonly list when it first assigns their slots. | This is a subset of the slot index, available in the same order without a second scan. |
 | `BodyContent.scopes` | `Scopes(body)` owns a lazy cache keyed by block identity. | Both reference queries need the same analysis reading for a particular body. |
 | `SourcePrinter.source`, `depth` | Constructor arguments choose a buffer and indentation. `Braced` gives its callback a nested printer. A lambda uses a separate buffer at the same depth. | Nested printing cannot redirect later lines in the enclosing file. |
@@ -44,13 +44,13 @@ in the `BodyPaths` table. A slash identifies a folder.
 | BodyLowering | `output` | base | base, Chosen, Statements, Releases | base, Chosen, Statements, Releases via StatementWriter |
 | StatementWriter | `blocks` | BodyLowering | BodyLowering | BodyLowering |
 | StepScope | `Bindings` | BodyLowering | Patterns, Statements | Patterns, fresh list in BodyLowering and Statements |
-| BodyLowering | `locals` | base | base, Captures, Closed, Expressions, LocalFunctions, Releases, Values | base, Alternatives, Arrays, Captures, Contexts, Deferred, Iteration, LocalFunctions, Packs, Values |
+| BodyLowering | `locals` (ordered) | base | base, Captures, Closed, Expressions, LocalFunctions, Patterns, Releases, Values | base, Alternatives, Arrays, Captures, Contexts, Deferred, Iteration, LocalFunctions, Packs, Patterns, Values |
 | BodyLowering | `contexts` | Contexts | base | Contexts |
 | BodyLowering | `loans` | Temporaries | Temporaries, Releases | Temporaries |
 | BodyLowering | `flags` | Releases | Releases | Releases |
 | BodyLowering | `gated` | Releases | Releases | Releases |
 | BodyLowering | `filled` | Releases | Releases | Releases |
-| BodyLowering | `types`, `calls`, `fields` | Closed | base, Closed | Closed |
+| BodyLowering | `types`, `calls`, `fields` (each a `ReachOrder`) | Closed | base, Closed | Closed |
 | BodyLowering | `visited` | Census | Census | Census |
 | BodyLowering | `refusals` | Census | Census, Expressions, Patterns, Statements | Census via BodyRefusals |
 | AccessTarget | `Keys` | Accessors | Accessors | Build in Accessors |
@@ -65,6 +65,7 @@ Boolean lives for one evaluation.
 
 | Class | Field | Owner | Readers | Writers |
 | --- | --- | --- | --- | --- |
+| BodyPaths.IndexScope | `LoopReads`, `Locals` | Index | Index | Index, per loop and per block |
 | BodyPaths | `slots` | Index | Index, base, Steps, Exits | Index |
 | BodyPaths | `order`, `lastRead` | Index | Index, base | Index |
 | BodyPaths | `declaredAt` | Index | Index | Index |
@@ -72,9 +73,9 @@ Boolean lives for one evaluation.
 | BodyPaths | `tracked` | base | base | Index |
 | BodyPaths | `releases`, `flagStores`, `declarations` | Index | Index | Index |
 | BodyPaths | `flags` | Index | Index, Exits | Index |
-| BodyPaths | `presence` | Index | Index, base, Steps | Index |
-| BodyPaths | `copies`, `sources`, `yielded` | Index | Index | Index |
-| BodyPaths | `held` | Index | Index, base, Steps | Index |
+| BodyPaths | `presence` (ordered) | Index | Index, base, Steps | Index |
+| BodyPaths | `copies`, `sources`, `yielded` (reach order) | Index | Index | Index |
+| BodyPaths | `held` (ordered) | Index | Index, base, Steps | Index |
 | BodyPaths | `own` | Index | Steps, Exits | Index |
 | BodyPaths | `functions` | Index | base | Index |
 | BodyPaths | `cleanup` | Exits | Steps, Exits | Index |
@@ -87,8 +88,11 @@ a declaration with a duty. It has no access to the builder's flag map.
 
 | Class | Field | Owner | Readers | Writers |
 | --- | --- | --- | --- | --- |
+| ProgramFacts | `declarations` | Facts/ProgramFacts | base, ReleaseDuties | Build in base, memoization in analysis |
 | BodyContent | `scopes` | Facts/BodyContent | base | base |
-| WaitFacts | `readings` | Facts/WaitFacts | base | Build in base |
+| WaitFacts | `readings` (ordered) | Facts/WaitFacts | base | Build in base |
+| ReachOrder | `seen`, `items` | Data/ClosedProgram | Contains, Add, Items | Add on first reach |
+| ValueClosings | `exceptions` | Data/ValueClosings | ExceptionSlot, WithAssociations | ExceptionSlot on first use of a key |
 | ValueClosings | `types`, `implicitConstructors` | Data/ValueClosings | base | base |
 | ValueClosings | `Carriers` | Data/ValueClosings | StagedProgram, BodyLowering.Deferred, BodyLowering.Extensions | Data/ExtensionCarriers |
 | ExtensionCarriers | `carriers`, `projected` | Data/ExtensionCarriers | base | base |
@@ -101,10 +105,12 @@ a declaration with a duty. It has no access to the builder's flag map.
 | CloseDeclarations | `signatures` | base | base | base, Views |
 | CloseDeclarations | `values` | base | base | Data/ValueClosings |
 | CloseDeclarations | `census` | base | base | Data/StagedCensus |
-| BodyRequest | `Values` | Requests/AnalysisHandoff | BodyLowering and its Accessors, Alternatives, Arrays, Attempts, Calls, Deferred, Expressions, Extensions, Iteration, Packs, Patterns and Values parts | Initialized in AnalysisHandoff or StagedProgram, contents in Data/ValueClosings |
+| BodyRequest | `Values` | Requests/AnalysisHandoff | BodyLowering and its Accessors, Alternatives, Arrays, Attempts, Calls, Deferred, Expressions, Extensions, Iteration, Optionals, Packs, Patterns, StorageCopies, TuplePatterns and Values parts | Initialized in AnalysisHandoff or StagedProgram, contents in Data/ValueClosings |
+| WaitSafety.Scope | `Locals`, `Following`, `After` | Safety/WaitSafety | Enter, Visit | Enter builds the suffix array and copies locals, Visit sets After and adds declarations |
 | WaitSafety | `waits` | Safety/WaitSafety | base | base |
 | TreeBuilder | `locals` | Tree/TreeBuilder | base | base |
-| TreeBuilder | `cloneCalls`, `copiedFields`, `copiedProperties` | base | base | Build in base |
+| TreeBuilder | `sharedCalls` | base | base | Build in base |
+| TreeBuilder | `patterns` | Regex | Regex, base | Regex on first reach |
 | TreeBuilder | `contexts` | Contexts | Contexts, base | Contexts |
 | TreeBuilder | `stores` | StaticStorage | base | base |
 | TreeCleanup | `uses` | Cleanup/TreeCleanup | base, TemporaryFolding | Build in base, then TemporaryFolding |
@@ -121,30 +127,14 @@ wraps analysis services, including `FlowContent`, `BodyLifetimes` and
 have no additional mutable fields. Wait rewriting fills new blocks, and
 the coordinator passes the same closings to declarations and requests.
 
-## Concepts with two homes
-
-All paths below are relative to `Staged/`. In Steps the file suffixes
-refer to `BodyLowering` partials.
-
-| Concept | Places examined | Disposition |
-| --- | --- | --- |
-| Sequence length | base `TypeOf`, Expressions `LowerOperation` | Fixed. Both ask `IsSequenceLength`. Conditional access still goes to its own handler. The door answers pack length separately. |
-| Destination for a protected suffix | base `Scope`, Releases `HoldUntilExit` | Fixed. Only `StatementWriter` controls nesting. |
-| Placement of pattern declarations | Statements `LowerStatement`, Deferred `Function` | Fixed. Both use `WithBindings`. |
-| Closed type tests that allow pruning | Statements `LowerIf`, Patterns `LowerArms` and `All` | Fixed. `StepScope.Evaluate` isolates the decision window. |
-| Method result after awaiting | base `Lower`, LocalFunctions `DeclareFunction` | Fixed. Both use `Delivered`. An async lambda still refuses a missing task result. |
-| Release state transitions | Calls `LowerInvocation`, Exchange `SwapFlags`, Statements `LowerDeclaration`, Contexts `Install`, Releases `AfterEvaluation` and `Assign` | Fixed. Releases owns the transitions and both replacement paths use the same installation action. |
-| Returned reference temporary | Places `Acquire` for accessors and invocations | Fixed. One case chooses the read and sets the passing mode. |
-| Loop callbacks | Statements `LowerLoop`, Iteration `LowerEach` and `Enumerate`, Enums `LowerFlags` | Fixed. `FollowRound` binds the common callbacks once. |
-| Projected element conversion | Packs `Deconstruct`, Iteration `BindElement` | Fixed. Both use `BindElement` with the corresponding flow write. |
-| Construction captures | Calls `LowerNew`, Values `InitializeSlots`, Arrays `FilledArray` | Fixed. `ReadConstructionCaptures` follows the schedule and passes each saved value to the chosen destination. |
-| Ref-local analysis | Facts/BodyContent `Scoped` and `Escapes` | Fixed. Both read `Scopes(body)`. |
-| Direct operation inputs | Check/BodyPaths.Index `Operands`, Data/StepWalk `Operands` | Fixed. `DirectOperands` gives the ordered inputs. The checker retains its error for a missing row. |
-| Primitive tree types | Tree/TreeBuilder.Enums, Tree/TreeBuilder and Tree/TreeBuilder.Attempts | Fixed. Use the existing Boolean and Int32 nodes throughout TreeBuilder. |
-| Printed parameters with passing modes | Printing/SourcePrinter `Method` and local function case in `Statements` | Fixed. Both call `Parameters`. |
-| Conversion of an expression and of an available operand | Expressions `Entering` and `Converted` | Listed. Both handle storage widening, delegate adaptation, intrinsic backing and conversion routes. Unifying the full chains needs a decision about where to materialize the last operation. Literal conversions and nullable origins also differ. |
-| Recursive place traversal | Data/StepWalk `Parts`, Check/BodyPaths.Index `Mention`, Steps/BodyLowering.Closed `CheckClosed` | Listed. One enumerates parts, another records the presence proofs that extend liveness, and the third records referenced fields and types. Combining them needs a traversal with those distinct visits and refusal behavior. |
-| Traversal of structured steps | Data/StepWalk `Statements` and `Blocks`, Check/BodyPaths.Index `Index`, Waits/WaitAnalysis `Step` | Listed. Flattening, indexing with guards and rewriting with function boundaries require different state at entry and exit. |
+`TreeBuilder.copied` is an immutable index over fields and properties. The
+transfer bit tells field generation which storage receives writes. The
+per-body `StepScope` carries the entry flag and the current loan by value.
+The program passes a frozen set of forwarded contracts into `ValueClosings`.
+`ProgramFacts` uses the bound program's graph for body queries and keeps
+a separate graph for declaration queries without inferred ownership.
+See [caches](caches.md) for analysis state and [homes](homes.md) for
+decisions shared by several stages.
 
 ## What can be tested directly
 
@@ -165,9 +155,9 @@ refer to `BodyLowering` partials.
   facts, duties or output established at body entry. In particular, a
   gated handoff spans evaluation and the eventual call. The existing
   Tier 2 entry points remain `BodyLowering.Lower` and `Inspect` with a
-  hand-built request. No tests or assertions changed.
+  hand-built request.
 
-## Output comparison
+## Historical output comparison before the order audit
 
 The reference was the second-wave join at `ff9c0e170`. The comparison used
 SDK 10.0.113 and the same working and output paths for each invocation.

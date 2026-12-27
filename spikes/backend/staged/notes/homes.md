@@ -1,6 +1,6 @@
 # Staged emission decisions and member order
 
-The comparison starts at `1a22691a9945380b14158926748663ba24448028`.
+The historical comparison below starts at `1a22691a9945380b14158926748663ba24448028`.
 All source paths here are relative to the staged backend unless qualified.
 
 | Decision | Owner |
@@ -10,6 +10,29 @@ All source paths here are relative to the staged backend unless qualified.
 | Structured steps | `Data/StepWalk.Walk` owns the child order for blocks, branches, loops, protected regions and releases. `Statements` flattens, `Visit` supplies the position in the enclosing block and `Rewrite` builds new blocks. The index carries a guard, cleanup status and loop reads. Loop exit extends liveness for outer reads. Wait rewriting starts a fresh walk at each function and asks for that function's wait answer. |
 | Small integers | `Storage/CSharpTree.cs` defines `CsCast.Narrows`. Tree construction uses it for arithmetic and the cast exposes `Wrap` to printing. After folding, a constant wrapping cast prints with `unchecked`. A checked cast stays checked. |
 | Member order | `Data/MethodKey.DeclarationOrder` gives the source position of methods and accessors. Stable sorting preserves first reach for closings of the same declaration. Field storage keeps its layout order. Generated groups follow the declared methods. |
+
+## Wave three audit
+
+| Shared question | Present owner and callers |
+| --- | --- |
+| How does a value enter a slot? | `ValueConversions.Route` chooses steps, including nominal delegate adaptation for equal Mist signatures. `ConversionFacts` checks admission. `Conversion` serves operators, arguments, optional fallback, tuple parts and declared casts. |
+| Which storage changes? | `CloneConversions` gives correspondence and `StorageCopies` builds transfers, also for nested derived clones. `SeparateBodies` supplies the generated access survey. `MemberInheritance.StaticReceiver` finds the declaring closing for static places and inherited value reads. |
+| Where does a value argument live? | `ValueClosings.Canonical` chooses class and forwarded contract keys, including the declared domain. `RuntimeValues.Argument` resolves an inherited slot. A fixed argument can be read directly. `NarrowedPayload` gives reads and places one optional payload type. |
+| What does a pattern evaluate? | `SharedPaths` and the list schedule select observations. `Observed` holds the first demanded getter or count across alternatives. `FlowContent.TupleField` resolves named and positional fields. `AggregateInputs` saves ordered parts and `MatchParts` matches either source. |
+| How is a pack formed? | `LowerArray` follows the flow schedule for arrays. `PackArray` materializes saved operands. `TupleStorage` owns CLR rest nesting for types, constructors and static storage. `CollectPack` includes Mist extension methods. |
+| Who initializes or releases storage? | `ImplicitChains.Of` selects the implicit constructor. Construction phases control installation. `ProgramFacts.Default` also supplies replacement after take. `ValueEnding.Elements` drives the element loop. `BodyLifetimes.UsedTask` prevents a second wait. |
+| How are calls and waits represented? | `MethodKey.Qualified` serves naming and access. `CsLocal.Expanded` gives one loan order for declarations and forwarders. `TaskStorage.Complete` supplies synchronous completion for callbacks, getters and struct members. |
+| Who owns memoization? | `FlowGraphs` carries program identity and compound expansions. Each consumer receives its graph explicitly. See [caches](caches.md). |
+
+### Remaining related paths
+
+| Sites | Why both remain |
+| --- | --- |
+| `ValueConversions.Probes` and `RuntimeValues.Tests` | A literal length is a type fact. A captured interval needs a body reading. Both project along the same path and use the array length operation. |
+| `InheritedMembers.Answers` and `ProgramFacts.Resolve` | Each adapts an answer to a key. The table uses conformance answers across slots. A direct call can resolve the qualified declaration before the table exists. |
+| `Along` and `Conversion` | Pattern extraction consumes an already proved narrowing. Assignment asks for a new route and can construct storage. |
+| `PlaceParts.Map` and `StepWalk.WalkParts` | Rebuilding a chosen place preserves its selector. Inspecting reads visits the selector and all alternatives. |
+| `StepWalk.DirectOperands`, closure and shape checks | The latter two need types, argument modes and address requirements interleaved with operands. The direct read order alone lacks those data. |
 
 ## Where the conversion paths differed
 
@@ -141,7 +164,7 @@ qualified name before printing. The import set reserves all those names.
 | `Data/PlaceParts.Map` and `Data/StepWalk.WalkParts` | Listed. Snapshotting and slotting rebuild a place and intentionally leave an already chosen place intact. The read walk must visit its selector and every candidate. |
 | `Data/StepWalk.DirectOperands`, `Steps/BodyLowering.Closed` and `Check/BodyShape.Operation` | Listed. Closure interleaves receiver, target types and arguments. Shape checks additionally need passing modes and location requirements. A list of operands alone loses that information. |
 
-## Verification
+## Historical verification before wave three
 
 The captures used SDK 10.0.113, macOS background priority and fresh
 output directories at the same paths for both revisions. Each executable

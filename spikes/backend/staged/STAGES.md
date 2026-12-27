@@ -43,7 +43,7 @@ See the [state inventory](notes/state.md) for the lifetimes and writers.
 ## The facts interface
 
 Stages read bound nodes, types and selected declarations directly.
-`ProgramFacts.Read` opens the graph scope and gives `BodyContent` and
+`ProgramFacts.Read` receives the program graph and gives `BodyContent` and
 `ReleaseDuties` the same reading for the requested closing. The door
 keeps the graph, analysis services and mutable plans private. It also
 translates between analysis answers and closed keys, lowered operands,
@@ -141,10 +141,11 @@ with the failure answer for the lowered operation. Constructor chain arguments u
 the call order but lack a packaged cleanup schedule for a failed later
 argument.
 
-The door enters the model's analysis graph scope when it obtains the
-plan and when it queries temporary owners and storage. It materializes
-temporary results there. Method identity and the original bound nodes
-attach lifetime marks to the right owner.
+The door passes the program's `FlowGraphs` explicitly to lifetime planning,
+loan sources and wait analysis. `BodyContent` receives its compound expansions
+and proven refinements. Declaration queries that require no inferred ownership
+have their own graph in `ProgramFacts`. The coordinator also passes the
+program's forwarded contracts into `ValueClosings`.
 
 ## Stage 2. The closed program
 
@@ -181,20 +182,25 @@ slots from conformance answers, including `with` mappings. A default supplies
 the body of a slot left unfilled. A type that inherits a body keeps the
 writer’s table for it, even where its own binding for a slot differs. A class with a supplied base keeps
 that base, and a call through a supplied declaration keeps that declaration
-as its owner. A slot of an abstract whose parameter is passed by reference,
-or lent as its lender's storage, is refused by name: a slot has a signature
-and no body, and a signature does not say how a parameter is passed.
+as its owner. A qualified implementation keeps the contract
+closing in its key. The signature preserves the selected passing modes for
+forwarding, including expanded loans and closed packs.
 
 **Values known only at run time.** The coordinator gives one `ValueClosings` to
 every request of one program. It interns a type for an unknown value of each
 domain and holds no program values. A dependent slot closed by a capture, a
 refinement argument or `unknown` uses that domain in the closed key. A
-literal keeps its lifted identity. Two calls whose lengths are read from
-different arrays therefore reach the same member.
+literal normally keeps its lifted identity. Mist classes, owners with static
+storage and contracts identified for forwarding share keys across dependent
+non-pack arguments. The key uses the receiving parameter's domain even
+when an incoming argument has a narrower domain. Distinct alternatives of
+a union must remain distinguishable after canonicalization.
 
 * `MemberTable.Fields` ends with one instance field per run-time slot of a
   concrete type, and `ClosedField.Slot` names the slot it stores. Arrays and
-  spans already carry their length.
+  spans already carry their length. A fixed slot inherited through a clone
+  can supply a constant. An extension parameter without a declaring
+  instance travels with the call.
 * `ClosedSignature.Parameters` ends with the run-time method parameters in
   declaration order, each with the type of its domain. Stage 3 uses the same
   decision, `ProgramFacts.Parameters`, on the closed method for the body's
@@ -217,10 +223,12 @@ it also visits the methods a separately compiled caller can invoke. Declared typ
 
 Supplied generic types and methods retain their CLR identities. Their
 arguments, enclosing types and supplied bases enter the queue without
-a Mist body. Supplied lists requiring element releases and unsupported
-supplied contract members stop with a named refusal. An extension block
-has one carrier per program, with separate block and method substitutions.
-Top-level statements remain outside the emitted subset.
+a Mist body. Unsupported supplied contract members, target-stored collections
+with readonly reference parameters and calls requiring a query expression
+tree stop with a named refusal. An extension block has one carrier per program,
+with separate block and method substitutions. A selected top-level unit
+supplies the body and arguments for a synthetic entry. Its scope alone
+returns zero on a bare return or fallthrough.
 
 ## Stage 3. The step vocabulary
 
@@ -239,7 +247,7 @@ is a reference to the lender's storage.
 | --- | --- | --- |
 | Operand | `Constant`, `LocalValue`, `Place` | Already available. A constant can also denote a type object or a local function. |
 | Place | `LocalPlace`, `MemberPlace`, `StaticPlace`, `ElementPlace`, `PayloadPlace`, `ChosenPlace` | Storage. A payload place is the value inside an optional. A chosen place is one of several candidates, picked by an evaluated integer. |
-| Operation | `Copy`, `Read`, `StorageDefault`, `UnaryOperation`, `BinaryOperation`, `Convert`, `Test`, `Clone`, `Call`, `GetProperty`, `Construct`, `AllocateArray`, `ArrayLength`, `MakeFunction`, `Start`, `Invoke`, `Attempt` | Computes from operands. No operation nests another. `Call` and `GetProperty` carry the final `MethodKey`. `AllocateArray.OnStack` marks a stack allocation. |
+| Operation | `Copy`, `Read`, `StorageDefault`, `UnaryOperation`, `BinaryOperation`, `Convert`, `Test`, `Clone`, `Call`, `GetProperty`, `Construct`, `AllocateArray`, `ArrayLength`, `RangeOffset`, `MakeFunction`, `Start`, `Invoke`, `Attempt` | Computes from operands. No operation nests another. `Call` and `GetProperty` carry the final `MethodKey`. `AllocateArray.OnStack` marks a stack allocation. |
 | Sequential step | `Declare`, `Store`, `Evaluate`, `DelegateConstruction` | Bind an operation, write a value, run for effects, call a sibling or base constructor. |
 | Control | `LoweredBlock`, `Branch`, `Loop`, `Break`, `Continue`, `Return`, `Unreachable` | Structured control. A loop repeats until a step leaves it. `Return.ByReference` returns a place. |
 | Lifetime and suspension | `OnExit`, `Release`, `Suspend` | Run cleanup on every way out, end ownership of a place with the steps that do it, wait for an operation with an optional result local. |
@@ -287,9 +295,9 @@ What the lowering guarantees about these steps:
   it is handed on as a place. An argument lent to a parameter that is a
   reference to storage is a place too, when the argument names storage of
   the parameter's type. A lent value that names no storage is bound to a
-  temporary first and the temporary is lent. An optional or a union of an
-  owned struct lent this way is refused by name, and so is a method group or
-  a function reference to a method with such a parameter.
+  temporary first and the temporary is lent. An optional or union can carry
+  ordered loans into its mutable alternatives. A match binds an alias to
+  the active one. Inactive references are never opened.
   A spread evaluates once. Its projections supply the scheduled reads.
   An empty spread still runs for effects. The transfer skips omitted
   native defaults and collects a closed Mist pack as an array or tuple.
@@ -297,8 +305,14 @@ What the lowering guarantees about these steps:
 * **Copies at calls.** A flat owned class with a derived clone, primitive
   fields, no base and no release duty can use a memberwise copy. A selected
   clone body can also supply a copy, including a standalone clone expression.
-  Lifted and recursive owned copies remain limited. Closed struct widening
-  copies compatible accessible fields and writes the destination slots.
+  A reached derived clone has a body for nested transfers. Dispatch
+  that cannot preserve the concrete copy is refused. Storage changes use
+  the field correspondence and sharing decision from `CloneConversions`.
+* **Conversions.** `Entering` and `Converted` run the same route. `ValueConversions`
+  orders numeric and enum steps, clone and storage changes, delegate adaptation,
+  tuple projection, optional mapping and union entry or spread. Projection
+  uses a saved input. A lifted conversion runs inside the presence guard.
+  Missing routes and unsupported storage stop lowering.
 * **Run-time values at calls.** The bound capture names the expression that
   supplies an inferred slot. Where that expression is an argument, stage 3
   reserves a temporary and fills it with an `ArrayLength` or a field `Read`
@@ -309,11 +323,11 @@ What the lowering guarantees about these steps:
   capture lookup survives the call step.
 * **Construction.** Default plans supply closed fields, nested defaults and
   literal entries. A storage constructor can install readonly fields without
-  invoking the user's constructor. Computed defaults and dependent default
-  blocks remain limited. A run-time closing evaluates captures before
-  ordinary inputs and passes slot arguments to the selected or implicit
-  constructor. It installs the fields before running instance initializers,
-  including inherited ones. Delegation on a run-time closing is refused.
+  invoking the user's constructor. Ordered defaults can compute values and
+  fill tuples and array elements. Replacement after take uses the same plan.
+  A run-time closing evaluates captures and passes slot arguments to the
+  selected or implicit constructor. Construction phases distinguish sibling
+  delegation from installation and forward values to the selected base.
   Member assignments and collection `Add` calls share the saved instance.
 * **Contexts.** A context clause reads the current binding on entry. A
   `with` evaluates its captures, acquires the value, saves the previous
@@ -328,8 +342,11 @@ What the lowering guarantees about these steps:
   pattern opens its subject only under its guard. A test can inspect the
   entry tag, the held type, presence, length or a captured slot interval.
   A refinement tests the opened value before binding it. An `unknown`
-  view carries the held value, including absence. Taking ownership out
-  of a matched value remains unsupported.
+  view carries the held value, including absence. A moving match carries its release
+  duty into the successful binding. Slot tests project along the path in
+  the analysis answer and compare literals or proven intervals. A boxed
+  tuple checks its shape and length before indexing. A whole inline tuple
+  can be rebuilt from the same saved inputs as a positional match.
 * **Results.** `Success` and `Failure` record the selected case independently
   of payload type. Propagation saves a single result, branches on its tag
   and either enters the bound failure return or extracts the success.
@@ -341,6 +358,10 @@ What the lowering guarantees about these steps:
   access outside the pattern reads the member again.
 * **Lists.** A bare rest demands nothing. A fixed-length list test checks the
   count first. Each success enables the next demanded positional read.
+  A suffix reuses the observed count. Range offsets, an array slice or
+  the selected slice call use the saved receiver and ordered inputs.
+* **Regex literals.** A full match uses the binder's anchors. Stage 7 groups
+  equal patterns in first-reach order.
 * **Call targets.** Stage 3 supplies the writer from stage 2 to
   `ProgramFacts.Resolve`. A call on the current receiver uses the writer's
   binding for the slot and the closed receiver for the copy. A call on an
@@ -367,12 +388,15 @@ What the lowering guarantees about these steps:
   function has one identity across forward calls, its declaration and
   recursive calls. The closed signature drives static references and
   calls through structural functions and named delegates. Async lambdas
-  use their task's result type.
+  use their task's result type. Async blocks capture at formation and run
+  the body as nested work. A pack forwarder projects its fixed arguments
+  and collects the remainder, including on a Mist extension.
 * **Caught calls.** `Attempt` invokes a function value with settled
   arguments and yields a success or the exception. `ResultTag` and
   `ResultValue` are `Convert` kinds that read its tag and payload. `Holds`
-  tests the payload and `Take` extracts it under its guard. A caught call
-  that waits is refused.
+  tests the payload and `Take` extracts it under its guard. Callable and
+  arguments are saved before protection. A caught wait completes inside
+  the protected call. An association keeps the exception on the key.
 * **Waits.** `Suspend` appears where the source waits for a task it holds.
   A call to a member declared `async` is an ordinary `Call` that yields its
   task. `async` before other work is a `Start` of a nested body.
@@ -402,6 +426,9 @@ What the lowering guarantees about these steps:
   slots end in that order and a failing release still runs the remaining
   ones. Ending a value of that type calls the member once. A reference
   read from storage is bound to a temporary before it is ended.
+  Arrays and supplied lists use the same ordered element loop. A projected
+  parameter handed on does not acquire another exit release on closing.
+  Reading, watching or forwarding a task prevents a second implicit wait.
 * **Holding.** A value that owes a release is held by an `OnExit` from the
   step that fills it. A local whose initializer lends a temporary that owes
   its own release is declared empty and held first, then filled inside, so
@@ -503,17 +530,20 @@ program carries these suspensions and both waiting sets into storage.
   flag. Stack-only payloads are refused. `unknown` uses object storage.
 * A task has one `TaskStorage` per closed result type, giving the type, the
   wait and the start of work. A function type has one `FunctionStorage`. If
-  the type waits, every value of it yields a task.
+  the type waits, its values yield tasks. A synchronous CLR delegate keeps
+  its nominal type, even when its Mist signature matches a structural function.
 * A declaration has one `TypeLayout`. A struct has flat fields and a
   conversion to each ancestor. An abstract becomes an interface, and each
   slot binding supplies a pair of signatures for explicit forwarding. A
   class whose copies stage 3 admits gets a typed memberwise copy method.
 * A signature records owner, name, result, staticness and parameter types,
-  and is `Async` if its key waits. Inherited and default copies, operators,
+  and its external, asynchronous or blocking convention. Implicit waits in
+  getters and struct members can complete synchronously. Inherited and default copies, operators,
   initializer bodies and release members receive distinct names. A run-time
   value is an ordinary field or parameter of its domain's type.
 * Stored unit and the empty tuple use `System.ValueTuple`. Tuples through
-  seven elements use constructed value tuples. A span is stack-only.
+  seven elements use constructed value tuples. `TupleStorage` nests the
+  rest for wider tuples including static keys. A span is stack-only.
   Supplied signatures retain explicit generic arguments.
 * An empty top-level class with no base, contracts, views or attributes
   can share a CLR generic definition when its arguments have named class
@@ -525,7 +555,8 @@ program carries these suspensions and both waiting sets into storage.
   Their extra accessors are internal. Class, struct, method and supported
   property attributes carry positional and named arguments, including
   type objects, enum flags and arrays.
-* A supplied signature that mentions a waiting function type is refused.
+* A callback bridge can complete waiting work synchronously. Storage rejects
+  colliding closed signatures and unsupported by-reference nullable layouts.
 * `Representation.Holds` answers how a type is held: `ByValue`,
   `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. Spans and
   ref structs are stack-only. An unresolved newtype has no storage answer.
@@ -548,11 +579,12 @@ made later.
 | `Kept` | A local held by value or by reference | The local itself outlives the wait. |
 | `Respelled` | A member, element, payload or chosen place whose parts are all kept | The place is named again from its parts at each use. No reference to storage exists across the wait. |
 
-It refuses, each with one MIST0736: a local held `OnStackOnly` or a
-reference local that is alive across a wait; a member that waits and uses
-its own receiver held by value; a member that waits and has a reference
-parameter or result; a place lent to a member that waits; a wait in a
-constructor, a getter, a field initializer or an enum initializer.
+Stage 6 refuses live stack-only and reference locals across a suspension,
+a waiting member using its own by-value receiver or a reference signature,
+a place lent across suspension, and waits in constructors or field and
+enum initializers. Blocking bodies complete synchronously and have no
+suspension boundary. Nested functions receive independent surveys.
+Blocking can deadlock if completion requires the blocked thread.
 
 ## Stages 7–9. Tree, cleanup and printing
 
@@ -575,9 +607,9 @@ constructor, a getter, a field initializer or an enum initializer.
   constant expressions. Wide stack sizes use a checked conversion to
   `int`. A reference temporary keeps its binding. Each local carries the
   storage classification from stage 5 so a copy of a struct can keep its own mutable receiver. A
-  member of a struct whose function value captures the receiver is refused
-  by name: the receiver is the caller's storage, and C# has no function
-  value that holds it.
+  captured struct receiver uses a shared local copied back on exit, including
+  failure. A closure that outlives the call retains that local. Expanded
+  loans use the caller's storage, optional payload address or unboxed part.
 * **Stage 8** decides folding in `TemporaryFolding`. In one block an
   initialized single-use value temporary can become an eager input if its
   initializer can cross every intervening step and every earlier input of
@@ -593,19 +625,18 @@ constructor, a getter, a field initializer or an enum initializer.
   (`Int32`) or string temporary can supply a single conditional value.
   Only the chosen arm runs. Adjacent branches on the same single-assignment
   temporary can share a guard. A leading exit test can become the loop condition.
-  A delegation moves to the initializer when it is the first step, or when
-  every step before it is a single-use temporary that reads a parameter or a
-  literal and is named in the delegation: nothing runs between those reads
-  and the delegation, so they are named in it. Any other delegation after
-  other steps, and any delegation inside a guarded region, is refused by
-  name, because stage 8 has no host for the steps that would run before it.
+  An initial delegation moves to the initializer. Simple single-use
+  reads can move into it. A self-contained prelude can run inside the first
+  value argument. A guard spanning delegation, a required receiver or a
+  temporary needed later can prevent this and cause a named refusal.
   A local declared without a value and read in a `finally` starts from the
   default of its type, because C# cannot see that the guard protects the
   read.
 * **Stage 9** assigns distinct local names per method and prints `async`,
   `try`, `catch` and `finally`, lambdas, `await`, type tests, a supplied
   base, overrides, named local functions, reference rebindings and
-  conditionals over references in tree order. Stage 7 supplies additional
+  conditionals over references in tree order. Generated files enable
+  nullable annotations so CLR consumers can read reference metadata. Stage 7 supplies additional
   trees for union and Result carriers, typed `AsyncLocal` context cells
   and lazy static storage keyed by a tuple of run-time arguments.
 

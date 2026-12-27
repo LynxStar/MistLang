@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -388,7 +389,7 @@ public sealed class FlowContentTests
         var parameter = new Parameter("item", type);
         var constructor = new Constructor("Box", type, [parameter], new MemberModifiers { Accessibility = Accessibility.Public });
         type.ConstructorsList.Add(constructor);
-        type.DefaultBlock = new DefaultBlock([], new Mist.Generated.DefaultBlockDeclarationNode());
+        type.DefaultBlock = new DefaultBlock([], new DefaultBlockDeclarationNode());
         var create = new NewExpression(Node(), open, [argument], null, [], [type]);
         var fallback = new DefaultExpression(Node(), open);
         var graph = FlowGraphBuilder.Build(Block(new ExpressionStatement(create), new ExpressionStatement(fallback)));

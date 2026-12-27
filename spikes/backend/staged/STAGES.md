@@ -30,7 +30,7 @@ what it releases, which body it calls and when it waits are language facts.
 
 Stages read the bound nodes, types and selected declarations directly.
 For a question another target would have to answer the same way to preserve
-output, use `Facts/ProgramFacts.cs`. It supplies per-body `IReleaseDuties`,
+output, use `Facts/ProgramFacts.cs` and its per-body `BodyContent`. It supplies per-body `IReleaseDuties`,
 temporary queries and whole-program `IWaitFacts` alongside the individual
 questions. Only this folder can import `Mist.ProgramAnalysis`. The answers
 use model identities and emitter data. No plan, flow graph, analysis enum or
@@ -73,6 +73,12 @@ derivation, boolean, integer and unit types, owned receiver key, temporary
 queries and release duties. The coordinator attaches stage 2's receiver,
 writer and program-local `ValueClosings`. The door supplies native overrides
 for the class table through `ProgramFacts.Overrides`.
+
+**Step content.** `BodyRequest.Content` is the door to the [flow step
+content](facts/CONTENT.md) for this substitution. `CallPlan.Follow` reads
+its ordered input actions. The door also projects pattern tests and observation
+groups. A reader shares the same graph with other closings. Each closing
+has its own answers for bound slots and transport.
 
 **Release duties.** `BodyRequest.Duties` is built once, when the door
 prepares the request, and copies of the request share it. It answers which
@@ -256,13 +262,13 @@ What the lowering guarantees about these steps:
   for optionals, `Enter`, `Spread`, `Holds` and `Take` for wider unions. A
   pattern opens its subject only under its guard. The one wider union with
   storage is a primitive paired with a nonprimitive class.
-* **Observed members.** `ProgramFacts.SharedPaths` identifies the repeated
+* **Observed members.** `BodyContent.SharedPaths` identifies the repeated
   paths at each level of the switch subject. Each shared path has a value slot and a ready flag in the
   steps. The first demand fills the slot and sets the flag. Failed arms and
   guards leave both intact. Each tuple position has independent paths. An
   access outside the pattern reads the member again.
-* **Lists.** A fixed-length list test checks the count first. Each
-  successful test enables the next positional read.
+* **Lists.** A bare rest demands nothing. A fixed-length list test checks the
+  count first. Each success enables the next demanded positional read.
 * **Call targets.** Stage 3 supplies the writer from stage 2 to
   `ProgramFacts.Resolve`. A call on the current receiver uses the writer's
   binding for the slot and the closed receiver for the copy. A call on an

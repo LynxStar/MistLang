@@ -64,7 +64,7 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
     {
         var declaration = (Member as Method)?.SourceDeclaration;
         return Inputs.Where(input => ReferenceEquals(input.Formal, formal)
-            || input.Ordinal >= 0 && ReferenceEquals(declaration?.ParametersList.ElementAtOrDefault(input.Ordinal), formal));
+            || (input.Ordinal >= 0 && ReferenceEquals(declaration?.ParametersList.ElementAtOrDefault(input.Ordinal), formal)));
     }
 }
 
@@ -333,7 +333,7 @@ internal sealed partial class FlowContent
             && (creation.ParameterTypes is not null || creation.Arguments.Count == 0))
         {
             selected = ConstructorConstraintSelection.Find(concrete, substitution, [.. (creation.ParameterTypes ?? []).Select(Close)], interner)
-                ?? (creation.Arguments.Count == 0 ? (object)concrete : selected);
+                ?? (creation.Arguments.Count == 0 ? concrete : selected);
         }
 
         var constructor = selected as Constructor;

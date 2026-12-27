@@ -41,6 +41,12 @@ public sealed class FlowPrimitiveContentTests
             new AsyncBlockExpression(Node(), body, type, false),
             new AsyncExpression(Node(), child, type, true),
             new BackingFieldReferenceExpression(Node(), property),
+            new CastExpression(Node(), child, type, [], type),
+            new ImplicitConversionExpression(Node(), child, type, []),
+            new SpreadExpression(Node(), child, type),
+            new SpreadSourceExpression(Node(), child),
+            new SpreadSourceReadExpression(Node(), new SpreadSourceExpression(Node(), child)),
+            new UnaryExpression(Node(), UnaryOperatorKind.Negate, child, type),
             new BinaryExpression(Node(), child, BinaryOperatorKind.Add, child, type) { Operator = intrinsic },
             new CloneExpression(Node(), child),
             new CoalesceExpression(Node(), child, child, type),
@@ -88,7 +94,34 @@ public sealed class FlowPrimitiveContentTests
 
         var content = new FlowContent(FlowGraphBuilder.Build(body));
         Assert.Same(method, Assert.Single(content.Of(child).Runs).Member);
-        Assert.All(sites, site => Assert.Empty(content.Of(site).Runs));
+        Assert.All(sites, site =>
+        {
+            var answer = content.Of(site);
+            Assert.Empty(answer.Runs);
+            if(site is LocalDeclarationStatement or ArrayLiteralExpression)
+            {
+                var write = Assert.Single(answer.Writes);
+                Assert.Equal(WriteKind.Initialize, write.Kind);
+                Assert.Same(child, write.Incoming);
+            }
+            else
+            {
+                Assert.Empty(answer.Writes);
+            }
+
+            if(site is Expression)
+            {
+                var expected = site switch
+                {
+                    ErrorExpression or UnboundContextualExpression or UnboundLambdaExpression or UnresolvedExpression => Acquisition.Recovery,
+                    BackingFieldReferenceExpression => Acquisition.Backing,
+                    FieldReferenceExpression or ThisExpression or LocalReferenceExpression => Acquisition.Direct,
+                    CoalesceExpression => Acquisition.Selection,
+                    _ => Acquisition.Copy,
+                };
+                Assert.Equal(expected, answer.Place!.Access);
+            }
+        });
     }
 
 
@@ -111,6 +144,12 @@ public sealed class FlowPrimitiveContentTests
         Assert.Equal([conjunction, regex], content.Of(disjunction).Pattern!.Parts.AsEnumerable());
         Assert.Equal([typed, negated], content.Of(conjunction).Pattern!.Parts.AsEnumerable());
         Assert.All(new object[] { comparison, negated, discard, regex, typed, conjunction, disjunction, tuple, test },
-            site => Assert.Empty(content.Of(site).Runs));
+            site =>
+            {
+                var answer = content.Of(site);
+                Assert.Empty(answer.Runs);
+                Assert.Empty(answer.Writes);
+                Assert.False(answer.Place?.HasStorage ?? false);
+            });
     }
 }

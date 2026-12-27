@@ -35,6 +35,8 @@ internal sealed record BoundInput(
     InputRole Role, int Index, Expression? Source, Parameter? Formal, int Ordinal,
     int? PackIndex, IMistType? Target, bool? WrittenRef, InputMode Mode)
 {
+    public FlowPlace? Location { get; init; }
+
     public CloneExpression? Copy => Mode == InputMode.Clone ? Source as CloneExpression : null;
 
     public int? Projection { get; init; }

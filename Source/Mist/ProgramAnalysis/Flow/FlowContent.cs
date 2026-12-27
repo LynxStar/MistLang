@@ -70,6 +70,14 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
 internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 {
+    public object? ProjectionPath { get; init; }
+
+    public FlowPlace? Place { get; init; }
+
+    public ImmutableArray<FlowWrite> Writes { get; init; } = [];
+
+    public ImmutableArray<WriteAction> Order { get; init; } = [];
+
     public PatternReads? Pattern { get; init; }
 
     public Expression? Source { get; init; }
@@ -100,7 +108,8 @@ internal sealed partial class FlowContent
     {
         foreach(var step in graph.Blocks.SelectMany(block => block.Steps))
         {
-            if(step.Kind is FlowStepKind.Run or FlowStepKind.Evaluate)
+            IndexTake(step);
+            if(step.Kind is FlowStepKind.Run or FlowStepKind.Evaluate or FlowStepKind.Declare)
             {
                 if(step.Kind == FlowStepKind.Run || !sites.ContainsKey(step.Node))
                 {
@@ -141,6 +150,11 @@ internal sealed partial class FlowContent
         if(sites.TryGetValue(node, out var step))
         {
             return step.Content(this);
+        }
+
+        if(node is LocalDeclarationStatement declaration)
+        {
+            return new FlowStep(FlowStepKind.Declare, declaration, declaration.Local).Content(this);
         }
 
         var kind = node is NewExpression { Initializer.Count: > 0 } or IsPatternExpression or SwitchArm or Pattern
@@ -191,7 +205,11 @@ internal sealed partial class FlowContent
             FlowStepKind.End when node is ForEachStatement loop => Disposal(loop),
             _ => [],
         };
-        var result = new StepContent([.. runs.Select(run => run with { Order = [.. Schedule(run)] })]);
+        var result = WithStorage(step, new StepContent([.. runs.Select(run => run with
+        {
+            Inputs = [.. run.Inputs.Select(Located)],
+            Order = [.. Schedule(run)],
+        })]));
         return step.Kind switch
         {
             FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType) },

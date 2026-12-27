@@ -98,7 +98,7 @@ internal sealed partial class FlowContent
             ExtensionPropertyAccessExpression extension => (extension.Property, extension.Receiver),
             _ => (null, null),
         };
-        if(property is null || property.StorageSource is not null || property.ProjectedParameter is not null)
+        if(property is null || property.StorageSource is not null || property.ProjectedParameter is not null || (Stored(property) && !property.Modifiers.IsRef))
         {
             return [];
         }

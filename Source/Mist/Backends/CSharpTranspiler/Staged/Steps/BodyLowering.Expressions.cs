@@ -33,7 +33,7 @@ internal sealed partial class BodyLowering
             return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
-        if(ProgramFacts.Route(facts.Clones, type, slot) is not { } route)
+        if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
         }
@@ -48,7 +48,7 @@ internal sealed partial class BodyLowering
             return value;
         }
 
-        if(ProgramFacts.Route(facts.Clones, from, to) is not { } route)
+        if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
         }

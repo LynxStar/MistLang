@@ -260,34 +260,9 @@ internal sealed class ProgramFacts(Model model)
         return FlowContent.HasGetter(property);
     }
 
-    public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        return new Conversions(clones).Route(from, to);
-    }
-
-    public static ConvertKind? Conversion(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        return new Conversions(clones).Conversion(from, to);
-    }
-
     public static (IEnumerable<Expression> Scope, IEnumerable<Expression> Expression) Loans(
         TemporaryOwners owners, Expression root, bool repeated, bool initializer)
     {
         return LoanScopes.Of(owners, root, repeated, initializer);
-    }
-
-    public static bool IsLength(IMistType owner, TypeParameter slot)
-    {
-        return RuntimeValues.IsLength(owner, slot);
-    }
-
-    public static LiftedType? Literal(IMistType owner, TypeParameter slot)
-    {
-        return RuntimeValues.Literal(owner, slot);
-    }
-
-    public static bool? KnownTest(CloneDerivation clones, IMistType source, IMistType target, bool varies)
-    {
-        return new Conversions(clones).KnownTest(source, target, varies);
     }
 }

@@ -33,8 +33,7 @@ internal static class RuntimeValues
 
     public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
     {
-        return Required(declaration.TypeParametersList, TypeSubstitution.ForReceiver(construction))
-            .Where(slot => !IsLength(construction, slot));
+        return Required(declaration.TypeParametersList, TypeSubstitution.ForReceiver(construction));
     }
 
     private static IEnumerable<TypeParameter> Required(IEnumerable<TypeParameter> parameters, TypeSubstitution closing)
@@ -42,14 +41,19 @@ internal static class RuntimeValues
         return parameters.Where(slot => slot.IsDependent && !slot.IsPack && RuntimeDomain(closing.Apply(slot, null), slot) is not null);
     }
 
-    public static bool IsLength(IMistType owner, TypeParameter slot)
+    public static (bool Length, LiftedType? Literal) Carrier(IMistType owner, TypeParameter slot)
     {
-        return slot.Ordinal == 1 && Requirement.Unrefined(owner) is ConstructedType construction && Lengths.IsIndexable(construction.Definition);
-    }
+        if(Requirement.Unrefined(owner) is not ConstructedType construction)
+        {
+            return default;
+        }
 
-    public static LiftedType? Literal(IMistType owner, TypeParameter slot)
-    {
-        return Requirement.Unrefined(owner) is ConstructedType construction && construction.Definition == slot.DeclaringType
-            ? construction.TypeArguments.ElementAtOrDefault(slot.Ordinal) as LiftedType : null;
+        if(slot.Ordinal == 1 && Lengths.IsIndexable(construction.Definition))
+        {
+            return (true, null);
+        }
+
+        var literal = construction.Definition == slot.DeclaringType ? construction.TypeArguments.ElementAtOrDefault(slot.Ordinal) as LiftedType : null;
+        return (false, literal);
     }
 }

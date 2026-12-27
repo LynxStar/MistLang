@@ -65,7 +65,7 @@ internal sealed partial class BodyLowering
         }
 
         List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Unwrap, payload)];
-        if(ProgramFacts.Conversion(facts.Clones, payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(ConversionFacts.Preserves(payload, target))
         {
             var present = Asked(typed, TestKind.IsPresent, subject);
             if(typed.Binding is { IsDiscard: false } binding)
@@ -115,7 +115,7 @@ internal sealed partial class BodyLowering
         }
 
         List<(ConvertKind Kind, IMistType To)> narrows = [(ConvertKind.Take, constituent)];
-        if(ProgramFacts.Conversion(facts.Clones, constituent, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(ConversionFacts.Preserves(constituent, target))
         {
             if(typed.Binding is { IsDiscard: false } binding)
             {

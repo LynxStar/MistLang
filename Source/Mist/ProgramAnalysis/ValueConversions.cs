@@ -1,0 +1,134 @@
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis;
+
+internal enum ValueConversion
+{
+    Retype,
+    Widen,
+    Upcast,
+    Present,
+    Enter,
+    Spread,
+}
+
+internal static class ValueConversions
+{
+    public static ValueConversion? Direct(IMistType from, IMistType to)
+    {
+        var source = Requirement.Unrefined(from);
+        var target = Requirement.Unrefined(to);
+        if(TypeIdentity.Same(source, target) || (LiteralBinder.ArrayElementType(source) is { } fromElement
+            && LiteralBinder.ArrayElementType(target) is { } toElement && TypeIdentity.Same(fromElement, toElement)))
+        {
+            return ValueConversion.Retype;
+        }
+
+        if(source is MemberType narrow && target is MemberType wide && narrow.FullyQualifiedName != WellKnownTypes.Char.FullyQualifiedName
+            && ConversionRelation.WidensNumerically(narrow.FullyQualifiedName, wide.FullyQualifiedName))
+        {
+            return ValueConversion.Widen;
+        }
+
+        if(target is UnknownType && (Primitive(source) || Reference(source)))
+        {
+            return ValueConversion.Upcast;
+        }
+
+        if(PurityJudge.DefinitionOf(source) is MemberType && PurityJudge.DefinitionOf(target) is MemberType
+            && ConversionRelation.Inherits(source, target))
+        {
+            return ValueConversion.Upcast;
+        }
+
+        return null;
+    }
+
+    public static List<(ValueConversion Kind, IMistType To)>? Route(IMistType from, IMistType to)
+    {
+        if(Direct(from, to) is { } direct)
+        {
+            return [(direct, to)];
+        }
+
+        if(Requirement.Unrefined(to) is not UnionType union)
+        {
+            return null;
+        }
+
+        var source = Requirement.Unrefined(from);
+        var payload = OptionalUnion.InnerType(union);
+        if(source is UnionType parts)
+        {
+            return payload is null && parts.Constituents.All(part => union.Constituents.Any(held => TypeIdentity.Same(part, held)))
+                ? [(ValueConversion.Spread, to)] : null;
+        }
+
+        if(!Value(source) && !Reference(source))
+        {
+            return null;
+        }
+
+        var into = payload is null ? ValueConversion.Enter : ValueConversion.Present;
+        if((payload ?? Entered(from, union)) is not { } destination)
+        {
+            return null;
+        }
+
+        if(TypeIdentity.Same(from, destination))
+        {
+            return [(into, to)];
+        }
+
+        return Direct(from, destination) is { } first ? [(first, destination), (into, to)] : null;
+    }
+
+    public static IMistType? Entered(IMistType from, UnionType union)
+    {
+        if(union.Constituents.FirstOrDefault(part => TypeIdentity.Same(from, part)) is { } exact)
+        {
+            return exact;
+        }
+
+        var admitting = union.Constituents.Where(part => !OptionalUnion.IsVoid(Requirement.Unrefined(part)) && Direct(from, part) is not null);
+        return admitting.Take(2).ToArray() is [var only] ? only : null;
+    }
+
+    public static bool Preserves(IMistType source, IMistType target)
+    {
+        return Direct(source, target) is ValueConversion.Retype or ValueConversion.Upcast;
+    }
+
+    public static bool? KnownTest(IMistType source, IMistType target, bool varies)
+    {
+        if(Preserves(source, target))
+        {
+            return true;
+        }
+
+        return varies && Value(Requirement.Unrefined(source)) && Value(Requirement.Unrefined(target)) ? false : null;
+    }
+
+    private static bool Primitive(IMistType type)
+    {
+        return type is MemberType { TypeParametersList.Count: 0 }
+            && WellKnownTypes.PrimitiveTypes.Any(known => known != WellKnownTypes.Regex && known.FullyQualifiedName == type.FullyQualifiedName);
+    }
+
+    private static bool Value(IMistType type)
+    {
+        return !OptionalUnion.IsVoid(type) && (type is ITupleType || Primitive(type)
+            || (PurityJudge.DefinitionOf(type) is StructType && !TaskResult.IsTask(type)));
+    }
+
+    private static bool Reference(IMistType type)
+    {
+        return !OptionalUnion.IsVoid(type) && (type is FunctionType || TaskResult.IsTask(type)
+            || PurityJudge.DefinitionOf(type) is ClassType or AbstractType);
+    }
+}

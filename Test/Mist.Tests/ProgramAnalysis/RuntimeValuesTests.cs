@@ -74,9 +74,9 @@ public sealed class RuntimeValuesTests
         var unknown = new ConstructedType(holder, [UnknownType.Instance]);
 
         Assert.Empty(RuntimeValues.StoredSlots(holder, known));
-        Assert.Same(literal, RuntimeValues.Literal(known, slot));
-        Assert.Null(RuntimeValues.Literal(known, new TypeParameter("N", 0, new(null), Class("Other"))));
-        Assert.Null(RuntimeValues.Literal(unknown, slot));
+        Assert.Same(literal, RuntimeValues.Carrier(known, slot).Literal);
+        Assert.Null(RuntimeValues.Carrier(known, new TypeParameter("N", 0, new(null), Class("Other"))).Literal);
+        Assert.Null(RuntimeValues.Carrier(unknown, slot).Literal);
         Assert.Equal([slot], RuntimeValues.StoredSlots(holder, unknown));
     }
 
@@ -91,10 +91,12 @@ public sealed class RuntimeValuesTests
         var length = new TypeParameter("N", 1, new(null), sequence) { IsDependent = true, Domain = number };
         sequence.TypeParametersList.AddRange([element, length]);
         var type = new ConstructedType(sequence, [number, new UnknownValueType(number)]);
+        var sized = new ConstructedType(sequence, [number, new LiftedType(number, 3L)]);
 
-        Assert.True(RuntimeValues.IsLength(type, length));
-        Assert.False(RuntimeValues.IsLength(type, element));
-        Assert.False(RuntimeValues.IsLength(new ConstructedType(holder, type.TypeArguments), length));
-        Assert.Empty(RuntimeValues.StoredSlots(sequence, type));
+        Assert.True(RuntimeValues.Carrier(sized, length) is (true, null));
+        Assert.True(RuntimeValues.Carrier(type, length).Length);
+        Assert.False(RuntimeValues.Carrier(type, element).Length);
+        Assert.False(RuntimeValues.Carrier(new ConstructedType(holder, type.TypeArguments), length).Length);
+        Assert.Equal([length], RuntimeValues.StoredSlots(sequence, type));
     }
 }

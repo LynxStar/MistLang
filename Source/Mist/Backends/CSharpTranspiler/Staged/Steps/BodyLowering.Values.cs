@@ -35,12 +35,13 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
-        if(ProgramFacts.IsLength(owner, slot))
+        var source = ValueCarrier.Read(owner, slot);
+        if(source.Length)
         {
             return new ArrayLength(origin, carrier, facts.Integer);
         }
 
-        if(ProgramFacts.Literal(owner, slot) is { } literal)
+        if(source.Literal is { } literal)
         {
             return new Copy(origin, new Constant(origin, literal.Value, literal.Type));
         }

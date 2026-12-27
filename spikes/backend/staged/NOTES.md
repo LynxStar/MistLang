@@ -2937,3 +2937,108 @@ Incidental observations
   including 265 staged tests, 23 content tests and the Tier 6 baseline.
   The program comparisons used `aa6682b73`. The sole source changes
   after those comparisons were formatter edits validated by the full run.
+
+## MIST-4597 — Writes, places and exchanges on flow steps
+
+Compared the branch at `82ddcc50c` with the implementation at `1687bfdce`.
+Git counts 778 lines added and 5 removed in `ProgramAnalysis`, and 518
+added and 347 removed in the staged emitter. These counts exclude tests
+and documentation. The provisional `Reads.cs` is gone.
+
+### Nine rows in [FACTS.md](FACTS.md)
+
+| Rows | What the emitter now reads |
+| --- | --- |
+| P10, P11 | A typed root, ordered hops, value stability and the receiver and index occurrences that preserve a location. Settling generated operands stays in `LoweredReads` and `PlaceParts`. |
+| P12, P13 | Direct or backing storage, accessor, returned address or copy. A read can run a getter. A swap or replacement of automatic storage uses the backing slot. |
+| P43 | The destination identifies a receiver slot. Constructor lowering and its check use the same answer together with lifetime tracking. |
+| T04, T05 | An input or binding names its location. A selection retains each arm and its candidate place. The emitter materializes a copy or saves the chosen parts. |
+| T07 | Ordered actions give the target, old read, incoming value, computation, crossed peers, stores, ownership transfer point and expression result. |
+| T08, content only | Conditions on writes and individual actions distinguish an unconditional acquisition from an installation on the absent path. The lifetime policy for failure in `Assign` and `EndOld` remains provisional. |
+
+P12 and P13 already used shared selectors. Seven rows moved between
+sections. Only the nine rows changed in the inventory, so its introductory
+counts still describe the previous step. All 91 IDs occur once. Counting
+T08 here gives 21 content rows, 22 passed through, 37 provisional and 11
+in step-building or checking. The staged tree has no analysis imports outside `Facts/`, no imports of either old backend
+namespace and no thread-static fields. The standard emitter is untouched.
+
+### Four stopping results
+
+1. **No change to existing steps was needed.** The diff leaves `FlowStep`,
+   the graph builder, edges and rule readers alone. The compound test sees
+   the same write on the existing early `Run` and late `Evaluate`. A call
+   describes an output destination separately from the graph's existing
+   evaluation of its argument.
+2. **No representation was needed in analysis.** `FlowPlace`, `FlowWrite`
+   and `WriteAction` name model identities, types, occurrences, conditions
+   and phases. The changed analysis files have no backend references.
+   Only lowering introduces locals, flags, storage representations and
+   cleanup blocks.
+3. **One body and one substitution suffice.** The same hand-built body
+   supplies an object receiver in one closing and value storage in another.
+   Pack tests pair the suffix by its bound input. A returned address retains
+   the invocation and its arguments without guessing the callee's aliases.
+4. **No store or exchange order remained to choose.** `LowerWrite` and
+   `LowerSwap` follow `BodyContent.Stores`. Plain assignment acquires the
+   target first. Replacement evaluates its input first, and take completes
+   the source exchange before acquiring the receiving target. Swap acquires
+   both locations, reads both, writes the crossed values and then transfers
+   ownership state. The emitter chooses how to save each value.
+
+### Content checks
+
+The two inventories each cover 87 kinds including auxiliary sites.
+`FlowPlaceContentTests` and `FlowWriteContentTests` add 24 Tier 2 cases.
+Two existing Tier 2 tests in `FlowPrimitiveContentTests` also check places
+and writes, including sites with no local effect. They build model inputs
+directly and exercise flow content without compiling programs.
+
+| Cases in [WRITES](facts/WRITES.md) and [PLACES](facts/PLACES.md) | What the tests observe |
+| --- | --- |
+| W-E1, P-E1 | Output acquires the location without reading the prior payload, evaluates receiver and index, and fills on normal return. |
+| W-E2, P-E6 | Two pack elements precede the actual suffix. Both a captured ref write and a returned address retain the correct actual. |
+| W-E3, P-E5 | The computed operator result replaces the fresh receiver before the next field write. Postfix yields the old read. |
+| W-E4, P-E4 | A rebind designates the parameter cell. A write through that alias precedes the returned field access. |
+| W-E5 | A rebind exposes the new generic referent before the widened store. |
+| P-E2 | Computed and literal zero have one constant index key and distinct evaluation sites. |
+| P-E3 | A take retains the ref binding, dereference and both ends of the transfer. |
+
+These assertions cover local facts. Existing judgments about aliasing,
+freshness, escape and definite assignment stay with their current readers.
+Ref rebinds and output arguments have content even where staged emission
+still refuses them.
+
+### Observations during comparison
+
+* A static field can root an instance member path. Only the field itself is static.
+* A built-in array slice can be read without supplying writable element storage.
+* Suppressing all automatic getters changed four `NewtypeClones` conversion refusals. Restricting that distinction to exchange access restored every original reason.
+
+### Verification
+
+* Standard `AllFeaturesV2` exited 0 with empty stderr. All 112,314 bytes
+  matched `samples/__baselines__/AllFeaturesV2.out`.
+* The [census](CENSUS.md) TSV and measurement report matched byte for
+  byte, including all refusal reasons. Both runs reached 2,148 bodies and
+  10,436 statements. They lowered 1,486 bodies and 3,473 statements and
+  refused 662 bodies and 6,963 statements. No body was rejected or
+  crashed. Stage 4 marked the same 35 members as waiting.
+* Compared stdout, stderr and exit status for all 51 projects in
+  `programs/`, the five samples `HelloMist`, `GenericOptionals`,
+  `AsyncDropChaining`, `StructInheritance` and `AbstractTypes`, and the
+  three MIST-4596 projects `CallDiscardedProperty`, `CallDiscardedIndex`
+  and `CallSwitchObservation`. All 59 matched. Fifty exited 0.
+  `ConstructorThatThrows` printed the same cleanup trace and exited 134
+  with the same `ArgumentOutOfRangeException`.
+* The same eight exited 1 with identical MIST0736 messages. They were
+  `CopyOfNestedOwned`, `ReadLentOptional`, `ReadLentSlot`,
+  `ReadReferenceSlot`, `ReadSelfCaptured`, `StructMemberThatWaits`,
+  `WaitInGetter` and `WaitingFunctionToSuppliedCode`.
+* **No program changed its generated C#.** The relative paths and bytes
+  of all 152 emitted C# files matched across the two runs.
+* With .NET SDK 10.0.113 and macOS background priority, `dotnet build Mist.slnx`
+  reported zero warnings and errors and `dotnet format Mist.slnx --verify-no-changes`
+  exited 0. The full `dotnet test Mist.slnx` run against that build passed
+  all 39,615 tests in `TestResults/ledger/20261227-042559-3-0jWgIm/`.
+  Its results include all 47 flow content cases and 265 staged cases.

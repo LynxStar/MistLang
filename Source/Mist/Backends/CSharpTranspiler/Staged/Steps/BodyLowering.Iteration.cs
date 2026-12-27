@@ -16,13 +16,9 @@ internal sealed partial class BodyLowering
         var plan = facts.Content.Of(each);
         var collection = plan.Collection!;
         var read = plan.Round.Single(action => action.Phase == RoundPhase.Current);
-        if(each.Captures.Count > 0)
-        {
-            throw new UnsupportedConstructException("foreach over a non-array or converted element");
-        }
-
         Emit(Scope(each, () =>
         {
+            ReadCaptures(plan);
             if(plan.UsesMembers)
             {
                 Enumerate(each, plan, read);
@@ -30,12 +26,7 @@ internal sealed partial class BodyLowering
             }
 
             var type = TypeOf(collection);
-            var element = TypeClasses.SequenceElement(type) ?? (TypeClasses.Is(type, WellKnownTypes.String) ? facts.Character : null);
-            if(element is null)
-            {
-                throw new UnsupportedConstructException("foreach over a non-array or converted element");
-            }
-
+            var element = (TypeClasses.SequenceElement(type) ?? (TypeClasses.Is(type, WellKnownTypes.String) ? facts.Character : null)) ?? throw new UnsupportedConstructException("foreach over a non-array or converted element");
             var sequence = Capture(Lower(collection));
             var length = Hold(new ArrayLength(each, sequence, facts.Integer));
             IndexedLoop(each, length, position => plan.FollowRound(RepeatTest, RoundBody, Iterate, () => { }, variable =>

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -33,19 +34,97 @@ internal sealed partial class BodyLowering
         return new Construct(range, type, null, [new(endpoint(0), ArgumentPassing.Value, null), new(endpoint(1), ArgumentPassing.Value, null)]);
     }
 
+    private void ReadCaptures(StepContent plan)
+    {
+        foreach(var action in plan.Operands)
+        {
+            _ = Capture(Lower(((SlotCapture)action.Source).Initializer));
+        }
+    }
+
+    private Operation LowerAllocation(Expression site, IMistType type, IMistType element)
+    {
+        var captures = new Dictionary<SlotCapture, Operand>();
+        var slots = new List<(ClosedField Field, Operand Value)>();
+        Operand? size = null;
+        AllocateArray? allocation = null;
+        foreach(var action in facts.Content.Of(site).Operands)
+        {
+            switch(action.Use)
+            {
+                case OperandUse.Capture:
+                    var capture = (SlotCapture)action.Source;
+                    captures.Add(capture, Snapshot(Value(capture.Initializer)));
+                    break;
+                case OperandUse.Read:
+                    size = Value((Expression)action.Source);
+                    break;
+                case OperandUse.Allocate:
+                    allocation = new AllocateArray(site, element, size!, type) { OnStack = site is StackallocExpression };
+                    break;
+                case OperandUse.Stamp:
+                    var field = ValueClosings.Fields(TypeClasses.Unaliased(element)).FirstOrDefault(slot => slot.Slot == action.Target)
+                        ?? throw new UnsupportedConstructException("array stamp without storage for its dependent slot");
+                    var value = action.Source switch
+                    {
+                        CapturedValue captured when captures.TryGetValue(captured.Capture, out var input) => input,
+                        TypeParameter parameter => Hold(ReadParameter(site, parameter)),
+                        _ => throw new UnsupportedConstructException("array stamp without a value for its dependent slot"),
+                    };
+                    slots.Add((field, value));
+                    break;
+            }
+        }
+
+        if(allocation is null)
+        {
+            throw new InvalidOperationException("Missing allocation action.");
+        }
+
+        if(slots.Count == 0)
+        {
+            return allocation;
+        }
+
+        if(TypeClasses.Declaration(element) is not StructType shape || shape.DefaultBlock is not null
+            || shape.FieldsList.Exists(field => !field.Modifiers.IsStatic && field.Initializer is not null))
+        {
+            throw new UnsupportedConstructException("dependent stamp with an explicit initializer");
+        }
+
+        if(TypeClasses.Unaliased(type) is ConstructedType span && span.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+        {
+            var writable = new ConstructedType(facts.MutableSpan!, span.TypeArguments);
+            allocation = new AllocateArray(site, element, allocation.Size, writable) { OnStack = true };
+        }
+
+        var result = Capture(allocation);
+        var stamp = Capture(new StorageDefault(site, element));
+        foreach(var (field, value) in slots)
+        {
+            Emit(new Store(site, new MemberPlace(site, new LocalPlace(site, stamp.Local), field.Declaration, field.Type), value));
+        }
+
+        IndexedLoop(site, Hold(new ArrayLength(site, result, facts.Integer)), position =>
+            Emit(new Store(site, new ElementPlace(site, result, position, element), stamp)));
+        return new Copy(site, Converted(result, result.Type, type, site));
+    }
+
     private Operation FilledArray(NewExpression creation, IMistType type, IMistType element)
     {
         var content = facts.Content.Of(creation);
-        var fill = content.Construction.FirstOrDefault(step => step.Phase == ConstructionPhase.FillElements);
-        if(fill is null || creation.Captures.Any(capture => capture.Value != fill.Argument))
+        var fill = content.Construction.FirstOrDefault(step => step.Phase == ConstructionPhase.FillElements) ?? throw new UnsupportedConstructException("array constructor without a length and initializer");
+        var captures = new Dictionary<SlotCapture, Operand>();
+        foreach(var action in content.Construction.Where(step => step.Phase == ConstructionPhase.Capture))
         {
-            throw new UnsupportedConstructException("array constructor without a single length and initializer");
+            var capture = (SlotCapture)action.Site;
+            captures.Add(capture, Capture(Lower(capture.Initializer)));
         }
 
         var length = fill.Argument switch
         {
             LiftedType literal => new Constant(creation, literal.Value, facts.Integer),
-            CapturedValue captured => Snapshot(Value(captured.Capture.Initializer)),
+            CapturedValue captured when captures.TryGetValue(captured.Capture, out var value) => value,
             TypeParameter parameter => Hold(ReadParameter(creation, parameter)),
             _ => throw new UnsupportedConstructException("array constructor without a length"),
         };

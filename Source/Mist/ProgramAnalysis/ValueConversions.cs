@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,14 +22,13 @@ internal static class ValueConversions
     {
         var source = Requirement.Unrefined(from);
         var target = Requirement.Unrefined(to);
-        if(TypeIdentity.Same(source, target) || (LiteralBinder.ArrayElementType(source) is { } fromElement
-            && LiteralBinder.ArrayElementType(target) is { } toElement && TypeIdentity.Same(fromElement, toElement)))
+        if(TypeIdentity.Same(source, target))
         {
             return ValueConversion.Retype;
         }
 
-        if(source is ConstructedType { TypeArguments: [var element, _] } view
-            && target is ConstructedType { TypeArguments: [var destination, _] } other
+        if(source is ConstructedType { TypeArguments: [var element, ..] } view
+            && target is ConstructedType { TypeArguments: [var destination, ..] } other
             && WellKnownTypes.HasErasedLength(view.Definition) && TypeIdentity.Same(element, destination))
         {
             if(view.Definition.FullyQualifiedName == other.Definition.FullyQualifiedName)

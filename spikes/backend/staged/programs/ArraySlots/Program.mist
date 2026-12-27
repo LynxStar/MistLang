@@ -1,0 +1,25 @@
+using Standard;
+
+namespace ArraySlots;
+
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    static void Sizes(ZeroOrPositiveInt n)
+    {
+        var heap = new Cell<n>[2];
+        var stack = stackalloc Cell<n>[2];
+        ReadOnlySpan<Cell<n>> view = stackalloc Cell<n>[2];
+        Console.WriteLine($"{heap[1].Size()} {stack[0].Size()} {view[0].Size()}");
+    }
+
+    public static void Main(string[] args)
+    {
+        Sizes(4);
+        Sizes(6);
+    }
+}

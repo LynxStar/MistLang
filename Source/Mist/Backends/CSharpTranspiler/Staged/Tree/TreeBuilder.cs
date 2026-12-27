@@ -123,7 +123,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Start started => TaskStorage.Start(Lambda(started.Work)),
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
-            AllocateArray array => new CsNewArray(Representation.Stored(representation.Types[array.Element]), Value(array.Size), array.OnStack),
+            AllocateArray array => Allocation(array),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
@@ -146,6 +146,17 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private CsNewArray Allocation(AllocateArray array)
+    {
+        var size = Value(array.Size);
+        if(array.OnStack && representation.Types[array.Size.Type] is not CsNamed { Namespace: "System", Name: "Int32" })
+        {
+            size = new CsCast(new CsNamed("System", "Int32"), size, Checked: true);
+        }
+
+        return new CsNewArray(Representation.Stored(representation.Types[array.Element]), size, array.OnStack);
     }
 
     private CsExpression Binary(BinaryOperation operation)

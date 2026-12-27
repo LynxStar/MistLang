@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -39,7 +40,7 @@ internal sealed partial class BodyLowering
             && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
             && TypeClasses.SpanElement(TypeOf(invocation)) is not null)
         {
-            return new Data.Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
+            return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
         }
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();

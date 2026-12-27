@@ -8,7 +8,9 @@ internal enum OperandUse
     Read,
     Format,
     Text,
+    Capture,
     Allocate,
+    Stamp,
     StoreElement,
 }
 

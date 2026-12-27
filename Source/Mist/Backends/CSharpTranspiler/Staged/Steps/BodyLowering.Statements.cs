@@ -88,9 +88,15 @@ internal sealed partial class BodyLowering
 
     private void LowerDeclaration(LocalDeclarationStatement declaration)
     {
-        if(declaration.Captures.Count > 0)
+        var plan = facts.Content.Of(declaration);
+        if(!plan.Operands.IsEmpty)
         {
-            throw new UnsupportedConstructException("declaration: dependent captures");
+            if(TypeClasses.SequenceElement(Close(declaration.Local.Type)) is null)
+            {
+                throw new UnsupportedConstructException("declaration: dependent captures");
+            }
+
+            ReadCaptures(plan);
         }
 
         if(declaration.Local.IsDiscard)
@@ -98,7 +104,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("declaration: discard");
         }
 
-        var write = facts.Content.Of(declaration).Writes.FirstOrDefault();
+        var write = plan.Writes.FirstOrDefault();
         var initializer = write?.Incoming;
         var referent = write?.Referent;
         var local = LocalOf(declaration.Local);

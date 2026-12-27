@@ -1,0 +1,24 @@
+using Standard;
+
+namespace ArraySizes;
+
+public class Program
+{
+    static void Sizes(uint n, long wide, ulong unsignedWide)
+    {
+        if (n > 0 && n <= 8 && wide > 0 && wide <= 8 && unsignedWide > 0 && unsignedWide <= 8)
+        {
+            var heap = new int[n];
+            var first = stackalloc int[wide];
+            var second = stackalloc int[unsignedWide];
+            var third = stackalloc int[n];
+            first[0] = 7;
+            Console.WriteLine($"{heap.Length} {first.Length} {second.Length} {third.Length} {first[0]}");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        Sizes(2, 3, 4);
+    }
+}

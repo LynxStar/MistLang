@@ -137,13 +137,12 @@ internal sealed partial class BodyLowering
             InvocationExpression invocation => LowerInvocation(invocation),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(reference),
             FunctionReferenceExpression group => LowerGroup(group),
-            StackallocExpression stack when TypeClasses.SpanElement(type) is { } element && stack.Captures.All(capture => capture.Initializer == stack.Size) =>
+            StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
                 LowerAllocation(stack, type, element),
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(tuple, shape),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
-            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && (array.Captures.Count == 0
-                || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
+            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
                 LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
             DefaultExpression initial when facts.Content.Of(initial).Absent && ClassOf(type) == TypeClass.Optional =>

@@ -39,9 +39,13 @@ internal sealed class CloseDeclarations(
                 continue;
             }
 
-            if(root is EnumType)
+            if(root is EnumType enumeration)
             {
-                Reach(root);
+                if(enumeration.TypeParametersList.Count == 0)
+                {
+                    Reach(root);
+                }
+
                 continue;
             }
 
@@ -147,13 +151,13 @@ internal sealed class CloseDeclarations(
             Reach(parameter);
         }
 
-        if(method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient)
+        if(method is MemberBody { Origin: MemberType } && TypeClasses.Declaration(key.Owner) is ConcreteType { IsTargetStored: true })
         {
-            if(key.Arguments.Length > 0)
-            {
-                throw new UnsupportedConstructException($"supplied generic method {method.Name}");
-            }
+            throw new UnsupportedConstructException($"release of elements in supplied storage {key.Owner.Name}");
+        }
 
+        if(method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || TypeClasses.NativeContract(key.Owner))
+        {
             supplied.Add(signature);
             return;
         }
@@ -269,13 +273,27 @@ internal sealed class CloseDeclarations(
             return;
         }
 
-        if(type is EnumType { Assembly.HasMistSource: true } enumeration)
+        if(TypeClasses.Declaration(type) is EnumType { Assembly.HasMistSource: true } enumeration)
         {
-            ReachEnum(enumeration);
+            ReachEnum(type, enumeration);
             return;
         }
 
-        if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
+        if(type is ConstructedType { Definition: MemberType supplied } construction
+            && (supplied.IsSupplied || !supplied.Assembly.HasMistSource || TypeClasses.NativeContract(type)))
+        {
+            if(construction.Enclosing is { } enclosing)
+            {
+                Reach(enclosing);
+            }
+
+            foreach(var argument in construction.TypeArguments)
+            {
+                Reach(argument);
+            }
+        }
+
+        if(TypeClasses.NativeContract(type) || ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
             || (declaration.IsSupplied && ProgramFacts.Backing(type) is null) || !declaration.Assembly.HasMistSource)
         {
             return;
@@ -323,6 +341,16 @@ internal sealed class CloseDeclarations(
             }
         }
 
+        foreach(var binding in table.Bindings.Where(binding => TypeClasses.NativeContract(binding.Slot.Owner)))
+        {
+            if(binding.Slot.Declaration.TypeParametersList.Count > 0 || binding.Slot.Declaration is MemberBody { SetterFor: not null } or MemberBody { Origin: Indexer })
+            {
+                throw new UnsupportedConstructException($"supplied contract slot {binding.Slot.Declaration.Name}");
+            }
+
+            Reach(binding.Slot);
+        }
+
         foreach(var contract in table.Contracts)
         {
             Reach(contract);
@@ -344,22 +372,22 @@ internal sealed class CloseDeclarations(
         }
     }
 
-    private void ReachEnum(EnumType type)
+    private void ReachEnum(IMistType owner, EnumType type)
     {
-        if(TypeClasses.Enclosing(type) || type.TypeParametersList.Count != 0)
+        if(owner is not ConstructedType && (TypeClasses.Enclosing(type) || type.TypeParametersList.Count != 0))
         {
             throw new UnsupportedConstructException($"nested or generic enum {type.Name}");
         }
 
-        var definition = EnumFacts.Definition(type);
-        var table = new MemberTable(type, null, [], [], [], []);
-        declarations.Add(type, new ClosedType(type, type, table, [], []) { Enumeration = definition });
+        var definition = EnumFacts.Definition(type, owner);
+        var table = new MemberTable(owner, null, [], [], [], []);
+        declarations.Add(owner, new ClosedType(owner, type, table, [], []) { Enumeration = definition });
         Reach(definition.Payload);
         foreach(var variant in definition.Variants)
         {
             if(variant.Number is null && !type.IsFlags)
             {
-                Reach(MemberBody.Initializer(variant.Member, type));
+                Reach(MemberBody.Initializer(variant.Member, type) with { Owner = owner });
             }
         }
     }
@@ -398,7 +426,10 @@ internal sealed class CloseDeclarations(
         {
             var ancestor = values.Canonical(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(baseType, interner: null));
             Reach(ancestor);
-            parent = declarations.GetValueOrDefault(ancestor)?.Table ?? throw new UnsupportedConstructException($"base {ancestor.Name}");
+            parent = declarations.GetValueOrDefault(ancestor)?.Table
+                ?? (TypeClasses.Declaration(ancestor) is ClassType { IsSupplied: true }
+                    ? new MemberTable(ancestor, null, [], [], [], [])
+                    : throw new UnsupportedConstructException($"base {ancestor.Name}"));
             if(concrete is StructType && parent.Fields.Any(field => InheritedMembers.Inherited(field) && field.Initializer is not null))
             {
                 throw new UnsupportedConstructException($"inherited field initializer on {ancestor.Name}");

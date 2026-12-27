@@ -43,6 +43,12 @@ internal sealed partial class BodyLowering
             return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
         }
 
+        if(invocation.CatchAdapter is null && callee is { ClrReceiver: { IsRef: false }, ReceiverBlock: { } projected }
+            && (projected.TypeParametersList.Count > 0 || callee.TypeParametersList.Count > 0))
+        {
+            return SuppliedExtension(invocation, plan, callee.SourceDeclaration ?? callee, projected, opened, yields);
+        }
+
         if(invocation.CatchAdapter is null && !callee.IsSupplied && callee.DeclaringBlock is { Receiver: not null } extension)
         {
             return ExtensionCall(invocation, plan, callee.SourceDeclaration ?? callee, extension, opened, yields);
@@ -104,7 +110,7 @@ internal sealed partial class BodyLowering
             selected = selected with { Contract = closing is null ? null : Close(closing) as ConstructedType };
         }
 
-        var target = ProgramFacts.Resolve(selected, OnSelf(receiver) ? facts.Writer : null);
+        var target = ProgramFacts.Invocation(selected, plan, OnSelf(receiver) ? facts.Writer : null);
         if(receiver is not null && gated.Remove(invocation, out var updates))
         {
             var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
@@ -148,11 +154,6 @@ internal sealed partial class BodyLowering
         if(callee.DeclaringType is null)
         {
             throw new UnsupportedConstructException("call: local function");
-        }
-        else if(callee.DeclaringType is AbstractType && named is MemberAccessExpression accessThrough
-            && TypeClasses.Unaliased(accessThrough.Receiver.Type) is TypeParameter)
-        {
-            throw new UnsupportedConstructException("call: member of a constraint through a type parameter");
         }
         else if(callee is { DeclaringType: AbstractType, Modifiers.IsStatic: true })
         {
@@ -344,18 +345,22 @@ internal sealed partial class BodyLowering
             Refuse("construction: closing, spread or context machinery");
         }
 
-        if(TypeClasses.Unaliased(creation.Type) is TypeParameter)
-        {
-            throw new UnsupportedConstructException("construction: of a type parameter, whose constructor was chosen for the constraint and not for the closed type");
-        }
-        else if(TypeClasses.Declaration(type) is not (ClassType or StructType))
+        if(TypeClasses.Declaration(type) is not (ClassType or StructType))
         {
             throw new UnsupportedConstructException("construction: not a class or struct");
         }
 
         var plan = facts.Content.Call(creation);
         var constructor = plan.Member as Constructor;
+        if(constructor is { DeclaringType: null } && TypeClasses.Unaliased(creation.Type) is TypeParameter)
+        {
+            throw new UnsupportedConstructException("construction: unresolved constructor of a closed type parameter");
+        }
+
         var arguments = LowerArguments(plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
-        return InitializeMembers(content, new Construct(creation, type, constructor, arguments));
+        var instance = constructor is null && arguments.Count == 0 && TypeClasses.Declaration(type) is ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }
+            ? Default(creation, ProgramFacts.Default(type))
+            : new Construct(creation, type, constructor, arguments);
+        return InitializeMembers(content, instance);
     }
 }

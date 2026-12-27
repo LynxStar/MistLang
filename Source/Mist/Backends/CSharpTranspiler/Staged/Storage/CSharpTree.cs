@@ -11,6 +11,8 @@ internal sealed record CsNamed(string Namespace, string Name) : CsType;
 
 internal sealed record CsConstructed(CsNamed Definition, ImmutableArray<CsType> Arguments) : CsType;
 
+internal sealed record CsNested(CsType Owner, string Name, ImmutableArray<CsType> Arguments) : CsType;
+
 internal sealed record CsArray(CsType Element) : CsType;
 
 internal sealed record CsVoid : CsType;
@@ -20,7 +22,7 @@ internal sealed record CsProgram(CsNamed? Main, ImmutableArray<CsFile> Files);
 internal sealed record CsFile(DeclarationOrigin Origin, CsDeclaration Declaration);
 
 internal sealed record CsDeclaration(
-    CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsNamed> Contracts,
+    CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsType> Contracts,
     ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods)
 {
     public int? ExplicitSize { get; init; }
@@ -35,11 +37,14 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
     public int? Offset { get; init; }
 }
 
-internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false);
+internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false)
+{
+    public ImmutableArray<CsType> TypeArguments { get; init; } = [];
+}
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
-    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false, bool Override = false)
+    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsType? Implements = null, bool Conversion = false, bool Override = false)
 {
     public CsBinaryKind? BinaryOperator { get; init; }
 
@@ -111,9 +116,12 @@ internal sealed record CsChoose(CsExpression Condition, CsExpression Then, CsExp
 
 internal sealed record CsVariable(CsLocal Local) : CsExpression;
 
-internal sealed record CsTypeName(CsNamed Type) : CsExpression;
+internal sealed record CsTypeName(CsType Type) : CsExpression;
 
-internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpression;
+internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpression
+{
+    public ImmutableArray<CsType> TypeArguments { get; init; } = [];
+}
 
 internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;
 

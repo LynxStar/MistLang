@@ -119,6 +119,11 @@ internal sealed record Representation(
 
         foreach(var supplied in program.Supplied)
         {
+            if(supplied.Key.Declaration.Name == "Of" && TypeClasses.Is(supplied.Key.Owner, WellKnownTypes.Type))
+            {
+                throw new UnsupportedConstructException("Standard.Type.Of(unknown)");
+            }
+
             if(supplied.Parameters.Append(supplied.Result).Any(yields))
             {
                 throw new UnsupportedConstructException($"a function value that waits handed to supplied code ({supplied.Key.Declaration.Name})");
@@ -138,16 +143,20 @@ internal sealed record Representation(
             var method = key.Declaration;
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
             var qualified = method.ImplementedClosing is not null || method is MemberBody { Origin: Property { ImplementedClosing: not null } };
-            var name = method is MemberBody { External: true } ? method.Name
+            var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
+            var name = external ? method.Name
                 : copy || qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);
             var owner = typeOf(key.Owner);
-            return new CsSignature(owner is CsConstructed generic ? generic.Definition : (CsNamed)owner, name,
+            return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
+                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef)
+            {
+                TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
+            };
         });
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
@@ -214,6 +223,11 @@ internal sealed record Representation(
             && union.Constituents.Any(part => part is ClassType))
         {
             return new CsNamed("System", "Object");
+        }
+
+        if(type is ConstructedType constructed)
+        {
+            return SuppliedTypes.Closed(constructed, represent);
         }
 
         if(type is MemberType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null, TypeParametersList.Count: 0 } supplied)

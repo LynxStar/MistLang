@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -134,7 +135,7 @@ internal sealed partial class BodyLowering
 
     private Operand Payload(object origin, Operand value)
     {
-        return TypeClasses.Unaliased(value.Type) is EnumType { UnderlyingType: { } payload }
+        return EnumClosings.Underlying(TypeClasses.Unaliased(value.Type)) is { } payload
             ? Hold(new Convert(origin, ConvertKind.EnumValue, value, payload)) : value;
     }
 

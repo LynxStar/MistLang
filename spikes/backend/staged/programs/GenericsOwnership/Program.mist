@@ -1,0 +1,19 @@
+public linear class Token
+{
+    public int Id;
+    public Token(int id) { this.Id = id; }
+    public void Drop() { Console.WriteLine($"end {Id}"); }
+}
+public class Program
+{
+    public static void Main()
+    {
+        var item = new Token(6);
+        {
+            var loans = new List<borrowed Token>();
+            loans.Add(item);
+            Console.WriteLine(loans.Count);
+        }
+        Console.WriteLine(item.Id);
+    }
+}

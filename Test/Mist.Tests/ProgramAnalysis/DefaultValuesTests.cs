@@ -1,0 +1,38 @@
+using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class DefaultValuesTests
+{
+    [Fact]
+    public void AClosedFieldGetsTheDefaultsOfItsOwnArgument()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var child = HandBuiltModel.Class("Child");
+        box.Assembly = child.Assembly = new MistAssembly("Test", MistAssemblyKind.Self);
+        var parameter = new TypeParameter("T", 0, new(null), box);
+        box.TypeParametersList.Add(parameter);
+        box.FieldsList.Add(new Field("Value", parameter, default, default));
+        var text = new HandBuiltModel().Type("String");
+        child.FieldsList.Add(new Field("Name", text, default, default));
+        var entry = new DefaultValueEntry("Name", HandBuiltModel.Literal(text, "fresh"));
+        child.DefaultBlock = new DefaultBlock([entry], new DefaultBlockDeclarationNode());
+        child.ConstructorsList.Add(new Constructor("Child", child, [], default));
+
+        var nested = Assert.Single(DefaultValues.Of(new ConstructedType(box, [child])).Fills);
+        var other = Assert.Single(DefaultValues.Of(new ConstructedType(box, [text])).Fills);
+
+        Assert.Same(child, nested.Type);
+        Assert.True(nested.Value!.BypassConstructor);
+        Assert.Same(entry, Assert.Single(nested.Value.Fills).Entry);
+        Assert.Equal(DefaultKind.Text, other.Value!.Kind);
+    }
+}

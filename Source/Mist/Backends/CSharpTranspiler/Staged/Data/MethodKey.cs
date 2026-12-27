@@ -57,7 +57,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         }
 
         var receiver = ProgramFacts.ExtensionReceiver(Declaration);
-        var result = Declaration is Constructor ? Owner : apply(Declaration.ReturnType);
+        var result = Declaration is Constructor ? Owner : apply(ProgramFacts.ContractResult(Declaration));
         return new ClosedSignature(this, closing, result,
             [.. receiver is null ? Array.Empty<IMistType>() : [apply(receiver.Type)],
                 .. Declaration.ParametersList.Select(parameter => apply(parameter.Type)),

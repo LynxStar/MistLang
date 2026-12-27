@@ -1,0 +1,4 @@
+name = "GenericsSupplied"
+
+[global_usings]
+namespaces = ["Standard"]

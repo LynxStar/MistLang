@@ -10,6 +10,26 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private Call SuppliedExtension(InvocationExpression invocation, MemberRun plan, Method method, ExtensionBlock block,
+        Operand? opened, IMistType? yields)
+    {
+        if(invocation.EmptySpreads.Count != 0 || plan.ReceiverExpression is not { } source)
+        {
+            throw new UnsupportedConstructException("call: supplied extension without a single receiver");
+        }
+
+        var key = facts.Values.Carriers.Supplied(method, block, plan.Closing);
+        LoweredArgument? receiver = null;
+        void receive()
+        {
+            var value = Snapshot(opened ?? Value(source));
+            receiver = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
+        }
+
+        var inputs = LowerArguments(plan, method.ParametersList, invocation.ParameterTypes, true, receive);
+        return new Call(invocation, key, null, [receiver!, .. inputs], yields ?? TypeOf(invocation));
+    }
+
     private Call ExtensionGetter(ExtensionPropertyAccessExpression access, IMistType type)
     {
         var plan = facts.Content.Call(access);

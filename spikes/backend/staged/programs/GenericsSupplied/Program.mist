@@ -1,0 +1,13 @@
+using System.Collections.Generic;
+using System.Linq;
+
+public class Program
+{
+    public static void Main()
+    {
+        var entries = new Dictionary<string, int>();
+        entries.Add("first", 7);
+        int[] numbers = [entries["first"], 11];
+        Console.WriteLine($"{numbers.First()} {numbers.Count()} {Enumerable.Empty<int>().Count()}");
+    }
+}

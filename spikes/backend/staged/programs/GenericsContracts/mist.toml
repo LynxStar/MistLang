@@ -1,0 +1,4 @@
+name = "GenericsContracts"
+
+[global_usings]
+namespaces = ["Standard"]

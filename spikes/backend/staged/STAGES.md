@@ -1,55 +1,81 @@
-# Contracts of the staged emitter
+# The staged C# emitter
 
-`--pipeline staged` selects one translation for the whole program. The default is
-`standard`. Both use the same loader, parser, model, analysis and diagnostic gate.
-The choice is made in `StandardPipeline.Emit`. The stage numbers below belong to
-`Driver/StagedEmission.cs` and start **after** the driver's analysis stage.
+After the common analysis and diagnostic gate, `StandardPipeline.Emit` selects
+one emitter for the program. The default is `standard`. With `--pipeline staged`,
+`Driver/StagedEmission.cs` runs the nine stages below. All nine belong to
+`Source/Mist/Backends/CSharpTranspiler/Staged/`. Their numbers are local to
+this emitter. Compiler Stage 5 is language analysis in `ProgramAnalysis`.
 
-A stage refuses a construct by throwing `UnsupportedConstructException`. The
-driver turns the first refusal into one **MIST0736** that names the construct.
-Sources stay in memory until every file has printed. There is no partial
-emission and no retry through the standard emitter.
+C# cannot express every Mist operation directly. Lowering into steps, making
+closed copies for generics, choosing storage and folding temporary variables
+are C# emission choices. Which operation runs first, what it reads or writes,
+what it releases, which body it calls and when it waits are language facts.
 
-This document states each contract once, as it stands after MIST-4592.
-`NOTES.md` holds the report of each task and the reason for each change.
+## Seven rules
+
+1. Import nothing from `Mist.Backends.CSharpTranspiler.Emitter` or
+   `Mist.Backends.CSharpTranspiler.Lowering`.
+2. Declare no thread-static fields and keep no mutable static state.
+3. Never decide by where an expression sits.
+4. Ask the facts interface what the program does. A provisional answer belongs
+   under `Facts/Provisional/` and has a row in [FACTS.md](FACTS.md).
+5. A stage consumes only inputs available from earlier stages.
+6. Emit the whole program or stop. The first unsupported construct raises
+   `UnsupportedConstructException`. The driver reports one **MIST0736** naming
+   it. No fallback. Keep sources in memory until every file has printed.
+7. Keep temporaries explicit in the steps. Decide folding in one place,
+   `Cleanup/TemporaryFolding.cs`.
+
+## The facts interface
+
+Stages read the bound nodes, types and selected declarations directly.
+For a question another target would have to answer the same way to preserve
+output, use `Facts/ProgramFacts.cs`. It supplies per-body `IReleaseDuties`,
+temporary queries and whole-program `IWaitFacts` alongside the individual
+questions. Only this folder can import `Mist.ProgramAnalysis`. The answers
+use model identities and emitter data. No plan, flow graph, analysis enum or
+analysis cache is part of a stage input.
+
+Some questions pass through to analysis. Others still need a decision made
+by the provisional code. Both kinds have the same interface for callers.
+[FACTS.md](FACTS.md) names the producers and records the remaining cases
+where the order or structure of building steps itself supplies the answer.
+Those are limits of the current implementation of rule 4.
 
 ## The hand-offs
 
-Stages 1–4 and the check live in `Source/Mist/Lowering`. Stages 5–9 live in
-`Source/Mist/Backends/CSharpTranspiler/Staged`.
+`Data/` supplies the shared vocabulary for declarations, steps, findings and
+census rows. `StagedProgram.Build` wires stages 1–3 and the check together.
+Stage 2 dequeues a signature and supplies its closed context. The coordinator
+requests one body, runs stage 3 and checks the result before the next queue
+iteration sees the returned references. Stage 2 has no dependency on the
+implementation of stage 3 or the check. The queue reaches a fixed point
+before stage 4 starts.
 
-| Stage | Input | Output | Decision |
-| --- | --- | --- | --- |
-| 1. Analysis hand-off | Analyzed model and slot refinements | A `BodyRequest` per reached method | Packages existing answers, including the release duties. No new language judgment. |
-| 2. Close declarations | Project assembly, entry selection, hand-off | `ClosedProgram` | Which types, fields and methods exist, which slot each call binds to, which members need bodies, which values are known only at run time. Requests stage 3 once per closed body. |
-| 3. Lower one body | `BodyRequest` | `LoweredBody` with `BodyReferences` | Read order, places, temporaries, conversions, control flow and lifetime steps. Returns the edges for stage 2. |
-| Check | `BodyRequest` and its `LoweredBody` | The same body | None. Stops the compile on a body that breaks one of five rules. |
-| 4. Find waits | `ClosedProgram` | `AnalyzedProgram` | Which members, functions and function types wait. Turns each call that waits into a `Suspend`. |
-| 5. Choose storage | `AnalyzedProgram` | `Representation` | A C# type for each reached type, a layout for each declaration, a signature for each method. |
-| 6. Check wait safety | `Representation` | `WaitSafeProgram` | For each `Suspend`, which operands are alive across it and whether each is kept or spelled again. Refuses what can do neither. |
-| 7. Build the tree | `WaitSafeProgram` | `CsProgram` | Maps one step to one C# node and preserves order. |
-| 8. Legalize and simplify | `CsProgram` | Rewritten `CsProgram` | Hosts constructor delegation, joins repeated guards, folds safe temporaries, simplifies loop tests, starts a local read in cleanup from a default. |
-| 9. Name and print | Rewritten `CsProgram` | `Sources` | Chooses identifiers, imports and file names, then prints in tree order. |
+| Stage and folder | Input | Output and responsibility |
+| --- | --- | --- |
+| 1 `Requests` | Model, member and closing | `BodyRequest` with typed facts and bound identity |
+| 2 `Declarations` | Roots, member answers and checked body callback | `ClosedProgram` with one copy per reached closing |
+| 3 `Steps` | One enriched `BodyRequest` | `LoweredBody` with explicit control, storage, lifetime and `BodyReferences` |
+| `Check` | Request and lowered body | Accept it unchanged or report an internal error |
+| 4 `Waits` | Closed program and wait answers | `AnalyzedProgram` with explicit suspensions |
+| 5 `Storage` | Analyzed program | `Representation` with layouts, signatures and C# types, plus the C# tree vocabulary |
+| 6 `Safety` | Representation | `WaitSafeProgram` with storage decisions across waits |
+| 7 `Tree` | Wait-safe program | `CsProgram` in step order |
+| 8 `Cleanup` | C# tree | Legalized and simplified tree |
+| 9 `Printing` | Cleaned tree | Named and printed `Sources` |
 
 ## Stage 1. What one body receives
 
-`AnalysisHandoff.Request` takes a method and a `TypeSubstitution`. The
-read-only `BodyRequest` holds the method, its bound block, the substitution,
-the lifetime plan, the clone derivation, the model's boolean, integer and unit
-types, slot refinements, the owned receiver key, and the temporary-ownership
-queries (fresh, lent, initializing, initializer receivers). It also holds two
-answers about storage a type does not release itself: `Droppable` says
-whether storage ends a value of a type, and `Synthesizes` says whether
-analysis makes a release member for a type that declares none. Stage 2 adds
-the closed type of `this` (`Receiver`), the `MemberTable` of the type that
-wrote the body (`Writer`) and the program's `ValueClosings` (`Values`).
+`AnalysisHandoff.Request` takes a method and a `TypeSubstitution`. The request
+holds the method and its original bound block, substitution, model clone
+derivation, boolean, integer and unit types, owned receiver key, temporary
+queries and release duties. The coordinator attaches stage 2's receiver,
+writer and program-local `ValueClosings`. The door supplies native overrides
+for the class table through `ProgramFacts.Overrides`.
 
-`AnalysisHandoff.Overrides` names the methods of a class that fill the
-virtual slots of its supplied base. Stage 2 reads it when it builds the
-class's member table.
-
-**Release duties.** `BodyRequest.Duties` is built once, when the hand-off
-builds the request, and copies of the request share it. It answers which
+**Release duties.** `BodyRequest.Duties` is built once, when the door
+prepares the request, and copies of the request share it. It answers which
 values the body must release and how: the receiver, each parameter, each
 declared local (task locals included), the storage of a release member, held
 operands, a discarded result, a replaced value, a loan, and where a hand-off
@@ -72,9 +98,9 @@ queries per statement root when it prepares loans, and the duties ask the
 same queries over every root. The duties of a constructor chain clause (what
 to end when a later argument fails) are not packaged.
 
-Analysis owns the objects the request references. The adapter scopes the
-analysis graph cache to the model while it obtains the plan and answers each
-query, and materializes results before leaving that scope. No emitter context
+The door scopes the analysis graph cache to the model when it obtains the
+plan and when it queries temporary owners and storage. It materializes
+temporary results before leaving that scope. No emitter context
 is installed. The method identity and the original bound nodes keep lifetime
 marks attached to the right owner.
 
@@ -105,7 +131,7 @@ automatic getters have a signature only.
 abstract contracts and slot bindings. Instance fields and methods flow from
 base to derived. Constructors and static members stay on their own type. An
 inherited key keeps its declaration and takes the derived owner. An abstract
-declares slots. A concrete type binds them from the conformance answers,
+declares slots. The door binds concrete slots from conformance answers,
 `with` mappings included, and a default supplies the body of a slot left
 unfilled. A type that inherits a body keeps the writer's table for it, even
 where its own binding for a slot differs. A class with a supplied base keeps
@@ -114,7 +140,7 @@ as its owner. A slot of an abstract whose parameter is passed by reference,
 or lent as its lender's storage, is refused by name: a slot has a signature
 and no body, and a signature does not say how a parameter is passed.
 
-**Values known only at run time.** Stage 2 gives one `ValueClosings` to
+**Values known only at run time.** The coordinator gives one `ValueClosings` to
 every request of one program. It interns a type for an unknown value of each
 domain and holds no program values. A dependent slot closed by a capture, a
 refinement argument or `unknown` uses that domain in the closed key. A
@@ -126,7 +152,7 @@ different arrays therefore reach the same member.
   spans already carry their length.
 * `ClosedSignature.Parameters` ends with the run-time method parameters in
   declaration order, each with the type of its domain. Stage 3 uses the same
-  decision, `ValueClosings.Parameters`, on the closed method for the body's
+  decision, `ProgramFacts.Parameters`, on the closed method for the body's
   parameter locals and on the selected key for calls.
 * A refinement alias needs no emitted declaration. Its values use the base
   type. This applies after the analysis gate has judged the program and does
@@ -163,8 +189,8 @@ is a reference to the lender's storage.
 What the lowering guarantees about these steps:
 
 * **Order.** A read is final when it happens. `Snapshot` settles an input at
-  the moment a sequence of operands reads it, and `Reads` holds the one
-  answer per kind, in the table below. The answer comes from the kind of the
+  the moment a sequence of operands reads it. `ProgramFacts.Settle` uses one
+  answer per kind, in the table below. The answer in `Facts/Provisional/Reads.cs` comes from the kind of the
   operand, the kind of the local and the local's `Passing`, and from nothing
   else. No input looks at what follows it, at the construct that reads it or
   at a record of writes. A kind that is not in the table stops the lowering
@@ -230,15 +256,15 @@ What the lowering guarantees about these steps:
   for optionals, `Enter`, `Spread`, `Holds` and `Take` for wider unions. A
   pattern opens its subject only under its guard. The one wider union with
   storage is a primitive paired with a nonprimitive class.
-* **Observed members.** A switch subject carries a tree of the member paths
-  its arms repeat. Each shared path has a value slot and a ready flag in the
+* **Observed members.** `ProgramFacts.SharedPaths` identifies the repeated
+  paths at each level of the switch subject. Each shared path has a value slot and a ready flag in the
   steps. The first demand fills the slot and sets the flag. Failed arms and
   guards leave both intact. Each tuple position has independent paths. An
   access outside the pattern reads the member again.
 * **Lists.** A fixed-length list test checks the count first. Each
   successful test enables the next positional read.
-* **Call targets.** Stage 3 reads stage 2's decision through
-  `MemberTable.Resolve`. A call on the current receiver uses the writer's
+* **Call targets.** Stage 3 supplies the writer from stage 2 to
+  `ProgramFacts.Resolve`. A call on the current receiver uses the writer's
   binding for the slot and the closed receiver for the copy. A call on an
   abstract receiver names the slot's declaring abstract.
 * **Base chains.** A constructor builds its selected base once, then stores
@@ -305,7 +331,7 @@ body without entering nested functions. `Functions` lists those.
 
 ## The check
 
-`CloseDeclarations.Build` obtains every body through `BodyCheck.Lower`, which
+`StagedProgram.Build` obtains every body through `BodyCheck.Lower`, which
 lowers and then checks. That one call covers methods, constructors, operators,
 conversions, field initializers, getters, indexer getters and release
 members made by stage 3. Each nested function is checked as a body of its
@@ -319,7 +345,7 @@ MIST0736.
 | 1. Defined before use | On every path a local is declared and has a value before a step reads it. Making or starting a function reads its captures. A `Suspend` reads its work and defines its result. A `PayloadPlace` is named only on a path where a presence test of that optional, or of a copy read from it, was true. |
 | 2. Settled operands | Every position holds what it may. A *value* position takes a constant or a local. A *place* position takes a place. A *holder* position takes a local, or a place only when the holder is a struct. An element's array and index, a wait's operands, a chosen place's choice, an invoked function value, the function and arguments of an `Attempt`, an allocation's size and a measured array are value positions. An optional under a payload place and a chosen place's candidates are holders. An argument passed by reference and the operand of a `Return.ByReference` are places. Every other return takes a value. No `Store` and no argument passed by reference or as an output names a local, other than a temporary, whose reads the table of stage 3 takes as fixed. |
 | 3. Released exactly once | Every `Release` matches a duty through its origin and sits under the ownership flag exactly when the duty is `Guarded`. A value is released once on every way out of its scope: the end of the block, `Return`, `Break`, `Continue` and every step that can throw. A value a release action yields is ended inside that action. A value acquired before its flag is declared counts as owed. A slot a constructor fills is owed from the store that fills it, must be released where a step fails, and must not be released on any path that returns. |
-| 4. No open type | No local, operand, operation, key owner, key argument, argument slot or function signature mentions a type parameter or a generic definition without arguments. A key is the one `MemberTable.Resolve` returns for it, through the writer's table when the receiver is `this`. |
+| 4. No open type | No local, operand, operation, key owner, key argument, argument slot or function signature mentions a type parameter or a generic definition without arguments. A key is the one `ProgramFacts.Resolve` returns for it, through the writer's table when the receiver is `this`. |
 | 5. Structured exits | No `Break` or `Continue` outside a loop, and no step after an exit in its block. A cleanup block and a release action cannot leave by `Return`, `Break` or `Continue`. A function starts its own loop depth. |
 
 Contracts the rules rely on:
@@ -355,15 +381,16 @@ shows it.
 
 ## Stage 4. What waits
 
+`ProgramFacts.Waits` supplies the fixed point from `Facts/Provisional/WaitGraph.cs`.
 A node is a `MethodKey`, a `LoweredFunction` or a function type. A member or
 function waits if it contains a `Suspend`, is declared `async`, or needs a
-node that waits. A body needs each member it calls, reads through a getter,
+node that waits. A body needs each synchronous member it calls, reads through a getter,
 constructs with or delegates to. A call through a function value needs the
 value's type, and a function type needs every function made as that type.
 Making or starting a function does not make the maker wait. Release actions
 are walked like any other steps, so cleanup carries waits to its owner.
 
-When the set stops growing, a `Declare` or `Evaluate` of a `Call` to a
+Stage 4 rewrites the program using that answer. A `Declare` or `Evaluate` of a `Call` to a
 waiting member not declared `async`, or of an `Invoke` through a waiting
 function type, becomes a `Suspend` of that operation. Each `LoweredFunction`
 gets its `Waits` answer. From here on every wait is a `Suspend` step.

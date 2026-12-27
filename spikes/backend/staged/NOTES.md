@@ -2635,3 +2635,165 @@ No new defect of the standard emitter appeared.
 * The extra line where a copy of `this` is read several times and
   nothing runs between the reads.
 * Compile time. I did not measure it.
+
+## MIST-4593 — Lowering belongs to the C# emitter
+
+The code at `be0fb6b9c` moves the first four stages and the check into
+`Source/Mist/Backends/CSharpTranspiler/Staged/`. The only driver changes
+are the new imports, the coordinator call and removal of the unused slot
+refinements argument on the staged path. The standard emitter and analysis
+are unchanged.
+
+### Layout
+
+Physical lines count the last line even in files without a trailing newline.
+The two `Facts` rows are disjoint. Tests mirror the stage folders under
+`Test/Mist.Tests/Backend/Staged/`. The shared `Helpers/LoweredSteps.cs`
+printer stays with the other test helpers.
+
+| Stage or shared code | Folder or file | C# files | Lines | Test tree files |
+| --- | --- | ---: | ---: | ---: |
+| 1 | `Requests` | 1 | 47 | 1 |
+| 2 | `Declarations` | 2 | 442 | 3 |
+| 3 | `Steps` | 19 | 3,927 | 9 |
+| Check | `Check` | 5 | 1,664 | 2 |
+| 4 | `Waits` | 1 | 70 | 1 |
+| 5 | `Storage` including the C# vocabulary | 5 | 508 | 2 |
+| 6 | `Safety` | 1 | 199 | 1 |
+| 7 | `Tree` | 3 | 320 | 2 |
+| 8 | `Cleanup` | 3 | 463 | 2 |
+| 9 | `Printing` | 1 | 350 | 0 |
+| Shared declaration and step types, traversal and census | `Data` | 19 | 1,404 | 0 |
+| Door and answer contracts | `Facts` | 6 | 426 | 0 |
+| Decisions owed to analysis | `Facts/Provisional` | 12 | 1,103 | 2 |
+| Coordinator and test fixture | `StagedProgram.cs` and `TestRequests.cs` | 1 | 40 | 1 |
+| Total | | 79 | 10,963 | 26 |
+
+### What is behind the door
+
+[FACTS.md](FACTS.md) records **91 questions**. **23** pass through from
+analysis or its shared model helpers, **51** have provisional answers and
+**17** are tangled in building or checking steps. The 23 include two
+direct calls to helpers shared with analysis, `DropSynthesis.Droppable` and
+`TaskResult.Dropped`. When an answer adds a decision to an analysis result,
+the decision counts as provisional.
+
+The table below gives each provisional answer’s method lines and the
+extent of independent coverage in analysis. The IDs match the source
+ranges, readers and named analysis implementations in [FACTS.md](FACTS.md).
+The method spans total 769 lines. The rest of the 1,103 lines include
+imports, declarations, shared helpers and projections of the plan.
+
+
+| ID | Decision | Lines | Analysis coverage |
+| --- | --- | ---: | --- |
+| P01 | Inherited methods | 5 | Partial. SlotFillers.Answers treats slots, without this copy list. |
+| P02 | Inherited slot precedence | 5 | Partial. DefaultSlots.Answering and SlotFillers.Answers consider competing answers. |
+| P03 | Slot fillers and defaults | 64 | Partial. Rules/ConformanceAnalyzer.Fillers, ConformanceAnswers.Method and Property pick fillers. SlotFillers.Answers also enumerates method answers. The recursion and fallback live here. |
+| P04 | Writer of inherited body | 11 | Partial. DefaultSlots.Answering and Rules/AbstractDefaultCallAnalyzer cover defaults, without the first concrete writer table. |
+| P05 | Dispatch on receiver | 27 | Partial. BoundSlots.Rechosen, DefaultSlots.Answering and SlotFillers.Of consider possible dispatches. |
+| P06 | Written passing mode | 9 | Partial. Ownership/UsesTable.Calling.cs reads modifiers for ownership. |
+| P07 | Lending by location | 6 | Partial. Shared ProgramModel LendingConvention.ByLocation and Located. OwnedTypes and Flow/LentValues also consult lending rules. |
+| P08 | Passing the settled operand | 5 | No equivalent on emitted places. ValueWrites.ThroughParameter checks writes. |
+| P09 | Receiver by location | 4 | Partial. OwnedTypes.IsValueHolder, IsStructStorage and ValueWrites.By. |
+| P10 | Read stability | 21 | Partial. OwnedTypes.ReadOf and ArrayRead concern stored reads. ValueWrites tracks mutation, without a total read table. |
+| P11 | Place identity | 34 | Partial. FlowGraphBuilder.TargetParts and Ownership/UsesTable.Places.cs reason about target parts. |
+| P12 | Direct storage | 13 | Partial. Rules/StorageClosing.Stored and ValueWrites examine storage. |
+| P13 | Getter execution | 4 | Partial. ValueWrites.Accessed and PurityJudge.Reads.cs consider getter effects. |
+| P14 | Property identity | 9 | No equivalent observation key found. |
+| P15 | Repeated switch paths | 17 | No shared-read plan found. FlowGraphBuilder.Pattern visits patterns. |
+| P16 | Run-time domain | 15 | Partial. Rules/ClosingDependencies and ClosingIdentity track uses and equivalence. |
+| P17 | Dependent parameters | 4 | Partial. Rules/ClosingDependencies.Recorded inventories uses without a transport list. |
+| P18 | Domain type | 4 | Shared model ConversionRelation.Unrefined. No separate analysis transport answer found. |
+| P19 | Dependent fields | 5 | Partial. Rules/StorageClosing and ClosingDependencies track storage and dependencies. |
+| P20 | Carrier argument | 13 | Partial. FlowGraphBuilder.Captured walks captures, without this settled argument index. |
+| P21 | Length slot | 4 | Partial. Rules/RefinementAnalyzer.ReturnLengths.cs concerns length proofs. |
+| P22 | Constant slot | 5 | Bound LiftedType in the model. No separate analysis storage selection found. |
+| P23 | Direct conversion | 29 | Shared model ConversionRelation.Inherits and WidensNumerically. Rules/AssignabilityAnalyzer checks admissibility. |
+| P24 | Optional and union routes | 37 | Partial. Rules/AssignabilityAnalyzer judges the conversion without these steps. |
+| P25 | Closed type test | 10 | Partial. Rules/FactReading and FlowGraphBuilder.Pattern track tests without this specialization. |
+| P26 | Function captures | 16 | Yes on bound locals. Captures.Outer and OwnNames cannot see introduced temporaries. |
+| P27 | Throwing operations and stores | 15 | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. |
+| P28 | Loan scope | 12 | Partial. FreshReceivers.Within, LentValues.Once, Repeated, Initializing and InitializerReceivers. |
+| P29 | Closed ownership | 11 | Partial. OwnedTypes.IsOwnedValue and LocalLifetimes.IsTracked. Includes optional payload treatment here. |
+| P30 | Release discipline | 4 | Yes for discipline. OwnedTypes.DisciplineOf and LocalLifetimes.IsTracked. |
+| P31 | Relevance | 4 | Yes for discipline. LocalLifetimes.IsRelevant also checks actual drop behavior. |
+| P32 | Ending a result | 4 | Partial. PurityJudge.Ending and Flow/EndedValues track transitive effects and discards. |
+| P33 | Declared drop | 6 | Yes. PurityJudge.Drops and Parameterless also select a member. |
+| P34 | Cycles in yielded values | 19 | Partial. PurityJudge.Drops follows chains for effects. |
+| P35 | Held parameters | 9 | Partial. LocalLifetimes.IsTracked and PurityJudge.ExitDrops classify parameters. |
+| P36 | Parameter duty | 24 | Partial. LifetimePlan.ReleaseOf, Covers, Follows and Narrowed. Includes a relevant-value fallback. |
+| P37 | Local duty | 12 | Partial. LifetimePlan.ReleaseOf and Narrowed, TaskHolders.Following and PurityJudge.ExitDrops. |
+| P38 | Late initialization | 19 | Partial. LentValues.Within and LocalLifetimes determine loans and duties separately. |
+| P39 | Synthesized ending | 4 | Partial. FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop. Also excludes a declared drop here. |
+| P40 | Storage duties | 46 | Partial. LifetimePlan.ReleaseOf, PurityJudge.DropStorage and FieldDrops, plus model InstanceStorage. |
+| P41 | Constructor failure duties | 21 | Partial. LocalLifetimes.PlanConstruction, Rules/StorageDefaults and LifetimePlan cover construction and replacement. |
+| P42 | Field state on entry | 6 | Partial. Rules/StorageDefaults.HasConstructorDefault and ChainLifetimes.Of. |
+| P43 | Receiver writes | 15 | Partial. LocalLifetimes.PlanConstruction and ValueWrites.To. |
+| P44 | Return handover | 4 | No equivalent constructor flag handover answer found. |
+| P45 | Held operands | 4 | Partial. LifetimePlan.HoldsOperand and ReleaseOf plus Flow/HeldOperands. |
+| P46 | Discarded results | 4 | Partial. LifetimePlan.EndsAtStatement and EndedValues.EndingAt, filtered by closed discipline. |
+| P47 | Replacement duties | 4 | Partial. LifetimePlan.Replaces plus the closed discipline. |
+| P48 | Lent temporary set | 44 | Partial. LentValues.Within and FreshReceivers.Within. Root enumeration is local. |
+| P49 | Transitive waits | 89 | Partial. ReferenceReceivers.Suspends and Awaits, Refinements/ObjectMembers.Suspends and PatternSuspensions.AwaitingExits all cover narrower questions. |
+| P50 | Waiting function | 4 | Partial. BlockingWaits.Within and ReferenceReceivers.Suspends. No closed function-type set found. |
+| P51 | Suspending call | 9 | Partial. ReferenceReceivers.Awaits, BlockingWaits.InMember and PatternSuspensions.Conflicts. |
+
+### Where the design meets the existing code
+
+* `StagedProgram.cs` coordinates a loop. Stage 2 cannot discover every
+  reachable declaration before stage 3 supplies the next body's references.
+  `Declarations/CloseDeclarations.cs` takes callbacks and consumes checked
+  results from prior iterations. No stage imports the implementation of a
+  later stage. Shared types in `Data/` describe both sides of the callback.
+* `Data/MemberTable.cs` and `Facts/Provisional/Dispatch.cs` still share
+  closed keys and getter construction. The provisional dispatch code also
+  records unsupported slots in the census. A language-level answer would
+  identify declarations without depending on these representations.
+* `Facts/Provisional/WaitGraph.cs`, `Reads.cs` and `StepEffects.cs` answer
+  questions over generated steps and locals. Analysis would need to identify
+  corresponding source operations, places, closures and calls. Merely moving
+  those files would introduce a dependency on the backend.
+* `Steps/BodyLowering.Calls.cs` still orders reads before transfers.
+  `BodyLowering.Releases.cs` still nests holds and installs the replacement
+  in cleanup. `BodyLowering.Patterns.cs` still decides when each guard runs.
+  T01–T16 cover these and the other remaining step decisions. T17 records
+  the exceptional edges in `Check/BodyPaths.Steps.cs`. Lowering and checking
+  share release duties, so they can agree on a mistaken duty.
+* `Steps/BodyLowering.Census.cs` uses the parent to choose which refused
+  child to probe as a location. This applies only to collecting diagnostics
+  after failure. That inspection never returns a body to the emitter.
+* `Data/ValueClosings.cs` retains interning and field naming. `Data/TypeClasses.cs`
+  retains the subset of copies that C# can implement with the generated
+  memberwise method. Neither expands the set of supported programs.
+
+### Verification
+
+I compared `2fad689db` and `be0fb6b9c` on macOS with SDK `10.0.113`,
+`taskpolicy -a`, `DOTNET_ROLL_FORWARD=Major` and
+`DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* The staged runs covered all 51 projects under `programs/` and `HelloMist`,
+  `GenericOptionals`, `AsyncDropChaining`, `StructInheritance` and
+  `AbstractTypes`. All 56 stdout, stderr and exit status triples matched.
+  All 146 emitted C# files matched by relative path and bytes (187,535 bytes).
+  There were 47 exits of 0. `ConstructorThatThrows` printed
+  `Handle(60).Drop() called` before its expected exit 134.
+* The same eight projects exited 1 with one identical MIST0736 each and
+  no C# files. They were `CopyOfNestedOwned`, `ReadLentOptional`,
+  `ReadLentSlot`, `ReadReferenceSlot`, `ReadSelfCaptured`,
+  `StructMemberThatWaits`, `WaitInGetter` and `WaitingFunctionToSuppliedCode`.
+* The `AllFeaturesV2` census TSV and `measure.py` output matched byte for
+  byte. Both lowered 1,486 of 2,148 bodies and 3,473 of 10,436 statements.
+  Both refused 662 bodies, rejected none, crashed on none and marked 35
+  members as waiting. This measures stages 1–4 only.
+* Standard `AllFeaturesV2` exited 0 with empty stderr. All 112,314 stdout
+  bytes matched `samples/__baselines__/AllFeaturesV2.out`.
+* Searches found zero old emitter imports, thread-static fields or imports
+  of analysis outside `Facts/` in the staged tree. The four static fields
+  are immutable. Only the door imports `Facts.Provisional` in production.
+* `dotnet build Mist.slnx` gave zero warnings and zero errors.
+  `dotnet format Mist.slnx --verify-no-changes` exited 0. The full ledger
+  run of `dotnet test Mist.slnx` passed 39,568 cases, including the 265
+  moved staged cases (249 Tier 1 and 16 Tier 2). No new system tests.
+  The run is `TestResults/ledger/20261227-022202-1-s6JunR/`.

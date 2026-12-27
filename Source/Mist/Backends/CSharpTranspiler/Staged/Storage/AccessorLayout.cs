@@ -137,8 +137,11 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
     public static string BackingName(Property property)
     {
         if(!property.HasBackingStorage || property.DeclaringType is not ConcreteType owner
-            || property is { Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false, Accessibility: Accessibility.Public },
-                Modifiers: { IsReadonly: false, Accessibility: Accessibility.Public } } && owner is ClassType)
+            || property is
+            {
+                Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false, Accessibility: Accessibility.Public },
+                Modifiers: { IsReadonly: false, Accessibility: Accessibility.Public }
+            } && owner is ClassType)
         {
             return property.Name;
         }

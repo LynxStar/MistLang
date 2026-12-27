@@ -185,6 +185,21 @@ internal sealed partial class CloseDeclarations(
             return;
         }
 
+        if(table is null && TypeClasses.IsPrimitive(key.Owner) && key.Owner is MemberType primitive)
+        {
+            var host = new MemberTable(primitive, null, [], [], [], []);
+            declarations.Add(primitive, new ClosedType(primitive, primitive, host, [], []) { Companion = true });
+        }
+
+        if(method is MemberBody { Automatic: true })
+        {
+            signatures.Add(new SignatureOnly(signature, null));
+        }
+        else
+        {
+            pending.Enqueue(signature);
+        }
+
         if(method is MemberBody accessor && (accessor.SetterFor ?? accessor.Origin) is Property or Indexer && table is not null)
         {
             foreach(var sibling in table.Methods.Where(candidate => candidate.Declaration is MemberBody other
@@ -194,19 +209,6 @@ internal sealed partial class CloseDeclarations(
             }
         }
 
-        if(method is MemberBody { Automatic: true })
-        {
-            signatures.Add(new SignatureOnly(signature, null));
-            return;
-        }
-
-        if(table is null && TypeClasses.IsPrimitive(key.Owner) && key.Owner is MemberType primitive)
-        {
-            var host = new MemberTable(primitive, null, [], [], [], []);
-            declarations.Add(primitive, new ClosedType(primitive, primitive, host, [], []) { Companion = true });
-        }
-
-        pending.Enqueue(signature);
         if(method.IsDerivedClone)
         {
             foreach(var reached in declarations.Values.ToArray())

@@ -146,16 +146,6 @@ internal sealed partial class TreeBuilder
 
         if(key.Declaration is MemberBody body && layout.Accessors.TryGetValue(body.SetterFor ?? body.Origin, out var shape))
         {
-            if(method.Bodyless)
-            {
-                if((body.SetterFor is not null) == shape.WriteOnly)
-                {
-                    yield return PropertyMethod(method, shape);
-                }
-
-                yield break;
-            }
-
             if((body.SetterFor is not null) == shape.WriteOnly && !shape.Automatic && key.Retained.IsEmpty && !key.Qualified)
             {
                 yield return PropertyMethod(method, shape);
@@ -165,7 +155,11 @@ internal sealed partial class TreeBuilder
                 }
             }
 
-            yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false };
+            if(!method.Bodyless)
+            {
+                yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false };
+            }
+
             yield break;
         }
 

@@ -218,7 +218,7 @@ internal sealed record Representation(
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
             var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
             var extension = !external && method is not MemberBody && ProgramFacts.ExtensionReceiver(method) is not null && key.Retained.IsEmpty;
-            var name = external || extension ? method.Name
+            var name = external ? method.Name
                 : copy || key.Qualified || !key.Retained.IsEmpty || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
@@ -237,7 +237,7 @@ internal sealed record Representation(
             }
 
             var instance = companion is not null && !method.Modifiers.IsStatic;
-            return new CsSignature(owner, name,
+            return new CsSignature(owner, extension ? method.Name : name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)

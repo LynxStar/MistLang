@@ -128,7 +128,8 @@ public sealed class DeclarationShapeTests
         var owner = HandBuiltModel.Struct("Distance");
         var other = HandBuiltModel.Struct("Length");
         var add = new Operator(OperatorKind.Plus, owner, [new Parameter("x", owner), new Parameter("y", other)],
-            new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = owner };
         var sum = Member(owner, add);
         var cast = Member(owner, HandBuiltModel.Conversion(owner, owner, other, isImplicit: false));
 

@@ -142,7 +142,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             }
             else if(method.Slot.Name != setter.Name)
             {
-                var write = all.Single(item => item.Slot.Contract == contract && item.Slot.Name == setter.Name);
+                var write = all.Single(item => ReferenceEquals(item.Slot.Contract, contract) && item.Slot.Name == setter.Name);
                 yield return method with { Setter = write.Target };
             }
         }

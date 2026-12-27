@@ -1,0 +1,14 @@
+public class Panel<T>
+{
+    public enum Side { Left, default Right }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var first = Panel<int>.Side.Left;
+        var second = default(Panel<string>.Side);
+        Console.WriteLine($"{first} {second} {first == Panel<int>.Side.Left}");
+    }
+}

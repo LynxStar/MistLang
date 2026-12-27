@@ -33,7 +33,7 @@ internal sealed class SourcePrinter
         var declaration = file.Declaration;
         var type = declaration.Type;
         var references = declaration.Methods.SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();
-        foreach(var name in references.Select(reference => reference.Type).Distinct().OrderBy(Qualified, StringComparer.Ordinal))
+        foreach(var name in references.Select(reference => reference.Type).OfType<CsNamed>().Distinct().OrderBy(Qualified, StringComparer.Ordinal))
         {
             if(name.Namespace is "System" or "System.Globalization" && name.Name != type.Name
                 && !declaration.Fields.Any(field => field.Name == name.Name) && !declaration.Methods.Any(method => method.Signature.Name == name.Name))
@@ -106,6 +106,11 @@ internal sealed class SourcePrinter
         names.Clear();
         used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
+        foreach(var attribute in method.Signature.Attributes)
+        {
+            Line($"[{Type(attribute.Type)}({Arguments(attribute.Arguments)})]");
+        }
+
         if(method.JsonConstructor)
         {
             Line("[global::System.Text.Json.Serialization.JsonConstructor]");
@@ -115,7 +120,7 @@ internal sealed class SourcePrinter
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
-        var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{(signature.RefResult ? "ref " : "")}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
+        var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{(signature.RefResult ? "ref " : "")}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
         if(method.BinaryOperator is { } binary)
         {
             head = $"{Type(signature.Result!)} operator {Operator(binary)}";
@@ -247,8 +252,8 @@ internal sealed class SourcePrinter
             CsThis => "this",
             CsLiteral literal => Literal(literal),
             CsVariable local => Name(local.Local),
-            CsTypeName name => imports.Contains(name.Type) ? Identifier(name.Type.Name) : Type(name.Type),
-            CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}",
+            CsTypeName name => name.Type is CsNamed named && imports.Contains(named) ? Identifier(named.Name) : Type(name.Type),
+            CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}{ArgumentsOf(member.TypeArguments)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
             CsNewArray array => Allocation(array),
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
@@ -329,6 +334,11 @@ internal sealed class SourcePrinter
         return $"{(array.OnStack ? "stackalloc" : "new")} {Type(element)}[{Expression(array.Size)}]{ranks}";
     }
 
+    private static string ArgumentsOf(ImmutableArray<CsType> arguments)
+    {
+        return arguments.IsEmpty ? "" : $"<{string.Join(", ", arguments.Select(Type))}>";
+    }
+
     private static string Qualified(CsNamed type)
     {
         return type.Namespace.Length == 0 ? Identifier(type.Name) : $"{Namespace(type.Namespace)}.{Identifier(type.Name)}";
@@ -339,7 +349,8 @@ internal sealed class SourcePrinter
         return type switch
         {
             CsVoid => "void",
-            CsConstructed closed => $"{Type(closed.Definition)}<{string.Join(", ", closed.Arguments.Select(Type))}>",
+            CsConstructed closed => Type(closed.Definition) + ArgumentsOf(closed.Arguments),
+            CsNested nested => $"{Type(nested.Owner)}.{Identifier(nested.Name)}{ArgumentsOf(nested.Arguments)}",
             CsArray array => Type(array.Element) + "[]",
             CsNamed { Namespace: "System", Name: "Int32" } => "int",
             CsNamed { Namespace: "System", Name: "Boolean" } => "bool",

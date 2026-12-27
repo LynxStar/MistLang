@@ -85,6 +85,8 @@ internal sealed class Construct(
 {
     public bool Uninitialized { get; init; }
 
+    public IReadOnlyList<string> DefaultFields { get; init; } = [];
+
     public MethodKey? Target { get; } = constructor is null ? null : new MethodKey(constructor, TypeClasses.Unaliased(type), []);
 
     public IReadOnlyList<LoweredArgument> Arguments { get; } = arguments;

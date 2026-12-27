@@ -22,7 +22,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var layout = safe.Representation;
         var builder = new TreeBuilder(layout);
         var program = layout.Analysis.Program;
-        var main = program.Entry is { } entry ? layout.Signatures[entry].Owner : null;
+        var main = program.Entry is { } entry ? (CsNamed)layout.Signatures[entry].Owner : null;
         return new CsProgram(main, [.. program.Declarations.Select(builder.FileOf)]);
     }
 
@@ -42,9 +42,14 @@ internal sealed partial class TreeBuilder(Representation representation)
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
             .Concat(type.Signatures.Select(SignatureOf))
-            .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
-        if(layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is null
-            && EnumInitializer(field.Type) is not null) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+            .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
+        if(layout.Default is { } initial)
+        {
+            methods = methods.Append(StorageConstructor(owner, initial, fields));
+        }
+
+        if((layout.Default is not null || (layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
+            && (field.Initializer is not null || EnumInitializer(field.Type) is not null)))) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
                 new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
@@ -160,6 +165,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
+            Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
@@ -278,7 +284,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         var method = representation.Signatures[key];
         var target = receiver is null ? new CsTypeName(method.Owner) : Value(receiver);
-        return new CsMember(target, method.Name);
+        return new CsMember(target, method.Name) { TypeArguments = method.TypeArguments };
     }
 
     private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments)
@@ -298,11 +304,11 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
-            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
+            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName(representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>
-                new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), member.Name),
-            StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName((CsNamed)representation.Types[holder]), field.Name),
+                new CsMember(new CsTypeName(representation.Types[owner]), member.Name),
+            StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName(representation.Types[holder]), field.Name),
             ElementPlace element => new CsElement(Value(element.Holder), Value(element.Index)),
             ChosenPlace chosen => Chosen(chosen),
             _ => throw new UnsupportedConstructException($"operand {operand.GetType().Name}"),

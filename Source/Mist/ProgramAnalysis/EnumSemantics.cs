@@ -13,19 +13,25 @@ namespace Mist.ProgramAnalysis;
 
 internal static class EnumSemantics
 {
-    public static EnumDefinition Definition(EnumType type)
+    public static EnumDefinition Definition(EnumType type, IMistType? owner = null)
     {
         var known = new Dictionary<EnumMember, object?>();
         var variants = type.MembersList.Select(member => new EnumVariant(member, DefaultConstant.Read(type, member, known) as Int128?));
         var flags = type.Packing is null ? null : new FlagValues(type.OwnedFlags, type.FlagWidth,
             type.MembersList.Find(FlagSet.HasNoFlag)?.Name ?? "0",
             [.. type.MembersList.Where(member => !FlagSet.HasNoFlag(member)).OrderByDescending(FlagSet.Bits)]);
-        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, type.UnderlyingType!, Default(type), [.. variants], Equality(type), flags);
+        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, Payload(owner ?? type)!, Default(type), [.. variants], Equality(type), flags);
+    }
+
+    public static IMistType? Payload(IMistType type)
+    {
+        return EnumClosings.Declared(type)?.UnderlyingType is { } payload
+            ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(payload, interner: null) : null;
     }
 
     private static EnumComparison Equality(IMistType type)
     {
-        return type is EnumType { IsFlags: false } ? EnumComparison.MemberOrPayload : EnumComparison.Values;
+        return EnumClosings.Declared(type) is { IsFlags: false } ? EnumComparison.MemberOrPayload : EnumComparison.Values;
     }
 
     public static bool TestsBox(IMistType source, IMistType target)
@@ -43,7 +49,7 @@ internal static class EnumSemantics
             return EnumComparison.Values;
         }
 
-        if(left is not EnumType && right is not EnumType)
+        if(EnumClosings.Declared(left) is null && EnumClosings.Declared(right) is null)
         {
             return null;
         }

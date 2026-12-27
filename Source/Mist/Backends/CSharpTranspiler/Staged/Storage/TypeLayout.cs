@@ -21,9 +21,11 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
-internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts,
+internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public DefaultConstructor? Default { get; init; }
+
     public EnumMember? EnumDefault { get; init; }
 
     public FlagLayout? Flags { get; init; }
@@ -34,6 +36,11 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
 
     private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
+        if(binding.Slot.NeedsAssociatedType && !signatures.ContainsKey(binding.Slot))
+        {
+            yield break;
+        }
+
         if(binding.Slot.Declaration.TypeParametersList.Count == 0)
         {
             yield return new Forwarder(signatures[binding.Slot], signatures[binding.Target], binding.Slot.Declaration is MemberBody { Origin: Property });
@@ -81,10 +88,10 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
         }
 
         var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures));
-        var bases = type.Table.Contracts.Select(contract => (CsNamed)represent(contract));
+        var bases = type.Table.Contracts.Select(represent);
         if(type.Declaration is ClassType { BaseType: { } parent })
         {
-            bases = bases.Prepend((CsNamed)represent(type.Table.Base?.Owner ?? parent));
+            bases = bases.Prepend(represent(type.Table.Base?.Owner ?? parent));
         }
 
         return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable()) { Backing = ProgramFacts.Backing(type.Type)?.Name };

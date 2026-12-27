@@ -121,12 +121,55 @@ internal sealed class ProgramFacts(Model model)
 
     public static IMistType? DeclaringReceiver(IMistType receiver, MemberType? declaring)
     {
-        return MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
+        return declaring is AbstractType contract && TypeClasses.Declaration(receiver) is AbstractType
+            ? MemberInheritance.ContractOf(receiver, contract, null)
+            : MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
     }
 
     public static IMistType? SelectedClosing(AbstractType contract, InvocationExpression invocation, Method callee, MemberRun plan, TypeSubstitution caller)
     {
         return MemberInheritance.SelectedClosing(contract, invocation.DefaultClosing, callee, plan.Closing, caller);
+    }
+
+    public static object? Constant(Expression expression)
+    {
+        return expression is LiteralExpression { Value: string text } ? text : ProgramModel.DefaultConstant.Evaluate(expression);
+    }
+
+    public static object Accessor(object member, Expression? receiver, IMistType owner)
+    {
+        return receiver is { Type: TypeParameter } && TypeClasses.Declaration(owner) is ConcreteType
+            ? MemberInheritance.Accessor(owner, member) ?? throw new UnsupportedConstructException($"unresolved constraint accessor on {owner.Name}")
+            : member;
+    }
+
+    public static DefaultValue? ImplicitDefault(MemberRun plan, IMistType type)
+    {
+        return DefaultValues.Implicit(plan, TypeClasses.Unaliased(type));
+    }
+
+    public static DefaultValue Default(IMistType type)
+    {
+        return DefaultValues.Of(TypeClasses.Unaliased(type));
+    }
+
+    public static IMistType ContractResult(Method method)
+    {
+        return method.ReturnType is TypeSlot slot && method.DeclaringType is { } owner && TypeClasses.NativeContract(owner)
+            ? TypeSlots.BoundConstraint(slot)?.ConstraintType ?? method.ReturnType : method.ReturnType;
+    }
+
+    public static MethodKey Invocation(MethodKey selected, MemberRun plan, MemberTable? writer)
+    {
+        if(selected.Declaration.DeclaringType is AbstractType && plan.ReceiverExpression is { Type: TypeParameter }
+            && TypeClasses.Declaration(selected.Owner) is ConcreteType)
+        {
+            var implementation = plan.Implementation
+                ?? throw new UnsupportedConstructException($"unresolved constraint member {selected.Declaration.Name}");
+            selected = selected with { Declaration = implementation };
+        }
+
+        return Resolve(selected, writer);
     }
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)

@@ -134,7 +134,7 @@ internal sealed partial class BodyLowering
 
     private Operand Payload(object origin, Operand value)
     {
-        return TypeClasses.Unaliased(value.Type) is EnumType { UnderlyingType: { } payload }
+        return EnumFacts.Payload(TypeClasses.Unaliased(value.Type)) is { } payload
             ? Hold(new Convert(origin, ConvertKind.EnumValue, value, payload)) : value;
     }
 

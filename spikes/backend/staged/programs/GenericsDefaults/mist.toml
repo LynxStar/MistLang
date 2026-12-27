@@ -1,0 +1,4 @@
+name = "GenericsDefaults"
+
+[global_usings]
+namespaces = ["Standard"]

@@ -1,0 +1,11 @@
+public class Program
+{
+    public static void Main()
+    {
+        var items = new List<int>();
+        items.Add(32);
+        var cursor = items.GetEnumerator();
+        if (cursor.MoveNext()) { Console.WriteLine(cursor.Current); }
+        foreach (var item in items) { Console.WriteLine(item); }
+    }
+}

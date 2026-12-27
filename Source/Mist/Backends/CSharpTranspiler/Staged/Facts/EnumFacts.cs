@@ -10,9 +10,14 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal static class EnumFacts
 {
-    public static EnumDefinition Definition(EnumType type)
+    public static EnumDefinition Definition(EnumType type, IMistType? owner = null)
     {
-        return EnumSemantics.Definition(type);
+        return EnumSemantics.Definition(type, owner);
+    }
+
+    public static IMistType? Payload(IMistType type)
+    {
+        return EnumSemantics.Payload(type);
     }
 
     public static EnumComparison? Compare(IMistType left, IMistType right, BinaryOperatorKind kind, ComparisonPattern? pattern = null)

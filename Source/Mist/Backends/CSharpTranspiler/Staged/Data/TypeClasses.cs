@@ -113,7 +113,7 @@ internal static partial class TypeClasses
             return (TypeClass.Unsupported, "type: owned value");
         }
 
-        return Declaration(unaliased) is StructType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
+        return Declaration(unaliased) is StructType or EnumType ? (TypeClass.Value, null) : (TypeClass.Reference, null);
     }
 
     public static IMistType? SpanElement(IMistType type)
@@ -132,6 +132,12 @@ internal static partial class TypeClasses
         return Unaliased(type) is ConstructedType array
             && array.Definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName
             ? array.TypeArguments[0] : null;
+    }
+
+    public static bool NativeContract(IMistType type)
+    {
+        return Declaration(type) is AbstractType contract
+            && (contract.Assembly.Kind == MistAssemblyKind.Ambient || ClrSpelling.MetadataName(contract) is not null);
     }
 
     public static bool FlatCopy(IMistType type)
@@ -158,7 +164,7 @@ internal static partial class TypeClasses
             return "type: constructed generic closed with unknown";
         }
 
-        return constructed.Definition is ConcreteType { IsSupplied: false } or AbstractType { IsSupplied: false, Assembly.HasMistSource: true } ? null : $"type: generic construction {constructed.FullyQualifiedName}";
+        return constructed.Definition is ConcreteType or AbstractType or EnumType ? null : $"type: generic construction {constructed.FullyQualifiedName}";
     }
 
     internal static string? Kind(IMistType type)

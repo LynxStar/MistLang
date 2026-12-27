@@ -1,0 +1,21 @@
+using System;
+
+public class Ticket : IDisposable, IComparable<Ticket>
+{
+    public int Id;
+    public Ticket(int id) { this.Id = id; }
+    public int CompareTo(Ticket other) { return this.Id - other.Id; }
+    public void Dispose() { Console.WriteLine("done"); }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var ticket = new Ticket(7);
+        IComparable<Ticket> ordered = ticket;
+        Console.WriteLine(ordered.CompareTo(new Ticket(4)));
+        IDisposable resource = ticket;
+        resource.Dispose();
+    }
+}

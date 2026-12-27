@@ -128,7 +128,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("absence: in a union wider than an optional"),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
-            DefaultExpression when TypeClasses.Unaliased(type) is EnumType => StorageInitial(expression, type),
+            DefaultExpression when TypeClasses.Declaration(type) is EnumType => StorageInitial(expression, type),
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
             ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),
@@ -174,9 +174,7 @@ internal sealed partial class BodyLowering
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Slice: null, Captures.Count: 0 } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(plan, type),
-            DefaultExpression { Captures.Count: 0 } initial when !facts.Content.Of(initial).Zero && ClassOf(type) == TypeClass.Reference
-                && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
-                && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
+            DefaultExpression { Captures.Count: 0 } initial => Default(initial, ProgramFacts.Default(type)),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),
             CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast

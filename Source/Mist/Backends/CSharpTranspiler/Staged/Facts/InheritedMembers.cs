@@ -18,7 +18,8 @@ internal static class InheritedMembers
     {
         foreach(var contract in MemberInheritance.Contracts(declaration))
         {
-            if(TypeClasses.Declaration(contract) is AbstractType { IsSupplied: false } supported && supported.Assembly.HasMistSource)
+            if(TypeClasses.Declaration(contract) is AbstractType supported
+                && (supported.Assembly.Kind == MistAssemblyKind.Ambient || (!supported.IsSupplied && supported.Assembly.HasMistSource)))
             {
                 yield return contract;
                 continue;

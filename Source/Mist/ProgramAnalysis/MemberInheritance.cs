@@ -63,6 +63,19 @@ internal static class MemberInheritance
         return reached.Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [var only] ? only : null;
     }
 
+    public static object? Accessor(IMistType receiver, object member)
+    {
+        var owner = member is Property property ? property.DeclaringType : ((Indexer)member).DeclaringType;
+        if(owner is not AbstractType contract)
+        {
+            return member;
+        }
+
+        var closing = ContractOf(receiver, contract, null);
+        return closing is null ? null : Answers(receiver, [closing])
+            .FirstOrDefault(answer => answer.Slot == member && Defaultability.ClosingComparer.Equals(answer.Closing, closing)).Target;
+    }
+
     public static IEnumerable<(IMistType Closing, object Slot, object? Target)> Answers(IMistType receiver, IEnumerable<IMistType> inherited,
         Func<IMistType, IEnumerable<IMistType>>? contracts = null)
     {

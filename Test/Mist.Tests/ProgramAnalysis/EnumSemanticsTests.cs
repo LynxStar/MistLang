@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -13,6 +15,32 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class EnumSemanticsTests
 {
     private readonly StructType number = new("Int32", "Standard", null, null, null);
+
+    [Fact]
+    public void ThePayloadUsesTheArgumentsOfTheEnclosingType()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("T", 0, new(null), box);
+        box.TypeParametersList.Add(parameter);
+        var code = new EnumType("Code", "Probe", null, box, null)
+        {
+            UnderlyingType = parameter,
+            Assembly = new MistAssembly("Probe", MistAssemblyKind.Self),
+        };
+        var type = new ConstructedType(code, [], new ConstructedType(box, [number]));
+
+        Assert.Same(number, EnumSemantics.Payload(type));
+    }
+
+    [Fact]
+    public void PackedFlagsStillExposeTheirNumericPayloadWithoutANativeBacking()
+    {
+        var type = HandBuiltModel.Enum("Channels", number);
+        type.IsFlags = true;
+        type.Packing = new PackedRegion(HandBuiltModel.Node(), true, 3, null);
+
+        Assert.Same(number, EnumSemantics.Payload(type));
+    }
 
     [Fact]
     public void EqualityKeepsTheMemberButOrderingAndMixedNumbersReadThePayload()

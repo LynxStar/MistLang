@@ -11,20 +11,15 @@ internal sealed partial class TreeBuilder
 {
     private readonly List<CsFile> stores = [];
 
-    private static CsNamed StoreType(CsNamed owner)
+    private CsMember Stored(CsNamed owner, string field, IEnumerable<CsExpression> keys)
     {
-        return new CsNamed(owner.Namespace, $"{owner.Name}__Storage");
-    }
-
-    private static CsMember Stored(CsNamed owner, string field, IEnumerable<CsExpression> keys)
-    {
-        var lookup = new CsMember(new CsTypeName(StoreType(owner)), "ForClosing");
+        var lookup = new CsMember(new CsTypeName(representation.Stores[owner]), "ForClosing");
         return new CsMember(new CsCall(lookup, [.. keys]), $"value_{field}");
     }
 
     private CsFile StoreFile(ClosedType type)
     {
-        var name = StoreType((CsNamed)representation.Types[type.Type]);
+        var name = representation.Stores[(CsNamed)representation.Types[type.Type]];
         var domains = ValueClosings.Fields(type.Type).Select(field => representation.Types[field.Type]).ToImmutableArray();
         var key = TupleStorage.Of(domains);
         var lazy = new CsConstructed(new CsNamed("System", "Lazy"), [name]);

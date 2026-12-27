@@ -7,12 +7,12 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal sealed record CarrierLayout(CsNamed Type, bool Result)
 {
-    public static CarrierLayout? Choose(IMistType type, HashSet<string> reserved, Func<string, string> unique)
+    public static CarrierLayout? Choose(IMistType type, ClosingNames names)
     {
         if(ResultTypes.Of(type) is { } result)
         {
             Check([result.Success, result.Error]);
-            return new CarrierLayout(new CsNamed("", unique("Result")), true);
+            return new CarrierLayout(names.Carrier(type), true);
         }
 
         if(type is not UnionType union)
@@ -21,14 +21,7 @@ internal sealed record CarrierLayout(CsNamed Type, bool Result)
         }
 
         Check(union.Constituents);
-        var parts = union.Constituents.Select(part => TypeClasses.Unaliased(part).Name).Order(StringComparer.Ordinal);
-        var name = "Union_" + string.Join("_", parts);
-        if(name.Length > 120 || name.Any(c => !char.IsLetterOrDigit(c) && c != '_') || !reserved.Add(name))
-        {
-            name = unique("Union");
-        }
-
-        return new CarrierLayout(new CsNamed("", name), false);
+        return new CarrierLayout(names.Carrier(type), false);
     }
 
     private static void Check(IEnumerable<IMistType> parts)

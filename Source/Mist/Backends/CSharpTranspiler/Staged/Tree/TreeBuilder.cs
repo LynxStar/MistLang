@@ -152,7 +152,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         }
 
         var dynamicSlots = ValueClosings.Fields(type.Type).Any();
-        if(dynamicSlots && type.Fields.Any(field => field.Declaration.Modifiers.IsStatic))
+        if(representation.Stores.ContainsKey((CsNamed)representation.Types[type.Type]))
         {
             stores.Add(StoreFile(type));
         }

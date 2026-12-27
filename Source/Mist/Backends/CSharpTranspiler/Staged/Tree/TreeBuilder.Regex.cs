@@ -9,7 +9,6 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder
 {
     private readonly OrderedDictionary<string, CsField> patterns = new(StringComparer.Ordinal);
-    private static CsNamed PatternOwner => new("", "MistRegexPatterns");
 
     private static CsNew CompiledRegex(CsType type, CsExpression pattern)
     {
@@ -52,20 +51,20 @@ internal sealed partial class TreeBuilder
             patterns.Add(pattern, field);
         }
 
-        return new CsCall(new CsMember(new CsTypeName(PatternOwner), $"Match_{field.Name}"), [input]);
+        return new CsCall(new CsMember(new CsTypeName(representation.Patterns), $"Match_{field.Name}"), [input]);
     }
 
     private CsFile PatternFile()
     {
         var methods = patterns.Values.Select(field =>
         {
-            var signature = new CsSignature(PatternOwner, $"Match_{field.Name}", BooleanType, true, [TextType]);
+            var signature = new CsSignature(representation.Patterns, $"Match_{field.Name}", BooleanType, true, [TextType]);
             var parameters = Parameters(signature);
-            var receiver = new CsMember(new CsTypeName(PatternOwner), field.Name);
+            var receiver = new CsMember(new CsTypeName(representation.Patterns), field.Name);
             var call = new CsCall(new CsMember(receiver, "IsMatch"), [new CsVariable(parameters[0])]);
             return new CsMethod(Accessibility.Internal, signature, parameters, null, new CsBlock([new CsReturn(call)]));
         });
-        return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(PatternOwner, Accessibility.Internal,
+        return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(representation.Patterns, Accessibility.Internal,
             CsKind.Class, true, false, [], [.. patterns.Values], [.. methods]));
     }
 }

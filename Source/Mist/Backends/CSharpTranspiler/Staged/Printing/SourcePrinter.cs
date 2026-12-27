@@ -7,6 +7,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Cleanup;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Enums;
+using static Mist.Backends.CSharpTranspiler.Staged.Printing.NameScope;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Printing;
 
@@ -20,13 +21,13 @@ internal sealed class SourcePrinter
     private readonly int depth;
     private readonly Dictionary<CsLocal, string> names;
     private readonly HashSet<string> used;
-    private readonly HashSet<CsNamed> imports;
+    private readonly NameScope scope;
 
-    private SourcePrinter(StringBuilder source, int depth, HashSet<CsNamed> imports, SourcePrinter? enclosing = null, bool function = false)
+    private SourcePrinter(StringBuilder source, int depth, NameScope scope, SourcePrinter? enclosing = null, bool function = false)
     {
         this.source = source;
         this.depth = depth;
-        this.imports = imports;
+        this.scope = scope;
         names = function ? new(enclosing!.names) : enclosing?.names ?? [];
         used = function ? new(enclosing!.used) : enclosing?.used ?? ["_"];
     }
@@ -34,7 +35,9 @@ internal sealed class SourcePrinter
     public static Sources Print(CsProgram program)
     {
         var main = program.Main is { } type ? Qualified(type) : null;
-        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter(new StringBuilder(), 0, []).PrintFile(file))]);
+        var declared = NameScope.Declarations(program);
+        return new Sources(main, [.. program.Files.Select(file => new SourcePrinter(new StringBuilder(), 0,
+            new NameScope(file.Declaration, declared)).PrintFile(file))]);
     }
 
     private SourceFile PrintFile(CsFile file)
@@ -42,15 +45,9 @@ internal sealed class SourcePrinter
         Line("#nullable enable annotations");
         var declaration = file.Declaration;
         var type = declaration.Type;
-        var references = declaration.Methods.SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();
-        foreach(var name in references.Select(reference => reference.Type).OfType<CsNamed>().Distinct().OrderBy(Qualified, StringComparer.Ordinal))
+        foreach(var name in scope.Imports)
         {
-            if(name.Namespace is "System" or "System.Globalization" && name.Name != type.Name
-                && !declaration.Fields.Any(field => field.Name == name.Name) && !declaration.Methods.Any(method => method.Signature.Name == name.Name))
-            {
-                _ = imports.Add(name);
-                Line($"using {Identifier(name.Name)} = global::{Qualified(name)};");
-            }
+            Line($"using {Identifier(name.Name)} = {Qualified(name)};");
         }
 
         if(type.Namespace.Length > 0)
@@ -61,17 +58,17 @@ internal sealed class SourcePrinter
         Attributes(declaration.Attributes);
         if(declaration.ExplicitSize is { } size)
         {
-            Line($"[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Explicit, Size = {size})]");
+            Line($"[{Type(new CsNamed("System.Runtime.InteropServices", "StructLayout"))}({Type(new CsNamed("System.Runtime.InteropServices", "LayoutKind"), true)}.Explicit, Size = {size})]");
         }
 
         if(declaration.Flags)
         {
-            Line("[global::System.Flags]");
+            Line($"[{Type(new CsNamed("System", "Flags"))}]");
         }
 
         var modifier = declaration.Readonly ? "readonly " : declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
         var kind = declaration.Kind == CsKind.RefStruct ? "ref struct" : declaration.Kind.ToString().ToLowerInvariant();
-        var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
+        var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(type => Type(type)));
         var parameters = declaration.Arity == 0 ? "" : "<" + string.Join(", ", Enumerable.Range(0, declaration.Arity).Select(index => $"T{index}")) + ">";
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{parameters}{contracts}");
         Braced(inner => inner.Members(declaration));
@@ -85,7 +82,7 @@ internal sealed class SourcePrinter
         {
             if(field.Offset is { } offset)
             {
-                Line($"[global::System.Runtime.InteropServices.FieldOffset({offset})]");
+                Line($"[{Type(new CsNamed("System.Runtime.InteropServices", "FieldOffset"))}({offset})]");
             }
 
             if(declaration.Kind == CsKind.Enum)
@@ -111,7 +108,7 @@ internal sealed class SourcePrinter
 
         foreach(var method in declaration.Methods)
         {
-            new SourcePrinter(source, depth, imports).Method(method);
+            new SourcePrinter(source, depth, scope).Method(method);
         }
     }
 
@@ -149,12 +146,12 @@ internal sealed class SourcePrinter
 
     private void Method(CsMethod method)
     {
-        used.UnionWith(imports.Select(type => type.Name));
+        used.UnionWith(scope.ReceiverRoots(method));
         Attributes(method.Signature.Attributes);
 
         if(method.JsonConstructor)
         {
-            Line("[global::System.Text.Json.Serialization.JsonConstructor]");
+            Line($"[{Type(new CsNamed("System.Text.Json.Serialization", "JsonConstructor"))}]");
         }
 
         var signature = method.Signature;
@@ -290,7 +287,7 @@ internal sealed class SourcePrinter
     private string Lambda(CsLambda lambda)
     {
         var buffer = new StringBuilder();
-        var nested = new SourcePrinter(buffer, depth, imports, this, function: true);
+        var nested = new SourcePrinter(buffer, depth, scope, this, function: true);
         var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {nested.Name(local)}"));
         if(lambda.Quoted && lambda.Body.Statements is [CsReturn { Value: { } result }])
         {
@@ -323,7 +320,7 @@ internal sealed class SourcePrinter
             CsThis => "this",
             CsLiteral literal => Literal(literal),
             CsVariable local => Name(local.Local),
-            CsTypeName name => name.Type is CsNamed named && imports.Contains(named) ? Identifier(named.Name) : Type(name.Type),
+            CsTypeName name => Type(name.Type, true),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}{ArgumentsOf(member.TypeArguments)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
             CsNewArray array => Allocation(array),
@@ -386,16 +383,6 @@ internal sealed class SourcePrinter
         return name;
     }
 
-    private static string Identifier(string name)
-    {
-        return SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
-    }
-
-    private static string Namespace(string name)
-    {
-        return string.Join(".", name.Split('.').Select(Identifier));
-    }
-
     private string Allocation(CsNewArray array)
     {
         var element = array.Element;
@@ -409,31 +396,21 @@ internal sealed class SourcePrinter
         return $"{(array.OnStack ? "stackalloc" : "new")} {Type(element)}[{Expression(array.Size)}]{ranks}";
     }
 
-    private static string ArgumentsOf(ImmutableArray<CsType> arguments)
+    private string ArgumentsOf(ImmutableArray<CsType> arguments)
     {
-        return arguments.IsEmpty ? "" : $"<{string.Join(", ", arguments.Select(Type))}>";
+        return arguments.IsEmpty ? "" : $"<{string.Join(", ", arguments.Select(type => Type(type)))}>";
     }
 
-    private static string Qualified(CsNamed type)
-    {
-        return type.Namespace.Length == 0 ? Identifier(type.Name) : $"{Namespace(type.Namespace)}.{Identifier(type.Name)}";
-    }
-
-    private static string Type(CsType type)
+    private string Type(CsType type, bool receiver = false)
     {
         return type switch
         {
             CsVoid => "void",
-            CsConstructed closed => Type(closed.Definition) + ArgumentsOf(closed.Arguments),
-            CsNested nested => $"{Type(nested.Owner)}.{Identifier(nested.Name)}{ArgumentsOf(nested.Arguments)}",
+            CsConstructed closed => Type(closed.Definition, receiver) + ArgumentsOf(closed.Arguments),
+            CsNested nested => $"{Type(nested.Owner, receiver)}.{Identifier(nested.Name)}{ArgumentsOf(nested.Arguments)}",
             CsAnonymous => "object",
             CsArray array => Type(array.Element) + "[]",
-            CsNamed { Namespace: "System", Name: "Int32" } => "int",
-            CsNamed { Namespace: "System", Name: "Boolean" } => "bool",
-            CsNamed { Namespace: "System", Name: "Char" } => "char",
-            CsNamed { Namespace: "System", Name: "Double" } => "double",
-            CsNamed { Namespace: "System", Name: "String" } => "string",
-            CsNamed named => "global::" + Qualified(named),
+            CsNamed named => scope.Reference(named, receiver),
             _ => throw new UnsupportedConstructException(type.GetType().Name),
         };
     }
@@ -479,7 +456,7 @@ internal sealed class SourcePrinter
     private void Braced(Action<SourcePrinter> fill)
     {
         Line("{");
-        fill(new SourcePrinter(source, depth + 1, imports, this));
+        fill(new SourcePrinter(source, depth + 1, scope, this));
         Line("}");
     }
 

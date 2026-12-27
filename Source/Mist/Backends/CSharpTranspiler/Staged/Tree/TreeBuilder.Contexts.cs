@@ -8,7 +8,6 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
 internal sealed partial class TreeBuilder
 {
-    private readonly CsNamed contextType = new("", "MistContext");
     private readonly List<(ContextCell Cell, CsField Field)> contexts = [];
 
     private CsExpression ContextValue(ContextCell cell, StaticPlace place)
@@ -26,12 +25,12 @@ internal sealed partial class TreeBuilder
             contexts.Add((cell, field));
         }
 
-        return new CsMember(new CsMember(new CsTypeName(contextType), field.Name), "Value");
+        return new CsMember(new CsMember(new CsTypeName(representation.Context), field.Name), "Value");
     }
 
     private CsFile ContextFile()
     {
-        return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(contextType, Accessibility.Internal,
+        return new CsFile(DeclarationOrigin.SupportFile, new CsDeclaration(representation.Context, Accessibility.Internal,
             CsKind.Class, true, false, [], [.. contexts.Select(pair => pair.Field)], []));
     }
 }

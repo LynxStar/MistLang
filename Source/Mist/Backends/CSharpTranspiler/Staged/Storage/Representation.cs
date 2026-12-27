@@ -21,6 +21,12 @@ internal sealed record Representation(
 {
     public ImmutableDictionary<IMistType, CarrierLayout> Carriers { get; init; } = ImmutableDictionary<IMistType, CarrierLayout>.Empty;
 
+    public CsNamed Context { get; init; } = new("", ClosingNames.Context);
+
+    public CsNamed Patterns { get; init; } = new("", ClosingNames.Patterns);
+
+    public ImmutableDictionary<CsNamed, CsNamed> Stores { get; init; } = ImmutableDictionary<CsNamed, CsNamed>.Empty;
+
     public FunctionStorage? Function(IMistType type)
     {
         return Functions.GetValueOrDefault(TypeClasses.Unaliased(type));
@@ -59,7 +65,10 @@ internal sealed record Representation(
         var optionals = new Dictionary<IMistType, OptionalStorage>(Defaultability.ClosingComparer);
         var carriers = new Dictionary<IMistType, CarrierLayout>(Defaultability.ClosingComparer);
         var functions = new Dictionary<IMistType, FunctionStorage>(Defaultability.ClosingComparer);
-        var reserved = program.Declarations.Select(item => item.Declaration.Name).ToHashSet(StringComparer.Ordinal);
+        var closingNames = new ClosingNames(program);
+        var ordered = program.Declarations.OrderBy(item => ClosingNames.Describe(item.Type), StringComparer.Ordinal)
+            .ThenBy(item => item.Type.FullyQualifiedName, StringComparer.Ordinal).ToArray();
+        var reserved = new HashSet<string>(StringComparer.Ordinal);
         var hosts = new Dictionary<IMistType, CsNamed>(Defaultability.ClosingComparer);
         var serial = 0;
         string unique(string name)
@@ -75,18 +84,18 @@ internal sealed record Representation(
             return candidate;
         }
 
-        foreach(var item in program.Declarations)
+        foreach(var item in ordered)
         {
             var declaration = item.Declaration;
+            var name = closingNames.Declaration(item, program.Entry);
+            _ = reserved.Add(name.Name);
             if(item.Companion)
             {
-                hosts.Add(item.Type, new CsNamed("", unique(declaration.Name + "Members")));
+                hosts.Add(item.Type, name);
                 continue;
             }
 
-            var entry = program.Entry is { Declaration.IsTopLevelProgram: true } main && main.Owner == item.Type;
-            var name = entry || item.Type is ConstructedType || declaration.DeclaringType is not null ? unique(declaration.Name) : declaration.Name;
-            types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
+            types.Add(item.Type, name);
             if(declaration is EnumType enumeration)
             {
                 reserved.UnionWith(enumeration.MembersList.Select(member => member.Name));
@@ -119,8 +128,9 @@ internal sealed record Representation(
                 return storage.Type;
             }
 
-            if(ReferenceEquals(type, value) && CarrierLayout.Choose(type, reserved, unique) is { } carrier)
+            if(ReferenceEquals(type, value) && CarrierLayout.Choose(type, closingNames) is { } carrier)
             {
+                _ = reserved.Add(carrier.Type.Name);
                 carriers.Add(type, carrier);
                 types.Add(type, carrier.Type);
                 return carrier.Type;
@@ -168,14 +178,18 @@ internal sealed record Representation(
             }
         }
 
-        foreach(var type in program.Types)
+        foreach(var type in program.Types.OrderBy(ClosingNames.Describe, StringComparer.Ordinal).ThenBy(type => type.FullyQualifiedName, StringComparer.Ordinal))
         {
             _ = typeOf(type);
         }
 
         CsNamed? exchanges = null;
-        var instances = program.Declarations.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
-            item => new CsNamed(item.Declaration.NamespaceName, unique(item.Declaration.Name)), Defaultability.ClosingComparer);
+        var instances = ordered.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
+            item => closingNames.Claim(item.Declaration.NamespaceName, ClosingNames.Describe(item.Type) + "__Instance"), Defaultability.ClosingComparer);
+        reserved.UnionWith(instances.Values.Select(instance => instance.Name));
+        var stores = ordered.Where(item => item.Fields.Any(field => field.Declaration.Modifiers.IsStatic) && ValueClosings.Fields(item.Type).Any())
+            .Select(item => (CsNamed)types[item.Type])
+            .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage"));
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
             .Concat(type.Bodyless.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
@@ -198,7 +212,7 @@ internal sealed record Representation(
             var exchange = external && SuppliedTypes.NeedsExchangeBridge(key);
             if(exchange)
             {
-                owner = exchanges ??= new CsNamed("", unique("Exchanges"));
+                owner = exchanges ??= closingNames.Claim("", "Exchanges");
                 name = unique(name);
             }
 
@@ -263,6 +277,9 @@ internal sealed record Representation(
             functions.ToImmutableDictionary(functions.Comparer), layouts)
         {
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
+            Context = closingNames.Claim("", ClosingNames.Context),
+            Patterns = closingNames.Claim("", ClosingNames.Patterns),
+            Stores = stores,
         };
     }
 

@@ -131,11 +131,17 @@ internal enum ConvertKind
     Failure,
 
     UnitType,
+
+    TupleLength,
+
+    TupleItem,
 }
 
 internal sealed class Convert(object? origin, ConvertKind kind, Operand value, IMistType type) : Operation(origin, type)
 {
     public ConvertKind Kind { get; } = kind;
+
+    public int? Position { get; init; }
 
     public Operand Value { get; } = value;
 }
@@ -147,6 +153,8 @@ internal sealed class Clone(object? origin, Operand value) : Operation(origin, v
 
 internal enum TestKind
 {
+    IsTuple,
+
     IsType,
 
     IsPresent,

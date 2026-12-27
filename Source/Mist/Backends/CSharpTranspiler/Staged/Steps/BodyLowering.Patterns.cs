@@ -111,17 +111,8 @@ internal sealed partial class BodyLowering
             case CatchAllPattern { Binding: null }:
                 return Answer(pattern, true);
 
-            case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
-                when tuple.Elements.Count == subject.Parts.Count:
-                var steps = new List<Func<StepScope, Operand>>();
-                foreach(var (i, element) in facts.Content.Of(tuple).Pattern!.Parts.Index())
-                {
-                    var part = subject.Parts[i];
-                    var reads = subject.Reads?.Part(i);
-                    steps.Add(nested => Matches(nested, element, part, reads));
-                }
-
-                return All(frame, pattern, steps, null);
+            case TuplePattern { Binding: null } tuple when tuple.Elements.Count == subject.Parts.Count:
+                return MatchParts(frame, tuple, i => subject.Parts[i], subject.Reads, null);
 
             default:
                 throw new UnsupportedConstructException("pattern: one that needs a tuple written in place as a value");
@@ -189,18 +180,8 @@ internal sealed partial class BodyLowering
             case ListPattern list:
                 return Listed(frame, list, subject);
 
-            case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
-                when TypeClasses.Unaliased(subject.Type) is ITupleType shape && tuple.Elements.Count == shape.ElementTypes.Count:
-                var tests = new List<Func<StepScope, Operand>>();
-                foreach(var (index, part) in facts.Content.Of(tuple).Pattern!.Parts.Index())
-                {
-                    tests.Add(nested => Matches(nested, part, Hold(Projection(pattern, subject, index)), reads?.Part(index)));
-                }
-
-                return All(frame, pattern, tests, null);
-
-            case TuplePattern:
-                throw new UnsupportedConstructException("pattern: tuple over a tuple value");
+            case TuplePattern tuple:
+                return TupleMatch(frame, tuple, subject, reads);
 
             case TypeTestPattern { MovesScrutinee: true }:
                 throw new UnsupportedConstructException("pattern: moving an owned scrutinee");
@@ -245,7 +226,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("pattern: binding of an owned value");
         }
 
-        var local = LocalOf(binding);
+        var local = LocalOf(binding, patternBinding: true);
         if(!frame.Bindings.Contains(local))
         {
             frame.Bindings.Add(local);
@@ -309,9 +290,9 @@ internal sealed partial class BodyLowering
             return (TestSlots(frame, typed, subject, tests, match.Local), null);
         }
 
-        if(typed.Captures.Count > 0)
+        if(typed.Captures.Count > 0 && !opened && match.Test == SubjectTest.Type)
         {
-            throw new UnsupportedConstructException("pattern: type test through a union, a refinement or dependent captures");
+            throw new UnsupportedConstructException("pattern: missing evidence for dependent slots");
         }
 
         var target = facts.Values.Canonical(match.Target);
@@ -324,8 +305,6 @@ internal sealed partial class BodyLowering
             case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
                 throw new UnsupportedConstructException($"pattern: unsupported {Describe(subject.Type)}");
 
-            case var _ when !opened && (typed.TestsAbsence || (typed.UnionInput is { } written && TypeParameterOccurrences.In(written).Count == 0)):
-                throw new UnsupportedConstructException($"pattern: type test through an optional or a union the value is not, {Describe(subject.Type)}");
         }
 
         var varies = frame.Varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
@@ -356,30 +335,13 @@ internal sealed partial class BodyLowering
             return (Answer(typed, answer), null);
         }
 
-        if(TypeClasses.Unaliased(subject.Type) is UnknownType || EnumFacts.TestsBox(subject.Type, target))
-        {
-            var holds = RuntimeTest(frame, typed, subject, target);
-            if(match.Local is { IsDiscard: false } found)
-            {
-                Emit(new Branch(typed, holds, Scope(typed, () => Bind(frame, found, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
-            }
-
-            return (holds, [(ConvertKind.Take, target)]);
-        }
-
-        if(ClassOf(subject.Type) != TypeClass.Reference || TypeClasses.Declaration(subject.Type) is not (ClassType or AbstractType)
-            || TypeClasses.Declaration(target) is not ClassType || ClassOf(target) != TypeClass.Reference || Supported(target, "tested type") != TypeClass.Reference)
-        {
-            throw new UnsupportedConstructException($"pattern: type test from {Describe(subject.Type)} to {Describe(target)}");
-        }
-
-        var test = Hold(new Test(typed, TestKind.IsType, subject, target, Truth));
+        var test = RuntimeTest(frame, typed, subject, target);
         if(match.Local is { IsDiscard: false } binding)
         {
-            Emit(new Branch(typed, test, Scope(typed, () => Bind(frame, binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
+            Emit(new Branch(typed, test, Scope(typed, () => Bind(frame, binding, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
         }
 
-        return (test, [(ConvertKind.Narrow, target)]);
+        return (test, [(ConvertKind.Take, target)]);
     }
 
     private Operand Conjoined(StepScope frame, ConjunctionPattern conjunction, Operand subject, Observations? reads)
@@ -462,31 +424,29 @@ internal sealed partial class BodyLowering
     {
         var (member, declaring) = sub.Member switch
         {
-            FieldResult { BaseConstructions.Count: 0 } found => (found.Field, found.Field.DeclaringType),
-            PropertyResult { BaseConstructions.Count: 0 } found => (found.Property, found.Property.DeclaringType),
+            FieldResult found => (found.Field, found.Field.DeclaringType),
+            PropertyResult found => (found.Property, found.Property.DeclaringType),
             _ => (new object(), (MemberType?)null),
         };
+
+        if(BodyContent.TuplePosition(sub, held.Type) is { } index)
+        {
+            return Hold(Projection(sub, held, index));
+        }
 
         if(ResultTypes.IsPayload(sub.Member))
         {
             return Hold(new Convert(sub, ConvertKind.ResultValue, held, Close(sub.MemberType)));
         }
 
-        if(sub.IsMemberFailed || declaring is null || Static(member) || !Declares(held.Type, declaring)
-            || !(Same(declaring, TypeClasses.Declaration(held.Type)) || ConversionRelation.Inherits(TypeClasses.Unaliased(held.Type), declaring)))
+        if(sub.IsMemberFailed || declaring is null || Static(member) || !Declares(held.Type, declaring))
         {
             return null;
         }
 
         var type = Close(sub.MemberType);
         _ = Supported(type, "value");
-        var copied = ClassOf(held.Type) == TypeClass.Value;
-        var holder = copied ? held is LocalValue read ? new LocalPlace(sub, read.Local) : null : held;
-        if(holder is null)
-        {
-            return null;
-        }
-
+        var holder = Reached(held);
         if(ProgramFacts.Stored(member))
         {
             return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));

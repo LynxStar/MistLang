@@ -142,9 +142,14 @@ internal sealed partial class BodyLowering
     {
         var reads = facts.Content.Of(list).Pattern!;
         var array = TypeClasses.SequenceElement(subject.Type);
-        if(Opens(subject) is not null || (reads.HasSlice && reads.Count && array is null))
+        if(Opens(subject) is { } payload)
         {
-            throw new UnsupportedConstructException("list pattern with a slice or optional input");
+            return WhenPresent(frame, list, subject, payload, (nested, opened) => Listed(nested, list, opened));
+        }
+
+        if(reads.HasSlice && reads.Count && array is null)
+        {
+            throw new UnsupportedConstructException("list pattern with a non-sequence slice");
         }
 
         var tests = new List<Func<StepScope, Operand>>();

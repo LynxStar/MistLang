@@ -84,6 +84,16 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
         return content.SharedPaths(patterns);
     }
 
+    public static int? TuplePosition(PropertySubpattern sub, IMistType subject)
+    {
+        return FlowContent.DeclarationOf(sub) is Field field ? FlowContent.TupleField(subject, field)?.Index : null;
+    }
+
+    public TupleRead Tuple(TuplePattern pattern, IMistType subject)
+    {
+        return content.Tuple(pattern, subject);
+    }
+
     public PatternSuccess Match(Pattern pattern, IMistType subject)
     {
         return content.Success(pattern, subject);

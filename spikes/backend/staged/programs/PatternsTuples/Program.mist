@@ -1,0 +1,18 @@
+public class Program
+{
+    public static string Shape<params T>(params T args)
+    {
+        return args switch { (int n, string s) => s + n, (_, _) => "pair", _ => "other" };
+    }
+
+    public static void Main()
+    {
+        var nested = ((3, "ok"), 4);
+        if (nested is ((> 2, string label), var n)) { Console.WriteLine($"{label} {n}"); }
+        unknown boxed = (new int[2], "a");
+        Console.WriteLine(boxed is (int[3], string));
+        if (boxed is (int[2] data, string text)) { Console.WriteLine($"{text} {data.Length}"); }
+        if (boxed is (_, string name)) { Console.WriteLine(name); }
+        Console.WriteLine($"{Shape(2, "x")} {Shape(1, 2)} {Shape(1)}");
+    }
+}

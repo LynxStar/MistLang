@@ -11,6 +11,22 @@ internal sealed partial class FlowContent
 {
     private readonly Dictionary<Pattern, FlowStep> bindings = [];
 
+    public TupleRead Tuple(TuplePattern pattern, IMistType subject)
+    {
+        if(PurityJudge.DefinitionOf(subject) is ITupleType tuple)
+        {
+            return new(false, pattern.OpenPack is not null, tuple.ElementTypes.Count == pattern.Elements.Count ? [subject] : []);
+        }
+
+        if(pattern.CorrelatedInput is { } union)
+        {
+            return new(false, false, [.. union.Constituents.OfType<ITupleType>()
+                .Where(candidate => candidate.ElementTypes.Count == pattern.Elements.Count).Select(Close)]);
+        }
+
+        return new(pattern.MatchesByElement, false, pattern.TestedType is { } tested ? [Close(tested)] : []);
+    }
+
     public PatternSuccess Success(Pattern pattern, IMistType subject)
     {
         var write = pattern.Binding is { } binding

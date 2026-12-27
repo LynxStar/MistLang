@@ -189,11 +189,9 @@ internal sealed partial class FlowContent
         var hop = new PlaceHop(HopKind.Field, site, type, member) { Parts = parts, Conditional = conditional };
         if(member is Field selected)
         {
-            var named = holder.Type as NamedTupleType;
-            var tuple = named?.Underlying ?? holder.Type as TupleType;
-            if(tuple?.DeclaredIndex(selected, named?.ElementNames) is { } position)
+            if(TupleField(holder.Type, selected) is { } projection)
             {
-                hop = hop with { Kind = HopKind.Tuple, Position = position, Member = tuple.PositionalFields[position] };
+                hop = hop with { Kind = HopKind.Tuple, Position = projection.Index, Member = projection.Field };
             }
             else if(selected is { StorageSource: { } aggregate, StorageElementIndex: { } component })
             {
@@ -223,6 +221,13 @@ internal sealed partial class FlowContent
 
         var endpoint = holder.Project(hop with { Kind = HopKind.Accessor }, modifiers.IsRef ? Acquisition.Returned : Acquisition.Accessor);
         return modifiers.IsRef ? endpoint.Dereference(modifiers.ReturnsReadonlyRef) : endpoint;
+    }
+
+    public static (int Index, Field Field)? TupleField(IMistType holder, Field selected)
+    {
+        var named = holder as NamedTupleType;
+        var tuple = named?.Underlying ?? holder as TupleType;
+        return tuple?.DeclaredIndex(selected, named?.ElementNames) is { } index ? (index, tuple.PositionalFields[index]) : null;
     }
 
     private FlowPlace IndexPlace(IndexExpression index, IMistType type)

@@ -89,11 +89,7 @@ internal sealed partial class BodyLowering
 
     private void Deconstruct(StepScope frame, TupleDeconstructionStatement tuple)
     {
-        if(tuple.Captures.Count > 0)
-        {
-            throw new UnsupportedConstructException("tuple deconstruction with dependent captures");
-        }
-
+        ReadCaptures(frame, facts.Content.Of(tuple));
         var value = Snapshot(Value(frame, tuple.Initializer));
         foreach(var (index, target) in tuple.Targets.Index())
         {

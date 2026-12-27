@@ -35,3 +35,5 @@ internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistT
 {
     public LocalVariable? Local => Binding is { Condition: WriteCondition.Match } write ? write.Destination.Root.Binding : null;
 }
+
+internal sealed record TupleRead(bool ByElement, bool ClosedWidth, ImmutableArray<IMistType> Alternatives);

@@ -181,7 +181,25 @@ internal static class ValueConversions
         var entry = input is UnionType union && tested is FunctionType function
             && union.Constituents.Select(Requirement.Unrefined).OfType<FunctionType>()
                 .Any(other => other.IsPure != function.IsPure && DelegateShape.SameShape(other, function));
-        return [new(tested, OptionalUnion.IsVoid(tested), entry, RequiredLength(tested))];
+        return [new(tested, OptionalUnion.IsVoid(tested), entry, [.. LengthTests(tested)])];
+    }
+
+    private static IEnumerable<LengthTest> LengthTests(IMistType type)
+    {
+        if(RequiredLength(type) is { } length)
+        {
+            yield return new([], length);
+        }
+        else if(Requirement.Unrefined(type) is ITupleType tuple)
+        {
+            foreach(var (index, element) in tuple.ElementTypes.Index())
+            {
+                foreach(var test in LengthTests(element))
+                {
+                    yield return test with { Path = [index, .. test.Path] };
+                }
+            }
+        }
     }
 
     public static int? RequiredLength(IMistType type)

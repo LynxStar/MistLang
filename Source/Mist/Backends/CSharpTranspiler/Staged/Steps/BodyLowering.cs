@@ -355,7 +355,7 @@ internal sealed partial class BodyLowering
         return new LocalValue(operation.Origin, temporary);
     }
 
-    private LoweredLocal LocalOf(LocalVariable local)
+    private LoweredLocal LocalOf(LocalVariable local, bool patternBinding = false)
     {
         if(local.Parameter is { } parameter && locals.TryGetValue(parameter, out var declared))
         {
@@ -385,6 +385,7 @@ internal sealed partial class BodyLowering
                     _ => ArgumentPassing.Reference,
                 },
                 Scoped = local.IsRef && facts.Content.Scoped(facts.Body, local),
+                PatternBinding = patternBinding,
             };
             locals[local] = found;
         }

@@ -175,7 +175,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         {
             variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
                 local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
-            { Passing = local.Passing, Scoped = local.Scoped, Storage = Representation.Holds(local.Type) };
+            { Passing = local.Passing, Scoped = local.Scoped || (local.PatternBinding && Representation.Holds(local.Type) == Held.OnStackOnly), Storage = Representation.Holds(local.Type) };
             locals.Add(local, variable);
         }
 
@@ -215,6 +215,8 @@ internal sealed partial class TreeBuilder(Representation representation)
         };
     }
 
+    private static CsNamed TupleInterface => new("System.Runtime.CompilerServices", "ITuple");
+
     private CsExpression Expression(Operation operation)
     {
         return operation switch
@@ -252,6 +254,10 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Complement, Value(unary.Operand))),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Negate, Value(unary.Operand))),
+            Test { Kind: TestKind.IsTuple } tuple => new CsIs(Value(tuple.Value), TupleInterface),
+            Conversion { Kind: ConvertKind.TupleLength } tuple => new CsMember(new CsCast(TupleInterface, Value(tuple.Value)), "Length"),
+            Conversion { Kind: ConvertKind.TupleItem, Position: { } index } tuple =>
+                new CsElement(new CsCast(TupleInterface, Value(tuple.Value)), new CsLiteral(index, IntegerType)),
             Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
                 new CsIs(Boxed(test.Value), representation.Types[held]),
             Test { Kind: TestKind.Entry, Tested: { } entry } test =>

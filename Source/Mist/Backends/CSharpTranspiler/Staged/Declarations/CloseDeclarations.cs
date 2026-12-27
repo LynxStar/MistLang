@@ -203,7 +203,7 @@ internal sealed partial class CloseDeclarations(
         if(method is MemberBody accessor && (accessor.SetterFor ?? accessor.Origin) is Property or Indexer && table is not null)
         {
             foreach(var sibling in table.Methods.Where(candidate => candidate.Declaration is MemberBody other
-                && (other.SetterFor ?? other.Origin) == (accessor.SetterFor ?? accessor.Origin)))
+                && (!accessor.Automatic || !other.Automatic) && (other.SetterFor ?? other.Origin) == (accessor.SetterFor ?? accessor.Origin)))
             {
                 Reach(sibling);
             }

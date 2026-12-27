@@ -29,6 +29,14 @@ what it releases, which body it calls and when it waits are language facts.
 7. Keep temporaries explicit in the steps. Decide folding in one place,
    `Cleanup/TemporaryFolding.cs`.
 
+## State in a stage
+
+Pass scope in arguments. Keep mutable output, indexes and caches with their
+owner, and route updates through that owner. If nearly every operation
+writes to the same destination, one method may enter a nested destination,
+run the supplied work and restore the outer destination in `finally`.
+See the [state inventory](notes/state.md) for the lifetimes and writers.
+
 ## The facts interface
 
 Stages read bound nodes, types and selected declarations directly.

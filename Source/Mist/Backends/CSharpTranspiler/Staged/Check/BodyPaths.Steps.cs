@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -139,7 +139,7 @@ internal sealed partial class BodyPaths
         {
             null => flag.Origin is { } owner ? duties.FieldHeldOnEntry(owner) : null,
             Field or Property => duties.FieldHeldOnEntry(duty.Key) ?? true,
-            LoweredLocal { Kind: LoweredLocalKind.Parameter, Origin: Parameter parameter } => duties.EntryOf(parameter) == Holding.Owned,
+            LoweredLocal { Kind: LoweredLocalKind.Parameter, Origin: Parameter parameter } => duties.EntryOf(parameter) == OwnershipState.Owned,
             LoweredLocal { Kind: not LoweredLocalKind.Self } place => cells[slots[place]] is Set or Yes or No,
             _ => true,
         };

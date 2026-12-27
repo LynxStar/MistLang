@@ -1,11 +1,11 @@
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
 
@@ -267,7 +267,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
 
     private void Written(Operand target, string site)
     {
-        if(target is LocalPlace { Local: { Kind: not LoweredLocalKind.Temporary } local } && Reads.Of(local) == ReadAnswer.Fixed)
+        if(target is LocalPlace { Local: { Kind: not LoweredLocalKind.Temporary } local } && ProgramFacts.Read(local) == ReadAnswer.Fixed)
         {
             report(BodyRule.SettledOperands, $"{site} can store to {local.Name}, whose reads are taken as fixed");
         }
@@ -360,7 +360,7 @@ internal sealed class BodyShape(BodyRequest request, Action<BodyRule, string> re
         MethodKey? bound;
         try
         {
-            bound = MemberTable.Resolve(target, onSelf ? request.Writer : null);
+            bound = ProgramFacts.Resolve(target, onSelf ? request.Writer : null);
         }
         catch(UnsupportedConstructException)
         {

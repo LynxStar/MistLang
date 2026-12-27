@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -90,9 +90,9 @@ public sealed class InheritedMemberTests
         var parent = new MemberTable(root, null, [], [MethodKey.Plain(go), new(label, root, [])], [contract], []);
         var table = new MemberTable(leaf, parent, [], [], [contract], []);
 
-        Assert.Same(parent, table.Writer(go));
-        Assert.Same(parent, table.Writer(label));
-        Assert.Same(table, table.Writer(own));
+        Assert.Same(parent, ProgramFacts.Writer(table, go));
+        Assert.Same(parent, ProgramFacts.Writer(table, label));
+        Assert.Same(table, ProgramFacts.Writer(table, own));
     }
 
     [Theory]
@@ -134,7 +134,7 @@ public sealed class InheritedMemberTests
         var answer = new Method("Name", label.ReturnType, [], default) { DeclaringType = root };
         var writer = new MemberTable(root, null, [], [], [contract], [new(MethodKey.Plain(slot), MethodKey.Plain(answer))]);
 
-        Assert.Equal(new MethodKey(answer, leaf, []), MemberTable.Resolve(new MethodKey(slot, leaf, []), writer));
+        Assert.Equal(new MethodKey(answer, leaf, []), ProgramFacts.Resolve(new MethodKey(slot, leaf, []), writer));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class InheritedMemberTests
         var child = new AbstractType("IChild", "Probe", null, null, null);
         child.BaseAbstractTypes.Add(contract);
 
-        var target = MemberTable.Resolve(new MethodKey(label, child, []), writer: null);
+        var target = ProgramFacts.Resolve(new MethodKey(label, child, []), writer: null);
 
         Assert.Equal(MethodKey.Plain(label), target);
     }
@@ -151,7 +151,7 @@ public sealed class InheritedMemberTests
     private LoweredBody Lower(Method method, MemberTable writer, InvocationExpression invocation)
     {
         var body = Block(new ReturnStatement(invocation, method.ReturnType));
-        return BodyLowering.Lower(new BodyRequest(method, body, TypeSubstitution.Empty, LifetimePlan.Empty,
-            new([]), model.Type("Boolean"), model.Type("Int32"), new(), Receiver: leaf, Writer: writer));
+        return BodyLowering.Lower(TestRequests.Create(method, body, TypeSubstitution.Empty, LifetimePlan.Empty,
+            new([]), model.Type("Boolean"), model.Type("Int32"), receiver: leaf, writer: writer));
     }
 }

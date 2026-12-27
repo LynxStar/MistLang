@@ -1,4 +1,3 @@
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,6 +5,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.ProgramModel;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 

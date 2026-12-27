@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel;
@@ -30,12 +30,12 @@ internal sealed partial class BodyLowering
             }
 
             var entry = duties.EntryOf(parameter);
-            if(entry == (Holding.Owned | Holding.Unowned))
+            if(entry == OwnershipState.Conditional)
             {
                 throw new UnsupportedConstructException("release: parameter ownership carried from a constructor chain");
             }
 
-            HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == Holding.Owned);
+            HoldUntilExit(parameter, parameter, place, duties.Of(parameter, place.Type), entry == OwnershipState.Owned);
         }
     }
 
@@ -86,14 +86,14 @@ internal sealed partial class BodyLowering
         return flag;
     }
 
-    private void HoldUntilExit(object origin, object owner, Place place, LifetimeRelease release, bool acquired)
+    private void HoldUntilExit(object origin, object owner, Place place, ReleaseWhen release, bool acquired)
     {
-        if(release == LifetimeRelease.None)
+        if(release == ReleaseWhen.None)
         {
             return;
         }
 
-        var guard = release == LifetimeRelease.Guarded ? Flag(owner, acquired) : null;
+        var guard = release == ReleaseWhen.Guarded ? Flag(owner, acquired) : null;
         var during = new LoweredBlock(origin);
         var cleanup = Scope(origin, () => End(origin, place, guard));
         Emit(new OnExit(origin, during, cleanup));
@@ -128,8 +128,8 @@ internal sealed partial class BodyLowering
             operation = new Copy(expression, new LocalValue(expression, loan));
         }
 
-        var held = loans.ContainsKey(expression) ? LifetimeRelease.None : duties.OfHeld(expression, operation.Type);
-        var holds = held != LifetimeRelease.None;
+        var held = loans.ContainsKey(expression) ? ReleaseWhen.None : duties.OfHeld(expression, operation.Type);
+        var holds = held != ReleaseWhen.None;
         var marks = duties.MarksAfter(expression);
         if(!holds && marks.Count == 0)
         {
@@ -156,7 +156,7 @@ internal sealed partial class BodyLowering
         ApplyMarks(expression, duties.MarksAfter(expression, atArgument));
     }
 
-    private void ApplyMarks(Expression expression, IReadOnlyList<LifetimeMark> marks)
+    private void ApplyMarks(Expression expression, IReadOnlyList<OwnershipMark> marks)
     {
         foreach(var mark in marks)
         {
@@ -166,7 +166,7 @@ internal sealed partial class BodyLowering
             }
 
             var update = new Store(expression, new LocalPlace(expression, flag), Answer(expression, mark.Owned));
-            if(mark.Choice is not null)
+            if(mark.Conditional)
             {
                 throw new UnsupportedConstructException("release: handoff depends on a selected argument");
             }
@@ -195,7 +195,7 @@ internal sealed partial class BodyLowering
     {
         var before = duties.ConstructionBefore(assignment);
         var flag = Filling(target);
-        if(before == ConstructionFact.Empty || !duties.Replaces(assignment, target.Type, out var owner))
+        if(before == ConstructionState.Empty || !duties.Replaces(assignment, target.Type, out var owner))
         {
             Emit(new Store(assignment, target, value));
             if(flag is not null)
@@ -207,8 +207,8 @@ internal sealed partial class BodyLowering
         }
 
         flag ??= owner is null ? null : flags.GetValueOrDefault(owner);
-        var guard = before == ConstructionFact.Constructed ? null : flag;
-        if(guard is null && before == ConstructionFact.PathDependent && KeepsItsStateBeside(target))
+        var guard = before == ConstructionState.Constructed ? null : flag;
+        if(guard is null && before == ConstructionState.PathDependent && KeepsItsStateBeside(target))
         {
             throw new UnsupportedConstructException("construction: a static field or an array element whose first store is known only at run time");
         }

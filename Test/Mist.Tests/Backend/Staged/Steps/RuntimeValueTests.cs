@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -45,8 +44,8 @@ public sealed class RuntimeValueTests
 
     private LoweredBody Lower(Method method, TypeSubstitution closing)
     {
-        return BodyLowering.Lower(new BodyRequest(method, method.Body!, closing, LifetimePlan.Empty, new([]),
-            model.Type("Boolean"), integer, new()));
+        return BodyLowering.Lower(TestRequests.Create(method, method.Body!, closing, LifetimePlan.Empty, new([]),
+            model.Type("Boolean"), integer));
     }
 
     [Fact]

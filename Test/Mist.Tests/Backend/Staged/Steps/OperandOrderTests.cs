@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -28,8 +27,8 @@ public sealed class OperandOrderTests
             DeclaringType = f.Sink,
             Body = Block(LifetimeFragments.Return(value)),
         };
-        var request = new BodyRequest(method, method.Body, TypeSubstitution.Empty, LifetimePlan.Empty,
-            new([]), f.Boolean, f.Int32, new());
+        var request = TestRequests.Create(method, method.Body, TypeSubstitution.Empty, LifetimePlan.Empty,
+            new([]), f.Boolean, f.Int32);
         return BodyLowering.Lower(request).Block.Statements;
     }
 

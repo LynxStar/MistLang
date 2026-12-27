@@ -1,7 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Staged.Check;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
-using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
@@ -16,14 +13,9 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 
-/// <summary>
-/// What one body must release and when it still owns each value, derived once from the answers of analysis and carried
-/// on the <see cref="BodyRequest"/>. <see cref="BodyLowering"/> writes its releases from these answers and
-/// <see cref="BodyCheck"/> holds the steps against the same ones, so nothing here may look at a lowered body.
-/// </summary>
 internal sealed class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null)
+    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null) : IReleaseDuties
 {
     private HashSet<Expression>? lent;
 
@@ -33,9 +25,9 @@ internal sealed class ReleaseDuties(
 
     public IEnumerable<Field> ReplacedFields => method is Constructor ? plan.ReplacementFields : [];
 
-    public LifetimeRelease OfReceiver()
+    public ReleaseWhen OfReceiver()
     {
-        return ownedReceiver is { } owner ? plan.ReleaseOf(owner) : LifetimeRelease.None;
+        return ownedReceiver is { } owner ? When(plan.ReleaseOf(owner)) : ReleaseWhen.None;
     }
 
     public bool Holds(Parameter parameter, IMistType closed)
@@ -43,11 +35,11 @@ internal sealed class ReleaseDuties(
         return Planned(parameter.Type, closed) && parameter.Modifier is not ({ IsRef: true } or { Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed });
     }
 
-    public LifetimeRelease Of(Parameter parameter, IMistType closed)
+    public ReleaseWhen Of(Parameter parameter, IMistType closed)
     {
         if(!Holds(parameter, closed))
         {
-            return LifetimeRelease.None;
+            return ReleaseWhen.None;
         }
 
         var release = plan.ReleaseOf(parameter);
@@ -56,30 +48,30 @@ internal sealed class ReleaseDuties(
             release = plan.Narrowed(parameter, LifetimeRelease.AtExit);
         }
 
-        return Closed(closed, release, parameter.Type);
+        return When(Closed(closed, release, parameter.Type));
     }
 
-    public Holding EntryOf(Parameter parameter)
+    public OwnershipState EntryOf(Parameter parameter)
     {
-        return plan.EntryOf(parameter);
+        return State(plan.EntryOf(parameter));
     }
 
-    public LifetimeRelease Of(LocalDeclarationStatement declaration, IMistType closed)
+    public ReleaseWhen Of(LocalDeclarationStatement declaration, IMistType closed)
     {
         var written = declaration.Local.Type;
         if(!Planned(written, closed))
         {
-            return LifetimeRelease.None;
+            return ReleaseWhen.None;
         }
 
         var release = Closed(closed, TypeClasses.Awaited(closed) is null
             ? plan.ReleaseOf(declaration) : plan.Narrowed(declaration.Local, LifetimeRelease.AtExit), written);
-        return release != LifetimeRelease.None && FilledLate(declaration) ? LifetimeRelease.Guarded : release;
+        return release != LifetimeRelease.None && FilledLate(declaration) ? ReleaseWhen.Guarded : When(release);
     }
 
-    public HeldTask? TaskOf(LocalDeclarationStatement declaration)
+    public bool TaskUsed(LocalDeclarationStatement declaration)
     {
-        return plan.TaskOf(declaration.Local);
+        return plan.TaskOf(declaration.Local) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn;
     }
 
     /// <summary>
@@ -107,7 +99,7 @@ internal sealed class ReleaseDuties(
         return TypeClasses.Declaration(type) is ConcreteType declared && !Declares(declared) && synthesizes?.Invoke(declared) == true;
     }
 
-    public IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> OfStorage()
+    public IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> OfStorage()
     {
         if(method is MemberBody { Origin: ConcreteType made } && EndsStorage(made))
         {
@@ -116,7 +108,7 @@ internal sealed class ReleaseDuties(
                 var held = closing.Apply(slot.Type, interner: null);
                 if(droppable?.Invoke(held) == true)
                 {
-                    yield return (slot, held, LifetimeRelease.AtExit);
+                    yield return (slot, held, ReleaseWhen.AtExit);
                 }
             }
 
@@ -149,14 +141,14 @@ internal sealed class ReleaseDuties(
 
             if(release != LifetimeRelease.None)
             {
-                yield return (slot, closed, release);
+                yield return (slot, closed, When(release));
             }
         }
     }
 
-    public LifetimeRelease OfHeld(Expression operand, IMistType closed)
+    public ReleaseWhen OfHeld(Expression operand, IMistType closed)
     {
-        return plan.HoldsOperand(operand) && TypeClasses.OwesRelease(closed) ? plan.ReleaseOf(operand) : LifetimeRelease.None;
+        return plan.HoldsOperand(operand) && TypeClasses.OwesRelease(closed) ? When(plan.ReleaseOf(operand)) : ReleaseWhen.None;
     }
 
     public bool EndsAtStatement(Expression value, IMistType closed)
@@ -169,9 +161,14 @@ internal sealed class ReleaseDuties(
         return plan.Replaces(assignment, out owner) && TypeClasses.OwesRelease(closed);
     }
 
-    public ConstructionFact ConstructionBefore(AssignmentExpression assignment)
+    public ConstructionState ConstructionBefore(AssignmentExpression assignment)
     {
-        return plan.ConstructionBefore(assignment);
+        return plan.ConstructionBefore(assignment) switch
+        {
+            ConstructionFact.Empty => ConstructionState.Empty,
+            ConstructionFact.Constructed => ConstructionState.Constructed,
+            _ => ConstructionState.PathDependent,
+        };
     }
 
     public bool Lends(object? value)
@@ -179,9 +176,9 @@ internal sealed class ReleaseDuties(
         return value is Expression expression && (lent ??= Lent()).Contains(expression);
     }
 
-    public IReadOnlyList<LifetimeMark> MarksAfter(Expression expression, bool atArgument = false)
+    public IReadOnlyList<OwnershipMark> MarksAfter(Expression expression, bool atArgument = false)
     {
-        return plan.MarksAfter(expression, atArgument);
+        return [.. plan.MarksAfter(expression, atArgument).Select(mark => new OwnershipMark(mark.Owner, mark.Owned, mark.Gate, mark.Choice is not null))];
     }
 
     public bool Marks(object? at, object owner, bool owned)
@@ -200,16 +197,16 @@ internal sealed class ReleaseDuties(
         return at is LocalDeclarationStatement declaration && ReferenceEquals(declaration.Local, owner) && FilledLate(declaration);
     }
 
-    public IReadOnlyList<SwappedHolding> SwappedAt(SwapExpression swap)
+    public IReadOnlyList<SwapSide> SwappedAt(SwapExpression swap)
     {
-        return plan.SwappedAt(swap);
+        return [.. plan.SwappedAt(swap).Select(side => new SwapSide(side.Owner, side.Source, State(side.Holding)))];
     }
 
-    public SwappedHolding? Swapped(object? at, object owner)
+    public SwapSide? Swapped(object? at, object owner)
     {
         if(at is SwapExpression swap)
         {
-            foreach(var side in plan.SwappedAt(swap))
+            foreach(var side in SwappedAt(swap))
             {
                 if(ReferenceEquals(side.Owner, owner))
                 {
@@ -252,7 +249,7 @@ internal sealed class ReleaseDuties(
     /// Until a constructor returns, nothing else can reach what it stored, so it owes the release of each slot it has
     /// filled so far and hands them all over where it returns.
     /// </summary>
-    private IEnumerable<(InstanceStorage Slot, IMistType Type, LifetimeRelease Release)> Built(ConcreteType built)
+    private IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> Built(ConcreteType built)
     {
         if(droppable is null || !TypeClasses.OwesRelease(built) || !(Declares(built) || synthesizes?.Invoke(built) == true))
         {
@@ -265,7 +262,7 @@ internal sealed class ReleaseDuties(
             var held = closing.Apply(slot.Type, interner: null);
             if(droppable(held) && (stored.Contains(slot.Member) || FieldHeldOnEntry(slot.Member) == true))
             {
-                yield return (slot, held, LifetimeRelease.Guarded);
+                yield return (slot, held, ReleaseWhen.Guarded);
             }
         }
     }
@@ -348,5 +345,27 @@ internal sealed class ReleaseDuties(
         }
 
         return values;
+    }
+
+    private static ReleaseWhen When(LifetimeRelease release)
+    {
+        return release switch
+        {
+            LifetimeRelease.None => ReleaseWhen.None,
+            LifetimeRelease.AtExit => ReleaseWhen.AtExit,
+            LifetimeRelease.Guarded => ReleaseWhen.Guarded,
+            _ => throw new InvalidOperationException($"Unknown release {release}"),
+        };
+    }
+
+    private static OwnershipState State(Holding holding)
+    {
+        return holding switch
+        {
+            Holding.Owned => OwnershipState.Owned,
+            Holding.Unowned => OwnershipState.Unowned,
+            Holding.Owned | Holding.Unowned => OwnershipState.Conditional,
+            _ => OwnershipState.Unknown,
+        };
     }
 }

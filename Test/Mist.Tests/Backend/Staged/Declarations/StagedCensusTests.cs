@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Declarations;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -86,8 +85,8 @@ public sealed class StagedCensusTests
         var sum = new BinaryExpression(node, left, BinaryOperatorKind.Add, right, f.Int32);
         var block = HandBuiltModel.Block(LifetimeFragments.Run(sum), new UnsupportedStatement(node));
         var method = f.Function("Check", block);
-        var request = new BodyRequest(method, block, TypeSubstitution.Empty, LifetimePlan.Empty,
-            new([]), f.Boolean, f.Int32, new());
+        var request = TestRequests.Create(method, block, TypeSubstitution.Empty, LifetimePlan.Empty,
+            new([]), f.Boolean, f.Int32);
         var refusals = new BodyRefusals();
 
         var first = Assert.Throws<UnsupportedConstructException>(() => BodyLowering.Lower(request));

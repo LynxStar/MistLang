@@ -1,0 +1,25 @@
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Tests.Backend.Staged;
+
+internal static class TestRequests
+{
+    public static BodyRequest Create(Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
+        IMistType truth, IMistType integer, object? ownedReceiver = null, TemporaryOwners? temporaries = null,
+        Func<IMistType, bool>? droppable = null, IMistType? unit = null, IMistType? receiver = null, MemberTable? writer = null,
+        Func<ConcreteType, bool>? synthesizes = null)
+    {
+        var duties = new ReleaseDuties(method, body, closing, plan, clones, ownedReceiver, temporaries, droppable, synthesizes);
+        return new BodyRequest(method, body, closing, duties, clones, truth, integer, ownedReceiver, temporaries, unit, receiver, writer);
+    }
+}

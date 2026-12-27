@@ -44,7 +44,7 @@ public sealed class BodyCheckTests
     private BodyRequest Request(LifetimePlan? plan = null, Method? method = null)
     {
         method ??= f.Function("Probe", Block(), choice);
-        return new BodyRequest(method, method.Body!, TypeSubstitution.Empty, plan ?? LifetimePlan.Empty, new([]), f.Boolean, f.Int32, new());
+        return TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, plan ?? LifetimePlan.Empty, new([]), f.Boolean, f.Int32);
     }
 
     private IReadOnlyList<BodyFinding> Findings(LoweredBlock block, LifetimePlan? plan = null)

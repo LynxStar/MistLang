@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -93,7 +94,7 @@ internal sealed partial class BodyLowering
         var result = yields ?? TypeOf(invocation);
         var owner = TypeClasses.Unaliased(holder ?? evaluated[0].Type);
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
-        var target = MemberTable.Resolve(selected, writer);
+        var target = ProgramFacts.Resolve(selected, writer);
         var extra = new List<LoweredArgument>();
         var read = ValueArguments(invocation, written, target, extra);
         LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee), read);
@@ -234,7 +235,7 @@ internal sealed partial class BodyLowering
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            var byReference = Passing(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i);
+            var byReference = ProgramFacts.Written(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i);
             inputs.Add(ReadInput(arguments[i], slot, byReference, !byReference && Passing(parameters[i], slot) != ArgumentPassing.Value));
             read?.Invoke(i, inputs[^1].Value);
         }
@@ -296,20 +297,10 @@ internal sealed partial class BodyLowering
         return [.. inputs.Select(Transfer)];
     }
 
-    private static ArgumentPassing Passing(Parameter parameter)
-    {
-        return parameter.Modifier switch
-        {
-            { Direction: ByRefDirection.In } or { IsRef: true, IsReadonly: true } => ArgumentPassing.ReadonlyReference,
-            { IsRef: true } or { Direction: ByRefDirection.Ref } => ArgumentPassing.Reference,
-            _ => ArgumentPassing.Value,
-        };
-    }
-
     private ArgumentPassing Passing(Parameter parameter, IMistType closed)
     {
-        var passing = Passings.Of(parameter, closed);
-        return passing == Passing(parameter) || ClassOf(closed) == TypeClass.Value ? passing
+        var passing = ProgramFacts.Passing(parameter, closed);
+        return passing == ProgramFacts.Written(parameter) || ClassOf(closed) == TypeClass.Value ? passing
             : throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
     }
 
@@ -320,13 +311,7 @@ internal sealed partial class BodyLowering
         for(var i = from; i < operands.Count; i++)
         {
             var parameter = parameters[i - from];
-            var passing = Passing(parameter);
-            if(operands[i] is Place && passing == ArgumentPassing.Value)
-            {
-                passing = ArgumentPassing.Reference;
-            }
-
-            passed.Add(new LoweredArgument(operands[i], passing, parameter, slots.ElementAtOrDefault(i - from)));
+            passed.Add(new LoweredArgument(operands[i], ProgramFacts.Passed(parameter, operands[i]), parameter, slots.ElementAtOrDefault(i - from)));
         }
 
         return passed;

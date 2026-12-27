@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -173,7 +174,7 @@ internal sealed partial class BodyLowering
 
     private GetProperty GetterCall(object origin, Property property, Operand holder, IMistType type)
     {
-        var target = MemberTable.Resolve(MemberBody.Getter(property, holder.Type), OnSelf(holder) ? facts.Writer : null);
+        var target = ProgramFacts.Resolve(MemberBody.Getter(property, holder.Type), OnSelf(holder) ? facts.Writer : null);
         return new GetProperty(origin, target, holder, type);
     }
 

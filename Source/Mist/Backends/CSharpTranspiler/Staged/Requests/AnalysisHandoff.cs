@@ -1,8 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
-using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,64 +16,30 @@ internal sealed record BodyRequest(
     Method Method,
     Block Body,
     TypeSubstitution Closing,
-    LifetimePlan Plan,
+    IReleaseDuties Duties,
     CloneDerivation Clones,
     IMistType Truth,
     IMistType Integer,
-    SlotRefinements Refinements,
     object? OwnedReceiver = null,
     TemporaryOwners? Temporaries = null,
-    Func<IMistType, bool>? Droppable = null,
     IMistType? Unit = null,
     IMistType? Receiver = null,
-    MemberTable? Writer = null,
-    Func<ConcreteType, bool>? Synthesizes = null)
+    MemberTable? Writer = null)
 {
     public ValueClosings Values { get; init; } = new();
-
-    public ReleaseDuties Duties { get; } = new(Method, Body, Closing, Plan, Clones, OwnedReceiver, Temporaries, Droppable, Synthesizes);
 }
 
-internal sealed class AnalysisHandoff(Model model, SlotRefinements refinements)
+internal sealed class AnalysisHandoff(Model model)
 {
-    public IEnumerable<Method> Overrides(ConcreteType type)
-    {
-        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member).OfType<Method>();
-    }
+    public ProgramFacts Facts { get; } = new(model);
 
     public BodyRequest Request(Method method, TypeSubstitution closing)
     {
         var body = method.Body ?? throw new UnsupportedConstructException($"bodyless member {method.Name}");
-        using var scope = FlowGraphs.Enter(model);
-        var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType);
-        return new BodyRequest(method, body, closing, plan, model.Clones,
-            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), refinements, OwnedReceivers.Of(method)?.Owner,
-            new TemporaryOwners(Bind(FreshReceivers.Within), Bind(LentValues.Within), Bind(LentValues.Initializing), Bind(LentValues.InitializerReceivers)),
-            Scoped<IMistType>(DropSynthesis.Droppable), Required(WellKnownTypes.Void),
-            Synthesizes: Scoped<ConcreteType>(Synthesizes));
-    }
-
-    private static bool Synthesizes(ConcreteType type)
-    {
-        return FlowGraphs.Shared.SynthesizesDrop(type);
-    }
-
-    private Func<T, bool> Scoped<T>(Func<T, bool> query)
-    {
-        return subject =>
-        {
-            using var scope = FlowGraphs.Enter(model);
-            return query(subject);
-        };
-    }
-
-    private Func<Expression, IEnumerable<Expression>> Bind(Func<Expression, IEnumerable<Expression>> query)
-    {
-        return expression =>
-        {
-            using var scope = FlowGraphs.Enter(model);
-            return query(expression).ToArray();
-        };
+        var owner = ProgramFacts.Receiver(method);
+        var temporaries = Facts.Temporaries();
+        return new BodyRequest(method, body, closing, Facts.Duties(method, body, closing, owner, temporaries), model.Clones,
+            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, temporaries, Required(WellKnownTypes.Void));
     }
 
     private IMistType Required(WellKnownType type)

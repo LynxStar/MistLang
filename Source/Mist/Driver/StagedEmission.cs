@@ -1,3 +1,4 @@
+
 using Mist.Backends.CSharpTranspiler.Staged.Cleanup;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Printing;
@@ -11,20 +12,19 @@ using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
-using Mist.ProgramAnalysis;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Driver;
 
 internal static class StagedEmission
 {
-    public static Emission Emit(Model model, SlotRefinements refinements, PipelineInput input, string? censusPath)
+    public static Emission Emit(Model model, PipelineInput input, string? censusPath)
     {
         var diagnostics = input.Diagnostics;
         diagnostics.Stage = PipelineStage.Backend;
         try
         {
-            var analysis = new AnalysisHandoff(model, refinements);
+            var analysis = new AnalysisHandoff(model);
             var census = string.IsNullOrEmpty(censusPath) ? null : new StagedCensus();
             var closed = StagedProgram.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
             var analyzed = WaitAnalysis.Run(closed);

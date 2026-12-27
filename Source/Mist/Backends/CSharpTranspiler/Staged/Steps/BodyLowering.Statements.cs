@@ -1,8 +1,8 @@
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -115,7 +115,7 @@ internal sealed partial class BodyLowering
         }
 
         var place = new LocalPlace(declaration, local);
-        if(declaration.Initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not LifetimeRelease.None)
+        if(declaration.Initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not ReleaseWhen.None)
         {
             var lent = PrepareLoans(initial, initializer: true);
             Emit(new Declare(declaration, local, null));

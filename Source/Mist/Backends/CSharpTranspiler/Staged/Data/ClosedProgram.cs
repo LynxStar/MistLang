@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;

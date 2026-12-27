@@ -1,11 +1,11 @@
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
 
@@ -408,29 +408,29 @@ internal sealed partial class BodyPaths
                 return Guarded(duties.Of(parameter, local.Type), parameter);
 
             case AssignmentExpression assignment when duties.Replaces(assignment, type, out var replaced):
-                var flag = replaced is null || duties.ConstructionBefore(assignment) == ConstructionFact.Constructed ? null : flags.GetValueOrDefault(replaced);
+                var flag = replaced is null || duties.ConstructionBefore(assignment) == ConstructionState.Constructed ? null : flags.GetValueOrDefault(replaced);
                 return new Expected(null, flag, flag is not null);
 
-            case Expression expression when duties.OfHeld(expression, type) is var owed and not LifetimeRelease.None:
+            case Expression expression when duties.OfHeld(expression, type) is var owed and not ReleaseWhen.None:
                 return Guarded(owed, expression);
 
             case Expression expression when duties.EndsAtStatement(expression, type):
                 return new Expected(null, null, false);
 
             case Expression expression when duties.Lends(expression):
-                return Guarded(LifetimeRelease.Guarded, expression);
+                return Guarded(ReleaseWhen.Guarded, expression);
 
             default:
                 return null;
         }
     }
 
-    private Expected? Guarded(LifetimeRelease release, object owner)
+    private Expected? Guarded(ReleaseWhen release, object owner)
     {
         return release switch
         {
-            LifetimeRelease.None => null,
-            LifetimeRelease.AtExit => new Expected(owner, null, false),
+            ReleaseWhen.None => null,
+            ReleaseWhen.AtExit => new Expected(owner, null, false),
             _ => new Expected(owner, flags.GetValueOrDefault(owner), true),
         };
     }
@@ -442,14 +442,14 @@ internal sealed partial class BodyPaths
             report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
         }
 
-        if(body.Self is { } self && duties.OfReceiver() != LifetimeRelease.None && !held.ContainsKey(self))
+        if(body.Self is { } self && duties.OfReceiver() != ReleaseWhen.None && !held.ContainsKey(self))
         {
             report(BodyRule.ReleasedExactlyOnce, "the receiver is never released");
         }
 
         foreach(var parameter in body.Parameters)
         {
-            if(parameter.Origin is Parameter declaration && duties.Of(declaration, parameter.Type) != LifetimeRelease.None && !held.ContainsKey(parameter))
+            if(parameter.Origin is Parameter declaration && duties.Of(declaration, parameter.Type) != ReleaseWhen.None && !held.ContainsKey(parameter))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{parameter.Name} is never released");
             }
@@ -458,7 +458,7 @@ internal sealed partial class BodyPaths
         foreach(var declare in declarations)
         {
             if(declare is { Origin: LocalDeclarationStatement statement, Local: { Origin: LocalVariable variable } local }
-                && ReferenceEquals(statement.Local, variable) && duties.Of(statement, local.Type) != LifetimeRelease.None && !held.ContainsKey(local))
+                && ReferenceEquals(statement.Local, variable) && duties.Of(statement, local.Type) != ReleaseWhen.None && !held.ContainsKey(local))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{local.Name} is never released");
             }
@@ -480,8 +480,8 @@ internal sealed partial class BodyPaths
             Constant { Value: bool owned } => duties.Marks(store.Origin, owner, owned)
                 || (owned ? duties.StoresInto(store.Origin, owner) : duties.Delivers(store.Origin, owner))
                 || (owned && (duties.Rearms(store.Origin, owner) || duties.Fills(store.Origin, owner) || (ReferenceEquals(store.Origin, owner) && duties.Lends(owner))))
-                || (duties.Swapped(store.Origin, owner) is { } settled && settled.Holding == (owned ? Holding.Owned : Holding.Unowned)),
-            LocalValue carried => duties.Swapped(store.Origin, owner) is { Source: { } source, Holding: Holding.Owned | Holding.Unowned }
+                || (duties.Swapped(store.Origin, owner) is { } settled && settled.Holding == (owned ? OwnershipState.Owned : OwnershipState.Unowned)),
+            LocalValue carried => duties.Swapped(store.Origin, owner) is { Source: { } source, Holding: OwnershipState.Conditional }
                 && copies.GetValueOrDefault(carried.Local) is { } copied && ReferenceEquals(copied, flags.GetValueOrDefault(source)),
             _ => false,
         };

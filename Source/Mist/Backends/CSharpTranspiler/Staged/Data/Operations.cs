@@ -51,19 +51,6 @@ internal enum ArgumentPassing
     ReadonlyReference,
 }
 
-internal static class Passings
-{
-    public static ArgumentPassing Of(Parameter parameter, IMistType closed)
-    {
-        return parameter.Modifier switch
-        {
-            { Direction: ByRefDirection.In } or { IsRef: true, IsReadonly: true } => ArgumentPassing.ReadonlyReference,
-            { IsRef: true } or { Direction: ByRefDirection.Ref } => ArgumentPassing.Reference,
-            _ => LendingConvention.ByLocation(parameter) && LendingConvention.Located(closed) ? ArgumentPassing.Reference : ArgumentPassing.Value,
-        };
-    }
-}
-
 internal sealed class LoweredArgument(Operand value, ArgumentPassing passing, Parameter? parameter, IMistType? slot = null)
 {
     public IMistType Slot { get; } = slot ?? parameter?.Type ?? value.Type;

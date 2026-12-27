@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -61,7 +62,7 @@ internal sealed partial class BodyLowering
 
         _ = CheckCallee(group.Method, [], group);
         var held = Capture(Lower(receiver));
-        var target = MemberTable.Resolve(new MethodKey(group.Method, TypeClasses.Unaliased(held.Type), []), null);
+        var target = ProgramFacts.Resolve(new MethodKey(group.Method, TypeClasses.Unaliased(held.Type), []), null);
         var parameters = type.ParameterTypes.Select((part, index) =>
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
         var function = Function(group, parameters, type.ReturnType, () =>

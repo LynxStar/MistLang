@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,7 +20,7 @@ internal sealed partial class BodyLowering
 
     private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
-    private readonly ReleaseDuties duties;
+    private readonly IReleaseDuties duties;
 
     private readonly LoweredLocal? self;
 
@@ -46,7 +46,7 @@ internal sealed partial class BodyLowering
             var receiver = facts.Receiver ?? Holder(owner);
             self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
             {
-                Passing = ClassOf(receiver) == TypeClass.Reference ? ArgumentPassing.Value : ArgumentPassing.Reference,
+                Passing = ProgramFacts.ReceiverPassing(ClassOf(receiver)),
             };
         }
     }
@@ -68,7 +68,7 @@ internal sealed partial class BodyLowering
             lowering.Check(() => lowering.CheckParameter(parameter));
             var type = parameter.Type;
             lowering.Check(() => type = lowering.Close(parameter.Type));
-            var passing = Passing(parameter);
+            var passing = ProgramFacts.Written(parameter);
             lowering.Check(() => passing = lowering.Passing(parameter, type));
             var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = passing };
             lowering.locals[parameter] = local;
@@ -319,6 +319,6 @@ internal sealed partial class BodyLowering
 
     private Operand Snapshot(Operand value)
     {
-        return Reads.Settle(value, read => Capture(new Copy(read.Origin, read)));
+        return ProgramFacts.Settle(value, read => Capture(new Copy(read.Origin, read)));
     }
 }

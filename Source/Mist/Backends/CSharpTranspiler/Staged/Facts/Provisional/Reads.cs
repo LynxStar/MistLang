@@ -2,15 +2,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 
-internal enum ReadAnswer
-{
-    Fixed,
-
-    Copied,
-
-    Place,
-}
-
 /// <summary>
 /// Whether an input is final at the moment it is read is answered from the kind of thing read and from nothing else:
 /// not the construct that reads it and not the inputs that follow. The answer is fixed only where no step can store to

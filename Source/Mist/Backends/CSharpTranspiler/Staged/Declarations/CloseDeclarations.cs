@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -123,7 +123,7 @@ internal sealed class CloseDeclarations(
 
         Reach(key.Owner);
         var table = declarations.GetValueOrDefault(key.Owner)?.Table;
-        var signature = key.Close(table?.Writer(method), values);
+        var signature = key.Close(ProgramFacts.Writer(table, method), values);
         Reach(signature.Result);
         foreach(var parameter in signature.Parameters)
         {
@@ -143,7 +143,7 @@ internal sealed class CloseDeclarations(
 
         if(TypeClasses.Declaration(key.Owner) is AbstractType)
         {
-            if(method.ParametersList.Where((parameter, index) => Passings.Of(parameter, signature.Parameters[index]) != ArgumentPassing.Value).Any())
+            if(method.ParametersList.Where((parameter, index) => ProgramFacts.Passing(parameter, signature.Parameters[index]) != ArgumentPassing.Value).Any())
             {
                 throw new UnsupportedConstructException($"a parameter passed by reference on a slot of an abstract ({method.Name})");
             }
@@ -341,6 +341,6 @@ internal sealed class CloseDeclarations(
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, MemberTable.Answers(type, concrete, parent, census), census, values);
+        return MemberTable.Create(type, concrete, parent, ProgramFacts.Answers(type, concrete, parent, census), census, values);
     }
 }

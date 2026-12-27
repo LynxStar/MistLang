@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Check;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Declarations;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,13 +19,9 @@ internal static class StagedProgram
     public static ClosedProgram Build(MistAssembly project, AnalysisHandoff analysis,
         StagedCensus? census = null, IEnumerable<MistAssembly>? assemblies = null)
     {
-        var entry = EntryPointSelection.Of(project) switch
-        {
-            EntryPointSelection.Main main => project.EntryPoints.Single(method => method.DeclaringType?.FullyQualifiedName == main.Class),
-            EntryPointSelection.None => null,
-            _ when census is not null => CensusRoots.RefusedEntry(project, census),
-            _ => throw new UnsupportedConstructException("top-level statements or an unresolved entry point"),
-        };
+        var (supported, selected) = ProgramFacts.Entry(project);
+        var entry = supported ? selected : census is not null ? CensusRoots.RefusedEntry(project, census)
+            : throw new UnsupportedConstructException("top-level statements or an unresolved entry point");
         var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project], census);
         if(census is null && units.Any(unit => unit.Extensions.Count > 0))
         {
@@ -34,7 +30,7 @@ internal static class StagedProgram
 
         var closings = new ValueClosings();
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,
-            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Overrides, closings);
+            (signature, refusals) => refusals.Attempt(() => BodyLowering.Inspect(bodyRequest(signature), refusals)), analysis.Facts.Overrides, closings);
         return closure.From(entry, units.SelectMany(unit => unit.Types));
 
         BodyRequest bodyRequest(ClosedSignature signature)

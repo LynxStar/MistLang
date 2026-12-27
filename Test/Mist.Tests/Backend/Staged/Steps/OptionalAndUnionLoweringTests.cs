@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramAnalysis.Flow;
@@ -395,7 +394,7 @@ public sealed class OptionalAndUnionLoweringTests
     private LoweredBody Lower(IMistType result, List<Parameter> parameters, params Statement[] statements)
     {
         var method = new Method("Probe", result, parameters, new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Probes") };
-        return BodyLowering.Lower(new BodyRequest(method, HandBuiltModel.Block(statements), TypeSubstitution.Empty,
-            LifetimePlan.Empty, new CloneDerivation([animal, dog, gauge]), truth, number, new()));
+        return BodyLowering.Lower(TestRequests.Create(method, HandBuiltModel.Block(statements), TypeSubstitution.Empty,
+            LifetimePlan.Empty, new CloneDerivation([animal, dog, gauge]), truth, number));
     }
 }

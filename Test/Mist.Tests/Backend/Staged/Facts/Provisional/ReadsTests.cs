@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -44,7 +44,7 @@ public sealed class ReadsTests
 
     private Operand Settle(Operand operand)
     {
-        return Reads.Settle(operand, read =>
+        return ProgramFacts.Settle(operand, read =>
         {
             copied.Add(read);
             return new LocalValue(null, Local(LoweredLocalKind.Temporary, type: read.Type));
@@ -68,13 +68,13 @@ public sealed class ReadsTests
     {
         var read = Read(Enum.Parse<LoweredLocalKind>(kind), Enum.Parse<ArgumentPassing>(passing));
 
-        Assert.Equal(Enum.Parse<ReadAnswer>(expected), Reads.Of(read));
+        Assert.Equal(Enum.Parse<ReadAnswer>(expected), ProgramFacts.Read(read));
     }
 
     [Fact]
     public void EveryLocalKindHasAnAnswer()
     {
-        Assert.All(Enum.GetValues<LoweredLocalKind>(), kind => Assert.True(Enum.IsDefined(Reads.Of(Local(kind)))));
+        Assert.All(Enum.GetValues<LoweredLocalKind>(), kind => Assert.True(Enum.IsDefined(ProgramFacts.Read(Local(kind)))));
     }
 
     [Theory]
@@ -86,7 +86,7 @@ public sealed class ReadsTests
     {
         var kind = Enum.Parse<ConstantKind>(named);
 
-        Assert.Equal(ReadAnswer.Fixed, Reads.Of(new Constant(null, kind == ConstantKind.Value ? 1 : null, number, kind)));
+        Assert.Equal(ReadAnswer.Fixed, ProgramFacts.Read(new Constant(null, kind == ConstantKind.Value ? 1 : null, number, kind)));
     }
 
     [Fact]
@@ -103,14 +103,14 @@ public sealed class ReadsTests
             new ChosenPlace(null, Read(LoweredLocalKind.Temporary), [local, local], number),
         ];
 
-        Assert.All(places, place => Assert.Equal(ReadAnswer.Place, Reads.Of(place)));
+        Assert.All(places, place => Assert.Equal(ReadAnswer.Place, ProgramFacts.Read(place)));
     }
 
     [Fact]
     public void AnUnlistedKindStopsInsteadOfBeingReadAsFixed()
     {
-        _ = Assert.Throws<InvalidOperationException>(() => Reads.Of(new Unlisted(number)));
-        _ = Assert.Throws<InvalidOperationException>(() => Reads.Of(Local((LoweredLocalKind)99)));
+        _ = Assert.Throws<InvalidOperationException>(() => ProgramFacts.Read(new Unlisted(number)));
+        _ = Assert.Throws<InvalidOperationException>(() => ProgramFacts.Read(Local((LoweredLocalKind)99)));
         _ = Assert.Throws<InvalidOperationException>(() => Settle(new Unlisted(number)));
         _ = Assert.Throws<InvalidOperationException>(() => Settle(new UnlistedPlace(number)));
     }

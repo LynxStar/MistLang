@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -103,12 +103,12 @@ internal static partial class TypeClasses
             return (TypeClass.Unsupported, "type: task");
         }
 
-        if(!owned && OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None)
+        if(!owned && ProgramFacts.Discipline(unaliased) != SubstructuralDiscipline.None)
         {
             return (TypeClass.Unsupported, "type: linear or relevant value");
         }
 
-        if(!owned && OwnedTypes.IsOwnedValue(unaliased, clones))
+        if(!owned && ProgramFacts.OwnedValue(unaliased, clones))
         {
             return (TypeClass.Unsupported, "type: owned value");
         }
@@ -145,17 +145,17 @@ internal static partial class TypeClasses
         }
 
         return Kind(unaliased) is null && !OptionalUnion.IsVoid(unaliased) && !IsPrimitive(unaliased) && !TaskResult.Awaits(unaliased)
-            && (OwnedTypes.DisciplineOf(unaliased) != SubstructuralDiscipline.None || OwnedTypes.IsOwnedValue(unaliased, clones));
+            && (ProgramFacts.Discipline(unaliased) != SubstructuralDiscipline.None || ProgramFacts.OwnedValue(unaliased, clones));
     }
 
     public static bool OwesRelease(IMistType type)
     {
-        return OwnedTypes.DisciplineOf(Unaliased(type)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        return ProgramFacts.Discipline(Unaliased(type)) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
     }
 
     public static bool IsRelevant(IMistType type)
     {
-        return OwnedTypes.DisciplineOf(Unaliased(type)) == SubstructuralDiscipline.Relevant;
+        return ProgramFacts.Discipline(Unaliased(type)) == SubstructuralDiscipline.Relevant;
     }
 
     public static IMistType Declaration(IMistType type)

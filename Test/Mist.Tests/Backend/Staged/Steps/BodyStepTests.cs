@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -21,8 +20,8 @@ public sealed class BodyStepTests
 
     private LoweredBody Lower(Method method)
     {
-        return BodyLowering.Lower(new BodyRequest(method, method.Body!, TypeSubstitution.Empty, LifetimePlan.Empty,
-            new([]), f.Boolean, f.Int32, new()));
+        return BodyLowering.Lower(TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, LifetimePlan.Empty,
+            new([]), f.Boolean, f.Int32));
     }
 
     private ConstructedType ArrayType()

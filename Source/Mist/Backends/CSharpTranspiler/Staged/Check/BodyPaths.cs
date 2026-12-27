@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.ProgramModel.Model.Types;
 
@@ -64,7 +64,7 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
 
     private static readonly ImmutableArray<Exit> Exits = [.. Enum.GetValues<Exit>()];
 
-    private readonly ReleaseDuties duties = request.Duties;
+    private readonly IReleaseDuties duties = request.Duties;
 
     private (int Slot, LoweredLocal Local)[] tracked = [];
 

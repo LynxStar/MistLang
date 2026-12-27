@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -26,8 +25,8 @@ public sealed class ReleaseTests
 
     private List<LoweredStatement> Lower(Method method, LifetimePlan plan, object? receiver = null, TypeSubstitution? closing = null, TemporaryOwners? temporaries = null)
     {
-        var request = new BodyRequest(method, method.Body!, closing ?? TypeSubstitution.Empty, plan, new([]),
-            f.Boolean, f.Int32, new(), receiver, temporaries);
+        var request = TestRequests.Create(method, method.Body!, closing ?? TypeSubstitution.Empty, plan, new([]),
+            f.Boolean, f.Int32, receiver, temporaries);
         return BodyLowering.Lower(request).Block.Statements;
     }
 

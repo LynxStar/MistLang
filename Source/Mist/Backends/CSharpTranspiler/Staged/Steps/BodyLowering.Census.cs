@@ -1,6 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Requests;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -91,7 +91,7 @@ internal sealed partial class BodyLowering
 
     private void ProbeChildren(object node)
     {
-        foreach(var child in BodyWalker.ChildrenOf(node))
+        foreach(var child in ProgramFacts.Children(node))
         {
             if(node is InvocationExpression invocation && ReferenceEquals(child, invocation.Receiver)
                 && invocation.Method is not null)

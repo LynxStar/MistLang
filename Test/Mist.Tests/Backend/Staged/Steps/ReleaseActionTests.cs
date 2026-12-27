@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -21,7 +20,7 @@ public sealed class ReleaseActionTests
 
     private LoweredBody Lower(Method method, LifetimePlan plan)
     {
-        return BodyLowering.Lower(new BodyRequest(method, method.Body!, TypeSubstitution.Empty, plan, new([]), f.Boolean, f.Int32, new(), Unit: f.Void));
+        return BodyLowering.Lower(TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, plan, new([]), f.Boolean, f.Int32, unit: f.Void));
     }
 
     private ClassType Linear(string name, Func<ClassType, IMistType> yields)

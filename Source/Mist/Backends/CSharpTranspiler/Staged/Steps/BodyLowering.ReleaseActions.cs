@@ -1,11 +1,11 @@
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramAnalysis.Flow;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -77,9 +77,9 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private LifetimeRelease Planned(LocalDeclarationStatement declaration, IMistType type)
+    private ReleaseWhen Planned(LocalDeclarationStatement declaration, IMistType type)
     {
-        if(TypeClasses.Awaited(type) is not null && duties.TaskOf(declaration) is HeldTask.Read or HeldTask.Watched or HeldTask.HandedOn)
+        if(TypeClasses.Awaited(type) is not null && duties.TaskUsed(declaration))
         {
             throw new UnsupportedConstructException("release: a task that was read, watched or handed on");
         }

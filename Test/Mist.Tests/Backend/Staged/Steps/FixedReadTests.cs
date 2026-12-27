@@ -1,5 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Steps;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
@@ -23,7 +23,7 @@ public sealed class FixedReadTests
 
     private LoweredBody Lower(Method method)
     {
-        var request = new BodyRequest(method, method.Body!, TypeSubstitution.Empty, LifetimePlan.Empty, new([]), f.Boolean, f.Int32, new());
+        var request = TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, LifetimePlan.Empty, new([]), f.Boolean, f.Int32);
         return BodyLowering.Lower(request);
     }
 
@@ -132,7 +132,7 @@ public sealed class FixedReadTests
     {
         var parameter = new Parameter("gauge", gauge, new ParameterModifier(isReadonly, isRef, ownership));
 
-        Assert.Equal(System.Enum.Parse<ArgumentPassing>(expected), Passings.Of(parameter, gauge));
+        Assert.Equal(System.Enum.Parse<ArgumentPassing>(expected), ProgramFacts.Passing(parameter, gauge));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class FixedReadTests
     {
         var engine = OwnedClass("Engine");
 
-        Assert.Equal(ArgumentPassing.Value, Passings.Of(LifetimeFragments.Owned("engine", engine, OwnershipKind.Borrowed), engine));
+        Assert.Equal(ArgumentPassing.Value, ProgramFacts.Passing(LifetimeFragments.Owned("engine", engine, OwnershipKind.Borrowed), engine));
     }
 
     [Fact]

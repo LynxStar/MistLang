@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -22,7 +22,7 @@ internal sealed class StagedCensus
         try
         {
             statements = key.Declaration.Body is { } bound
-                ? BodyWalker.DescendantsAndSelf(bound).Count(node => node is Statement and not Block)
+                ? ProgramFacts.StatementCount(bound)
                 : 0;
             var body = lower(signature);
             rows.Add(new CensusRow("body", owner, member, origin, statements, "lowered", []));

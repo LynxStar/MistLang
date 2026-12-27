@@ -21,8 +21,8 @@ public sealed class ConstructionTests
 
     private BodyRequest Request(Method method, LifetimePlan plan)
     {
-        return new BodyRequest(method, method.Body!, TypeSubstitution.Empty, plan, new([]), f.Boolean, f.Int32, new(),
-            Droppable: type => ReferenceEquals(type, f.Token) || ReferenceEquals(type, f.Plain), Unit: f.Void, Synthesizes: type => ReferenceEquals(type, f.Holder));
+        return TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, plan, new([]), f.Boolean, f.Int32,
+            droppable: type => ReferenceEquals(type, f.Token) || ReferenceEquals(type, f.Plain), unit: f.Void, synthesizes: type => ReferenceEquals(type, f.Holder));
     }
 
     private (List<LoweredStatement> Steps, IReadOnlyList<BodyFinding> Findings) Lower(Method method, LifetimePlan plan)

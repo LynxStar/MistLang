@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Declarations;
-using Mist.Backends.CSharpTranspiler.Staged.Requests;
-using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -15,16 +13,6 @@ namespace Mist.Tests.Backend.Staged.Declarations;
 [Trait("Tier", "1")]
 public sealed class ClosedProgramTests
 {
-    [Fact]
-    public void BodyRequestsIdentifyMissingBodiesBeforeAskingForAPlan()
-    {
-        var input = new AnalysisHandoff(new(), new());
-        var member = new Method("Missing", HandBuiltModel.Class("Owner"), [], default);
-
-        var error = Assert.Throws<UnsupportedConstructException>(() => input.Request(member, TypeSubstitution.Empty));
-        Assert.Contains("bodyless member Missing", error.Message);
-    }
-
     [Fact]
     public void RootsIncludeUncalledProjectMembersAndOnlyReachedStandardMethods()
     {
@@ -143,38 +131,5 @@ public sealed class ClosedProgramTests
         Assert.Equal(2, copy.Members.Length);
     }
 
-    [Fact]
-    public void OneWaitingCopyLeavesOtherArgumentsSynchronous()
-    {
-        var owner = HandBuiltModel.Class("Owner");
-        var method = new Method("Call", owner, [], default) { DeclaringType = owner };
-        var wait = new MethodKey(method, owner, [owner]);
-        var other = new MethodKey(method, owner, [HandBuiltModel.Class("Other")]);
-        var caller = MethodKey.Plain(new Method("Caller", owner, [], default) { DeclaringType = owner });
 
-        var result = WaitAnalysis.Propagate([
-            (caller, false, [new(method, owner, [owner])]),
-            (wait, true, []),
-            (other, false, [])]);
-
-        Assert.True(result.SetEquals([wait, caller]));
-    }
-
-    [Fact]
-    public void WaitingPropagatesThroughARecursiveComponentButNotToItsOtherCallees()
-    {
-        var owner = HandBuiltModel.Class("Owner");
-        var a = MethodKey.Plain(new Method("A", owner, [], default) { DeclaringType = owner });
-        var b = MethodKey.Plain(new Method("B", owner, [], default) { DeclaringType = owner });
-        var waits = MethodKey.Plain(new Method("Wait", owner, [], default) { DeclaringType = owner });
-        var leaf = MethodKey.Plain(new Method("Leaf", owner, [], default) { DeclaringType = owner });
-
-        var result = WaitAnalysis.Propagate([
-            (a, false, [b, leaf]),
-            (b, false, [a, waits]),
-            (waits, true, []),
-            (leaf, false, [])]);
-
-        Assert.True(result.SetEquals([a, b, waits]));
-    }
 }

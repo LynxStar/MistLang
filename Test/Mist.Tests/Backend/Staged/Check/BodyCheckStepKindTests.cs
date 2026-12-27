@@ -42,8 +42,8 @@ public sealed class BodyCheckStepKindTests
     private BodyRequest Request(LifetimePlan? plan = null, Method? method = null, TemporaryOwners? temporaries = null, MemberTable? writer = null)
     {
         method ??= f.Function("Probe", Block());
-        return new BodyRequest(method, method.Body!, TypeSubstitution.Empty, plan ?? LifetimePlan.Empty, new([]), f.Boolean, f.Int32, new(),
-            Temporaries: temporaries, Writer: writer);
+        return TestRequests.Create(method, method.Body!, TypeSubstitution.Empty, plan ?? LifetimePlan.Empty, new([]), f.Boolean, f.Int32,
+            temporaries: temporaries, writer: writer);
     }
 
     private IReadOnlyList<BodyFinding> Findings(LoweredBlock block, BodyRequest? request = null, LoweredLocal? self = null)

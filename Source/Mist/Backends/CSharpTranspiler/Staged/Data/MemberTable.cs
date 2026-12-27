@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
-using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramAnalysis;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,13 +28,11 @@ internal sealed record MemberTable(
             var type = closing.Apply(field.Type, interner: null);
             return new ClosedField(field, values?.Canonical(type) ?? type, MemberBody.Initializer(field, owner));
         });
-        var inherited = parent?.Methods.Where(key => !key.Declaration.Modifiers.IsStatic && key.Declaration is not Constructor)
-            .Select(key => key with { Owner = owner }) ?? [];
+        var inherited = ProgramFacts.InheritedMethods(parent, owner);
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
         var getters = Getters(owner, declaration.PropertiesList, census);
-        var inheritedSlots = (parent?.Bindings ?? []).Select(binding => binding with { Target = binding.Target with { Owner = owner } });
-        var bindings = answers.Concat(inheritedSlots).DistinctBy(binding => binding.Slot).ToImmutableArray();
+        var bindings = ProgramFacts.Bindings(parent, owner, answers);
         var indexers = declaration.IndexersList.Where(MemberBody.Supports).Select(indexer => MemberBody.Index(indexer, owner));
         var methods = inherited.Concat(own).Concat(getters).Concat(indexers).Concat(bindings.Select(binding => binding.Target)).Distinct();
         return new MemberTable(owner, parent, [.. parent?.Fields.Where(field => !field.Declaration.Modifiers.IsStatic) ?? [], .. fields, .. ValueClosings.Fields(owner)],
@@ -64,71 +61,6 @@ internal sealed record MemberTable(
         }
     }
 
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent, StagedCensus? census = null)
-    {
-        var contracts = ContractsOf(declaration, census).Concat(parent?.Contracts ?? []).ToArray();
-        if(contracts.Length == 0)
-        {
-            yield break;
-        }
-
-        var fillers = ConformanceAnalyzer.Fillers(owner).ToList();
-        var seen = new HashSet<AbstractType>();
-        foreach(var contract in contracts)
-        {
-            var mapping = declaration.ConformancesList.Find(item => item.AbstractType == contract);
-            foreach(var binding in bind((AbstractType)contract, mapping))
-            {
-                yield return binding;
-            }
-        }
-
-        IEnumerable<SlotBinding> bind(AbstractType contract, ConformanceDeclaration? mapping)
-        {
-            if(!seen.Add(contract))
-            {
-                yield break;
-            }
-
-            foreach(var slot in contract.MethodsList)
-            {
-                var answer = ConformanceAnswers.Method(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
-                var target = answer?.Member ?? (slot.Body is not null ? slot : null);
-                if(target is null)
-                {
-                    var reason = $"unfilled slot {slot.Name}";
-                    if(census is null)
-                    {
-                        throw new UnsupportedConstructException(reason);
-                    }
-
-                    census.Refuse(owner.FullyQualifiedName, slot.Name, StagedCensus.Origin(owner), reason);
-                    continue;
-                }
-
-                yield return new SlotBinding(MethodKey.Plain(slot), new MethodKey(target, owner, []));
-            }
-
-            foreach(var slot in contract.PropertiesList)
-            {
-                var answer = ConformanceAnswers.Property(slot, TypeSubstitution.Empty, fillers, mapping, interner: null, receiver: owner);
-                var target = answer?.Member ?? slot;
-                if(Getter(contract, slot, census) is { } source && Getter(owner, target, census) is { } destination)
-                {
-                    yield return new SlotBinding(source, destination);
-                }
-            }
-
-            foreach(var ancestor in ContractsOf(contract, census))
-            {
-                foreach(var binding in bind((AbstractType)ancestor, mapping))
-                {
-                    yield return binding;
-                }
-            }
-        }
-    }
-
     public static IEnumerable<MethodKey> Getters(IMistType owner, IEnumerable<Property> properties, StagedCensus? census)
     {
         foreach(var property in properties)
@@ -140,7 +72,7 @@ internal sealed record MemberTable(
         }
     }
 
-    private static MethodKey? Getter(IMistType owner, Property property, StagedCensus? census)
+    public static MethodKey? Getter(IMistType owner, Property property, StagedCensus? census)
     {
         if(census is null)
         {
@@ -153,44 +85,5 @@ internal sealed record MemberTable(
         return getter;
     }
 
-    // A default keeps the slot answers of the first concrete type that took its body.
-    public MemberTable Writer(Method method)
-    {
-        if(Base is not null && (method.DeclaringType is AbstractType
-            ? Base.Methods.Contains(new MethodKey(method, Base.Owner, []))
-            : method.DeclaringType != TypeClasses.Declaration(Owner)))
-        {
-            return Base.Writer(method);
-        }
 
-        return this;
-    }
-
-    public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
-    {
-        if(selected.Declaration.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0 } supplied)
-        {
-            return selected with { Owner = supplied };
-        }
-
-        if(selected.Declaration.DeclaringType is not AbstractType contract)
-        {
-            return selected;
-        }
-
-        var slot = selected with { Owner = contract };
-        if(TypeClasses.Declaration(selected.Owner) is AbstractType)
-        {
-            return slot;
-        }
-
-        if(writer is null)
-        {
-            return selected;
-        }
-
-        var binding = writer.Bindings.FirstOrDefault(item => item.Slot == slot)
-            ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
-        return binding.Target with { Owner = selected.Owner };
-    }
 }

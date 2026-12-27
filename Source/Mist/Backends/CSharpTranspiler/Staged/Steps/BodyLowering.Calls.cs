@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
@@ -33,6 +34,13 @@ internal sealed partial class BodyLowering
         if((plan.Member ?? invocation.Method) is not Method callee)
         {
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
+        }
+
+        if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
+            && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
+            && TypeClasses.SpanElement(TypeOf(invocation)) is not null)
+        {
+            return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
         }
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
@@ -297,7 +305,12 @@ internal sealed partial class BodyLowering
         }
 
         var type = TypeOf(creation);
-        if(ValueClosings.Fields(type).Any())
+        if(TypeClasses.ArrayElement(type) is { } element)
+        {
+            return FilledArray(creation, type, element);
+        }
+
+        if(TypeClasses.SpanElement(type) is null && ValueClosings.Fields(type).Any())
         {
             if(creation.Constructor is not null || creation.Arguments.Count != 0 || creation.ContextTypes.Count != 0)
             {

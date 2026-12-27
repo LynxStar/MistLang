@@ -1,0 +1,35 @@
+using Standard;
+
+namespace ArrayViews;
+
+public ref struct Window
+{
+    public Span<int> Data;
+
+    public Window(Span<int> data)
+    {
+        Data = data;
+    }
+
+    public void Change()
+    {
+        if (Data.Length > 0) { Data[0] = 77; }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var values = [10, 20, 30, 40];
+        var copy = values[1..^1];
+        var view = new Span<int>(values);
+        var middle = view[1..^1];
+        var window = new Window(middle);
+        window.Change();
+        values[^1] += 2;
+        var read = new ReadOnlySpan<int>(values);
+        foreach (var item in read) { Console.WriteLine(item); }
+        Console.WriteLine(copy[0]);
+    }
+}

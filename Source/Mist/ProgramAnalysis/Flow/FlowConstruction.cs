@@ -70,6 +70,13 @@ internal sealed partial class FlowContent
 
         var zero = site is DefaultExpression && declaration is StructType;
         yield return new(zero ? ConstructionPhase.Zero : ConstructionPhase.Construct, site);
+        if(site is NewExpression { Arguments: [var initializer] } && declaration?.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName
+            && arguments is [_, var length])
+        {
+            yield return new(ConstructionPhase.FillElements, initializer, length);
+            yield break;
+        }
+
         foreach(var parameter in parameters)
         {
             yield return new(ConstructionPhase.Install, parameter, arguments?.ElementAtOrDefault(parameter.Ordinal));

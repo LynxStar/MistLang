@@ -14,6 +14,7 @@ internal sealed record PatternReads
     public IEnumerable<ListPosition> Elements => Tests.OfType<ListPosition>();
     public ImmutableArray<Pattern> Parts { get; init; } = [];
     public bool Count => Tests is [ListPattern, ..];
+    public int RequiredLength { get; init; }
     public bool HasSlice { get; init; }
 }
 

@@ -1,15 +1,22 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed partial class FlowContent
 {
+    private ImmutableArray<OperandAction> Captures(IReadOnlyList<SlotCapture> captures)
+    {
+        return [.. captures.Select(capture => new OperandAction(OperandUse.Capture, capture, Close(capture.Type)))];
+    }
+
     private IEnumerable<OperandAction> Operands(Expression site, StepContent result)
     {
         switch(site)
@@ -48,6 +55,19 @@ internal sealed partial class FlowContent
 
                 break;
 
+            case RangeExpression range:
+                if(range.Start is { } first)
+                {
+                    yield return new(OperandUse.Read, first, Position: 0);
+                }
+
+                if(range.End is { } last)
+                {
+                    yield return new(OperandUse.Read, last, Position: 1);
+                }
+
+                break;
+
             case ArrayLiteralExpression array:
                 yield return new(OperandUse.Allocate, array);
                 foreach(var write in result.Writes)
@@ -57,14 +77,29 @@ internal sealed partial class FlowContent
 
                 break;
 
-            case ArrayCreationExpression array:
-                yield return new(OperandUse.Read, array.Size);
-                yield return new(OperandUse.Allocate, array);
-                break;
+            case ArrayCreationExpression or StackallocExpression:
+                var (elementType, size) = site switch
+                {
+                    ArrayCreationExpression heap => (heap.ElementType, heap.Size),
+                    StackallocExpression stack => (stack.ElementType, stack.Size),
+                    _ => throw new InvalidOperationException(),
+                };
+                foreach(var capture in SlotCapture.Of(site).Where(capture => capture.Initializer != size))
+                {
+                    yield return new(OperandUse.Capture, capture, Close(capture.Type));
+                }
 
-            case StackallocExpression stack:
-                yield return new(OperandUse.Read, stack.Size);
-                yield return new(OperandUse.Allocate, stack);
+                yield return new(OperandUse.Read, size);
+                yield return new(OperandUse.Allocate, site);
+                if(Ancestry.Unwrap(Close(elementType)) is ConstructedType { Definition: StructType definition } closed
+                    && Ancestry.Unwrap(elementType) is ConstructedType written)
+                {
+                    foreach(var slot in RuntimeValues.StoredSlots(definition, closed))
+                    {
+                        yield return new(OperandUse.Stamp, written.TypeArguments[slot.Ordinal], slot);
+                    }
+                }
+
                 break;
         }
     }

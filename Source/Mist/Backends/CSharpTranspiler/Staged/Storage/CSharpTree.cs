@@ -102,7 +102,7 @@ internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments
 
 internal sealed record CsCall(CsExpression Target, ImmutableArray<CsExpression> Arguments) : CsExpression;
 
-internal sealed record CsCast(CsType Type, CsExpression Value) : CsExpression;
+internal sealed record CsCast(CsType Type, CsExpression Value, bool Checked = false) : CsExpression;
 
 internal sealed record CsReference(CsExpression Value, ArgumentPassing Passing) : CsExpression;
 

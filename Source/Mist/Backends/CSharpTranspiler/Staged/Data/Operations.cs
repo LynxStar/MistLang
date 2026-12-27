@@ -106,6 +106,8 @@ internal enum ConvertKind
 
     Retype,
 
+    AsSpan,
+
     Number,
 
     Text,

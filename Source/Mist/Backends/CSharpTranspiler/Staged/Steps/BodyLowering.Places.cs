@@ -44,8 +44,8 @@ internal sealed partial class BodyLowering
 
                 return Opens(whole) is { } held && Same(held, TypeOf(source)) ? new PayloadPlace(source, whole, TypeOf(source)) : null;
 
-            case IndexExpression { FromEnd: null, Captures.Count: 0 } index when plan.Element
-                && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is { } element:
+            case IndexExpression index when plan.Element
+                && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is { } element:
                 return IndexedPlace(plan, element);
 
             case ThisExpression when self is not null:

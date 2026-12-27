@@ -1,0 +1,29 @@
+using Standard;
+
+namespace ArrayFactory;
+
+public class Program
+{
+    static int Next(int index)
+    {
+        Console.WriteLine(index);
+        return 10 + index;
+    }
+
+    static Array<int, N> Make<N:ZeroOrPositiveInt>()
+    {
+        return new Array<int, N>(i => Next(i));
+    }
+
+    public static void Main(string[] args)
+    {
+        var data = Make<3>();
+        var nested = [data, data];
+        nested[0][1] = 99;
+        foreach (long number in nested[1]) { Console.WriteLine(number); }
+        var size = data.Length;
+        var words = new Array<string, size>(i => $"entry {i}");
+        foreach (var word in words) { Console.WriteLine(word); }
+        foreach (char letter in "end") { Console.WriteLine(letter); }
+    }
+}

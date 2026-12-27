@@ -101,6 +101,7 @@ internal sealed partial class BodyLowering
         return expression switch
         {
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
+            ElementReadExpression element when locals.TryGetValue(element, out var projected) => new Copy(element, new LocalValue(element, projected)),
             LocalReferenceExpression { IsNarrowed: true } narrowed => LowerNarrowed(narrowed),
             LocalReferenceExpression local => new Copy(local, new LocalValue(local, LocalOf(local.Local))),
             VoidLiteralExpression { Reading: VoidReading.Absence } when ClassOf(type) == TypeClass.Optional =>
@@ -118,7 +119,7 @@ internal sealed partial class BodyLowering
             MemberAccessExpression { IsConditional: false, Member: TypeResult found } access
                 when(found.Slot ?? found.Type) is TypeParameter { IsDependent: true } slot =>
                 ReadSlot(access, Value(access.Receiver), slot),
-            MemberAccessExpression { MemberName: "Length" } length when TypeClasses.ArrayElement(TypeOf(length.Receiver)) is not null =>
+            MemberAccessExpression { MemberName: "Length" } length when TypeClasses.SequenceElement(TypeOf(length.Receiver)) is not null =>
                 new ArrayLength(length, Value(length.Receiver), type),
             MemberAccessExpression access when ResultTypes.IsPayload(access.Member) =>
                 new Convert(access, ConvertKind.ResultValue, Value(access.Receiver), type),
@@ -128,27 +129,28 @@ internal sealed partial class BodyLowering
                 new Read(expression, place),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
                 LowerGetter(expression, property, receiver),
+            RangeExpression range => LowerRange(range, type),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operator: null } end => IndexValue(end, Value(end.Operand), true, type),
             UnaryExpression unary => LowerUnary(unary),
             BinaryExpression binary => LowerBinary(binary),
             ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(expression),
             InvocationExpression invocation => LowerInvocation(invocation),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(reference),
             FunctionReferenceExpression group => LowerGroup(group),
-            StackallocExpression { Captures.Count: 0 } stack when TypeClasses.SpanElement(type) is { } element =>
+            StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
                 LowerAllocation(stack, type, element),
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(tuple, shape),
             LambdaExpression lambda => LowerLambda(lambda),
             AsyncExpression started => LowerAsync(started),
-            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element && (array.Captures.Count == 0
-                || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
+            ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
                 LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
             DefaultExpression initial when facts.Content.Of(initial).Absent && ClassOf(type) == TypeClass.Optional =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
             DefaultExpression initial when facts.Content.Of(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
-            IndexExpression { Indexer: null, Slice: null, FromEnd: null, Captures.Count: 0 } index
-                when facts.Content.Location(index) is { Slice: true } slice && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is not null =>
+            IndexExpression { Indexer: null, Slice: null, FromEnd: null } index
+                when facts.Content.Location(index) is { Slice: true } slice && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is not null =>
                 new Read(index, IndexedPlace(slice, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>

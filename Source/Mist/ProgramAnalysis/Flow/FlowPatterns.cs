@@ -93,6 +93,7 @@ internal sealed partial class FlowContent
             },
             ListPattern list => new()
             {
+                RequiredLength = list.Elements.Count(element => !element.IsSlice),
                 HasSlice = list.Elements.Any(element => element.IsSlice),
                 Tests = [.. ListTests(list)],
             },

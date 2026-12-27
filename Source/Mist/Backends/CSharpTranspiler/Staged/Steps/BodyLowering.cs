@@ -215,7 +215,7 @@ internal sealed partial class BodyLowering
     private IMistType TypeOf(Expression expression)
     {
         if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
-            && TypeClasses.ArrayElement(Close(length.Receiver.Type)) is not null)
+            && TypeClasses.SequenceElement(Close(length.Receiver.Type)) is not null)
         {
             return facts.Integer;
         }

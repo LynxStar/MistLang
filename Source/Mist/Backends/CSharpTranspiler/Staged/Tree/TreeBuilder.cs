@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -89,6 +90,8 @@ internal sealed partial class TreeBuilder(Representation representation)
         return step switch
         {
             LoweredBlock block => Block(block),
+            Declare { Initial: null, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
+                new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store store => new CsAssign(Value(store.Target), Value(store.Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
@@ -120,7 +123,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Start started => TaskStorage.Start(Lambda(started.Work)),
             Attempt attempt => Catch(attempt),
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
-            AllocateArray array => new CsNewArray(representation.Types[array.Element], Value(array.Size), array.OnStack),
+            AllocateArray array => Allocation(array),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
@@ -136,11 +139,24 @@ internal sealed partial class TreeBuilder(Representation representation)
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
+            Conversion { Kind: ConvertKind.AsSpan } view =>
+                new CsCall(new CsMember(new CsTypeName(new CsNamed("System", "MemoryExtensions")), "AsSpan"), [Value(view.Value)]),
             Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private CsNewArray Allocation(AllocateArray array)
+    {
+        var size = Value(array.Size);
+        if(array.OnStack && representation.Types[array.Size.Type] is not CsNamed { Namespace: "System", Name: "Int32" })
+        {
+            size = new CsCast(new CsNamed("System", "Int32"), size, Checked: true);
+        }
+
+        return new CsNewArray(Representation.Stored(representation.Types[array.Element]), size, array.OnStack);
     }
 
     private CsExpression Binary(BinaryOperation operation)

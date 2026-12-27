@@ -88,9 +88,15 @@ internal sealed partial class BodyLowering
 
     private void LowerDeclaration(LocalDeclarationStatement declaration)
     {
-        if(declaration.Captures.Count > 0)
+        var plan = facts.Content.Of(declaration);
+        if(!plan.Operands.IsEmpty)
         {
-            throw new UnsupportedConstructException("declaration: dependent captures");
+            if(TypeClasses.SequenceElement(Close(declaration.Local.Type)) is null)
+            {
+                throw new UnsupportedConstructException("declaration: dependent captures");
+            }
+
+            ReadCaptures(plan);
         }
 
         if(declaration.Local.IsDiscard)
@@ -98,7 +104,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("declaration: discard");
         }
 
-        var write = facts.Content.Of(declaration).Writes.FirstOrDefault();
+        var write = plan.Writes.FirstOrDefault();
         var initializer = write?.Incoming;
         var referent = write?.Referent;
         var local = LocalOf(declaration.Local);
@@ -241,41 +247,6 @@ internal sealed partial class BodyLowering
     private void Iterate(Expression iterator)
     {
         WithLoans(iterator, PrepareLoans(iterator), () => Discard(iterator));
-    }
-
-    private void LowerEach(ForEachStatement each)
-    {
-        var plan = facts.Content.Of(each);
-        var collection = plan.Collection!;
-        if(TypeClasses.ArrayElement(TypeOf(collection)) is not { } element || !Same(element, Close(each.Variable.Type))
-            || each.ElementConversion is not null || each.Captures.Count > 0 || plan.UsesMembers)
-        {
-            throw new UnsupportedConstructException("foreach over a non-array or converted element");
-        }
-
-        Emit(Scope(each, () =>
-        {
-            var array = Capture(Lower(collection));
-            var length = Hold(new ArrayLength(each, array, facts.Integer));
-            var index = new LoweredLocal("index", facts.Integer, LoweredLocalKind.Counter, each);
-            Emit(new Declare(each, index, new Copy(each, new Constant(each, 0, facts.Integer))));
-            var position = new LocalValue(each, index);
-            var body = Scope(each, () =>
-            {
-                plan.FollowRound(RepeatTest, RoundBody, Iterate, () =>
-                {
-                    var test = Hold(new BinaryOperation(each, BinaryOperatorKind.LessThan, position, length, Truth));
-                    Emit(new Branch(each, test, new LoweredBlock(each), Leaving(each)));
-                }, variable =>
-                {
-                    var place = new ElementPlace(each, array, position, element);
-                    Emit(new Declare(each, LocalOf(variable), new Read(each, place)));
-                });
-                var next = Hold(new BinaryOperation(each, BinaryOperatorKind.Add, position, new Constant(each, 1, facts.Integer), facts.Integer));
-                Emit(new Store(each, new LocalPlace(each, index), next));
-            });
-            Emit(new Loop(each, body));
-        }));
     }
 
     private static LoweredBlock Leaving(object? origin)

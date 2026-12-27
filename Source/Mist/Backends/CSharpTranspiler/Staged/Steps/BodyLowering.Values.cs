@@ -128,16 +128,6 @@ internal sealed partial class BodyLowering
         return new Construct(tuple, shape, null, [.. TupleInputs(tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
-    private Operation LowerAllocation(Expression site, IMistType type, IMistType element)
-    {
-        if(facts.Content.Of(site).Operands is [{ Source: Expression size }, { Use: OperandUse.Allocate }])
-        {
-            return new AllocateArray(site, element, Value(size), type) { OnStack = site is StackallocExpression };
-        }
-
-        throw new InvalidOperationException("Missing allocation size.");
-    }
-
     private Operation LowerArray(ArrayLiteralExpression array, IMistType type, IMistType element)
     {
         LocalValue? result = null;

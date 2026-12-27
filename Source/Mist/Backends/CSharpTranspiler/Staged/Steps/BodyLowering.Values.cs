@@ -56,17 +56,17 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException($"read of {slot.Name} on {owner.Name}");
     }
 
-    private Action<SlotCapture, Operand?>? ValueArguments(StepScope frame, InvocationExpression call, IReadOnlyList<IMistType> written,
+    private Action<SlotCapture, Operand?>? ValueArguments(StepScope frame, Expression call, IReadOnlyList<IMistType> written,
         Method method, IReadOnlyList<IMistType> arguments, List<LoweredArgument> extra)
     {
-        var reads = call.Captures.ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
+        var reads = SlotCapture.Of(call).ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
         var closing = TypeSubstitution.ForMethod(method, arguments);
         foreach(var slot in ProgramFacts.Parameters(method, closing))
         {
             var argument = written[slot.Ordinal];
             var domain = ProgramFacts.Domain(slot);
             Operand value;
-            if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
+            if(argument is CapturedValue captured && reads.ContainsKey(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
                 value = new LocalValue(initial, reads[captured.Capture]);

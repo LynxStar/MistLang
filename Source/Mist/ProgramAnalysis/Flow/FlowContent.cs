@@ -211,7 +211,7 @@ internal sealed partial class FlowContent
             InvocationExpression call => Invocation(call),
             NewExpression { Initializer.Count: 0 } creation => [Construction(creation)],
             FunctionReferenceExpression reference => [new MemberRun(reference, RunKind.Deferred, reference.Method,
-                    Receiver(reference.Method, reference.Receiver), Generated(reference, reference.Method.ParametersList, InputRole.Forwarded, reference.ClosedParameterTypes))
+                    Receiver(reference.Method, reference.Receiver), Forwarding(reference))
                 {
                     TypeArguments = reference.TypeArguments,
                     Closing = TypeSubstitution.ForPath(reference.Receiver is { } source ? Close(source.Type) as ConstructedType : null, reference.ReceiverPath, interner)
@@ -248,7 +248,7 @@ internal sealed partial class FlowContent
 
         var access = call.Receiver as MemberAccessExpression;
         var types = access?.TypeArguments ?? (call.Receiver as MethodReferenceExpression)?.TypeArguments ?? [];
-        if(call.CatchAdapter is not null && call.Arguments is [var operation, ..] && Close(operation.Type) is FunctionType caught)
+        if(call.CatchAdapter is not null && call.Arguments is [var operation, ..] && DelegateShape.Of(Close(operation.Type)) is { } caught)
         {
             yield return new MemberRun(call, RunKind.Caught, null, new(ReceiverKind.Callable, operation),
                 Bind([], [.. call.Arguments.Skip(1)], caught.ParameterTypes))
@@ -271,6 +271,7 @@ internal sealed partial class FlowContent
         yield return new MemberRun(call, method is null ? RunKind.Indirect : RunKind.Call, method, receiver,
             Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads))
         {
+            Association = ClrCatch.IsKeyTable(method),
             Context = [.. call.ContextTypes.Select(Close)],
             RelocationLength = BorrowedElements.IsRelocation(method) && owner is ConstructedType array ? array.TypeArguments[1] : null,
             Closing = substitution.CloseArguments(closing, interner),

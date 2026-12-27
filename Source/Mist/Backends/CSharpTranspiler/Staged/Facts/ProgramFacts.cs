@@ -42,6 +42,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return (new BodyContent(content, refinements), duties);
     }
 
+    public static bool EndsElements(IMistType type, CloneDerivation clones)
+    {
+        return OwnedTypes.DroppableArrayElement(type, clones) is not null;
+    }
+
     public static bool SameContext(IMistType left, IMistType right)
     {
         return ContextKeys.Same(left, right);
@@ -109,6 +114,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return EntryPointSelection.Of(project) switch
         {
             EntryPointSelection.Main main => (true, project.EntryPoints.Single(method => method.DeclaringType?.FullyQualifiedName == main.Class)),
+            EntryPointSelection.TopLevelStatements top => (true, project.CompilationUnits.Single(unit => unit.SourcePath == top.File).TopLevelMethod),
             EntryPointSelection.None => (true, null),
             _ => (false, null),
         };

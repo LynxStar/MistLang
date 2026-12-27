@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,6 +13,23 @@ internal sealed partial class MemberBody(object origin, string name, IMistType r
     : Method(name, result, parameters ?? [], modifiers)
 {
     public object Origin { get; } = origin;
+
+    public static Method Entry(Method method, MistAssembly project, IMistType integer)
+    {
+        var owner = new ClassType("__MistEntry", "", null, null, null)
+        {
+            Assembly = project,
+            Modifiers = method.Modifiers,
+        };
+        var main = new Method(method.Name, integer, method.ParametersList, method.Modifiers)
+        {
+            DeclaringType = owner,
+            Body = method.Body,
+            IsTopLevelProgram = true,
+        };
+        owner.MethodsList.Add(main);
+        return main;
+    }
 
     public static MethodKey Initializer(EnumMember member, EnumType owner)
     {

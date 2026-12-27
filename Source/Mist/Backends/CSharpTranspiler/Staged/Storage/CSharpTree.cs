@@ -45,6 +45,12 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 
 internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false, bool ReadonlyResult = false)
 {
+    public bool External { get; init; }
+
+    public bool Blocks { get; init; }
+
+    public ImmutableArray<ArgumentPassing> Passing { get; init; } = [];
+
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
 
     public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
@@ -118,7 +124,7 @@ internal sealed record CsThis : CsExpression;
 
 internal sealed record CsAwait(CsExpression Work) : CsExpression;
 
-internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null) : CsExpression;
+internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null, bool RefResult = false, bool ReadonlyResult = false) : CsExpression;
 
 internal sealed record CsConditional(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 

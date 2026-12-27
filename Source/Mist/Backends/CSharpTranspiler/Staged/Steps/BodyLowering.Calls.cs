@@ -26,7 +26,7 @@ internal sealed partial class BodyLowering
             return LowerWait(frame, invocation, plan.ReceiverExpression!);
         }
 
-        if(invocation.CatchAdapter is { Awaits: false })
+        if(plan.Kind == RunKind.Caught)
         {
             return LowerAttempt(frame, invocation, plan);
         }
@@ -59,8 +59,12 @@ internal sealed partial class BodyLowering
             return new Convert(invocation, ConvertKind.AsSpan, Value(frame, source), TypeOf(invocation));
         }
 
-        if(invocation.CatchAdapter is null && callee is { ClrReceiver.IsRef: false, ReceiverBlock: { } projected }
-            && (projected.TypeParametersList.Count > 0 || callee.TypeParametersList.Count > 0))
+        if(plan.Association)
+        {
+            return Association(frame, invocation, plan);
+        }
+
+        if(callee is { ClrReceiver: not null, ReceiverBlock: { } projected })
         {
             return SuppliedExtension(frame, invocation, plan, callee.SourceDeclaration ?? callee, projected, opened, yields);
         }
@@ -167,7 +171,7 @@ internal sealed partial class BodyLowering
 
         if(callee.DeclaringType is null)
         {
-            throw new UnsupportedConstructException("call: local function");
+            throw new UnsupportedConstructException($"call without a declaring type ({callee.Name})");
         }
         else if(callee is { DeclaringType: AbstractType, Modifiers.IsStatic: true })
         {

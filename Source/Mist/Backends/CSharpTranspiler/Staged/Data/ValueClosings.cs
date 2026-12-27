@@ -15,6 +15,28 @@ internal sealed class ValueClosings
 
     private readonly Dictionary<ConcreteType, Constructor> implicitConstructors = [];
 
+    private readonly Dictionary<IMistType, ClosedField> exceptions = [];
+
+    public Field ExceptionSlot(IMistType key, IMistType type)
+    {
+        if(!exceptions.TryGetValue(key, out var storage))
+        {
+            var field = new Field("OriginalException", type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Internal })
+            {
+                DeclaringType = (MemberType)key,
+            };
+            storage = new ClosedField(field, type, null);
+            exceptions.Add(key, storage);
+        }
+
+        return storage.Declaration;
+    }
+
+    public MemberTable WithAssociations(MemberTable table)
+    {
+        return exceptions.TryGetValue(table.Owner, out var field) ? table with { Fields = table.Fields.Add(field) } : table;
+    }
+
     public Constructor Implicit(ConcreteType owner)
     {
         if(!implicitConstructors.TryGetValue(owner, out var constructor))

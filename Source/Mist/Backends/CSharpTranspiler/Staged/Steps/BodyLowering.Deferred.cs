@@ -13,7 +13,7 @@ internal sealed partial class BodyLowering
 {
     private LoweredFunction Function(StepScope frame, object origin, IReadOnlyList<LoweredLocal> parameters, IMistType result, Action<StepScope> fill)
     {
-        var block = Scope(origin, () => WithBindings(frame with { Result = result }, fill));
+        var block = Scope(origin, () => WithBindings(frame with { Result = result, Entry = false }, fill));
         return new LoweredFunction(origin, parameters, block, result, ProgramFacts.Captured(block, parameters));
     }
 
@@ -71,7 +71,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerLambda(StepScope frame, LambdaExpression lambda)
     {
-        if(TypeOf(lambda) is not FunctionType type)
+        if(ProgramFacts.Function(TypeOf(lambda)) is not { } type)
         {
             throw new UnsupportedConstructException("function value without a function type");
         }
@@ -108,7 +108,7 @@ internal sealed partial class BodyLowering
                 Yield(nested, lambda, value);
             }
         });
-        return new MakeFunction(lambda, function, type);
+        return new MakeFunction(lambda, function, TypeOf(lambda));
     }
 
     private void Yield(StepScope frame, object origin, Expression value)
@@ -122,6 +122,15 @@ internal sealed partial class BodyLowering
 
         Reserve(frame, PrepareLoans(frame, value));
         Emit(new Return(origin, Hold(Entering(frame, value, result))));
+    }
+
+    private Start LowerAsync(StepScope frame, AsyncBlockExpression started)
+    {
+        var body = (Block)facts.Content.Of(started).Activation!.Body!;
+        var task = TypeOf(started);
+        var result = TypeClasses.Awaited(task) ?? throw new UnsupportedConstructException("async block without a task result");
+        var work = Function(frame, started, [], result, nested => LowerStatements(nested, body.Statements));
+        return new Start(started, work, task);
     }
 
     private Operation LowerAsync(StepScope frame, AsyncExpression started)

@@ -176,6 +176,7 @@ internal sealed partial class BodyLowering
                 LowerAllocation(frame, stack, type, element),
             TupleLiteralExpression { UnionEntry: null } tuple when type is ITupleType shape => LowerTuple(frame, tuple, shape),
             LambdaExpression lambda => LowerLambda(frame, lambda),
+            AsyncBlockExpression block => LowerAsync(frame, block),
             AsyncExpression started => LowerAsync(frame, started),
             ArrayCreationExpression array when TypeClasses.ArrayElement(type) is { } element =>
                 LowerAllocation(frame, array, type, element),

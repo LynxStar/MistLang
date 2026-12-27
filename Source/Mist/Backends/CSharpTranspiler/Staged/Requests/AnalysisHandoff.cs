@@ -38,6 +38,8 @@ internal sealed record BodyRequest(
 
 internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
 {
+    public IMistType Integer => Required(WellKnownTypes.Int32);
+
     public IMistType Unit => Required(WellKnownTypes.Void);
 
     public ProgramFacts Facts { get; } = facts;
@@ -50,7 +52,7 @@ internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
         var owner = Facts.Receiver(method);
         var (content, duties) = Facts.Read(method, body, closing, owner);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,
-            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, Unit)
+            Required(WellKnownTypes.Boolean), Integer, owner, Unit)
         {
             Index = Required(WellKnownTypes.Index),
             Range = Required(WellKnownTypes.Range),

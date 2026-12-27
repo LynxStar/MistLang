@@ -22,11 +22,15 @@ internal sealed partial class BodyLowering
         LoweredArgument? receiver = null;
         void receive()
         {
-            var value = Snapshot(opened ?? Value(frame, source));
-            receiver = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
+            var parameter = key.Declaration.ParametersList[0];
+            var mode = ProgramFacts.Written(parameter);
+            var value = mode == ArgumentPassing.Value ? Snapshot(opened ?? Value(frame, source))
+                : Acquire(frame, facts.Content.Location(source), opened, retain: true)
+                    ?? throw new UnsupportedConstructException("supplied extension requiring a receiver location");
+            receiver = new LoweredArgument(value, mode, parameter, value.Type);
         }
 
-        var inputs = LowerArguments(frame, plan, method.ParametersList, invocation.ParameterTypes, true, receive);
+        var inputs = LowerArguments(frame, plan, method.ParametersList, invocation.ParameterTypes, Parameterized(method), receive);
         return new Call(invocation, key, null, [receiver!, .. inputs], yields ?? TypeOf(invocation));
     }
 

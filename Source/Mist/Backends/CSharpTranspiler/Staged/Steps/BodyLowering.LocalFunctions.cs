@@ -14,9 +14,9 @@ internal sealed partial class BodyLowering
             return local;
         }
 
-        if(declaration.TypeParametersList.Count > 0 || declaration.ContextBindingsList.Count > 0 || declaration.Modifiers.IsRef)
+        if(declaration.TypeParametersList.Count > 0)
         {
-            throw new UnsupportedConstructException("local function with a closing, context or reference return");
+            throw new UnsupportedConstructException("local function with an open closing");
         }
 
         var type = new FunctionType([.. declaration.ParametersList.Select(parameter => Close(parameter.Type))], Close(declaration.ReturnType));
@@ -47,7 +47,11 @@ internal sealed partial class BodyLowering
         }
 
         var body = (Block)facts.Content.Of(statement).Activation!.Body!;
-        var function = Function(frame, declaration, parameters, Delivered(declaration), nested => LowerStatements(nested, body.Statements));
+        var function = Function(frame, declaration, parameters, Delivered(declaration), nested =>
+        {
+            BindContexts(declaration);
+            LowerStatements(nested, body.Statements);
+        });
         Emit(new Declare(statement, name, new MakeFunction(statement, function, name.Type)));
     }
 }

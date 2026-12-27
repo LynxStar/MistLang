@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -8,9 +9,9 @@ internal sealed partial class BodyLowering
 {
     private readonly Dictionary<string, LoweredLocal> contexts = [];
 
-    private void BindContexts()
+    private void BindContexts(Method declaration)
     {
-        foreach(var binding in method.ContextBindingsList)
+        foreach(var binding in declaration.ContextBindingsList)
         {
             var key = facts.Closing.Apply(binding.ContextType, null);
             var type = Close(key);

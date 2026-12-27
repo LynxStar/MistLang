@@ -156,10 +156,6 @@ internal sealed partial class BodyLowering
 
         var place = new LocalPlace(declaration, local);
         var hold = duties.Local(declaration);
-        if(hold.UsedTask)
-        {
-            throw new UnsupportedConstructException("release: a task that was read, watched or handed on");
-        }
 
         if(initializer is { } initial && hold.BeforeInitializer)
         {
@@ -309,15 +305,10 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(returned.IsExitCode)
-        {
-            throw new UnsupportedConstructException("return: exit code");
-        }
-
         if(returned.Value is null)
         {
             Deliver(returned);
-            Emit(new Return(returned, null));
+            Emit(new Return(returned, frame.Entry ? new Constant(returned, 0, facts.Integer) : null));
             return;
         }
 
@@ -325,7 +316,7 @@ internal sealed partial class BodyLowering
         if(OptionalUnionIsUnit(TypeOf(returned.Value)))
         {
             Discard(frame, returned.Value);
-            Emit(new Return(returned, null));
+            Emit(new Return(returned, frame.Entry ? new Constant(returned, 0, facts.Integer) : null));
             return;
         }
 

@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -48,11 +47,6 @@ internal sealed partial class BodyLowering
         foreach(var (slot, _, release) in storage)
         {
             var closed = Close(slot.Type);
-            if(TaskResult.Awaits(closed))
-            {
-                throw new UnsupportedConstructException("release: requires awaiting");
-            }
-
             _ = Supported(closed, "released storage");
             var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
             HoldUntilExit(frame, slot.Member, slot.Member, place, release.IsGuarded, duties.FieldHeldOnEntry(slot.Member) ?? true);

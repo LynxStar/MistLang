@@ -27,12 +27,13 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
 
     public static WaitSafeProgram Check(Representation representation)
     {
-        var safety = new WaitSafety(Representation.Holds, key => representation.Signatures[key].Async);
+        var safety = new WaitSafety(Representation.Holds, key => representation.Signatures.TryGetValue(key, out var signature)
+            ? signature.Async : throw new UnsupportedConstructException($"missing signature for {key.Owner.Name}.{key.Declaration.Name}"));
         foreach(var member in representation.Analysis.Program.Declarations.SelectMany(type => type.Members))
         {
             safety.Admit(member.Signature.Key, member.Body);
             var entering = member.Body.Self is { } self ? member.Body.Parameters.Append(self) : member.Body.Parameters;
-            _ = safety.Survey(member.Body.Block, entering);
+            _ = safety.Survey(member.Body.Block, entering, representation.Signatures[member.Signature.Key].Blocks);
         }
 
         return new WaitSafeProgram(representation, safety.waits.ToImmutableDictionary());
@@ -48,7 +49,6 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         var host = key.Declaration switch
         {
             Constructor => "constructor",
-            MemberBody { Origin: Property } => "getter",
             MemberBody { Origin: EnumMember } => "enum initializer",
             MemberBody { Origin: Field } => "field initializer",
             _ => null,
@@ -69,7 +69,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         }
     }
 
-    public IReadOnlyDictionary<Suspend, ImmutableArray<Survivor>> Survey(LoweredBlock body, IEnumerable<LoweredLocal> entering)
+    public IReadOnlyDictionary<Suspend, ImmutableArray<Survivor>> Survey(LoweredBlock body, IEnumerable<LoweredLocal> entering, bool blocks = false)
     {
         foreach(var step in StepWalk.Statements(body))
         {
@@ -79,7 +79,10 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
             }
         }
 
-        StepWalk.Visit(body, new Scope([.. entering], []), Visit, Enter);
+        if(!blocks)
+        {
+            StepWalk.Visit(body, new Scope([.. entering], []), Visit, Enter);
+        }
         foreach(var function in StepWalk.Functions(body))
         {
             _ = Survey(function.Block, function.Parameters.Concat(function.Captures));

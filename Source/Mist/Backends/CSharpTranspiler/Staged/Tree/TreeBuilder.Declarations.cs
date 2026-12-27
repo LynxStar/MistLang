@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Types;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
@@ -47,19 +48,22 @@ internal sealed partial class TreeBuilder
 
     private static ImmutableArray<CsLocal> Parameters(CsSignature signature)
     {
-        return [.. signature.Parameters.Select((type, index) => new CsLocal($"arg{index}", type, false))];
+        return [.. signature.Parameters.Select((type, index) => new CsLocal($"arg{index}", type, false)
+        {
+            Passing = index < signature.Passing.Length ? signature.Passing[index] : ArgumentPassing.Value,
+        })];
     }
 
     private static CsMethod Forward(Forwarder forward)
     {
-        if(forward.Slot.Async != forward.Target.Async)
-        {
-            throw new UnsupportedConstructException($"different wait conventions on abstract slot {forward.Slot.Name}");
-        }
-
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
-        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => new CsVariable(parameter))]);
+        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))]);
+        if(forward.Target.Async && !forward.Slot.Async)
+        {
+            value = TaskStorage.Complete(value);
+        }
+
         if(forward.Slot.RefResult)
         {
             value = new CsReference(value, ArgumentPassing.Reference);
@@ -68,6 +72,21 @@ internal sealed partial class TreeBuilder
         CsStatement step = forward.Slot.Result is CsVoid ? new CsEvaluate(value) : new CsReturn(value);
         return new CsMethod(Accessibility.Public, forward.Slot, parameters, null, new CsBlock([step]),
             Getter: forward.Getter, Implements: forward.Slot.Owner);
+    }
+
+    private CsExpression Callback(Operand function)
+    {
+        if(TypeClasses.Unaliased(function.Type) is not FunctionType type)
+        {
+            throw new UnsupportedConstructException("supplied callback without a function type");
+        }
+
+        var parameters = type.ParameterTypes.Select((parameter, index) =>
+            new CsLocal($"arg{index}", Representation.Stored(representation.Types[parameter]), false)).ToImmutableArray();
+        var call = FunctionStorage.Call(Value(function), [.. parameters.Select(parameter => new CsVariable(parameter))]);
+        var value = TaskStorage.Complete(call);
+        CsStatement step = representation.Types[type.ReturnType] is CsVoid ? new CsEvaluate(value) : new CsReturn(value);
+        return new CsLambda(parameters, new CsBlock([step]), false);
     }
 
     private static CsMethod WrapperConstructor(CsNamed owner, string field, CsType type)

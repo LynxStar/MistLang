@@ -28,6 +28,11 @@ internal sealed partial class BodyLowering
     private void EndSteps(StepScope frame, object origin, Operand held, bool routine)
     {
         var type = TypeClasses.Unaliased(held.Type);
+        if(Facts.ProgramFacts.EndsElements(type, facts.Clones))
+        {
+            throw new UnsupportedConstructException($"release of owned elements in {type.Name}");
+        }
+
         var ending = duties.Ending(type);
         switch(ending)
         {

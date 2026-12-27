@@ -12,7 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null)
+    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null, bool Entry = false)
     {
         public (Operand Value, bool Closed) Evaluate(Func<StepScope, Operand> test)
         {
@@ -69,7 +69,7 @@ internal sealed partial class BodyLowering
         var lowering = new BodyLowering(request, refusals);
         var method = request.Method;
         var body = request.Body;
-        var frame = new StepScope(lowering.Delivered(method), []);
+        var frame = new StepScope(lowering.Delivered(method), [], Entry: method.IsTopLevelProgram);
         lowering.Check(lowering.CheckMember);
         var parameters = new List<LoweredLocal>();
         if(ProgramFacts.ExtensionReceiver(method) is { } receiver)
@@ -120,7 +120,7 @@ internal sealed partial class BodyLowering
                 }
 
                 lowering.Check(() => lowering.HoldStorage(frame));
-                lowering.Check(lowering.BindContexts);
+                lowering.Check(() => lowering.BindContexts(method));
                 lowering.LowerStatements(frame, body.Statements);
             }
 
@@ -141,6 +141,10 @@ internal sealed partial class BodyLowering
             if(lowering.output.Current is not [.., Return or Unreachable])
             {
                 lowering.Deliver(body);
+                if(frame.Entry)
+                {
+                    lowering.Emit(new Return(body, new Constant(body, 0, request.Integer)));
+                }
             }
 
             if(method is MemberBody { Origin: MemberType })

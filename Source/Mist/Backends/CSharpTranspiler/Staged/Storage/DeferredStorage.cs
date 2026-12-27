@@ -16,6 +16,12 @@ internal sealed record TaskStorage(CsType Type)
         return new CsAwait(work);
     }
 
+    public static CsExpression Complete(CsExpression work)
+    {
+        var awaiter = new CsCall(new CsMember(work, "GetAwaiter"), []);
+        return new CsCall(new CsMember(awaiter, "GetResult"), []);
+    }
+
     public static CsExpression Start(CsLambda work)
     {
         return new CsCall(new CsMember(new CsTypeName(Task), "Run"), [work]);

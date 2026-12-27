@@ -123,8 +123,6 @@ internal sealed record CsTypeName(CsType Type) : CsExpression;
 internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpression
 {
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
-
-    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 }
 
 internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;

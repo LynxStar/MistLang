@@ -43,7 +43,7 @@ internal sealed partial class BodyLowering
             return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
         }
 
-        if(invocation.CatchAdapter is null && callee is { ClrReceiver: { IsRef: false }, ReceiverBlock: { } projected }
+        if(invocation.CatchAdapter is null && callee is { ClrReceiver.IsRef: false, ReceiverBlock: { } projected }
             && (projected.TypeParametersList.Count > 0 || callee.TypeParametersList.Count > 0))
         {
             return SuppliedExtension(invocation, plan, callee.SourceDeclaration ?? callee, projected, opened, yields);

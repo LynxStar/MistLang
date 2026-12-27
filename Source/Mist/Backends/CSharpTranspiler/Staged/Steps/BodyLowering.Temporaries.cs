@@ -67,9 +67,9 @@ internal sealed partial class BodyLowering
         return new LocalValue(condition, result);
     }
 
-    private void Initialize(LocalDeclarationStatement declaration, LoweredLocal local)
+    private void Initialize(LocalDeclarationStatement declaration, LoweredLocal local, Expression? initial)
     {
-        if(declaration.Initializer is not { } initial)
+        if(initial is null)
         {
             Emit(new Declare(declaration, local, null));
             return;

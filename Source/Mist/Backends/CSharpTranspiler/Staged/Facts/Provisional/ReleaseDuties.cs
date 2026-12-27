@@ -7,7 +7,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,11 +14,13 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 
 internal sealed class ReleaseDuties(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null) : IReleaseDuties
+    object? ownedReceiver, TemporaryOwners? temporaries, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes = null, BodyContent? view = null) : IReleaseDuties
 {
     private HashSet<Expression>? lent;
 
     private HashSet<object>? stored;
+
+    private readonly BodyContent content = view ?? new(new FlowContent(closing));
 
     private readonly Dictionary<LocalDeclarationStatement, bool> filled = new(ReferenceEqualityComparer.Instance);
 
@@ -232,7 +233,7 @@ internal sealed class ReleaseDuties(
 
     public bool StoresInto(object? at, object owner)
     {
-        return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(ReceiverSlot(assignment.Target), owner);
+        return method is Constructor && at is AssignmentExpression assignment && ReferenceEquals(content.FilledSlot(assignment), owner);
     }
 
     public bool Delivers(object? at, object owner)
@@ -256,7 +257,7 @@ internal sealed class ReleaseDuties(
             yield break;
         }
 
-        stored ??= [.. BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Select(assignment => ReceiverSlot(assignment.Target)).OfType<object>()];
+        stored ??= [.. BodyWalker.DescendantsAndSelf(body).OfType<AssignmentExpression>().Select(content.FilledSlot).OfType<object>()];
         foreach(var slot in InstanceStorage.Of(built))
         {
             var held = closing.Apply(slot.Type, interner: null);
@@ -265,18 +266,6 @@ internal sealed class ReleaseDuties(
                 yield return (slot, held, ReleaseWhen.Guarded);
             }
         }
-    }
-
-    private static object? ReceiverSlot(Expression target)
-    {
-        return target switch
-        {
-            FieldReferenceExpression { Through: null, Field.Modifiers.IsStatic: false } named => named.Field,
-            PropertyReferenceExpression { Through: null, Property.Modifiers.IsStatic: false } named => named.Property,
-            MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult found } => found.Field,
-            MemberAccessExpression { Receiver: ThisExpression, Member: PropertyResult found } => found.Property,
-            _ => null,
-        };
     }
 
     private bool Owes(Expression value)

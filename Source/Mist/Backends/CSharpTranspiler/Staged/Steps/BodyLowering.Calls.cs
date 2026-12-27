@@ -75,7 +75,7 @@ internal sealed partial class BodyLowering
             }
             else
             {
-                receiver = Snapshot(opened ?? Holder(plan.Receiver!));
+                receiver = opened is null ? Holder(plan.Receiver!, retain: true) : Snapshot(opened);
             }
         }
 
@@ -207,7 +207,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
             }
 
-            if(parameters.Any(parameter => parameter.Modifier.Direction == ByRefDirection.Out))
+            if(plan.Inputs.Any(input => input.Passing == ArgumentPassing.Output))
             {
                 Refuse("call: output argument");
             }
@@ -252,20 +252,14 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
         }
 
-        if(!lent && input.Passing != ArgumentPassing.Value)
+        if(input.Location is { } locationPlan && (!lent || locationPlan.HasStorage))
         {
-            var location = PlaceOf(argument) ?? throw new UnsupportedConstructException("reference argument without a place");
+            var location = Acquire(locationPlan, retain: true) ?? throw new UnsupportedConstructException("reference argument without a place");
             MarkOwnership(argument, atArgument: true);
-            return new CallInput(Snapshot(location), null, slot);
+            return new CallInput(location, null, slot);
         }
 
         var copy = input.Copy;
-        if(lent && copy is null && Same(TypeOf(argument), slot) && PlaceOf(argument) is { } storage)
-        {
-            MarkOwnership(argument, atArgument: true);
-            return new CallInput(Snapshot(storage), null, slot);
-        }
-
         var operation = Entering(copy?.Source ?? argument, slot);
         var value = lent && copy is null ? new LocalPlace(argument, Capture(operation).Local) : Snapshot(Hold(operation));
         if(copy is null)

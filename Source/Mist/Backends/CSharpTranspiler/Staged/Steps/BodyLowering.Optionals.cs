@@ -197,43 +197,6 @@ internal sealed partial class BodyLowering
         return new Copy(coalesce, new LocalValue(coalesce, result));
     }
 
-    private Operation LowerCoalescingAssignment(AssignmentExpression assignment)
-    {
-        var type = TypeOf(assignment);
-        if(PlaceOf(assignment.Target) is not { } target)
-        {
-            throw new UnsupportedConstructException($"assignment: target {assignment.Target.GetType().Name}");
-        }
-
-        _ = Supported(target.Type, "assigned place");
-        if(ClassOf(target.Type) != TypeClass.Optional)
-        {
-            throw new UnsupportedConstructException($"assignment: coalescing into {Describe(target.Type)}");
-        }
-
-        var place = (Place)Snapshot(target);
-        var before = Hold(new Read(assignment.Target, place));
-        var after = Temporary(target.Type, assignment);
-        var result = new LocalPlace(assignment, after);
-        Emit(new Declare(assignment, after, null));
-        var absent = Asked(assignment, TestKind.IsAbsent, before);
-        var filled = Scope(assignment.Value, () =>
-        {
-            var value = Hold(Entering(assignment.Value, target.Type));
-            Emit(new Store(assignment, place, value));
-            Emit(new Store(assignment, result, value));
-        });
-        Emit(new Branch(assignment, absent, filled, Scope(assignment, () => Emit(new Store(assignment, result, before)))));
-        if(OptionalUnionIsUnit(type))
-        {
-            return new Copy(assignment, new Constant(assignment, null, type, ConstantKind.Unit));
-        }
-
-        return Same(TypeClasses.Payload(target.Type)!, type)
-            ? new Convert(assignment, ConvertKind.Unwrap, new LocalValue(assignment, after), type)
-            : new Copy(assignment, Converted(new LocalValue(assignment, after), target.Type, type, assignment));
-    }
-
     private IMistType Present(MemberAccessExpression access)
     {
         return Close(access.PresentType ?? access.Type);
@@ -282,7 +245,8 @@ internal sealed partial class BodyLowering
 
     private Operation WherePresent(Expression origin, Expression receiver, IMistType type, Func<Operand, Operation> present)
     {
-        var stored = TypeClasses.Payload(TypeOf(receiver)) is { } inside && ClassOf(inside) == TypeClass.Value ? PlaceOf(receiver) : null;
+        var plan = facts.Content.Location(receiver);
+        var stored = plan.OpensStorage ? Acquire(plan) : null;
         if(stored is not null)
         {
             _ = Supported(stored.Type, "receiver");

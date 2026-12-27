@@ -10,7 +10,7 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal sealed record ArgumentInput(Expression? Source, Parameter? Parameter, IMistType? Target,
-    ArgumentPassing Passing, bool Lent, CloneExpression? Copy);
+    ArgumentPassing Passing, bool Lent, CloneExpression? Copy, PlacePlan? Location);
 
 internal sealed class CallPlan(MemberRun run)
 {
@@ -23,7 +23,8 @@ internal sealed class CallPlan(MemberRun run)
     public IReadOnlyList<IMistType> TypeArguments => run.TypeArguments;
     public TypeSubstitution Closing => run.Closing;
     public IReadOnlyList<ArgumentInput> Inputs { get; } = [.. run.Inputs.Select(input =>
-        new ArgumentInput(input.Source, input.Formal, input.Target, ProgramFacts.Transport(input.Mode), input.Mode == InputMode.Lent, input.Copy))];
+        new ArgumentInput(input.Source, input.Formal, input.Target, ProgramFacts.Transport(input.Mode), input.Mode == InputMode.Lent, input.Copy,
+            input.Location is { } place ? new PlacePlan(place) : null))];
 
     public void Follow(Action receiver, Action<int, ArgumentInput> read, Action<int, ArgumentInput> transfer,
         Action<SlotCapture, int>? capture = null, Action? prepare = null)
@@ -58,7 +59,7 @@ internal sealed class CallPlan(MemberRun run)
 
 internal sealed record ListRead(int Offset, ListPatternElement? Element, Indexer? Getter, Property? Count);
 
-internal sealed class BodyContent(FlowContent content)
+internal sealed partial class BodyContent(FlowContent content)
 {
     private readonly Dictionary<object, CallPlan> calls = new(ReferenceEqualityComparer.Instance);
 

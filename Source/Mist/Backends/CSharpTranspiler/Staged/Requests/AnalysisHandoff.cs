@@ -37,7 +37,8 @@ internal sealed class AnalysisHandoff(Model model)
         var body = method.Body ?? throw new UnsupportedConstructException($"bodyless member {method.Name}");
         var owner = ProgramFacts.Receiver(method);
         var temporaries = Facts.Temporaries();
-        return new BodyRequest(method, body, closing, Facts.Content(body, closing), Facts.Duties(method, body, closing, owner, temporaries), model.Clones,
+        var content = Facts.Content(body, closing);
+        return new BodyRequest(method, body, closing, content, Facts.Duties(method, body, closing, owner, temporaries, content), model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, temporaries, Required(WellKnownTypes.Void));
     }
 

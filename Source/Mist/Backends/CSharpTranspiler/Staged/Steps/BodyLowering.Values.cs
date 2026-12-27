@@ -120,10 +120,10 @@ internal sealed partial class BodyLowering
     {
         var size = new Constant(array, array.Elements.Count, facts.Integer);
         var result = Capture(new AllocateArray(array, element, size, type));
-        for(var i = 0; i < array.Elements.Count; i++)
+        foreach(var (i, value) in facts.Content.Elements(array))
         {
             var place = new ElementPlace(array, result, new Constant(array, i, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(array.Elements[i], element))));
+            Emit(new Store(array, place, Hold(Entering(value, element))));
         }
 
         return new Copy(array, result);

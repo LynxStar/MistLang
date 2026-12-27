@@ -12,9 +12,21 @@ internal sealed partial class BodyLowering
 {
     private Place? PlaceOf(Expression expression, Operand? opened = null)
     {
-        switch(expression)
+        var plan = facts.Content.Location(expression);
+        return Acquire(plan, opened);
+    }
+
+    private Place? Acquire(PlacePlan plan, Operand? opened = null, bool retain = false, bool backing = false)
+    {
+        var source = plan.Source;
+        if(!plan.HasStorage)
         {
-            case InvocationExpression { Method.Modifiers.IsRef: true } call:
+            return null;
+        }
+
+        switch(source)
+        {
+            case InvocationExpression call when plan.Returned:
                 var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
                 {
                     Passing = ArgumentPassing.Reference,
@@ -22,64 +34,60 @@ internal sealed partial class BodyLowering
                 Emit(new Declare(call, reference, LowerInvocation(call)));
                 return new LocalPlace(call, reference);
 
-            case LocalReferenceExpression { IsNarrowed: false } local:
-                return new LocalPlace(local, LocalOf(local.Local));
-
-            case LocalReferenceExpression narrowed:
-                var whole = new LocalPlace(narrowed, LocalOf(narrowed.Local));
-                return Opens(whole) is { } held && Same(held, TypeOf(narrowed)) ? new PayloadPlace(narrowed, whole, TypeOf(narrowed)) : null;
-
-            case IndexExpression { Indexer: null, FromEnd: null, Slice: null, Captures.Count: 0 } index
-                when(TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is { } element:
-                var array = Snapshot(Value(index.Receiver));
-                return new ElementPlace(index, array, Snapshot(Value(index.Index)), element);
-
-            case ThisExpression when self is not null:
-                return new LocalPlace(expression, self);
-
-            case SwitchExpression selection:
-                return ChosenPlaceOf(selection);
-
-            case FieldReferenceExpression { Through: null } field when ProgramFacts.Stored(field.Field):
-                return field.Field.Modifiers.IsStatic
-                    ? new StaticPlace(field, field.Field, TypeOf(field), StaticHolder(field.Field.DeclaringType!, null, "access"))
-                    : self is null || !Declares(self.Type, field.Field.DeclaringType) ? null : new MemberPlace(field, SelfHolder(field), field.Field, TypeOf(field));
-
-            case PropertyReferenceExpression { Through: null } property when ProgramFacts.Stored(property.Property):
-                return property.Property.Modifiers.IsStatic
-                    ? new StaticPlace(property, property.Property, TypeOf(property), StaticHolder(property.Property.DeclaringType!, null, "access"))
-                    : self is null || !Declares(self.Type, property.Property.DeclaringType) ? null
-                    : new MemberPlace(property, SelfHolder(property), property.Property, TypeOf(property));
-
-            case MemberAccessExpression { IsFailed: false, Captures.Count: 0, MovesReceiver: false } access when access.IsConditional == opened is not null:
-                if(access.Member is FieldResult tuple && TypeOf(access.Receiver) is TupleType shape && shape.PositionalFields.Contains(tuple.Field))
+            case LocalReferenceExpression:
+                var whole = new LocalPlace(source, LocalOf(plan.Local!));
+                if(!plan.Payload)
                 {
-                    return new MemberPlace(access, Holder(access.Receiver), tuple.Field, TypeOf(access));
+                    return whole;
                 }
 
-                var member = access.Member switch
-                {
-                    FieldResult found when ProgramFacts.Stored(found.Field) => (object)found.Field,
-                    PropertyResult found when ProgramFacts.Stored(found.Property) => found.Property,
-                    _ => null,
-                };
+                return Opens(whole) is { } held && Same(held, TypeOf(source)) ? new PayloadPlace(source, whole, TypeOf(source)) : null;
 
-                if(member is null)
+            case IndexExpression { FromEnd: null, Captures.Count: 0 } index when plan.Element
+                && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is { } element:
+                return IndexedPlace(plan, element);
+
+            case ThisExpression when self is not null:
+                return new LocalPlace(source, self);
+
+            case SwitchExpression selection when plan.CanChoose:
+                return ChosenPlaceOf(selection, plan);
+
+            default:
+                if(!plan.SupportedMember || plan.Conditional != (opened is not null))
                 {
                     return null;
                 }
 
-                if(NamesType(access.Receiver))
+                var member = plan.Member!;
+                var receiver = plan.Receiver;
+                if(plan.Static)
                 {
-                    return Static(member) ? new StaticPlace(access, member, TypeOf(access), StaticHolder(DeclaringOf(member), access.Receiver, "access")) : null;
+                    return backing || (receiver is not null && !NamesType(receiver)) ? null
+                        : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access"));
                 }
 
-                return Static(member) || !Declares(opened?.Type ?? TypeOf(access.Receiver), DeclaringOf(member)) ? null
-                    : new MemberPlace(access, opened ?? Holder(access.Receiver), member, opened is null ? TypeOf(access) : Present(access));
+                if(plan.Tuple && (receiver is null || TypeOf(receiver) is not TupleType shape || !shape.PositionalFields.Contains((Field)member)))
+                {
+                    return null;
+                }
 
-            default:
-                return null;
+                if(!plan.Tuple && (receiver is null ? self is null || !Declares(self.Type, DeclaringOf(member))
+                    : NamesType(receiver) || !Declares(opened?.Type ?? TypeOf(receiver), DeclaringOf(member))))
+                {
+                    return null;
+                }
+
+                var holder = opened ?? (receiver is null ? SelfHolder(source) : Holder(receiver, retain, plan.ReceiverStorage));
+                var type = opened is null ? TypeOf(source) : Present((MemberAccessExpression)source);
+                return new MemberPlace(source, holder, member, type) { Storage = backing };
         }
+    }
+
+    private ElementPlace IndexedPlace(PlacePlan plan, IMistType type)
+    {
+        var parts = plan.Parts.Select(part => Snapshot(Value(part))).ToArray();
+        return new ElementPlace(plan.Source, parts[0], parts[1], type);
     }
 
     private static bool NamesType(Expression expression)
@@ -131,17 +139,9 @@ internal sealed partial class BodyLowering
 
     private (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
     {
-        var (property, receiver) = expression switch
-        {
-            PropertyReferenceExpression { Through: null } bare => (bare.Property, null),
-            MemberAccessExpression
-            {
-                IsFailed: false, Captures.Count: 0, MovesReceiver: false, Member: PropertyResult found,
-            } access when access.IsConditional == conditional => (found.Property, access.Receiver),
-            _ => (null, null),
-        };
-
-        return property is not null && facts.Content.Getter(expression) == property && ProgramFacts.Runs(property) ? (property, receiver) : null;
+        var plan = facts.Content.Location(expression);
+        return plan is { SupportedAccess: true, Member: Property property } && plan.Conditional == conditional
+            && facts.Content.Getter(expression) == property && ProgramFacts.Runs(property) ? (property, plan.Receiver) : null;
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
@@ -183,7 +183,7 @@ internal sealed partial class BodyLowering
         return ClassOf(self!.Type) == TypeClass.Value ? new LocalPlace(origin, self) : new LocalValue(origin, self);
     }
 
-    private Operand Holder(Expression receiver)
+    private Operand Holder(Expression receiver, bool retain = false, bool? address = null)
     {
         var type = TypeOf(receiver);
         if(!OptionalUnionIsUnit(type))
@@ -191,12 +191,14 @@ internal sealed partial class BodyLowering
             _ = Supported(type, "receiver");
         }
 
-        if(ClassOf(type) != TypeClass.Value)
+        var plan = facts.Content.Location(receiver);
+        if(!(address ?? plan.Address) || ClassOf(type) == TypeClass.Primitive)
         {
-            return Value(receiver);
+            var value = Value(receiver);
+            return retain ? Snapshot(value) : value;
         }
 
-        if(PlaceOf(receiver) is { } place)
+        if(Acquire(plan, retain: retain) is { } place)
         {
             MarkOwnership(receiver);
             return place;
@@ -205,66 +207,5 @@ internal sealed partial class BodyLowering
         var temporary = Temporary(type, receiver);
         Emit(new Declare(receiver, temporary, Lower(receiver)));
         return new LocalPlace(receiver, temporary);
-    }
-
-    private Operation LowerAssignment(AssignmentExpression assignment)
-    {
-        if(assignment.IsCoalescing)
-        {
-            return LowerCoalescingAssignment(assignment);
-        }
-
-        var taken = assignment.Value is ReplaceExpression { IsTake: true } ? Value(assignment.Value) : null;
-        if(PlaceOf(assignment.Target) is not { } target)
-        {
-            throw new UnsupportedConstructException($"assignment: target {assignment.Target.GetType().Name}");
-        }
-
-        _ = Supported(target.Type, "assigned place");
-        var place = (Place)Snapshot(target);
-        var incoming = taken is null ? Hold(Entering(assignment.Value, target.Type)) : Converted(taken, taken.Type, target.Type, assignment.Value);
-        Assign(assignment, place, incoming);
-        return new Copy(assignment, incoming);
-    }
-
-    private Operation LowerCompound(CompoundAssignmentExpression compound)
-    {
-        if(!BuiltIn(compound.Operator) || compound.AmbiguousOperators.Count > 0)
-        {
-            throw new UnsupportedConstructException("operator: declared operator");
-        }
-
-        if(!ReferenceEquals(compound.Target, compound.TargetRead) || compound.GuardsRemainder)
-        {
-            throw new UnsupportedConstructException("compound assignment: guarded or re-read target");
-        }
-
-        if(PlaceOf(compound.Target) is not { } target)
-        {
-            throw new UnsupportedConstructException($"assignment: target {compound.Target.GetType().Name}");
-        }
-
-        if(!TypeClasses.IsPrimitive(target.Type) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target.Type)
-            || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply))
-        {
-            throw new UnsupportedConstructException($"compound assignment: {compound.OperatorKind} over {Describe(target.Type)}");
-        }
-
-        var joins = TypeClasses.Is(target.Type, ProgramModel.WellKnownTypes.String);
-        var place = (Place)Snapshot(target);
-        var before = Hold(new Read(compound.Target, place));
-        var value = Value(compound.Value);
-        if(joins)
-        {
-            value = Text(value, compound.Value, target.Type);
-        }
-        else if(compound.ParameterTypes?.ElementAtOrDefault(1) is { } parameter)
-        {
-            value = Converted(value, TypeOf(compound.Value), Close(parameter), compound.Value);
-        }
-
-        var after = Hold(new BinaryOperation(compound, joins ? BinaryOperatorKind.Concatenate : compound.OperatorKind, before, value, target.Type));
-        Emit(new Store(compound, place, after));
-        return new Copy(compound, compound.IncrementForm == IncrementForm.Postfix ? before : after);
     }
 }

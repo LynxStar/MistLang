@@ -109,7 +109,7 @@ internal sealed partial class BodyLowering
                 continue;
             }
 
-            if(IsLocation(node, child) && child is Expression location)
+            if(child is Expression location && facts.Content.IsDestination(node, location))
             {
                 ProbeLocation(location);
                 continue;
@@ -117,19 +117,6 @@ internal sealed partial class BodyLowering
 
             Probe(child);
         }
-    }
-
-    private static bool IsLocation(object parent, object child)
-    {
-        return parent switch
-        {
-            AssignmentExpression assignment => ReferenceEquals(assignment.Target, child),
-            CompoundAssignmentExpression compound => ReferenceEquals(compound.Target, child),
-            ReplaceExpression replace => ReferenceEquals(replace.Slot, child),
-            SwapExpression => true,
-            RefRebindStatement rebind => ReferenceEquals(rebind.Target, child),
-            _ => false,
-        };
     }
 
     private void ProbeLocation(Expression location)

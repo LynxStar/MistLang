@@ -319,6 +319,6 @@ internal sealed partial class BodyLowering
 
     private Operand Snapshot(Operand value)
     {
-        return ProgramFacts.Settle(value, read => Capture(new Copy(read.Origin, read)));
+        return facts.Content.Settle(value, read => Capture(new Copy(read.Origin, read)));
     }
 }

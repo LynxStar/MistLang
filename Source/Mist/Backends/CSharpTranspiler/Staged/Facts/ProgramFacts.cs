@@ -24,12 +24,12 @@ internal sealed class ProgramFacts(Model model)
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member).OfType<Method>();
     }
 
-    public IReleaseDuties Duties(Method method, Block body, TypeSubstitution closing, object? owner, TemporaryOwners temporaries)
+    public IReleaseDuties Duties(Method method, Block body, TypeSubstitution closing, object? owner, TemporaryOwners temporaries, BodyContent content)
     {
         using var scope = FlowGraphs.Enter(model);
         var plan = LocalLifetimes.Plan(body, method, method.DeclaringType as ConcreteType);
         return new ReleaseDuties(method, body, closing, plan, model.Clones, owner, temporaries,
-            Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes));
+            Scoped<IMistType>(DropSynthesis.Droppable), Scoped<ConcreteType>(Synthesizes), content);
     }
 
     public static object? Receiver(Method method)
@@ -139,7 +139,8 @@ internal sealed class ProgramFacts(Model model)
         return mode switch
         {
             InputMode.Readonly => ArgumentPassing.ReadonlyReference,
-            InputMode.Writable or InputMode.Lent or InputMode.Output => ArgumentPassing.Reference,
+            InputMode.Output => ArgumentPassing.Output,
+            InputMode.Writable or InputMode.Lent => ArgumentPassing.Reference,
             _ => ArgumentPassing.Value,
         };
     }
@@ -161,17 +162,17 @@ internal sealed class ProgramFacts(Model model)
 
     public static ReadAnswer Read(Operand operand)
     {
-        return Reads.Of(operand);
+        return LoweredReads.Of(operand);
     }
 
     public static ReadAnswer Read(LoweredLocal local)
     {
-        return Reads.Of(local);
+        return LoweredReads.Of(local);
     }
 
     public static Operand Settle(Operand operand, Func<LocalValue, Operand> copy)
     {
-        return Reads.Settle(operand, copy);
+        return LoweredReads.Settle(operand, copy);
     }
 
     public static IWaitFacts Waits(ClosedProgram program)

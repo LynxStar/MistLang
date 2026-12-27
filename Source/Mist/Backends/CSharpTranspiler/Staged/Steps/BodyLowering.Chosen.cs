@@ -1,25 +1,21 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private ChosenPlace? ChosenPlaceOf(SwitchExpression selection)
+    private ChosenPlace ChosenPlaceOf(SwitchExpression selection, PlacePlan plan)
     {
-        if(selection.Arms.Count < 2 || !selection.Arms.All(arm => arm.Guard is null && NamesPlace(arm.Result)))
-        {
-            return null;
-        }
-
         var (block, start) = (current, current.Count);
         var slots = new List<LoweredLocal>();
         var places = new List<Place>();
         var choice = Temporary(facts.Integer, selection);
-        var subject = Subjected(selection.Scrutinee);
+        var subject = Subjected(plan.Parts.Single());
         LowerArms(selection, subject, 0, arm =>
         {
-            var place = PlaceOf(arm.Result) ?? throw new UnsupportedConstructException("switch: an arm without a place beside arms that have one");
+            var place = Acquire(plan.Candidate(arm)) ?? throw new UnsupportedConstructException("switch: an arm without a place beside arms that have one");
             Emit(new Store(arm, new LocalPlace(arm, choice), new Constant(arm, places.Count, facts.Integer)));
             places.Add(Slotted(place, slots));
         });
@@ -33,21 +29,14 @@ internal sealed partial class BodyLowering
         return new ChosenPlace(selection, new LocalValue(selection, choice), places, TypeOf(selection));
     }
 
-    private static bool NamesPlace(Expression expression)
-    {
-        return expression is MemberAccessExpression { IsConditional: false } or FieldReferenceExpression
-            or LocalReferenceExpression { IsNarrowed: false } or IndexExpression;
-    }
-
     private Place Slotted(Place place, List<LoweredLocal> slots)
     {
-        return place switch
+        if(place is not (LocalPlace { Local.IsTemporary: false } or StaticPlace or MemberPlace or ElementPlace))
         {
-            LocalPlace { Local.IsTemporary: false } or StaticPlace => place,
-            MemberPlace member => new MemberPlace(member.Origin, Slotted(member.Holder, slots), member.Member, member.Type) { Storage = member.Storage },
-            ElementPlace element => new ElementPlace(element.Origin, Slotted(element.Holder, slots), Slotted(element.Index, slots), element.Type),
-            _ => throw new UnsupportedConstructException($"switch: arm naming a {place.GetType().Name}"),
-        };
+            throw new UnsupportedConstructException($"switch: arm naming a {place.GetType().Name}");
+        }
+
+        return PlaceParts.Map(place, part => Slotted(part, slots));
     }
 
     private Operand Slotted(Operand part, List<LoweredLocal> slots)

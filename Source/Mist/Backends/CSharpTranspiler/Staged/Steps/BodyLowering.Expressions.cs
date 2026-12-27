@@ -129,9 +129,7 @@ internal sealed partial class BodyLowering
                 LowerGetter(expression, property, receiver),
             UnaryExpression unary => LowerUnary(unary),
             BinaryExpression binary => LowerBinary(binary),
-            ReplaceExpression replace => LowerReplace(replace),
-            AssignmentExpression assignment => LowerAssignment(assignment),
-            CompoundAssignmentExpression compound => LowerCompound(compound),
+            ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(expression),
             InvocationExpression invocation => LowerInvocation(invocation),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(reference),
             FunctionReferenceExpression group => LowerGroup(group),
@@ -148,6 +146,9 @@ internal sealed partial class BodyLowering
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
             DefaultExpression initial when type is ConstructedType { Definition: StructType } && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
+            IndexExpression { Indexer: null, Slice: null, FromEnd: null, Captures.Count: 0 } index
+                when facts.Content.Location(index) is { Slice: true } slice && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is not null =>
+                new Read(index, IndexedPlace(slice, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
                 Indexed(index, type),

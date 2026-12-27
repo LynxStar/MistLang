@@ -6,47 +6,41 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation LowerReplace(ReplaceExpression replace)
-    {
-        var type = TypeOf(replace.Slot);
-        _ = Supported(type, "replacement slot");
-        var incoming = Capture(replace is { IsTake: true, Value: DefaultExpression }
-            ? new StorageDefault(replace.Value, type) : Entering(replace.Value, type));
-        if(ExchangePlace(replace.Slot) is not { } slot)
-        {
-            throw new UnsupportedConstructException($"replace: location {replace.Slot.GetType().Name}");
-        }
-
-        var old = Capture(new Read(replace, slot));
-        Emit(new Store(replace, slot, incoming));
-        return new Copy(replace, old);
-    }
-
-    private Place? ExchangePlace(Expression expression)
-    {
-        return PlaceOf(expression) switch
-        {
-            MemberPlace { Property: not null } member => new MemberPlace(expression, member.Holder, member.Member, member.Type) { Storage = true },
-            StaticPlace { Property: not null } => null,
-            var place => place,
-        };
-    }
-
     private void LowerSwap(SwapExpression swap)
     {
-        _ = Supported(TypeOf(swap.Left), "swap slot");
-        _ = Supported(TypeOf(swap.Right), "swap slot");
-        if(ExchangePlace(swap.Left) is not { } named || Snapshot(named) is not Place first
-            || ExchangePlace(swap.Right) is not { } other || Snapshot(other) is not Place second)
+        var places = new Dictionary<Expression, Place>(ReferenceEqualityComparer.Instance);
+        var reads = new Dictionary<Expression, Operand>(ReferenceEqualityComparer.Instance);
+        foreach(var (phase, side, _) in facts.Content.Stores(swap))
         {
-            throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
+            var source = side.Target.Source;
+            switch(phase)
+            {
+                case StorePhase.Acquire:
+                    _ = Supported(TypeOf(source), "swap slot");
+                    places[source] = Acquire(side.Target, retain: true, backing: side.Backing)
+                        ?? throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
+                    break;
+
+                case StorePhase.ReadOld:
+                    reads[source] = Capture(new Read(side.Old, places[source]));
+                    break;
+
+                case StorePhase.Store:
+                    Emit(new Store(swap, places[source], reads[side.Peer!]));
+                    break;
+
+                case StorePhase.TransferState:
+                    SwapFlags(swap);
+                    break;
+
+                default:
+                    throw new InvalidOperationException($"Unexpected swap phase {phase}.");
+            }
         }
+    }
 
-        var left = Capture(new Read(swap.Left, first));
-        var right = Capture(new Read(swap.Right, second));
-        Emit(new Store(swap, first, right));
-        Emit(new Store(swap, second, left));
-
+    private void SwapFlags(SwapExpression swap)
+    {
         var changes = new List<Store>();
         foreach(var side in duties.SwappedAt(swap))
         {

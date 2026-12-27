@@ -102,20 +102,21 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("declaration: discard");
         }
 
+        var (initializer, referent) = facts.Content.Binding(declaration);
         var local = LocalOf(declaration.Local);
         if(declaration.Local.IsRef)
         {
-            if(declaration.Local.IsReadonly || declaration.Initializer is not { } source || PlaceOf(source) is not { } location)
+            if(declaration.Local.IsReadonly || referent is null || Acquire(referent) is not { } location)
             {
                 throw new UnsupportedConstructException("readonly or unbound reference local");
             }
 
-            Emit(new Declare(declaration, local, new Read(source, location)));
+            Emit(new Declare(declaration, local, new Read(referent.Source, location)));
             return;
         }
 
         var place = new LocalPlace(declaration, local);
-        if(declaration.Initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not ReleaseWhen.None)
+        if(initializer is { } initial && duties.FilledLate(declaration) && Planned(declaration, local.Type) is var late and not ReleaseWhen.None)
         {
             var lent = PrepareLoans(initial, initializer: true);
             Emit(new Declare(declaration, local, null));
@@ -128,8 +129,8 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        Initialize(declaration, local);
-        HoldUntilExit(declaration, declaration.Local, place, Planned(declaration, local.Type), declaration.Initializer is not null);
+        Initialize(declaration, local, initializer);
+        HoldUntilExit(declaration, declaration.Local, place, Planned(declaration, local.Type), initializer is not null);
     }
 
     private void Discard(Expression expression)
@@ -275,7 +276,7 @@ internal sealed partial class BodyLowering
     {
         if(returned.IsRef)
         {
-            if(returned.Value is not { } source || PlaceOf(source) is not { } location)
+            if(facts.Content.Exposed(returned) is not { } source || Acquire(source) is not { } location)
             {
                 throw new UnsupportedConstructException("reference return without a place");
             }

@@ -73,9 +73,9 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private LoweredLocal? Filling(Place target)
+    private LoweredLocal? Filling(AssignmentExpression assignment)
     {
-        return method is Constructor && target is MemberPlace member && OnSelf(member.Holder) && flags.TryGetValue(member.Member, out var flag) ? flag : null;
+        return method is Constructor && facts.Content.FilledSlot(assignment) is { } member && flags.TryGetValue(member, out var flag) ? flag : null;
     }
 
     private LoweredLocal Flag(object owner, bool initial)
@@ -194,7 +194,7 @@ internal sealed partial class BodyLowering
     private void Assign(AssignmentExpression assignment, Place target, Operand value)
     {
         var before = duties.ConstructionBefore(assignment);
-        var flag = Filling(target);
+        var flag = Filling(assignment);
         if(before == ConstructionState.Empty || !duties.Replaces(assignment, target.Type, out var owner))
         {
             Emit(new Store(assignment, target, value));

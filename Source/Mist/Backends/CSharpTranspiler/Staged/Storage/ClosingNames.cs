@@ -54,7 +54,7 @@ internal sealed class ClosingNames
             return new CsNamed(declaration.NamespaceName, declaration.Name);
         }
 
-        IEnumerable<string> members = declaration switch
+        var members = declaration switch
         {
             EnumType enumeration => enumeration.MembersList.Select(member => member.Name),
             MemberType owner => owner.MethodsList.Where(method => method is not Constructor).Select(method => method.Name)

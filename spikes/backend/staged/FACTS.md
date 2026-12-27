@@ -82,6 +82,19 @@ in the next table.
 | A20 | Did delegation hand a parameter on? | 3 · `BodyLowering.Calls.cs:191` | ChainLifetimes.Of and AtBody (`Flow/ChainLifetimes.cs:44`) | ChainLifetimes.Hands also gives an argument view. |
 | A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs:39`, `BodyPaths.Index.cs:142` | ProgramFacts.Duties scopes ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs:99`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
 | A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs:39` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs:101`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
+| P01 | Which instance methods carry over to the derived owner? | 2 · `MemberTable.cs:30` | `MemberInheritance.Inherited` | Selects instance members and excludes constructors. InheritedMembers changes the owner of the key. |
+| P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs:34` | `MemberInheritance.Preferred` | Current answers precede inherited answers by slot declaration identity. |
+| P03 | Which method or getter fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs:343` | `MemberInheritance.Answers` | Traverses contracts with mappings, using ConformanceAnalyzer.Fillers and ConformanceAnswers. InheritedMembers projects method and getter keys and reports unsupported forms. |
+| P04 | Which writer supplies the slot bindings of an inherited body? | 2 · `CloseDeclarations.cs:125` | `MemberInheritance.Writer` | Uses the declaring receiver or the first concrete receiver that took a default. The door retrieves its table. |
+| P16 | Which captured or unknown arguments use a run-time domain? | 2, 3 · `ValueClosings.cs:37` | `RuntimeValues.RuntimeDomain` | Reads the domain of captures, parameters and unknowns. ValueClosings interns the key argument. |
+| P17 | Which dependent method slots travel as parameters? | 2, 3 · `MethodKey.cs:53`, `BodyLowering.cs:78`, `BodyLowering.Values.cs:72` | `RuntimeValues.Parameters` | The method substitution selects dependent values in declaration order. |
+| P18 | What unrefined type carries the value? | 2, 3 · `ValueClosings.cs:56`, `BodyLowering.Values.cs:75` | `RuntimeValues.Domain` | ConversionRelation.Unrefined supplies the carrier type. |
+| P19 | Which dependent type slots travel on the instance? | 2, 3 · `ValueClosings.cs:47` | `RuntimeValues.StoredSlots` | Selects the instance values for this receiver substitution. Field layout and naming stay in ValueClosings. |
+| P21 | Is the value already the array or span length? | 3 · `BodyLowering.Values.cs:38` | `RuntimeValues.Carrier` | Lengths.IsIndexable identifies the sequence types whose second argument is their length. |
+| P22 | Is the carrier slot already a known constant? | 3 · `BodyLowering.Values.cs:38` | `RuntimeValues.Carrier` | Reads a lifted value only from the slot’s declaring construction. |
+| P23 | What direct conversion preserves this value? | 3 · `BodyLowering.Optionals.cs:68` | `ValueConversions.Direct and Preserves` | Uses type identity, array element identity and ConversionRelation. Numeric widening changes the tested type. |
+| P24 | Which route enters, wraps or spreads the value, and which union constituent accepts it? | 3 · `BodyLowering.Expressions.cs:36` | `ValueConversions.Route and Entered` | Exact membership takes precedence over a unique admitting constituent. ConversionFacts projects the route and checks representation support. |
+| P25 | Does a closed type test have a known outcome? | 3 · `BodyLowering.Patterns.cs:296` | `ValueConversions.KnownTest` | Distinguishes known success, distinct closed values and tests that still require the subject. |
 
 ## Provisional answers
 
@@ -96,21 +109,8 @@ a language rule from absence.
 
 | ID | Question | Stage and reader | Provisional implementation | Does analysis also answer it? | Lines |
 | --- | --- | --- | --- | --- | --- |
-| P01 | Which instance methods carry over to the derived owner? | 2 · `MemberTable.cs:30` | `Dispatch.cs:15–19` | Partial. SlotFillers.Answers treats slots, without this copy list. | 5 |
-| P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs:34` | `Dispatch.cs:21–25` | Partial. DefaultSlots.Answering and SlotFillers.Answers consider competing answers. | 5 |
-| P03 | Which method or getter fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs:343` | `Dispatch.cs:27–90` | Partial. Rules/ConformanceAnalyzer.Fillers, ConformanceAnswers.Method and Property pick fillers. SlotFillers.Answers also enumerates method answers. The recursion and fallback live here. | 64 |
-| P04 | Which writer supplies the slot bindings of an inherited body? | 2 · `CloseDeclarations.cs:125` | `Dispatch.cs:93–103` | Partial. DefaultSlots.Answering and Rules/AbstractDefaultCallAnalyzer cover defaults, without the first concrete writer table. | 11 |
 | P10 | Is the read fixed now, copied or a location? | 3, check · `BodyLowering.cs:322`, `BodyShape.cs:270` | `Reads.cs:12–21, 23–33` | Partial. OwnedTypes.ReadOf and ArrayRead concern stored reads. ValueWrites tracks mutation, without a total read table. | 21 |
 | P11 | Which parts of a place must be fixed to preserve its identity? | 3 · `BodyLowering.cs:322` | `Reads.cs:35–43, 45–69` | Partial. FlowGraphBuilder.TargetParts and Ownership/UsesTable.Places.cs reason about target parts. | 34 |
-| P16 | Which captured or unknown arguments use a run-time domain? | 2, 3 · `ValueClosings.cs:34`, `ValueClosings.cs:28` | `RuntimeValues.cs:12–22, 24–27` | Partial. Rules/ClosingDependencies and ClosingIdentity track uses and equivalence. | 15 |
-| P17 | Which dependent method slots travel as parameters? | 2, 3 · `MethodKey.cs:53`, `BodyLowering.cs:78`, `BodyLowering.Values.cs:70` | `RuntimeValues.cs:29–32` | Partial. Rules/ClosingDependencies.Recorded inventories uses without a transport list. | 4 |
-| P18 | What unrefined type carries the value? | 2, 3 · `ValueClosings.cs:29`, `BodyLowering.Values.cs:73` | `RuntimeValues.cs:34–37` | Shared model ConversionRelation.Unrefined. No separate analysis transport answer found. | 4 |
-| P19 | Which dependent type slots travel on the instance? | 2, 3 · `ValueClosings.cs:44` | `RuntimeValues.cs:39–43` | Partial. Rules/StorageClosing and ClosingDependencies track storage and dependencies. | 5 |
-| P21 | Is the value already the array or span length? | 3 · `BodyLowering.Values.cs:37` | `RuntimeValues.cs:59–62` | Partial. Rules/RefinementAnalyzer.ReturnLengths.cs concerns length proofs. | 4 |
-| P22 | Is the carrier slot already a known constant? | 3 · `BodyLowering.Values.cs:42` | `RuntimeValues.cs:64–68` | Bound LiftedType in the model. No separate analysis storage selection found. | 5 |
-| P23 | What direct conversion preserves this value? | 3 · `BodyLowering.Optionals.cs:68` | `Conversions.cs:22–50` | Shared model ConversionRelation.Inherits and WidensNumerically. Rules/AssignabilityAnalyzer checks admissibility. | 29 |
-| P24 | Which route enters, wraps or spreads the value, and which union constituent accepts it? | 3 · `BodyLowering.Expressions.cs:36` | `Conversions.cs:52–68, 70–78, 80–90` | Partial. Rules/AssignabilityAnalyzer judges the conversion without these steps. | 37 |
-| P25 | Does a closed type test have a known outcome? | 3 · `BodyLowering.Patterns.cs:299` | `Conversions.cs:92–101` | Partial. Rules/FactReading and FlowGraphBuilder.Pattern track tests without this specialization. | 10 |
 | P26 | Which outer locals must a nested function capture? | 3 · `BodyLowering.Deferred.cs:26` | `StepEffects.cs:8–23` | Yes on bound locals. Captures.Outer and OwnNames cannot see introduced temporaries. | 16 |
 | P27 | Which operations or stores can throw while a release is owed? | check · `BodyPaths.Steps.cs:101`, `BodyPaths.Steps.cs:179` | `StepEffects.cs:25–35, 37–40` | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. | 15 |
 | P28 | Which loans last to scope exit and which end with the expression? | 3 · `BodyLowering.Temporaries.cs:19` | `LoanScopes.cs:7–18` | Partial. FreshReceivers.Within, LentValues.Once, Repeated, Initializing and InitializerReceivers. | 12 |

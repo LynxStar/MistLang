@@ -17,7 +17,20 @@ internal static class EnumSemantics
     {
         var known = new Dictionary<EnumMember, object?>();
         var variants = type.MembersList.Select(member => new EnumVariant(member, DefaultConstant.Read(type, member, known) as Int128?));
-        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, type.UnderlyingType!, Default(type), [.. variants]);
+        var flags = type.Packing is null ? null : new FlagValues(type.OwnedFlags, type.FlagWidth,
+            type.MembersList.Find(FlagSet.HasNoFlag)?.Name ?? "0",
+            [.. type.MembersList.Where(member => !FlagSet.HasNoFlag(member)).OrderByDescending(FlagSet.Bits)]);
+        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, type.UnderlyingType!, Default(type), [.. variants], Equality(type), flags);
+    }
+
+    private static EnumComparison Equality(IMistType type)
+    {
+        return type is EnumType { IsFlags: false } ? EnumComparison.MemberOrPayload : EnumComparison.Values;
+    }
+
+    public static bool TestsBox(IMistType source, IMistType target)
+    {
+        return IsObject(Requirement.Unrefined(source)) && Requirement.Unrefined(target) is EnumType;
     }
 
     public static EnumComparison? Compare(IMistType left, IMistType right, BinaryOperatorKind kind, ComparisonPattern? pattern = null)
@@ -39,7 +52,7 @@ internal static class EnumSemantics
         {
             return pattern is { Bound: MemberAccessExpression { Member: EnumMemberResult member } }
                 && FlagPatterns.Contains(pattern) && !FlagSet.HasNoFlag(member.Member)
-                ? EnumComparison.Contains : EnumComparison.Values;
+                ? EnumComparison.Contains : Equality(left);
         }
 
         if(equality && (IsObject(left) || IsObject(right) || left is UnionType || right is UnionType))

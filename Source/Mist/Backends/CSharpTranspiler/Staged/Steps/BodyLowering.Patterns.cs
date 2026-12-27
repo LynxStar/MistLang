@@ -314,6 +314,17 @@ internal sealed partial class BodyLowering
             return (Answer(typed, false), null);
         }
 
+        if(EnumFacts.TestsBox(subject.Type, target))
+        {
+            var holds = Asked(typed, TestKind.Holds, subject, target);
+            if(match.Local is { IsDiscard: false } found)
+            {
+                Emit(new Branch(typed, holds, Scope(typed, () => Bind(found, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
+            }
+
+            return (holds, [(ConvertKind.Take, target)]);
+        }
+
         if(ClassOf(subject.Type) != TypeClass.Reference || TypeClasses.Declaration(subject.Type) is not (ClassType or AbstractType)
             || TypeClasses.Declaration(target) is not ClassType || ClassOf(target) != TypeClass.Reference || Supported(target, "tested type") != TypeClass.Reference)
         {

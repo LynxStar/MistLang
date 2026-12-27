@@ -23,12 +23,17 @@ internal sealed record CsDeclaration(
     CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsNamed> Contracts,
     ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods)
 {
+    public int? ExplicitSize { get; init; }
+
     public bool Flags { get; init; }
 
     public bool Readonly { get; init; }
 }
 
-internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
+internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial)
+{
+    public int? Offset { get; init; }
+}
 
 internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false);
 
@@ -36,6 +41,10 @@ internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
     bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false, bool Override = false)
 {
+    public CsBinaryKind? BinaryOperator { get; init; }
+
+    public bool Complement { get; init; }
+
     public bool JsonConstructor { get; init; }
 }
 
@@ -140,6 +149,8 @@ internal enum CsBinaryKind
     Greater,
     LessOrEqual,
     GreaterOrEqual,
+    LeftShift,
+    RightShift,
     BitwiseAnd,
     BitwiseOr,
     ExclusiveOr,

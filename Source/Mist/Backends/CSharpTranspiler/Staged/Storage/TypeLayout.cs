@@ -23,6 +23,10 @@ internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public EnumMember? EnumDefault { get; init; }
+
+    public FlagLayout? Flags { get; init; }
+
     public CsSignature? Copy { get; init; }
 
     public static TypeLayout Choose(ClosedType type, Func<IMistType, CsType> represent, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
@@ -34,6 +38,15 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
             AbstractType => CsKind.Interface,
             _ => CsKind.Class,
         };
+        if(type.Enumeration is { } enumeration)
+        {
+            return new TypeLayout(kind, [], [], [])
+            {
+                EnumDefault = enumeration.Default,
+                Flags = kind == CsKind.Struct && enumeration.Flags is { } flags ? FlagLayout.Choose(flags) : null,
+            };
+        }
+
         var conversions = ImmutableArray.CreateBuilder<BaseConversion>();
         for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
         {

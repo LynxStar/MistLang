@@ -34,11 +34,18 @@ internal sealed partial class TreeBuilder(Representation representation)
         var modifiers = ((MemberType)declared).Modifiers;
         var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
-            field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
+            field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
             .Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.Select(Forward)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
+        if(layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic && field.Initializer is null
+            && EnumInitializer(field.Type) is not null) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+        {
+            methods = methods.Append(new CsMethod(ProgramModel.Model.Enums.Accessibility.Public,
+                new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
+        }
+
         if(layout.Copy is { } copy)
         {
             methods = methods.Append(CopyMethod(copy));
@@ -137,7 +144,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
             Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
-            Conversion { Kind: ConvertKind.EnumBits or ConvertKind.Enter or ConvertKind.Spread } cast =>
+            Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
+            Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             Conversion { Kind: ConvertKind.ResultValue } result => new CsMember(Value(result.Value), "Item2"),
             Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Item1"),

@@ -1,0 +1,28 @@
+using System;
+
+public enum Tone : int { First = 2, default Second = 5 }
+public enum Rating : int { Low = 2, default High = 5 }
+public enum Named : string { Top = "up", Bottom = "down" }
+public class Holder { public Rating rating; }
+
+public class Program
+{
+    static string Name<T>(T x) where T : Enum
+    {
+        return $"<{x}>";
+    }
+
+    public static void Main(string[] args)
+    {
+        int n = 5;
+        string s = "up";
+        var held = new Holder();
+        long wide = Rating.High;
+        var t = (Tone)Rating.High;
+        Console.WriteLine($"{Name(held.rating)} {wide} {t ?? Tone.First} {default(Tone)}");
+        Console.WriteLine($"{n is Tone.Second} {n is Rating.Low} {s is Named.Top}");
+        Console.WriteLine($"{Rating.High == n} {n == Tone.First} {Tone.Second != Tone.First}");
+        Console.WriteLine($"{Rating.High is 5} {Tone.Second is 5} {Named.Bottom is "up"}");
+        Console.WriteLine(n switch { Tone.First => "low", Tone.Second => "high", _ => "other" });
+    }
+}

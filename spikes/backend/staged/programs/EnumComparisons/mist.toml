@@ -1,0 +1,4 @@
+name = "EnumComparisons"
+
+[global_usings]
+namespaces = ["Standard"]

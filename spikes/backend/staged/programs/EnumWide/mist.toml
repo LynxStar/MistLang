@@ -1,0 +1,4 @@
+name = "EnumWide"
+
+[global_usings]
+namespaces = ["Standard"]

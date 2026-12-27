@@ -111,7 +111,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("absence: in a union wider than an optional"),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
-            DefaultExpression when TypeClasses.Unaliased(type) is EnumType => EnumDefault(expression, type),
+            DefaultExpression when TypeClasses.Unaliased(type) is EnumType => StorageInitial(expression, type),
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
             ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),

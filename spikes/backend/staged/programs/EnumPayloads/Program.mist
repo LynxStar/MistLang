@@ -33,6 +33,11 @@ public class Program
         Object b = Color.Red;
         Object c = Door.Open;
         Console.WriteLine($"{a == b} {a != c} {a is Color.Red} {c is Color.Red}");
+        if(a is Color color)
+        {
+            Console.WriteLine($"unboxed {color}");
+        }
+
         Console.WriteLine(a switch { Color.Red => "red", _ => "other" });
     }
 }

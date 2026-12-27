@@ -17,7 +17,7 @@ internal sealed partial class BodyLowering
         return new Read(origin, new StaticPlace(origin, member, type, type));
     }
 
-    private static Operation EnumDefault(object origin, IMistType type)
+    private static Operation StorageInitial(object origin, IMistType type)
     {
         return EnumFacts.Default(type) is { } member ? EnumRead(origin, type, member) : new StorageDefault(origin, type);
     }
@@ -149,10 +149,7 @@ internal sealed partial class BodyLowering
             var flag = Temporary(snapshot.Type, each);
             Emit(new Declare(each, flag, null));
             Operand? present = null;
-            plan.FollowRound(RepeatTest, block =>
-            {
-                Emit(new Branch(each, present!, Scope(block, () => RoundBody(block)), null));
-            }, Iterate, () =>
+            plan.FollowRound(RepeatTest, block => Emit(new Branch(each, present!, Scope(block, () => RoundBody(block)), null)), Iterate, () =>
             {
                 var next = Leaving(each);
                 for(var i = flags.Count - 1; i >= 0; i--)

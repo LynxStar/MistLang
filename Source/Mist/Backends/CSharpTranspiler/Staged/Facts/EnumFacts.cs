@@ -20,6 +20,11 @@ internal static class EnumFacts
         return EnumSemantics.Compare(left, right, kind, pattern);
     }
 
+    public static bool TestsBox(IMistType source, IMistType target)
+    {
+        return EnumSemantics.TestsBox(source, target);
+    }
+
     public static EnumMember? Default(IMistType type)
     {
         return EnumSemantics.Default(type);

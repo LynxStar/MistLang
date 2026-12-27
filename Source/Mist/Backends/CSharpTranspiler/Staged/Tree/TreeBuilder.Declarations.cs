@@ -12,7 +12,8 @@ internal sealed partial class TreeBuilder
     {
         var key = member.Signature.Key;
         var signature = representation.Signatures[key];
-        var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;
+        var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), [])
+            : TypeClasses.Declaration(key.Owner) is ProgramModel.Model.Types.ClassType ? EnumInitializer(member.Signature.Result) : null;
         return new CsMethod(key.Declaration.Modifiers.Accessibility, signature, Parameters(signature), null, new CsBlock([]),
             Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial);
     }

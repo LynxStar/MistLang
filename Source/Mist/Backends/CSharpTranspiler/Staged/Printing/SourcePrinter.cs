@@ -48,6 +48,11 @@ internal sealed class SourcePrinter
             Line($"namespace {Namespace(type.Namespace)};");
         }
 
+        if(declaration.ExplicitSize is { } size)
+        {
+            Line($"[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Explicit, Size = {size})]");
+        }
+
         if(declaration.Flags)
         {
             Line("[global::System.Flags]");
@@ -60,6 +65,11 @@ internal sealed class SourcePrinter
         Open();
         foreach(var field in declaration.Fields)
         {
+            if(field.Offset is { } offset)
+            {
+                Line($"[global::System.Runtime.InteropServices.FieldOffset({offset})]");
+            }
+
             if(declaration.Kind == CsKind.Enum)
             {
                 Line($"{Identifier(field.Name)} = {Expression(field.Initial!)},");
@@ -106,7 +116,15 @@ internal sealed class SourcePrinter
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var head = signature.Result is null ? Identifier(signature.Owner.Name) : $"{(signature.RefResult ? "ref " : "")}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
-        if(method.Conversion)
+        if(method.BinaryOperator is { } binary)
+        {
+            head = $"{Type(signature.Result!)} operator {Operator(binary)}";
+        }
+        else if(method.Complement)
+        {
+            head = $"{Type(signature.Result!)} operator ~";
+        }
+        else if(method.Conversion)
         {
             head = $"implicit operator {Type(signature.Result!)}";
         }
@@ -334,6 +352,8 @@ internal sealed class SourcePrinter
     {
         return kind switch
         {
+            CsBinaryKind.LeftShift => "<<",
+            CsBinaryKind.RightShift => ">>",
             CsBinaryKind.BitwiseAnd => "&",
             CsBinaryKind.BitwiseOr => "|",
             CsBinaryKind.ExclusiveOr => "^",

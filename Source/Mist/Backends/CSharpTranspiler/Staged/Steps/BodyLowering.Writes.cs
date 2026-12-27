@@ -67,7 +67,7 @@ internal sealed partial class BodyLowering
                     {
                         var type = TypeOf(plan.Destination.Source);
                         _ = Supported(type, "replacement slot");
-                        incoming = Capture(plan.InstallsDefault ? new StorageDefault(input, type) : Entering(input, type));
+                        incoming = Capture(plan.InstallsDefault ? StorageInitial(input, type) : Entering(input, type));
                     }
                     else
                     {

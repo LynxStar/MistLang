@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -20,13 +21,24 @@ internal sealed partial class TreeBuilder
         return new CsCall(new CsMember(new CsTypeName(ObjectType), "Equals"), [left, right]);
     }
 
+    private CsExpression? EnumInitializer(IMistType type)
+    {
+        var key = TypeClasses.Unaliased(type);
+        return representation.Layouts.TryGetValue(key, out var layout) && layout.EnumDefault is { } member
+            ? new CsMember(new CsTypeName((CsNamed)representation.Types[key]), member.Name) : null;
+    }
+
     private CsExpression EnumPayload(Conversion conversion)
     {
         var source = TypeClasses.Unaliased(conversion.Value.Type);
         var value = Value(conversion.Value);
-        return representation.Layouts.TryGetValue(source, out var layout) && layout.Kind == CsKind.Struct
-            ? new CsMember(value, "Value")
-            : new CsCast(representation.Types[conversion.Type], value);
+        if(representation.Layouts.TryGetValue(source, out var layout) && layout.Kind == CsKind.Struct)
+        {
+            return layout.Flags is null ? new CsMember(value, "Value")
+                : new CsCast(representation.Types[conversion.Type], new CsCall(new CsMember(value, "__Number"), []));
+        }
+
+        return new CsCast(representation.Types[conversion.Type], value);
     }
 
     private CsFile EnumFile(ClosedType type, EnumType enumeration, TypeLayout layout)
@@ -46,9 +58,9 @@ internal sealed partial class TreeBuilder
             });
         }
 
-        if(enumeration.IsFlags)
+        if(layout.Flags is { } flags)
         {
-            throw new UnsupportedConstructException($"non-native flags storage for {enumeration.Name}");
+            return new CsFile(origin, new FlagWrapper(owner, flags, definition).Declaration(access));
         }
 
         var initializers = type.Members.ToDictionary(member => ((MemberBody)member.Signature.Key.Declaration).Origin);
@@ -60,7 +72,8 @@ internal sealed partial class TreeBuilder
 
         var wrapper = new EnumWrapper(owner, payload, definition);
         return new CsFile(origin, new CsDeclaration(owner, access, CsKind.Struct, false, false, [],
-            [.. wrapper.Fields(initial)], [.. type.Members.Select(MethodOf), .. wrapper.Methods()]) { Readonly = true });
+            [.. wrapper.Fields(initial)], [.. type.Members.Select(MethodOf), .. wrapper.Methods()])
+        { Readonly = true });
     }
 
     private sealed class EnumWrapper(CsNamed owner, CsType payload, EnumDefinition definition)
@@ -69,9 +82,10 @@ internal sealed partial class TreeBuilder
         private readonly CsMember position = new(new CsThis(), "__position");
         private readonly CsTypeName host = new(owner);
 
+        private readonly int first = definition.Default is null ? 0 : definition.Variants.TakeWhile(variant => variant.Member != definition.Default).Count();
+
         private int Position(int ordinal)
         {
-            var first = definition.Default is null ? 0 : definition.Variants.TakeWhile(variant => variant.Member != definition.Default).Count();
             return first > 0 && ordinal == first ? 0 : first > 0 && ordinal == 0 ? first : ordinal;
         }
 
@@ -103,7 +117,8 @@ internal sealed partial class TreeBuilder
             var typed = new CsCast(owner, new CsVariable(other));
             var same = new CsBinary(CsBinaryKind.Equal, position, new CsMember(typed, position.Name));
             var value = new CsMember(new CsThis(), "Value");
-            var equal = new CsBinary(CsBinaryKind.OrElse, same, Equal(value, new CsMember(typed, "Value")));
+            var equal = definition.Equality == EnumComparison.MemberOrPayload
+                ? new CsBinary(CsBinaryKind.OrElse, same, Equal(value, new CsMember(typed, "Value"))) : same;
             var test = new CsBinary(CsBinaryKind.AndAlso, new CsIs(new CsVariable(other), owner), equal);
             yield return new CsMethod(Accessibility.Public, new CsSignature(owner, "Equals", BooleanType, false, [ObjectType]),
                 [other], null, new CsBlock([new CsReturn(test)]), Override: true);
@@ -163,7 +178,8 @@ internal sealed partial class TreeBuilder
 
             body.Add(new CsThrow(new CsNamed("System.Text.Json", "JsonException")));
             return new CsMethod(Accessibility.Public, new CsSignature(owner, owner.Name, null, false, [payload]), [input], null,
-                new CsBlock(body.ToImmutable())) { JsonConstructor = true };
+                new CsBlock(body.ToImmutable()))
+            { JsonConstructor = true };
         }
     }
 }

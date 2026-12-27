@@ -48,13 +48,24 @@ internal sealed class SourcePrinter
             Line($"namespace {Namespace(type.Namespace)};");
         }
 
-        var modifier = declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
+        if(declaration.Flags)
+        {
+            Line("[global::System.Flags]");
+        }
+
+        var modifier = declaration.Readonly ? "readonly " : declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
         var kind = declaration.Kind.ToString().ToLowerInvariant();
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{contracts}");
         Open();
         foreach(var field in declaration.Fields)
         {
+            if(declaration.Kind == CsKind.Enum)
+            {
+                Line($"{Identifier(field.Name)} = {Expression(field.Initial!)},");
+                continue;
+            }
+
             var storage = (field.Static ? "static " : "") + (field.Readonly ? "readonly " : "");
             var initial = field.Initial is null ? "" : $" = {Expression(field.Initial)}";
             Line($"{Access(field.Access)} {storage}{Type(field.Type)} {Identifier(field.Name)}{initial};");
@@ -85,6 +96,11 @@ internal sealed class SourcePrinter
         names.Clear();
         used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
+        if(method.JsonConstructor)
+        {
+            Line("[global::System.Text.Json.Serialization.JsonConstructor]");
+        }
+
         var signature = method.Signature;
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
@@ -165,6 +181,9 @@ internal sealed class SourcePrinter
                     Line($"while ({Expression(loop.Condition)})");
                     Block(loop.Body);
                     break;
+                case CsThrow failure:
+                    Line($"throw new {Type(failure.Exception)}();");
+                    break;
                 case CsBreak:
                     Line("break;");
                     break;
@@ -217,6 +236,7 @@ internal sealed class SourcePrinter
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
+            CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
             CsBinary binary => $"({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
             _ => throw new UnsupportedConstructException(expression.GetType().Name),
@@ -314,6 +334,9 @@ internal sealed class SourcePrinter
     {
         return kind switch
         {
+            CsBinaryKind.BitwiseAnd => "&",
+            CsBinaryKind.BitwiseOr => "|",
+            CsBinaryKind.ExclusiveOr => "^",
             CsBinaryKind.AndAlso => "&&",
             CsBinaryKind.OrElse => "||",
             CsBinaryKind.Add => "+",

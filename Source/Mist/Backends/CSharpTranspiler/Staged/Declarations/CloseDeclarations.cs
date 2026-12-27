@@ -39,6 +39,12 @@ internal sealed class CloseDeclarations(
                 continue;
             }
 
+            if(root is EnumType)
+            {
+                Reach(root);
+                continue;
+            }
+
             if(root is not MemberType type)
             {
                 var reason = $"declaration {root.GetType().Name} {root.Name}";
@@ -243,6 +249,12 @@ internal sealed class CloseDeclarations(
             return;
         }
 
+        if(type is EnumType { Assembly.HasMistSource: true } enumeration)
+        {
+            ReachEnum(enumeration);
+            return;
+        }
+
         if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
             || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
         {
@@ -291,6 +303,26 @@ internal sealed class CloseDeclarations(
         if(declaration is AbstractType || table.Base is not null || !table.Contracts.IsEmpty)
         {
             ReachMembers(table);
+        }
+    }
+
+    private void ReachEnum(EnumType type)
+    {
+        if(type.DeclaringType is not null || type.TypeParametersList.Count != 0)
+        {
+            throw new UnsupportedConstructException($"nested or generic enum {type.Name}");
+        }
+
+        var definition = EnumFacts.Definition(type);
+        var table = new MemberTable(type, null, [], [], [], []);
+        declarations.Add(type, new ClosedType(type, type, table, [], []) { Enumeration = definition });
+        Reach(definition.Payload);
+        foreach(var variant in definition.Variants)
+        {
+            if(variant.Number is null && !type.IsFlags)
+            {
+                Reach(MemberBody.Initializer(variant.Member, type));
+            }
         }
     }
 

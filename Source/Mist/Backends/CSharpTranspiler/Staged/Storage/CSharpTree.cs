@@ -21,7 +21,12 @@ internal sealed record CsFile(DeclarationOrigin Origin, CsDeclaration Declaratio
 
 internal sealed record CsDeclaration(
     CsNamed Type, Accessibility Access, CsKind Kind, bool Static, bool Sealed, ImmutableArray<CsNamed> Contracts,
-    ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods);
+    ImmutableArray<CsField> Fields, ImmutableArray<CsMethod> Methods)
+{
+    public bool Flags { get; init; }
+
+    public bool Readonly { get; init; }
+}
 
 internal sealed record CsField(Accessibility Access, bool Static, bool Readonly, CsType Type, string Name, CsExpression? Initial);
 
@@ -29,7 +34,10 @@ internal sealed record CsSignature(CsNamed Owner, string Name, CsType? Result, b
 
 internal sealed record CsMethod(
     Accessibility Access, CsSignature Signature, ImmutableArray<CsLocal> Parameters, CsDelegation? Initializer, CsBlock Body,
-    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false, bool Override = false);
+    bool Getter = false, bool Bodyless = false, CsExpression? Initial = null, CsNamed? Implements = null, bool Conversion = false, bool Override = false)
+{
+    public bool JsonConstructor { get; init; }
+}
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
@@ -57,6 +65,8 @@ internal sealed record CsEvaluate(CsExpression Value) : CsStatement;
 internal sealed record CsIf(CsExpression Condition, CsBlock Then, CsBlock? Else) : CsStatement;
 
 internal sealed record CsWhile(CsExpression Condition, CsBlock Body) : CsStatement;
+
+internal sealed record CsThrow(CsNamed Exception) : CsStatement;
 
 internal sealed record CsBreak : CsStatement;
 
@@ -114,6 +124,7 @@ internal enum CsUnaryKind
 {
     Not,
     Negate,
+    Complement,
 }
 
 internal enum CsBinaryKind
@@ -129,6 +140,9 @@ internal enum CsBinaryKind
     Greater,
     LessOrEqual,
     GreaterOrEqual,
+    BitwiseAnd,
+    BitwiseOr,
+    ExclusiveOr,
     AndAlso,
     OrElse,
 }

@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
@@ -24,8 +25,13 @@ internal sealed partial class TreeBuilder(Representation representation)
     private CsFile FileOf(ClosedType type)
     {
         var declared = type.Declaration;
-        var modifiers = declared.Modifiers;
         var layout = representation.Layouts[type.Type];
+        if(declared is EnumType enumeration)
+        {
+            return EnumFile(type, enumeration, layout);
+        }
+
+        var modifiers = ((MemberType)declared).Modifiers;
         var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
@@ -95,6 +101,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
             Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
             Break => new CsBreak(),
+            Unreachable => new CsThrow(new CsNamed("System.Diagnostics", "UnreachableException")),
             Return { ByReference: true, Value: { } value } => new CsReturn(new CsReference(Value(value), ArgumentPassing.Reference)),
             Return result => new CsReturn(result.Value is null ? null : Value(result.Value)),
             DelegateConstruction chain => new CsDelegation(representation.Signatures[chain.Target], Arguments(chain.Arguments)),
@@ -126,8 +133,12 @@ internal sealed partial class TreeBuilder(Representation representation)
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
+            UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => new CsUnary(CsUnaryKind.Complement, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
             Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
+            Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
+            Conversion { Kind: ConvertKind.EnumBits or ConvertKind.Enter or ConvertKind.Spread } cast =>
+                new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             Conversion { Kind: ConvertKind.ResultValue } result => new CsMember(Value(result.Value), "Item2"),
             Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Item1"),
             Conversion { Kind: ConvertKind.Take } take => new CsCast(representation.Types[take.Type], Value(take.Value)),
@@ -135,6 +146,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Optional(test.Value).HasValue(Value(test.Value))),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
+            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is EnumType =>
+                InvariantText(new CsCast(ObjectType, Value(text.Value))),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
             Conversion { Kind: ConvertKind.Retype } alias => Value(alias.Value),
             Conversion { Kind: ConvertKind.Widen or ConvertKind.Number or ConvertKind.Upcast } cast =>
@@ -145,6 +158,12 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsExpression Binary(BinaryOperation operation)
     {
+        if(operation.ValueEquality)
+        {
+            var equal = Equal(Value(operation.Left), Value(operation.Right));
+            return operation.Kind == BinaryOperatorKind.NotEqual ? new CsUnary(CsUnaryKind.Not, equal) : equal;
+        }
+
         var expression = new CsBinary(Operator(operation.Kind), Value(operation.Left), Value(operation.Right));
         var result = representation.Types[operation.Type];
         return result is CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" }
@@ -207,6 +226,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
+            StaticPlace { Member: EnumMember member, Holder: { } owner } =>
+                new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), member.Name),
             StaticPlace { Field: { } field, Holder: { } holder } => new CsMember(new CsTypeName((CsNamed)representation.Types[holder]), field.Name),
             ElementPlace element => new CsElement(Value(element.Holder), Value(element.Index)),
             ChosenPlace chosen => Chosen(chosen),
@@ -223,6 +244,9 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return kind switch
         {
+            BinaryOperatorKind.BitwiseAnd => CsBinaryKind.BitwiseAnd,
+            BinaryOperatorKind.BitwiseOr => CsBinaryKind.BitwiseOr,
+            BinaryOperatorKind.ExclusiveOr => CsBinaryKind.ExclusiveOr,
             BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate => CsBinaryKind.Add,
             BinaryOperatorKind.Subtract => CsBinaryKind.Subtract,
             BinaryOperatorKind.Multiply => CsBinaryKind.Multiply,

@@ -10,6 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal enum CsKind
 {
+    Enum,
     Class,
     Struct,
     Interface,
@@ -28,7 +29,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
     {
         var kind = type.Declaration switch
         {
-            StructType => CsKind.Struct,
+            EnumType when type.Enumeration is { NativeAllowed: true } definition && definition.Variants.All(variant => variant.Number is not null) => CsKind.Enum,
+            EnumType or StructType => CsKind.Struct,
             AbstractType => CsKind.Interface,
             _ => CsKind.Class,
         };

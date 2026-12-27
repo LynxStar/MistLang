@@ -1,0 +1,27 @@
+public enum Color { Red, Green, Blue }
+public enum Level : int { Small = 1, Large = 2 }
+public enum Label : string { default North = "N", South }
+
+public class Program
+{
+    static Level? Read(int n)
+    {
+        Console.WriteLine($"read {n}");
+        return (Level)n;
+    }
+
+    public static void Main(string[] args)
+    {
+        Color? chosen = (Color)1;
+        Level? missing = Read(9);
+        Label? label = (Label)"South";
+        Console.WriteLine($"[{chosen}] [{missing}] {missing ?? Level.Small} {label is Label.South}");
+        if(Read(2) is Level result)
+        {
+            Console.WriteLine($"{result} {result is Level.Small}");
+        }
+
+        string text = Label.South;
+        Console.WriteLine($"{text} {(Label)"N" ?? Label.South} {(Color)255 is void}");
+    }
+}

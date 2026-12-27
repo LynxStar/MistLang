@@ -1,0 +1,4 @@
+name = "EnumOptional"
+
+[global_usings]
+namespaces = ["Standard"]

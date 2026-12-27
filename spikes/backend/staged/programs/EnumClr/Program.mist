@@ -1,0 +1,19 @@
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAccess both = FileAccess.Read | FileAccess.Write;
+        int number = both;
+        Console.WriteLine($"{both} {number} {both == 3} {both is FileAccess.Read} {both is == FileAccess.Read}");
+        var unknownBit = (FileAccess)8 ?? default;
+        var mixed = both | unknownBit;
+        foreach(var bit in mixed)
+        {
+            Console.WriteLine($"{bit}");
+        }
+
+        Console.WriteLine($"{mixed & ~both} {unknownBit == 8}");
+    }
+}

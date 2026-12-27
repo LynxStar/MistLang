@@ -1,0 +1,4 @@
+name = "EnumFlags"
+
+[global_usings]
+namespaces = ["Standard"]

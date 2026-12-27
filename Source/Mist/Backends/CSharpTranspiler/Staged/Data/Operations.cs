@@ -34,6 +34,8 @@ internal sealed class BinaryOperation(object? origin, BinaryOperatorKind kind, O
 {
     public BinaryOperatorKind Kind { get; } = kind;
 
+    public bool ValueEquality { get; init; }
+
     public Operand Left { get; } = left;
 
     public Operand Right { get; } = right;
@@ -88,6 +90,10 @@ internal sealed class Construct(
 
 internal enum ConvertKind
 {
+    EnumValue,
+
+    EnumBits,
+
     Widen,
 
     Upcast,

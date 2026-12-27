@@ -73,7 +73,7 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(unaliased is ITupleType)
+        if(unaliased is ITupleType or EnumType)
         {
             return (TypeClass.Value, null);
         }
@@ -170,7 +170,7 @@ internal static partial class TypeClasses
             ConstructedType span when SpanElement(span) is { } element && IsPrimitive(element) => null,
             ConstructedType array when ArrayElement(array) is MemberType { TypeParametersList.Count: 0 } => null,
             ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
-            EnumType => "type: enum",
+            EnumType => null,
             Newtype => "type: newtype",
             MemberType { TypeParametersList.Count: > 0 } => "type: generic definition",
             MemberType member when Enclosing(member) => "type: nested in a generic",

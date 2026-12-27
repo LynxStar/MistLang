@@ -1,0 +1,26 @@
+public enum Phase { Start, default Middle, End }
+public enum Code : long { Low = -5, Middle = 10, High = 5000000000 }
+public enum Tone : int { Red = 5, Blue }
+
+public class Program
+{
+    static string Describe(Phase phase)
+    {
+        return phase switch { Phase.Start => "first", Phase.Middle => "second", Phase.End => "last" };
+    }
+
+    static int Number(Tone tone)
+    {
+        return tone;
+    }
+
+    public static void Main(string[] args)
+    {
+        Phase p = default;
+        byte value = p;
+        long large = Code.High;
+        Console.WriteLine($"{p} {value} {Describe(p)} {Describe(Phase.End)}");
+        Console.WriteLine($"{large} {Code.Low < Code.High} {Number(Tone.Blue)}");
+        Console.WriteLine($"{p is Phase.Middle} {p == Phase.Start} {p != Phase.End}");
+    }
+}

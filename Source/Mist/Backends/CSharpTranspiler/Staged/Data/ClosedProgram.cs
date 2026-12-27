@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -11,9 +12,11 @@ internal sealed record ClosedField(Field Declaration, IMistType Type, MethodKey?
 
 internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initializer);
 
-internal sealed record ClosedType(IMistType Type, MemberType Declaration, MemberTable Table,
+internal sealed record ClosedType(IMistType Type, DeclaredType Declaration, MemberTable Table,
     ImmutableArray<ClosedMember> Members, ImmutableArray<SignatureOnly> Signatures)
 {
+    public EnumDefinition? Enumeration { get; init; }
+
     public ImmutableHashSet<Method> Overrides { get; init; } = [];
 
     public ImmutableArray<ClosedField> Fields => Table.Fields;

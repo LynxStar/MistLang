@@ -139,7 +139,7 @@ internal sealed partial class BodyLowering
             Refuse("member: extension block member");
         }
 
-        if(method.DeclaringType is null)
+        if(method is { DeclaringType: null } and not MemberBody { Origin: EnumMember })
         {
             Refuse("member: local function");
         }
@@ -147,7 +147,7 @@ internal sealed partial class BodyLowering
         {
             Refuse("member: declared on an abstract");
         }
-        else if(Enclosing(method.DeclaringType).Exists(Open))
+        else if(method.DeclaringType is { } declaring && Enclosing(declaring).Exists(Open))
         {
             Refuse("member: declared in an open generic type");
         }

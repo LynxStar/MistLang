@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -247,6 +248,13 @@ internal sealed partial class BodyLowering
     {
         var plan = facts.Content.Of(each);
         var collection = plan.Collection!;
+        if(!plan.UsesMembers && each.ElementConversion is null && each.Captures.Count == 0 && Same(TypeOf(collection), Close(each.Variable.Type))
+            && EnumFacts.Round(TypeOf(collection)) is { } flags)
+        {
+            Emit(Scope(each, () => LowerFlags(each, plan, flags)));
+            return;
+        }
+
         if(TypeClasses.ArrayElement(TypeOf(collection)) is not { } element || !Same(element, Close(each.Variable.Type))
             || each.ElementConversion is not null || each.Captures.Count > 0 || plan.UsesMembers)
         {

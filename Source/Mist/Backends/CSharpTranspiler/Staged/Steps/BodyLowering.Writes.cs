@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -124,6 +125,12 @@ internal sealed partial class BodyLowering
 
     private void CheckUpdate(CompoundAssignmentExpression compound, IMistType target)
     {
+        if(TypeClasses.Unaliased(target) is EnumType { IsFlags: true } && Same(TypeOf(compound.Value), target)
+            && compound.OperatorKind is BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr)
+        {
+            return;
+        }
+
         if(!TypeClasses.IsPrimitive(target) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target)
             || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply))
         {

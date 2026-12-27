@@ -1,0 +1,4 @@
+name = "EnumPlain"
+
+[global_usings]
+namespaces = ["Standard"]

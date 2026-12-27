@@ -1,0 +1,24 @@
+public packed enum Access : byte { default None, Read, _, Write, Both = Read | Write }
+public packed enum Sign : sbyte { default None, Low, _ : 6, Top }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var rights = Access.Read | Access.Write;
+        byte number = rights;
+        Console.WriteLine($"{rights} {number} {rights is Access.Read} {rights is == Access.Read} {rights is Access.None}");
+        Console.WriteLine(rights switch { Access.Both => "both", Access.Read => "read", _ => "other" });
+        rights ^= Access.Write;
+        Console.WriteLine($"{rights} {~rights} {(Access)number ?? Access.None} {(Access)(byte)2 ?? Access.Read} {(Access)(byte)8 is void}");
+        rights |= Access.Write;
+        foreach(var flag in rights)
+        {
+            rights &= ~flag;
+            Console.WriteLine($"{flag} {rights}");
+        }
+
+        sbyte sign = Sign.Top;
+        Console.WriteLine($"{sign} {(Sign)sign ?? Sign.None}");
+    }
+}

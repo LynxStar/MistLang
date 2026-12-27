@@ -250,12 +250,6 @@ internal sealed partial class BodyLowering
     private Operand Compared(ComparisonPattern comparison, Operand subject)
     {
         var limit = comparison.Bound;
-        var ordered = TypeClasses.IsNumber(subject.Type) || TypeClasses.Is(subject.Type, WellKnownTypes.Char);
-        if(!TypeClasses.IsPrimitive(subject.Type) || !TypeClasses.IsPrimitive(TypeOf(limit)) || (comparison.Kind != ComparisonKind.Equal && !ordered))
-        {
-            throw new UnsupportedConstructException($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}");
-        }
-
         var kind = comparison.Kind switch
         {
             ComparisonKind.LessThan => BinaryOperatorKind.LessThan,
@@ -264,6 +258,17 @@ internal sealed partial class BodyLowering
             ComparisonKind.GreaterThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
             _ => BinaryOperatorKind.Equal,
         };
+
+        if(EnumFacts.Compare(subject.Type, TypeOf(limit), kind, comparison) is { } mode)
+        {
+            return Hold(EnumCompare(comparison, mode, kind, subject, Value(limit)));
+        }
+
+        var ordered = TypeClasses.IsNumber(subject.Type) || TypeClasses.Is(subject.Type, WellKnownTypes.Char);
+        if(!TypeClasses.IsPrimitive(subject.Type) || !TypeClasses.IsPrimitive(TypeOf(limit)) || (comparison.Kind != ComparisonKind.Equal && !ordered))
+        {
+            throw new UnsupportedConstructException($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}");
+        }
 
         var against = Converted(Value(limit), TypeOf(limit), subject.Type, comparison);
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));

@@ -1,0 +1,7 @@
+namespace StructAccess;
+
+public struct StructSurface
+{
+    protected int Number;
+    protected int Read() { return Number; }
+}

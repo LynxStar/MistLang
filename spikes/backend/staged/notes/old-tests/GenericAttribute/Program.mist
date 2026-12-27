@@ -1,0 +1,7 @@
+using System;
+namespace GenericAttribute;
+
+public class MarkerAttribute<T> : Attribute {}
+
+[Marker<int>]
+public class Tagged {}

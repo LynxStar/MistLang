@@ -1,0 +1,10 @@
+namespace Nullability;
+
+public class Settings
+{
+    public string? Name { get; set; }
+    public string? Read(string? fallback) { return Name ?? fallback; }
+    public string Label { get; } = "fixed";
+    public int? Count;
+    public int ReadCount() { return Count ?? 0; }
+}

@@ -1,0 +1,20 @@
+using System;
+
+namespace AttributeTargets;
+
+public abstract IQuantity
+{
+    [Obsolete("slot")]
+    int Read();
+}
+
+public struct Quantity
+{
+    public int Value;
+
+    [Obsolete("constructor")]
+    public Quantity(int value) { Value = value; }
+
+    [Obsolete("sum")]
+    public static int operator +(Quantity left, Quantity right) { return left.Value + right.Value; }
+}

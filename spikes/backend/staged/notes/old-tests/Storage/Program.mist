@@ -1,0 +1,40 @@
+namespace Storage;
+
+public readonly class FixedClass
+{
+    public int Amount;
+    public FixedClass(int amount) { Amount = amount; }
+}
+
+public readonly struct FixedStruct
+{
+    public int Amount;
+    public FixedStruct(int amount) { Amount = amount; }
+}
+
+public class Meter
+{
+    public int Raw;
+    public int Number { get; set; }
+    public int ReadOnly { get; }
+    public static int Count { get; set; }
+    private int backing;
+    public int Computed
+    {
+        get { return backing; }
+        set { backing = value; }
+    }
+
+    public Meter(int initial)
+    {
+        Raw = initial;
+        Number = initial;
+        ReadOnly = initial;
+    }
+}
+
+public struct Writable
+{
+    public int Amount;
+    public readonly int Read() { return Amount; }
+}

@@ -1,0 +1,24 @@
+using Standard;
+namespace Generics;
+
+public class Box<T> {}
+public class Text {}
+public class Nest<T>
+{
+    public class Item
+    {
+        public T Value;
+        public Item(T value) { Value = value; }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var box = new Box<Text>();
+        var item = new Nest<Text>.Item(new Text());
+        Console.WriteLine(Type.Of(box).Name);
+        Console.WriteLine(Type.Of(item).Name);
+    }
+}

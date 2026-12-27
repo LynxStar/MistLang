@@ -1,0 +1,28 @@
+using Standard;
+namespace Slots;
+
+public abstract IMeasure
+{
+    int Measure();
+    int Value { get; }
+}
+
+public class Parent : IMeasure
+{
+    public int Measure() { return 1; }
+    public int Value { get { return 2; } }
+}
+
+public class Child : Parent
+{
+    public int ToString(int repeat) { return repeat; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        IMeasure measure = new Child();
+        Console.WriteLine(measure.Measure());
+    }
+}

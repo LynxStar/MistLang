@@ -1,0 +1,12 @@
+using Standard;
+namespace StoredList;
+
+public class Use
+{
+    public static List<int> Make()
+    {
+        var items = new List<int>();
+        items.Add(4);
+        return items;
+    }
+}

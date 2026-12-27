@@ -1,0 +1,23 @@
+using Standard;
+namespace References;
+
+public class Buffer
+{
+    private int item;
+    public ref int Place() { return ref item; }
+    public readonly ref int Read() { return ref item; }
+    public int ReadInput(readonly ref int input) { return input; }
+    public void Change(ref int input) { input = 2; }
+    public ref int Value { get { return ref item; } }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var buffer = new Buffer();
+        ref int place = buffer.Place();
+        buffer.Change(ref place);
+        Console.WriteLine(place);
+    }
+}

@@ -1,0 +1,4 @@
+name = "ReferencedStorage"
+
+[references]
+Storage = { path = "../Storage" }

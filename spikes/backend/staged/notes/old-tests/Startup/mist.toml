@@ -1,0 +1,2 @@
+name = "Startup"
+entry_point = "Startup.Second"

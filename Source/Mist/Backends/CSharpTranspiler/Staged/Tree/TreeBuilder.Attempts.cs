@@ -18,7 +18,7 @@ internal sealed partial class TreeBuilder
             return new CsBlock([new CsReturn(new CsNew(storage, [tag, new CsDefault(TextType), value]))]);
         }
 
-        CsExpression call = FunctionStorage.Call(Value(attempt.Function), [.. attempt.Arguments.Select(Value)]);
+        var call = FunctionStorage.Call(Value(attempt.Function), [.. attempt.Arguments.Select(Value)]);
         if(waits)
         {
             call = TaskStorage.Wait(call);

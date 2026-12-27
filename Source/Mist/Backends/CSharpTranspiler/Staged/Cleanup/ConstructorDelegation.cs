@@ -35,8 +35,8 @@ internal static class ConstructorDelegation
 
             var body = new CsBlock([.. prefix, new CsReturn(chain.Arguments[0])]);
             var reads = TreeWalk.Expressions(body);
-            if(reads.Any(item => item is CsThis or CsAwait || item is CsVariable variable
-                && method.Parameters.Contains(variable.Local) && (variable.Local.Passing != ArgumentPassing.Value || variable.Local.Storage == Held.OnStackOnly)))
+            if(reads.Any(item => item is CsThis or CsAwait || (item is CsVariable variable
+                && method.Parameters.Contains(variable.Local) && (variable.Local.Passing != ArgumentPassing.Value || variable.Local.Storage == Held.OnStackOnly))))
             {
                 throw new UnsupportedConstructException("constructor prelude with a receiver, wait or stack reference");
             }

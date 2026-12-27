@@ -1,0 +1,24 @@
+namespace CloneSurface;
+
+public owned class Point
+{
+    public int X;
+    public Point(int x) { X = x; }
+}
+
+public owned class Mark : Point
+{
+    public int Tag;
+    public Mark(int x, int tag) : base(x) { Tag = tag; }
+}
+
+public class Empty {}
+
+public class Use
+{
+    public static owned Point CopyPoint()
+    {
+        owned var point = new Point(4);
+        return point.Clone();
+    }
+}

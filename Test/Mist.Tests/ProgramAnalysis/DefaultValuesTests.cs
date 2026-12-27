@@ -28,7 +28,9 @@ public sealed class DefaultValuesTests
         child.ConstructorsList.Add(new Constructor("Child", child, [], default));
 
         var nested = Assert.Single(DefaultValues.Of(new ConstructedType(box, [child])).Fills);
-        var other = Assert.Single(DefaultValues.Of(new ConstructedType(box, [text])).Fills);
+        var inner = new ConstructedType(box, [text]);
+        var outer = Assert.Single(DefaultValues.Of(new ConstructedType(box, [inner])).Fills);
+        var other = Assert.Single(outer.Value!.Fills);
 
         Assert.Same(child, nested.Type);
         Assert.True(nested.Value!.BypassConstructor);

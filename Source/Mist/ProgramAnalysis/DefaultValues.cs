@@ -10,12 +10,18 @@ namespace Mist.ProgramAnalysis;
 
 internal static class DefaultValues
 {
-    public static DefaultValue Of(IMistType type)
+    public static DefaultValue? Implicit(MemberRun plan, IMistType type)
     {
-        return Read(type, [], []);
+        return plan is { Member: ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }, Inputs.Length: 0 }
+            ? Of(type) : null;
     }
 
-    private static DefaultValue Read(IMistType type, IReadOnlyList<DefaultEntry> overrides, HashSet<ConcreteType> path)
+    public static DefaultValue Of(IMistType type)
+    {
+        return Read(type, [], new(Defaultability.ClosingComparer));
+    }
+
+    private static DefaultValue Read(IMistType type, IReadOnlyList<DefaultEntry> overrides, HashSet<IMistType> path)
     {
         var declaration = PurityJudge.DefinitionOf(type);
         if(declaration.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName)
@@ -33,7 +39,7 @@ internal static class DefaultValues
             return new(type, DefaultKind.Zero);
         }
 
-        if(declaration is not ConcreteType { IsSupplied: false, Assembly.Kind: not MistAssemblyKind.Ambient } owner || !path.Add(owner))
+        if(declaration is not ConcreteType { IsSupplied: false, Assembly.Kind: not MistAssemblyKind.Ambient } owner || !path.Add(type))
         {
             return new(type, DefaultKind.Unsupported);
         }
@@ -70,7 +76,7 @@ internal static class DefaultValues
             }
         }
 
-        _ = path.Remove(owner);
+        _ = path.Remove(type);
         return bypass && owner.BaseType is not null ? new(type, DefaultKind.Unsupported)
             : new DefaultValue(type, DefaultKind.Instance, [.. fills]) { BypassConstructor = bypass };
     }

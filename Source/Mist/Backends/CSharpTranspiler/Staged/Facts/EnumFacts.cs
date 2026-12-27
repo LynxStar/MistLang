@@ -15,6 +15,11 @@ internal static class EnumFacts
         return EnumSemantics.Definition(type, owner);
     }
 
+    public static IMistType? Payload(IMistType type)
+    {
+        return EnumSemantics.Payload(type);
+    }
+
     public static EnumComparison? Compare(IMistType left, IMistType right, BinaryOperatorKind kind, ComparisonPattern? pattern = null)
     {
         return EnumSemantics.Compare(left, right, kind, pattern);

@@ -131,6 +131,18 @@ internal sealed class ProgramFacts(Model model)
         return MemberInheritance.SelectedClosing(contract, invocation.DefaultClosing, callee, plan.Closing, caller);
     }
 
+    public static object Accessor(object member, Expression? receiver, IMistType owner)
+    {
+        return receiver is { Type: TypeParameter } && TypeClasses.Declaration(owner) is ConcreteType
+            ? MemberInheritance.Accessor(owner, member) ?? throw new UnsupportedConstructException($"unresolved constraint accessor on {owner.Name}")
+            : member;
+    }
+
+    public static DefaultValue? ImplicitDefault(MemberRun plan, IMistType type)
+    {
+        return DefaultValues.Implicit(plan, TypeClasses.Unaliased(type));
+    }
+
     public static DefaultValue Default(IMistType type)
     {
         return DefaultValues.Of(TypeClasses.Unaliased(type));

@@ -149,6 +149,7 @@ internal sealed partial class BodyLowering
 
         run.Follow(receive, read, (_, _) => { });
         var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
+        member = ProgramFacts.Accessor(member, plan.Receiver, owner);
         var writer = OnSelf(holder) ? facts.Writer : null;
         MethodKey? getter = null;
         MethodKey? setter = null;

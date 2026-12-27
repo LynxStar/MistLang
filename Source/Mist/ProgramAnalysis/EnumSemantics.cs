@@ -20,7 +20,13 @@ internal static class EnumSemantics
         var flags = type.Packing is null ? null : new FlagValues(type.OwnedFlags, type.FlagWidth,
             type.MembersList.Find(FlagSet.HasNoFlag)?.Name ?? "0",
             [.. type.MembersList.Where(member => !FlagSet.HasNoFlag(member)).OrderByDescending(FlagSet.Bits)]);
-        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, EnumClosings.Underlying(owner) ?? type.UnderlyingType!, Default(type), [.. variants], Equality(type), flags);
+        return new EnumDefinition(type.WhyNotAmbient?.Invoke() is null, Payload(owner ?? type)!, Default(type), [.. variants], Equality(type), flags);
+    }
+
+    public static IMistType? Payload(IMistType type)
+    {
+        return EnumClosings.Declared(type)?.UnderlyingType is { } payload
+            ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(payload, interner: null) : null;
     }
 
     private static EnumComparison Equality(IMistType type)

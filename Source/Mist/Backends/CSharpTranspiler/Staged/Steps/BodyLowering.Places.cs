@@ -163,7 +163,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: instance member without a receiver");
         }
 
-        if(!Declares(opened?.Type ?? (receiver is null ? self!.Type : TypeOf(receiver)), property.DeclaringType))
+        var ownerType = opened?.Type ?? (receiver is null ? self!.Type : TypeOf(receiver));
+        property = (Property)ProgramFacts.Accessor(property, receiver, ownerType);
+        if(!Declares(ownerType, property.DeclaringType))
         {
             throw new UnsupportedConstructException("access: member of a generic type reached through a base");
         }

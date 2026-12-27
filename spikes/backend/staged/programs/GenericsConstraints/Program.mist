@@ -1,6 +1,7 @@
 public abstract Named
 {
     string Name();
+    int Code { get; }
 }
 
 public class Tag : Named
@@ -9,6 +10,7 @@ public class Tag : Named
     public Tag(string value) { this.text = value; }
     public Tag(int value) { this.text = $"tag {value}"; }
     public string Name() { return text; }
+    public int Code { get { return 12; } }
 }
 
 public class Program
@@ -16,7 +18,7 @@ public class Program
     static string Show<T, A>(A value) where T : Named, new(A)
     {
         var tag = new T(value);
-        return tag.Name();
+        return $"{tag.Name()} {tag.Code}";
     }
 
     public static void Main()

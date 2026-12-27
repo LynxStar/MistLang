@@ -21,6 +21,8 @@ public class Program
     public static void Main()
     {
         var point = Initial<Point>();
+        var nested = Initial<Box<Box<Mark>>>();
+        Console.WriteLine(nested.Value.Value.Number);
         var first = new Box<Mark>();
         var second = Initial<Box<Mark>>();
         first.Value.Number = 9;

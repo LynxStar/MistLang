@@ -358,8 +358,8 @@ internal sealed partial class BodyLowering
         }
 
         var arguments = LowerArguments(plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
-        var instance = constructor is null && arguments.Count == 0 && TypeClasses.Declaration(type) is ConcreteType { IsSupplied: false, Assembly.HasMistSource: true }
-            ? Default(creation, ProgramFacts.Default(type))
+        var instance = ProgramFacts.ImplicitDefault(plan, type) is { } initial
+            ? Default(creation, initial)
             : new Construct(creation, type, constructor, arguments);
         return InitializeMembers(content, instance);
     }

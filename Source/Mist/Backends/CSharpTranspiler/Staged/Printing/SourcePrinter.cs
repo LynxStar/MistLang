@@ -22,13 +22,13 @@ internal sealed class SourcePrinter
     private readonly HashSet<string> used;
     private readonly HashSet<CsNamed> imports;
 
-    private SourcePrinter(StringBuilder source, int depth, HashSet<CsNamed> imports, SourcePrinter? enclosing = null)
+    private SourcePrinter(StringBuilder source, int depth, HashSet<CsNamed> imports, SourcePrinter? enclosing = null, bool function = false)
     {
         this.source = source;
         this.depth = depth;
         this.imports = imports;
-        names = enclosing?.names ?? [];
-        used = enclosing?.used ?? ["_"];
+        names = function ? new(enclosing!.names) : enclosing?.names ?? [];
+        used = function ? new(enclosing!.used) : enclosing?.used ?? ["_"];
     }
 
     public static Sources Print(CsProgram program)
@@ -284,22 +284,15 @@ internal sealed class SourcePrinter
 
     private string Lambda(CsLambda lambda)
     {
-        var scope = new HashSet<string>(used);
-        var text = LambdaBody(lambda);
-        used.IntersectWith(scope);
-        return text;
-    }
-
-    private string LambdaBody(CsLambda lambda)
-    {
-        var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {Name(local)}"));
+        var buffer = new StringBuilder();
+        var nested = new SourcePrinter(buffer, depth, imports, this, function: true);
+        var parameters = string.Join(", ", lambda.Parameters.Select(local => $"{Type(local.Type)} {nested.Name(local)}"));
         if(lambda.Quoted && lambda.Body.Statements is [CsReturn { Value: { } result }])
         {
-            return $"({parameters}) => {Expression(result)}";
+            return $"({parameters}) => {nested.Expression(result)}";
         }
 
-        var buffer = new StringBuilder();
-        new SourcePrinter(buffer, depth, imports, this).Block(lambda.Body);
+        nested.Block(lambda.Body);
         var body = buffer.ToString().TrimEnd();
         return $"{(lambda.Async ? "async " : "")}({parameters}) =>{Environment.NewLine}{body}";
     }

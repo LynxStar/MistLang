@@ -11,6 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
 internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableArray<IMistType> Arguments)
 {
+    public ImmutableArray<int> Retained { get; init; } = [];
+
     public ConstructedType? Contract { get; init; }
 
     public bool Qualified => Declaration.ImplementedClosing is not null
@@ -39,6 +41,7 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         return other is not null && ReferenceEquals(Identity, other.Identity)
             && Defaultability.ClosingComparer.Equals(Owner, other.Owner)
             && Defaultability.ClosingComparer.Equals(Contract, other.Contract)
+            && Retained.SequenceEqual(other.Retained)
             && Arguments.SequenceEqual(other.Arguments, Defaultability.ClosingComparer);
     }
 
@@ -55,6 +58,11 @@ internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableA
         foreach(var argument in Arguments)
         {
             hash.Add(argument, Defaultability.ClosingComparer);
+        }
+
+        foreach(var index in Retained)
+        {
+            hash.Add(index);
         }
 
         return hash.ToHashCode();

@@ -30,7 +30,7 @@ internal sealed record Representation(
     {
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
         {
-            _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
+            _ when TypeClasses.SpanElement(type) is not null || SuppliedTypes.ArrayCursor(type) => Held.OnStackOnly,
             QualifiedType qualified => Holds(qualified.ReferentType),
             UnionType or ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
@@ -171,7 +171,7 @@ internal sealed record Representation(
             var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
             var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
             var name = external ? method.Name
-                : copy || key.Qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
+                : copy || key.Qualified || !key.Retained.IsEmpty || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);

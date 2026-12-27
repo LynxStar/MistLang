@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
     object? receiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes,
-    FlowContent content, ConcreteType? storageOwner = null)
+    FlowContent content, ConcreteType? storageOwner = null, IReadOnlyList<int>? retained = null)
 {
     public BodyLoans Loans { get; } = new(body, closing, clones, sources);
 
@@ -51,7 +51,7 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
     public LifetimeRelease Of(Parameter parameter)
     {
         var type = Close(parameter.Type);
-        if(!Holds(parameter))
+        if(!Holds(parameter) || retained?.Contains(method.ParametersList.IndexOf(parameter)) == true)
         {
             return LifetimeRelease.None;
         }

@@ -16,10 +16,40 @@ internal readonly record struct OwnershipMark(object Owner, bool Owned, Invocati
 
 internal sealed partial class ReleaseDuties(FlowGraphs flowGraphs,
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,
-    object? ownedReceiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes, FlowContent content)
+    object? ownedReceiver, LoanSources? sources, Func<IMistType, bool>? droppable, Func<ConcreteType, bool>? synthesizes, FlowContent content, IReadOnlyList<int>? retained = null)
 {
     private readonly BodyLifetimes lifetimes = new(flowGraphs, method, body, closing, plan, clones, ownedReceiver,
-        sources, droppable, synthesizes, content, (method as MemberBody)?.Origin as ConcreteType);
+        sources, droppable, synthesizes, content, (method as MemberBody)?.Origin as ConcreteType, retained);
+
+    public MethodKey Receiving(MethodKey target, MemberRun run)
+    {
+        if(target.Declaration.Body is null)
+        {
+            return target;
+        }
+
+        var repeated = run.Site is IndexExpression index && plan.IsRepeated(index);
+        var loans = run.Forwarded.Select(i => run.Inputs[i]).Select((input, slot) => (input, slot))
+            .Where(pair => pair.input.Source is { } source && RelevantHandoffs.Retained(source, closing.Apply(source.Type, null), repeated))
+            .Select(pair => pair.slot);
+        return target with { Retained = [.. loans] };
+    }
+
+    public bool StatementHolds(Expression site)
+    {
+        return IndexHandoffs.Repeated(flowGraphs, site) is { } index && plan.IsRepeated(index);
+    }
+
+    public bool ProducesFresh(MemberRun run)
+    {
+        return !run.Query && RelevantHandoffs.ProducesFresh(flowGraphs, run.ReceiverExpression);
+    }
+
+    public IEnumerable<int> FreshInputs(MemberRun run)
+    {
+        return run.Forwarded.Select(i => run.Inputs[i].Source).Select((source, slot) => (source, slot))
+            .Where(pair => pair.source is { } value && HeldOperands.IsFreshElement(flowGraphs, value)).Select(pair => pair.slot);
+    }
 
     public IEnumerable<Field> ReplacedFields => lifetimes.ReplacedFields;
 

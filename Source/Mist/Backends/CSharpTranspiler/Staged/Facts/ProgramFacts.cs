@@ -31,7 +31,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);
     }
 
-    public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner)
+    public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner, IReadOnlyList<int>? retained = null)
     {
         var sources = new LoanSources(
             expression => FreshReceivers.Within(flowGraphs, expression).ToArray(),
@@ -44,7 +44,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         };
         var plan = LocalLifetimes.Plan(flowGraphs, body, method, method.DeclaringType as ConcreteType, exits: new LifetimeExits());
         var duties = new ReleaseDuties(declarations, method, body, closing, plan, model.Clones, owner, sources,
-            type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content);
+            type => DropSynthesis.Droppable(flowGraphs.Clones, type), flowGraphs.SynthesizesDrop, content, retained);
         return (new BodyContent(content, flowGraphs.Compounds, refinements), duties);
     }
 
@@ -228,7 +228,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
                     : selected.Declaration is MemberBody { SetterFor: not null }
                         ? MemberBody.Setter(answer.Member, selected.Owner, selected.Declaration.ReturnType)
                         : MemberBody.Getter((Property)answer.Member, selected.Owner);
-                return Resolve(target, null);
+                return Resolve(target with { Retained = selected.Retained }, null);
             }
         }
 
@@ -249,8 +249,10 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
             owner = closing ?? owner;
         }
 
-        return new MethodKey(method, owner, selected.Arguments)
+        return selected with
         {
+            Declaration = method,
+            Owner = owner,
             Contract = method.DeclaringType is AbstractType && TypeClasses.Declaration(owner) is ConcreteType ? closing as ConstructedType : null,
         };
     }

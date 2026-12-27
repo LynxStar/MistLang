@@ -26,7 +26,9 @@ internal sealed partial class BodyLowering
 
         if(input.Source is not SpreadExpression spread)
         {
-            inputs[index] = ReadInput(run.Query && input.Source is LambdaExpression ? frame with { Quoted = true } : frame, input);
+            var context = input.Source is LambdaExpression
+                ? frame with { Quoted = frame.Quoted || run.Query, FreshElement = duties.ProducesFresh(run) } : frame;
+            inputs[index] = ReadInput(context, input);
             return;
         }
 

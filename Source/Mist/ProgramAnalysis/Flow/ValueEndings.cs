@@ -94,7 +94,8 @@ internal static class ValueEndings
     public static ValueEnding.Elements? Collection(IMistType receiver)
     {
         var (type, reached, _) = ConformanceAnalyzer.ReceiverChain(OwnedTypes.Unwrapped(receiver)).FirstOrDefault(link => link.Type.IsTargetStored);
-        return reached is ConstructedType { TypeArguments: [var element] } && element is not IQualifiedType { Ownership: not OwnershipKind.Owned }
+        return type is not ClassType { ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.ReadonlyRef or OwnershipKind.Frozen }
+            && reached is ConstructedType { TypeArguments: [var element] } && BorrowedElements.Lease(element) is null
             && Releases(element) && type.PropertiesList.Find(property => property.Name == "Count" && property.Getter is not null) is { } count
             ? new ValueEnding.Elements(count, element) : null;
     }

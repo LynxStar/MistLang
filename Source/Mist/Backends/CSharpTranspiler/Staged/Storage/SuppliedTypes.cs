@@ -15,8 +15,13 @@ internal static class SuppliedTypes
         }
 
         return TypeClasses.Payload(type) is not null && Representation.Holds(type) == Held.ByValue
-            || type is EnumType { Assembly.HasMistSource: true } enumeration && !Facts.EnumFacts.Definition(enumeration).NativeAllowed
+            || type is EnumType { Assembly.HasMistSource: true } enumeration && !TypeLayout.Native(Facts.EnumFacts.Definition(enumeration))
             || key.Declaration.ParametersList.Count == 3 && type.FullyQualifiedName == "System.Object";
+    }
+
+    public static bool ArrayCursor(IMistType type)
+    {
+        return type is ConstructedType { Definition.Name: "Enumerator", Enclosing: { } owner } && TypeClasses.ArrayElement(owner) is not null;
     }
 
     public static CsType Closed(ConstructedType type, Func<IMistType, CsType> represent)
@@ -28,7 +33,7 @@ internal static class SuppliedTypes
             if(type.Enclosing is { } parent && declared is MemberType { IsSupplied: true } or { Assembly.Kind: MistAssemblyKind.Ambient })
             {
                 var owner = represent(parent);
-                if(owner is CsArray array && name == "Enumerator")
+                if(owner is CsArray array && ArrayCursor(type))
                 {
                     owner = new CsConstructed(new CsNamed("System", "ReadOnlySpan"), [array.Element]);
                 }

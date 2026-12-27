@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
@@ -54,11 +53,6 @@ internal sealed partial class TreeBuilder
 
             var forwarded = new CsCall(target, [.. call.Arguments.Select(argument)]);
             return Backing(call.Type) is null ? forwarded : new CsNew(representation.Types[call.Type], [forwarded]);
-        }
-
-        if(call.Target.Declaration.DeclaringType is ConcreteType { IsTargetStored: true })
-        {
-            return new CsCall(target, [.. call.Arguments.Select(input => Value(input.Value))]);
         }
 
         return new CsCall(target, Arguments(call.Arguments, method.External));

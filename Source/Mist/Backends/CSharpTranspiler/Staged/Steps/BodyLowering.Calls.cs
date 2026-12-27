@@ -139,7 +139,7 @@ internal sealed partial class BodyLowering
             passed.AddRange(ClosingArguments(invocation, holder, WrittenOwner((invocation.Receiver as MemberAccessExpression)?.Receiver)));
         }
 
-        return InvokeMember(frame, new Call(invocation, target, receiver, passed, result));
+        return InvokeMember(frame, new Call(invocation, duties.Receiving(target, plan), receiver, passed, result));
     }
 
     private bool OnSelf(Operand? receiver)

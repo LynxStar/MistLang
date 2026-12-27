@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
@@ -22,6 +23,12 @@ internal sealed partial class TreeBuilder
     private IEnumerable<CsExpression> Expand(LoweredArgument argument, bool supplied)
     {
         var source = argument.Value;
+        if(supplied && argument.Parameter?.Type is TypeParameter { DeclaringType: ConcreteType { IsTargetStored: true }, ProjectedOwnership: not null })
+        {
+            yield return Value(source);
+            yield break;
+        }
+
         var parts = ProgramFacts.LentParts(argument.Parameter, argument.Slot);
         if(parts.Count == 0)
         {

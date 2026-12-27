@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,6 +16,22 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal static class RelevantHandoffs
 {
+    public static bool Retained(Expression source, IMistType type, bool repeated)
+    {
+        return ValueEndings.IsRelevant(type) && !IndexHandoffs.IsCopied(type)
+            && (repeated || Operands.Unwrapped(source) is FieldReferenceExpression or PropertyReferenceExpression
+                or MemberAccessExpression { Member: FieldResult or PropertyResult });
+    }
+
+    public static bool ProducesFresh(FlowGraphs graphs, Expression? source)
+    {
+        return source is not null && Operands.Unwrapped(source) is InvocationExpression
+        {
+            Method: { ClrReceiver: not null, Name: "Select" },
+            Arguments: [LambdaExpression { Result: { } result }]
+        } && HeldOperands.IsFreshElement(graphs, result);
+    }
+
     public static bool Follows(FlowGraphs flowGraphs, Parameter parameter, object body)
     {
         return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }

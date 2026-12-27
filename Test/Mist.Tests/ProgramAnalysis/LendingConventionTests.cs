@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -114,6 +115,18 @@ public sealed class LendingConventionTests
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
 
         Assert.Equal(LendForm.Location, LendingConvention.Of(type, clones));
+    }
+
+    [Fact]
+    public void OnlyTheMutableAlternativesOfABorrowCarryAddressesInDeclarationOrder()
+    {
+        var first = Type("owned struct");
+        var second = Type("linear struct");
+        var union = new UnionType([first, Type("owned class"), Type("readonly owned struct"), second]);
+
+        Assert.Equal([first, second], FlowContent.LentParts(Declared(union, "borrowed"), union).AsEnumerable());
+        Assert.Empty(FlowContent.LentParts(Declared(union, "frozen"), union));
+        Assert.Empty(FlowContent.LentParts(Declared(union, "borrowed ref"), union));
     }
 
     internal static IMistType Type(string shape)

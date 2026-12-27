@@ -1,0 +1,26 @@
+using Standard;
+
+namespace FunctionsCapture;
+
+type Range = int > 10 and < 30;
+
+public class Source
+{
+    public Range Current = 15;
+    public Range Size => Current;
+}
+
+public class Program
+{
+    static int Read<N:Range>() { return N; }
+
+    public static void Main()
+    {
+        var source = new Source();
+        func<func<int>> bind = () => Read<source.Size>;
+        var first = bind();
+        source.Current = 16;
+        var next = bind();
+        Console.WriteLine($"{first()} {next()} {first()}");
+    }
+}

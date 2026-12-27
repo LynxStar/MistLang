@@ -1,0 +1,23 @@
+using Standard;
+
+namespace FunctionsCopy;
+
+public owned class Leaf { public int Value; }
+
+public owned class Box
+{
+    public Leaf Inner;
+    public Box(owned Leaf leaf) { Inner = leaf; }
+}
+
+public class Program
+{
+    static int Change(owned Box b) { b.Inner.Value = 9; return b.Inner.Value; }
+    static int Copy(borrowed Box b) { return Change(b); }
+
+    public static void Main()
+    {
+        owned var box = new Box(new Leaf());
+        Console.WriteLine($"{Copy(box)} {box.Inner.Value}");
+    }
+}

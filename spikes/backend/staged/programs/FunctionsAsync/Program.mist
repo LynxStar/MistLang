@@ -1,0 +1,14 @@
+using Standard;
+
+namespace FunctionsAsync;
+
+public class Program
+{
+    public static async int Compute(int x)
+    {
+        var work = async { return x + 1; };
+        return await work;
+    }
+
+    public static void Main() { Console.WriteLine(Compute(6)); }
+}

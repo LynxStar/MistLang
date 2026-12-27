@@ -251,6 +251,21 @@ public sealed class FlowContentTests
     }
 
     [Fact]
+    public void AFunctionReferenceForwardsEachElementOfTheMiddlePackAndKeepsTheSuffix()
+    {
+        var pack = new Parameter("middle", new TupleType([type, type])) { IsFlattened = true };
+        var last = new Parameter("last", type);
+        var method = new Method("Use", type, [pack, last], default);
+        var reference = new FunctionReferenceExpression(Node(), Literal(type), method, new FunctionType([type, type, type], type));
+        var run = Assert.Single(content.Of(reference).Runs);
+
+        Assert.Equal([0, 1], run.For(pack).Select(input => input.PackIndex!.Value));
+        var suffix = Assert.Single(run.For(last));
+        Assert.Equal(1, suffix.Ordinal);
+        Assert.Null(suffix.PackIndex);
+    }
+
+    [Fact]
     public void FunctionFormationIsDeferredAndIndirectInvocationUsesTheSignature()
     {
         var signature = new FunctionType([type], type);

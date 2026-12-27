@@ -1,0 +1,19 @@
+using Standard;
+
+namespace FunctionsLocal;
+
+public class Program
+{
+    static int Add(int x) with int offset { return x + offset; }
+
+    static int Run<T>(T value)
+    {
+        with 3;
+        T Echo() { return value; }
+        int Apply(int n) { return Add(n); }
+        Console.WriteLine($"{Echo()}");
+        return Apply(5);
+    }
+
+    public static void Main() { Console.WriteLine(Run("local")); }
+}

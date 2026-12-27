@@ -42,6 +42,11 @@ internal sealed record FunctionStorage(CsType Type, bool Waits)
         return new FunctionStorage(arguments.IsEmpty ? definition : new CsConstructed(definition, arguments), waits);
     }
 
+    public static CsCall Run(CsLambda work, CsType result, bool waits)
+    {
+        return new CsCall(new CsNew(Choose([], result, waits).Type, [work]), []);
+    }
+
     public static CsExpression Call(CsExpression function, ImmutableArray<CsExpression> arguments)
     {
         return new CsCall(function, arguments);

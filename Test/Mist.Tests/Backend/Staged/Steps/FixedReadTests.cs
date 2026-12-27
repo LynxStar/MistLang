@@ -174,12 +174,13 @@ public sealed class FixedReadTests
     }
 
     [Fact]
-    public void AnOptionalOfAnOwnedStructLentAsStorageIsRefusedByName()
+    public void AnOptionalOfAnOwnedStructKeepsTheLendersParameter()
     {
         var spin = Static("Spin", f.Int32, Literal(f.Int32, 1), LifetimeFragments.Owned("gauge", new UnionType([gauge, f.Void]), OwnershipKind.Borrowed));
 
-        var refusal = Assert.Throws<UnsupportedConstructException>(() => Lower(spin));
+        var parameter = Assert.Single(Lower(spin).Parameters);
 
-        Assert.Equal("parameter: an optional or a union of an owned struct lent as its lender's storage", refusal.Message);
+        Assert.Same(spin.ParametersList[0], parameter.Origin);
+        Assert.Equal(ArgumentPassing.Reference, parameter.Passing);
     }
 }

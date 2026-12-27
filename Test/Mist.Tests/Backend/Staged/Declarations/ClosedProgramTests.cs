@@ -41,10 +41,10 @@ public sealed class ClosedProgramTests
     }
 
     [Theory]
-    [InlineData("ref", true)]
-    [InlineData("lent", true)]
-    [InlineData("value", false)]
-    public void ASlotOfAnAbstractThatTakesAReferenceIsRefusedByName(string taking, bool refused)
+    [InlineData("ref")]
+    [InlineData("lent")]
+    [InlineData("value")]
+    public void ClosingAnAbstractSlotPreservesTheParameterAndItsPassingMode(string taking)
     {
         var assembly = new MistAssembly("Project", MistAssemblyKind.Self);
         var project = HandBuiltModel.Class("Program");
@@ -62,16 +62,11 @@ public sealed class ClosedProgramTests
             return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [MethodKey.Plain(slot)] : [], []));
         });
 
-        if(refused)
-        {
-            var refusal = Assert.Throws<UnsupportedConstructException>(() => closure.From(main, [project]));
-            Assert.Equal("a parameter passed by reference on a slot of an abstract (Change)", refusal.Message);
-        }
-        else
-        {
-            var program = closure.From(main, [project]);
-            Assert.Same(slot, Assert.Single(program.Declarations.Single(type => type.Declaration == contract).Signatures).Signature.Key.Declaration);
-        }
+        var program = closure.From(main, [project]);
+        var signature = Assert.Single(program.Declarations.Single(type => type.Declaration == contract).Signatures).Signature;
+        Assert.Same(slot, signature.Key.Declaration);
+        Assert.Same(gauge, Assert.Single(signature.Parameters));
+        Assert.Equal(modifier, Assert.Single(signature.Key.Declaration.ParametersList).Modifier);
     }
 
     [Fact]

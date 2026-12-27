@@ -34,6 +34,6 @@ internal sealed partial class TreeBuilder
             : result(true, call);
         var guarded = new CsCatch(success, error, result(false, new CsVariable(error)));
         var work = new CsLambda([], new CsBlock([guarded]), waits || attempt.Awaits);
-        return new CsCall(new CsNew(FunctionStorage.Choose([], representation.Types[attempt.Type], waits).Type, [work]), []);
+        return FunctionStorage.Run(work, representation.Types[attempt.Type], waits);
     }
 }

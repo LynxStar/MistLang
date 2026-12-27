@@ -1,0 +1,17 @@
+using System;
+using Standard;
+
+namespace FunctionsCatch;
+
+public class Program
+{
+    public static void Main()
+    {
+        System.Predicate<int> positive = n => n > 0;
+        Console.WriteLine(Exception.Catch(positive, 2) switch
+        {
+            bool value => $"delegate={value}",
+            _ => "failed"
+        });
+    }
+}

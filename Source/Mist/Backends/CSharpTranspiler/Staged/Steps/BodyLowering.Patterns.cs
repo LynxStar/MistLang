@@ -58,8 +58,8 @@ internal sealed partial class BodyLowering
 
     private void LowerArms(SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take)
     {
-        var arms = facts.Content.Arms(selection);
-        if(index == arms.Count)
+        var arms = facts.Content.Of(selection).Pattern!.Arms;
+        if(index == arms.Length)
         {
             Emit(new Unreachable(selection));
             return;
@@ -71,7 +71,7 @@ internal sealed partial class BodyLowering
         }
 
         var arm = arms[index];
-        var steps = facts.Content.Tests(arm).Select<object, Func<Operand>>(test =>
+        var steps = facts.Content.Of(arm).Pattern!.Tests.Select<object, Func<Operand>>(test =>
             test is Pattern pattern ? () => Matches(pattern, subject) : () => Value((Expression)test)).ToList();
 
         var settled = closedTests;
@@ -119,7 +119,7 @@ internal sealed partial class BodyLowering
             case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
                 when tuple.Elements.Count == subject.Parts.Count:
                 var steps = new List<Func<Operand>>();
-                foreach(var (i, element) in facts.Content.Parts(tuple).Index())
+                foreach(var (i, element) in facts.Content.Of(tuple).Pattern!.Parts.Index())
                 {
                     var part = subject.Parts[i];
                     var reads = subject.Reads?.Part(i);
@@ -160,7 +160,7 @@ internal sealed partial class BodyLowering
         switch(pattern)
         {
             case CatchAllPattern caught:
-                if(facts.Content.Match(caught, subject.Type).Binding is { } binding)
+                if(facts.Content.Match(caught, subject.Type).Local is { } binding)
                 {
                     Bind(binding, subject, pattern);
                 }
@@ -186,7 +186,7 @@ internal sealed partial class BodyLowering
                 return Conjoined(conjunction, subject, reads);
 
             case DisjunctionPattern disjunction:
-                return Any(pattern, [.. facts.Content.Parts(disjunction).Select<Pattern, Func<Operand>>(operand => () => Matches(operand, subject, reads))]);
+                return Any(pattern, [.. facts.Content.Of(disjunction).Pattern!.Parts.Select<Pattern, Func<Operand>>(operand => () => Matches(operand, subject, reads))]);
 
             case PropertyPattern property when property.TypeTest is null || Plain(property.TypeTest):
                 return Membered(property, subject, reads);
@@ -290,7 +290,7 @@ internal sealed partial class BodyLowering
         var known = ConversionFacts.KnownTest(subject.Type, target, varies);
         if(known == true)
         {
-            if(match.Binding is { } same)
+            if(match.Local is { } same)
             {
                 Bind(same, subject, typed);
             }
@@ -316,7 +316,7 @@ internal sealed partial class BodyLowering
         }
 
         var test = Hold(new Test(typed, TestKind.IsType, subject, target, Truth));
-        if(match.Binding is { IsDiscard: false } binding)
+        if(match.Local is { IsDiscard: false } binding)
         {
             Emit(new Branch(typed, test, Scope(typed, () => Bind(binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
         }
@@ -329,7 +329,7 @@ internal sealed partial class BodyLowering
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
-        foreach(var operand in facts.Content.Parts(conjunction))
+        foreach(var operand in facts.Content.Of(conjunction).Pattern!.Parts)
         {
             steps.Add(() =>
             {
@@ -365,7 +365,7 @@ internal sealed partial class BodyLowering
         List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
         var match = facts.Content.Match(property, subject.Type);
-        foreach(var action in facts.Content.Tests(property))
+        foreach(var action in facts.Content.Of(property).Pattern!.Tests)
         {
             switch(action)
             {
@@ -395,7 +395,7 @@ internal sealed partial class BodyLowering
             }
         }
 
-        return All(property, steps, match.Binding is { } binding
+        return All(property, steps, match.Local is { } binding
             ? () => Bind(binding, Narrowed(held, ref proved, property), property)
             : null);
     }

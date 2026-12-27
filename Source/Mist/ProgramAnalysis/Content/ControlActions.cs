@@ -56,4 +56,6 @@ internal sealed record FlowActivation(ActivationKind Kind, object? Body)
     public ImmutableArray<InputAction> Creation { get; init; } = [];
 
     public MemberRun? Invocation { get; init; }
+
+    public Expression? Receiver => Creation.Any(action => action.Phase == CallPhase.Receiver) ? Capture.Source as Expression : null;
 }

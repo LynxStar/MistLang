@@ -7,6 +7,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -240,5 +241,15 @@ internal sealed class ProgramFacts(Model model)
     public static bool Runs(Property property)
     {
         return FlowContent.HasGetter(property);
+    }
+
+    public static (bool Length, LiftedType? Literal) Carrier(IMistType owner, TypeParameter slot)
+    {
+        return RuntimeValues.Carrier(owner, slot);
+    }
+
+    public static TypeParameter? CarrierSlot(SlotCapture capture)
+    {
+        return FlowContent.CarrierSlot(capture);
     }
 }

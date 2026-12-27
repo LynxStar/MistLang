@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,9 +15,9 @@ internal sealed partial class BodyLowering
     private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
         var plan = facts.Content.Call(invocation);
-        if(plan.Wait)
+        if(plan.Kind == RunKind.Wait)
         {
-            return LowerWait(invocation, plan.Receiver!);
+            return LowerWait(invocation, plan.ReceiverExpression!);
         }
 
         if(invocation.CatchAdapter is { Awaits: false })
@@ -24,7 +25,7 @@ internal sealed partial class BodyLowering
             return LowerAttempt(invocation, plan);
         }
 
-        if(plan.Indirect)
+        if(plan.Kind == RunKind.Indirect)
         {
             return LowerValueCall(invocation, plan);
         }
@@ -62,7 +63,7 @@ internal sealed partial class BodyLowering
         Operand? receiver = null;
         void receive()
         {
-            if(plan.OnSelf)
+            if(plan.Receiver.Kind == ReceiverKind.Self)
             {
                 MarkOwnership(invocation.Receiver);
                 if(self is null)
@@ -74,7 +75,7 @@ internal sealed partial class BodyLowering
             }
             else
             {
-                receiver = opened is null ? Holder(plan.Receiver!, retain: true) : Snapshot(opened);
+                receiver = opened is null ? Holder(plan.ReceiverExpression!, retain: true) : Snapshot(opened);
             }
         }
 
@@ -190,23 +191,23 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private List<LoweredArgument> LowerArguments(CallPlan plan, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound,
+    private List<LoweredArgument> LowerArguments(MemberRun plan, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound,
         bool parameterized, Action? receive = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
         void validate()
         {
-            if(plan.Inputs.Count != parameters.Count || plan.Inputs.Any(input => input.Source is null or SpreadExpression)
+            if(plan.Inputs.Length != parameters.Count || plan.Inputs.Any(input => input.Source is null or SpreadExpression)
                 || parameters.Any(parameter => parameter.IsFlattened))
             {
                 throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
             }
 
-            if(plan.Inputs.Any(input => input.Passing == ArgumentPassing.Output))
+            if(plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) == ArgumentPassing.Output))
             {
                 Refuse("call: output argument");
             }
 
-            if(parameterized && plan.Inputs.Count > 0 && bound?.Count != plan.Inputs.Count)
+            if(parameterized && plan.Inputs.Length > 0 && bound?.Count != plan.Inputs.Length)
             {
                 throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
             }
@@ -215,9 +216,9 @@ internal sealed partial class BodyLowering
         return Inputs(plan, receive, validate, values);
     }
 
-    private List<LoweredArgument> Inputs(CallPlan plan, Action? receive, Action? validate = null, Func<Action<SlotCapture, Operand?>?>? values = null)
+    private List<LoweredArgument> Inputs(MemberRun plan, Action? receive, Action? validate = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
-        var inputs = new CallInput[plan.Inputs.Count];
+        var inputs = new CallInput[plan.Inputs.Length];
         var passed = new List<LoweredArgument>();
         Action<SlotCapture, Operand?>? capture = null;
         void prepare()
@@ -229,18 +230,18 @@ internal sealed partial class BodyLowering
         plan.Follow(() => receive?.Invoke(), (i, input) => inputs[i] = ReadInput(input), (i, input) =>
         {
             var value = Transfer(inputs[i]);
-            passed.Add(new LoweredArgument(value, input.Passing, input.Parameter, inputs[i].Slot));
+            passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
         return passed;
     }
 
     private readonly record struct CallInput(Operand Value, CloneExpression? Copy, IMistType Slot);
 
-    private CallInput ReadInput(ArgumentInput input)
+    private CallInput ReadInput(BoundInput input)
     {
         var argument = input.Source!;
         var slot = input.Target is { } target ? facts.Values.Canonical(target) : TypeOf(argument);
-        var lent = input.Lent;
+        var lent = input.Mode == InputMode.Lent;
         if(lent && ClassOf(slot) != TypeClass.Value)
         {
             throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
@@ -290,7 +291,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerNew(NewExpression creation)
     {
-        if(facts.Content.Construction(creation).HasEntries)
+        if(facts.Content.Of(creation).HasEntries)
         {
             Refuse("construction: initializer block");
         }

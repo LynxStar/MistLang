@@ -93,7 +93,7 @@ internal sealed partial class BodyLowering
 
             if(method is Constructor constructor)
             {
-                request.Content.Construction(constructor).Enter(
+                request.Content.Of(constructor).Enter(
                     (chain, sibling) => lowering.Check(() => lowering.LowerChain(chain, sibling)), statements);
             }
             else

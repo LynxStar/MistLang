@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -28,7 +29,7 @@ internal sealed partial class BodyLowering
         var plan = facts.Content.Call(index);
         Operand? receiver = null;
         Operand? offset = null;
-        plan.Follow(() => receiver = Snapshot(Value(plan.Receiver!)), (_, input) => offset = Value(input.Source!), (_, _) => { });
+        plan.Follow(() => receiver = Snapshot(Value(plan.ReceiverExpression!)), (_, input) => offset = Value(input.Source!), (_, _) => { });
         return Indexed(index, (Indexer)plan.Member!, receiver!, offset!, type);
     }
 
@@ -37,7 +38,7 @@ internal sealed partial class BodyLowering
         var target = MemberBody.Index(indexer, receiver.Type);
         var input = facts.Content.Call(origin).Inputs[0];
         var slot = target.Close().Parameters[0];
-        var argument = new LoweredArgument(Converted(index, index.Type, slot, origin), input.Passing, input.Parameter, slot);
+        var argument = new LoweredArgument(Converted(index, index.Type, slot, origin), ProgramFacts.Transport(input.Mode), input.Formal, slot);
         return new Call(origin, target, receiver, [argument], type);
     }
 

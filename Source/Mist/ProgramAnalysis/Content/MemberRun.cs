@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -58,5 +60,39 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
         var declaration = (Member as Method)?.SourceDeclaration;
         return Inputs.Where(input => ReferenceEquals(input.Formal, formal)
             || (input.Ordinal >= 0 && ReferenceEquals(declaration?.ParametersList.ElementAtOrDefault(input.Ordinal), formal)));
+    }
+
+    public Expression? ReceiverExpression => Receiver.Source as Expression;
+
+    public IEnumerable<int> Forwarded => Order.Where(action => action.Phase == CallPhase.Transfer).Select(action => action.Index);
+
+    public void Follow(Action receiver, Action<int, BoundInput> read, Action<int, BoundInput> transfer,
+        Action<SlotCapture, int>? capture = null, Action? prepare = null)
+    {
+        foreach(var action in Order)
+        {
+            switch(action.Phase)
+            {
+                case CallPhase.Receiver:
+                    receiver();
+                    break;
+                case CallPhase.Arguments:
+                    prepare?.Invoke();
+                    break;
+                case CallPhase.Capture:
+                    capture?.Invoke(action.Capture!, action.Index);
+                    break;
+                case CallPhase.Read:
+                    read(action.Index, Inputs[action.Index]);
+                    break;
+                case CallPhase.Transfer:
+                    transfer(action.Index, Inputs[action.Index]);
+                    break;
+                case CallPhase.Invoke:
+                    return;
+            }
+        }
+
+        throw new InvalidOperationException("Missing invocation in input order.");
     }
 }

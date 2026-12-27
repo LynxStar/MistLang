@@ -88,4 +88,18 @@ internal sealed record FlowPlace(object Site, PlaceRoot Root, IMistType Type, Ac
     public object? ReceiverSlot => Root.Kind == RootKind.Self && Hops is
         [{ Kind: HopKind.Field or HopKind.Backing or HopKind.Accessor }]
         or [{ Kind: HopKind.Object }, { Kind: HopKind.Field or HopKind.Backing or HopKind.Accessor }] ? Member : null;
+
+    public Expression Source => (Expression)Site;
+    public bool Payload => Hops is [.., { Kind: HopKind.Payload }];
+    public bool Tuple => Hops is [.., { Kind: HopKind.Tuple }];
+    public bool Conditional => Hops is [.., { Conditional: true }];
+    public bool Slice => Hops is [.., { Kind: HopKind.Slice }] && Access == Acquisition.Copy;
+    public bool Element => Hops is [.., { Kind: HopKind.Element }] && Access == Acquisition.Direct;
+    public Expression? Receiver => Parts.IsEmpty ? (Site as MemberAccessExpression)?.Receiver : Parts[0].Source;
+    public bool ReceiverStorage => Parts is [{ Use: PartUse.Storage }];
+
+    public FlowPlace Candidate(SwitchArm arm)
+    {
+        return Alternatives.First(candidate => ReferenceEquals(candidate.Arm, arm)).Place;
+    }
 }

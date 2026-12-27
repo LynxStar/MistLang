@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -29,23 +30,23 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"assignment: target {((AssignmentExpression)site).Target.GetType().Name}");
         }
 
-        var plan = actions[0].Store;
-        var input = plan.Input!;
+        var plan = actions[0].Write;
+        var input = plan.Operand!;
         Place? target = null;
         Operand? old = null;
         Operand? incoming = null;
-        void lower(StorePhase phase)
+        void lower(WritePhase phase)
         {
             switch(phase)
             {
-                case StorePhase.Acquire:
-                    target = Acquire(plan.Target, retain: true, backing: plan.Backing)
-                        ?? throw new UnsupportedConstructException(plan.Exchange ? $"replace: location {plan.Target.Source.GetType().Name}"
-                            : $"assignment: target {plan.Target.Source.GetType().Name}");
+                case WritePhase.Acquire:
+                    target = Acquire(plan.Destination, retain: true, backing: plan.UsesBacking)
+                        ?? throw new UnsupportedConstructException(plan.Exchange ? $"replace: location {plan.Destination.Source.GetType().Name}"
+                            : $"assignment: target {plan.Destination.Source.GetType().Name}");
                     if(site is AssignmentExpression)
                     {
                         _ = Supported(target.Type, "assigned place");
-                        if(plan.Absent && ClassOf(target.Type) != TypeClass.Optional)
+                        if(plan.Condition == WriteCondition.Absent && ClassOf(target.Type) != TypeClass.Optional)
                         {
                             throw new UnsupportedConstructException($"assignment: coalescing into {Describe(target.Type)}");
                         }
@@ -57,35 +58,35 @@ internal sealed partial class BodyLowering
 
                     break;
 
-                case StorePhase.ReadOld:
-                    old = Capture(new Read(plan.Exchange ? site : plan.Old, target!));
+                case WritePhase.ReadOld:
+                    old = Capture(new Read(plan.Exchange ? site : plan.OldRead, target!));
                     break;
 
-                case StorePhase.Incoming:
+                case WritePhase.Incoming:
                     if(plan.Exchange)
                     {
-                        var type = TypeOf(plan.Target.Source);
+                        var type = TypeOf(plan.Destination.Source);
                         _ = Supported(type, "replacement slot");
-                        incoming = Capture(plan.Default ? new StorageDefault(input, type) : Entering(input, type));
+                        incoming = Capture(plan.InstallsDefault ? new StorageDefault(input, type) : Entering(input, type));
                     }
                     else
                     {
-                        incoming = plan.Taken || site is CompoundAssignmentExpression ? Value(input) : Hold(Entering(input, target!.Type));
+                        incoming = plan.Kind == WriteKind.TakeDestination || site is CompoundAssignmentExpression ? Value(input) : Hold(Entering(input, target!.Type));
                     }
 
                     break;
 
-                case StorePhase.Compute:
+                case WritePhase.Compute:
                     incoming = Compute((CompoundAssignmentExpression)site, target!.Type, old!, incoming!);
                     break;
 
-                case StorePhase.Store:
-                    if(plan.Taken)
+                case WritePhase.Store:
+                    if(plan.Kind == WriteKind.TakeDestination)
                     {
                         incoming = Converted(incoming!, incoming!.Type, target!.Type, input);
                     }
 
-                    if(site is AssignmentExpression assignment && !plan.Absent)
+                    if(site is AssignmentExpression assignment && plan.Condition != WriteCondition.Absent)
                     {
                         Assign(assignment, target!, incoming!);
                     }
@@ -103,11 +104,11 @@ internal sealed partial class BodyLowering
 
         foreach(var action in actions)
         {
-            if(action.Guarded)
+            if(action.Condition == WriteCondition.Absent)
             {
                 return FillAbsent(site, input, target!, old!, () =>
                 {
-                    foreach(var guarded in actions.Where(item => item.Guarded))
+                    foreach(var guarded in actions.Where(item => item.Condition == WriteCondition.Absent))
                     {
                         lower(guarded.Phase);
                     }
@@ -119,7 +120,7 @@ internal sealed partial class BodyLowering
             lower(action.Phase);
         }
 
-        return new Copy(site, plan.YieldsOld ? old! : incoming!);
+        return new Copy(site, plan.Result == WriteResult.Old ? old! : incoming!);
     }
 
     private void CheckUpdate(CompoundAssignmentExpression compound, IMistType target)

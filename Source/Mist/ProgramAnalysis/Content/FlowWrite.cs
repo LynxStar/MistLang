@@ -62,7 +62,8 @@ internal sealed record FlowWrite(object Site, WriteKind Kind, FlowPlace Destinat
     public BoundInput? Input { get; init; }
     public bool ReadsPayload => Input is { Mode: not InputMode.Output } || OldRead is not null;
     public bool InstallsDefault => Kind == WriteKind.TakeSource && Incoming is DefaultExpression;
-    public bool UsesBacking => Kind is WriteKind.Replace or WriteKind.TakeSource or WriteKind.Swap && Destination.Access == Acquisition.Backing;
+    public bool Exchange => Kind is WriteKind.Swap or WriteKind.Replace or WriteKind.TakeSource;
+    public bool UsesBacking => Exchange && Destination.Access == Acquisition.Backing;
 }
 
 internal readonly record struct WriteAction(WritePhase Phase, FlowWrite Write, WriteCondition Condition = WriteCondition.Reached);

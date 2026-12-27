@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -8,23 +9,23 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Attempt LowerAttempt(InvocationExpression invocation, CallPlan plan)
+    private Attempt LowerAttempt(InvocationExpression invocation, MemberRun plan)
     {
-        if(!plan.Caught || plan.Receiver is not { } operation || TypeOf(operation) is not FunctionType type
+        if(plan.Kind != RunKind.Caught || plan.ReceiverExpression is not { } operation || TypeOf(operation) is not FunctionType type
             || type.ParameterTypes.Count != invocation.Arguments.Count - 1 || invocation.WrittenRef.Any(written => written))
         {
             throw new UnsupportedConstructException("catch without a fixed function signature");
         }
 
         Operand? function = null;
-        var arguments = Inputs(plan, () => function = Snapshot(Value(plan.Receiver!)));
+        var arguments = Inputs(plan, () => function = Snapshot(Value(plan.ReceiverExpression!)));
         return new Attempt(invocation, function!, [.. arguments.Select(argument => argument.Value)], TypeOf(invocation));
     }
 
     private MakeFunction LowerReference(FunctionReferenceExpression reference)
     {
-        var activation = facts.Content.Activation(reference);
-        var plan = activation.Invocation;
+        var activation = facts.Content.Of(reference).Activation!;
+        var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
         if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null || reference.Captures.Count > 0
             || reference.TypeArguments.Count > 0 || TypeOf(reference) is not FunctionType signature
@@ -37,12 +38,12 @@ internal sealed partial class BodyLowering
         var target = new MethodKey(method, owner, []);
         var parameters = new List<LoweredLocal>();
         var passed = new List<LoweredArgument>();
-        foreach(var index in activation.Forwarded)
+        foreach(var index in plan.Forwarded)
         {
             var input = plan.Inputs[index];
-            var parameter = input.Parameter!;
+            var parameter = input.Formal!;
             var type = signature.ParameterTypes[index];
-            if(!Same(type, Close(parameter.Type)) || input.Passing != ArgumentPassing.Value || parameter.IsFlattened)
+            if(!Same(type, Close(parameter.Type)) || ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value || parameter.IsFlattened)
             {
                 throw new UnsupportedConstructException("function reference requiring argument adaptation");
             }

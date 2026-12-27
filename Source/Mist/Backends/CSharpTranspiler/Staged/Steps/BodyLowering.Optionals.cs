@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -47,16 +48,16 @@ internal sealed partial class BodyLowering
     }
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedComposite(
-        TypeTestPattern typed, Operand subject, IMistType target, MatchPlan match)
+        TypeTestPattern typed, Operand subject, IMistType target, PatternSuccess match)
     {
-        if(match.Absent)
+        if(match.Test == SubjectTest.Absent)
         {
             return (Asked(typed, TestKind.IsAbsent, subject), null);
         }
 
-        if(match.Whole)
+        if(match.Test == SubjectTest.Whole)
         {
-            if(match.Binding is { } whole)
+            if(match.Local is { } whole)
             {
                 Bind(whole, subject, typed);
             }
@@ -64,16 +65,16 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(match.Opens is not { } payload || (!match.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType))))
+        if(match.Opens is not { } payload || (match.Test != SubjectTest.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType))))
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
         }
 
-        var holds = match.Present ? Asked(typed, TestKind.IsPresent, subject) : Asked(typed, TestKind.Holds, subject, payload);
+        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : Asked(typed, TestKind.Holds, subject, payload);
         if(OptionalUnionIsUnit(payload))
         {
-            if(match.Binding is { IsDiscard: false })
+            if(match.Local is { IsDiscard: false })
             {
                 throw new UnsupportedConstructException("pattern: binding of the unit value a union holds");
             }
@@ -81,10 +82,11 @@ internal sealed partial class BodyLowering
             return (holds, null);
         }
 
-        List<(ConvertKind Kind, IMistType To)> narrows = [(match.Extraction, payload)];
+        var extraction = match.Test == SubjectTest.Present ? ConvertKind.Unwrap : ConvertKind.Take;
+        List<(ConvertKind Kind, IMistType To)> narrows = [(extraction, payload)];
         if(ConversionFacts.Preserves(payload, target))
         {
-            if(match.Binding is { IsDiscard: false } binding)
+            if(match.Local is { IsDiscard: false } binding)
             {
                 Emit(new Branch(typed, holds, Scope(typed, () => Bind(binding, Along(narrows, subject, typed), typed)), null));
             }
@@ -97,7 +99,7 @@ internal sealed partial class BodyLowering
             () => holds,
             () =>
             {
-                var (inner, further) = Tested(typed, Hold(new Convert(typed, match.Extraction, subject, payload)), opened: true);
+                var (inner, further) = Tested(typed, Hold(new Convert(typed, extraction, subject, payload)), opened: true);
                 narrows.AddRange(further ?? []);
                 return inner;
             },
@@ -119,7 +121,7 @@ internal sealed partial class BodyLowering
             : throw new UnsupportedConstructException($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}");
     }
 
-    private Operand TextOfOptional(ChoicePlan choice, Operand value, IMistType payload, Expression origin, IMistType text)
+    private Operand TextOfOptional(GuardedValue choice, Operand value, IMistType payload, Expression origin, IMistType text)
     {
         var result = Temporary(text, origin);
         var place = new LocalPlace(origin, result);
@@ -143,7 +145,7 @@ internal sealed partial class BodyLowering
     private Operation LowerCoalesce(CoalesceExpression coalesce)
     {
         var type = TypeOf(coalesce);
-        var choice = facts.Content.Choice(coalesce)!;
+        var choice = facts.Content.Of(coalesce).Choice!;
         var left = TypeOf(choice.Guard);
         if(choice.AlwaysPresent)
         {
@@ -216,7 +218,7 @@ internal sealed partial class BodyLowering
 
     private Operation WherePresent(Expression origin, IMistType type, Func<Operand, Operation> present)
     {
-        var choice = facts.Content.Choice(origin)!;
+        var choice = facts.Content.Of(origin).Choice!;
         var receiver = choice.Guard;
         var plan = facts.Content.Location(receiver);
         var stored = plan.OpensStorage ? Acquire(plan) : null;
@@ -231,7 +233,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"access: conditional through {Describe(subject.Type)}");
         }
 
-        var unit = choice.Unit;
+        var unit = choice.Negative == GuardResult.Skip;
         if(!unit && ClassOf(type) != TypeClass.Optional)
         {
             throw new UnsupportedConstructException($"access: conditional that yields {Describe(type)}");

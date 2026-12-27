@@ -1,110 +1,40 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed record ArgumentInput(Expression? Source, Parameter? Parameter, IMistType? Target,
-    ArgumentPassing Passing, bool Lent, CloneExpression? Copy, PlacePlan? Location);
-
-internal sealed class CallPlan(MemberRun run)
-{
-    public object? Member => run.Member;
-    public Expression? Receiver => run.Receiver.Source as Expression;
-    public bool OnSelf => run.Receiver.Kind == ReceiverKind.Self;
-    public bool Caught => run.Kind == RunKind.Caught;
-    public bool Indirect => run.Kind == RunKind.Indirect;
-    public bool Wait => run.Kind == RunKind.Wait;
-    public IReadOnlyList<IMistType> TypeArguments => run.TypeArguments;
-    public TypeSubstitution Closing => run.Closing;
-    public IReadOnlyList<ArgumentInput> Inputs { get; } = [.. run.Inputs.Select(input =>
-        new ArgumentInput(input.Source, input.Formal, input.Target, ProgramFacts.Transport(input.Mode), input.Mode == InputMode.Lent, input.Copy,
-            input.Location is { } place ? new PlacePlan(place) : null))];
-
-    public void Follow(Action receiver, Action<int, ArgumentInput> read, Action<int, ArgumentInput> transfer,
-        Action<SlotCapture, int>? capture = null, Action? prepare = null)
-    {
-        foreach(var action in run.Order)
-        {
-            switch(action.Phase)
-            {
-                case CallPhase.Receiver:
-                    receiver();
-                    break;
-                case CallPhase.Arguments:
-                    prepare?.Invoke();
-                    break;
-                case CallPhase.Capture:
-                    capture?.Invoke(action.Capture!, action.Index);
-                    break;
-                case CallPhase.Read:
-                    read(action.Index, Inputs[action.Index]);
-                    break;
-                case CallPhase.Transfer:
-                    transfer(action.Index, Inputs[action.Index]);
-                    break;
-                case CallPhase.Invoke:
-                    return;
-            }
-        }
-
-        throw new InvalidOperationException("Missing invocation in input order.");
-    }
-}
-
-internal sealed record ListRead(int Offset, ListPatternElement? Element, Indexer? Getter, Property? Count);
-
 internal sealed partial class BodyContent(FlowContent content)
 {
-    private readonly Dictionary<object, CallPlan> calls = new(ReferenceEqualityComparer.Instance);
-
-    public CallPlan Call(object site)
+    public StepContent Of(object site)
     {
-        if(!calls.TryGetValue(site, out var plan))
-        {
-            var run = content.Of(site).Runs.FirstOrDefault()
-                ?? throw new UnsupportedConstructException($"unresolved call at {site.GetType().Name}");
-            plan = new CallPlan(run);
-            calls.Add(site, plan);
-        }
-
-        return plan;
+        return content.Of(site);
     }
 
-    public CallPlan? Operator(Expression site)
+    public MemberRun Call(object site)
     {
-        return content.Of(site).Runs is [{ Kind: RunKind.Operator or RunKind.Conversion }, ..] ? Call(site) : null;
+        return Of(site).Runs.FirstOrDefault() ?? throw new UnsupportedConstructException($"unresolved call at {site.GetType().Name}");
+    }
+
+    public MemberRun? Operator(Expression site)
+    {
+        return Of(site).Runs is [{ Kind: RunKind.Operator or RunKind.Conversion } run, ..] ? run : null;
     }
 
     public Property? Getter(object site)
     {
-        return content.Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;
+        return Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;
     }
 
-    public IReadOnlyList<SwitchArm> Arms(SwitchExpression selection)
+    public IEnumerable<(int Offset, ListPatternElement? Element, Indexer? Getter, Property? Count)> List(ListPattern list)
     {
-        return content.Of(selection).Pattern!.Arms;
-    }
-
-    public IReadOnlyList<object> Tests(object site)
-    {
-        return content.Of(site).Pattern!.Tests;
-    }
-
-    public IReadOnlyList<Pattern> Parts(Pattern pattern)
-    {
-        return content.Of(pattern).Pattern!.Parts;
-    }
-
-    public IEnumerable<ListRead> List(ListPattern list)
-    {
-        var reads = content.Of(list).Pattern!;
+        var reads = Of(list).Pattern!;
         if(reads.HasSlice && reads.Count)
         {
             throw new UnsupportedConstructException("list pattern with a slice or optional input");
@@ -114,19 +44,58 @@ internal sealed partial class BodyContent(FlowContent content)
         {
             if(test is ListPosition item)
             {
-                var getter = content.Of(item.Element).Runs.FirstOrDefault()?.Member as Indexer;
-                yield return new ListRead(item.Offset, item.Element, getter, null);
+                var getter = Of(item.Element).Runs.FirstOrDefault()?.Member as Indexer;
+                yield return (item.Offset, item.Element, getter, null);
             }
             else
             {
-                yield return new ListRead(list.Elements.Count, null, null, Getter(list));
+                yield return (list.Elements.Count, null, null, Getter(list));
             }
         }
     }
 
-    public ObservationPaths SharedPaths(IEnumerable<Pattern> patterns)
+    public (IEnumerable<IGrouping<object, PropertySubpattern>> Members, IEnumerable<IEnumerable<Pattern>> Parts) SharedPaths(IEnumerable<Pattern> patterns)
     {
-        var (members, parts) = content.SharedPaths(patterns);
-        return new ObservationPaths(members, parts);
+        return content.SharedPaths(patterns);
+    }
+
+    public PatternSuccess Match(Pattern pattern, IMistType subject)
+    {
+        return content.Success(pattern, subject);
+    }
+
+    public GuardedValue? Formatting(Expression site)
+    {
+        return content.Formatting(site);
+    }
+
+    public DependentValue ValueOf(TypeParameter slot, Method owner)
+    {
+        return content.ValueOf(slot, owner);
+    }
+
+    public FlowPlace Location(Expression expression)
+    {
+        return content.PlaceOf(expression);
+    }
+
+    public bool Leaves(Statement statement)
+    {
+        return content.ExitOf(statement) is not null;
+    }
+
+    public IEnumerable<WriteAction> Stores(Expression expression)
+    {
+        return content.Actions(expression);
+    }
+
+    public bool IsDestination(object parent, Expression child)
+    {
+        return content.IsDestination(parent, child);
+    }
+
+    public object? FilledSlot(AssignmentExpression assignment)
+    {
+        return content.FilledSlot(assignment);
     }
 }

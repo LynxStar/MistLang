@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
@@ -97,7 +98,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("declaration: discard");
         }
 
-        var (initializer, referent) = facts.Content.Binding(declaration);
+        var write = facts.Content.Of(declaration).Writes.FirstOrDefault();
+        var initializer = write?.Incoming;
+        var referent = write?.Referent;
         var local = LocalOf(declaration.Local);
         if(declaration.Local.IsRef)
         {
@@ -166,7 +169,7 @@ internal sealed partial class BodyLowering
     {
         var contained = Scope(branch, () =>
         {
-            var edges = facts.Content.Branch(branch);
+            var edges = facts.Content.Of(branch).Branch!;
             var settled = closedTests;
             var condition = Condition(edges.Test);
             var closed = closedTests > settled && condition is Constant { Value: bool };
@@ -200,7 +203,7 @@ internal sealed partial class BodyLowering
 
     private void LowerLoop(Statement loop)
     {
-        var plan = facts.Content.Round(loop);
+        var plan = facts.Content.Of(loop);
         void lower()
         {
             if(plan.Initializer is { } initial)
@@ -208,7 +211,7 @@ internal sealed partial class BodyLowering
                 LowerStatement(initial);
             }
 
-            Emit(new Loop(loop, Scope(loop, () => plan.Follow(RepeatTest, RoundBody, Iterate))));
+            Emit(new Loop(loop, Scope(loop, () => plan.FollowRound(RepeatTest, RoundBody, Iterate))));
         }
 
         if(loop is ForStatement)
@@ -239,7 +242,7 @@ internal sealed partial class BodyLowering
 
     private void LowerEach(ForEachStatement each)
     {
-        var plan = facts.Content.Round(each);
+        var plan = facts.Content.Of(each);
         var collection = plan.Collection!;
         if(TypeClasses.ArrayElement(TypeOf(collection)) is not { } element || !Same(element, Close(each.Variable.Type))
             || each.ElementConversion is not null || each.Captures.Count > 0 || plan.UsesMembers)
@@ -256,7 +259,7 @@ internal sealed partial class BodyLowering
             var position = new LocalValue(each, index);
             var body = Scope(each, () =>
             {
-                plan.Follow(RepeatTest, RoundBody, Iterate, () =>
+                plan.FollowRound(RepeatTest, RoundBody, Iterate, () =>
                 {
                     var test = Hold(new BinaryOperation(each, BinaryOperatorKind.LessThan, position, length, Truth));
                     Emit(new Branch(each, test, new LoweredBlock(each), Leaving(each)));
@@ -283,7 +286,7 @@ internal sealed partial class BodyLowering
     {
         if(returned.IsRef)
         {
-            if(facts.Content.Exposed(returned) is not { } source || Acquire(source) is not { } location)
+            if(facts.Content.Of(returned).Writes is not [{ Kind: WriteKind.Expose, Destination: var source }] || Acquire(source) is not { } location)
             {
                 throw new UnsupportedConstructException("reference return without a place");
             }

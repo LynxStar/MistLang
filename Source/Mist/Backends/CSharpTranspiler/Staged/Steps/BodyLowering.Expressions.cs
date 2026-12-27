@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -142,9 +143,9 @@ internal sealed partial class BodyLowering
                 || (array.Captures is [var length] && ReferenceEquals(length.Initializer, array.Size))) =>
                 LowerAllocation(array, type, element),
             ArrayLiteralExpression literal when TypeClasses.ArrayElement(type) is { } element => LowerArray(literal, type, element),
-            DefaultExpression initial when facts.Content.Construction(initial).Absent && ClassOf(type) == TypeClass.Optional =>
+            DefaultExpression initial when facts.Content.Of(initial).Absent && ClassOf(type) == TypeClass.Optional =>
                 new Copy(initial, new Constant(initial, null, type, ConstantKind.Absent)),
-            DefaultExpression initial when facts.Content.Construction(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
+            DefaultExpression initial when facts.Content.Of(initial).Zero && type is ConstructedType && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
             IndexExpression { Indexer: null, Slice: null, FromEnd: null, Captures.Count: 0 } index
                 when facts.Content.Location(index) is { Slice: true } slice && (TypeClasses.ArrayElement(TypeOf(index.Receiver)) ?? TypeClasses.SpanElement(TypeOf(index.Receiver))) is not null =>
@@ -152,7 +153,7 @@ internal sealed partial class BodyLowering
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
                 Indexed(index, type),
-            DefaultExpression { Captures.Count: 0 } initial when !facts.Content.Construction(initial).Zero && ClassOf(type) == TypeClass.Reference
+            DefaultExpression { Captures.Count: 0 } initial when !facts.Content.Of(initial).Zero && ClassOf(type) == TypeClass.Reference
                 && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),
@@ -224,14 +225,14 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("operator: declared operator");
         }
 
-        var operands = facts.Content.Operands(binary);
-        var joins = operands is [{ Format: true }, ..];
+        var operands = facts.Content.Of(binary).Operands;
+        var joins = operands is [{ Use: OperandUse.Format }, ..];
         if(!joins && (!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right))))
         {
             throw new UnsupportedConstructException("operator: built-in operator over a non-primitive");
         }
 
-        if(facts.Content.Choice(binary) is { } choice)
+        if(facts.Content.Of(binary).Choice is { } choice)
         {
             return LowerShortCircuit(binary, choice);
         }
@@ -246,9 +247,9 @@ internal sealed partial class BodyLowering
         var evaluated = new List<Operand>(2);
         foreach(var input in operands)
         {
-            var operand = input.Source;
+            var operand = (Expression)input.Source;
             var value = Value(operand);
-            if(input.Format)
+            if(input.Use == OperandUse.Format)
             {
                 value = Text(value, operand, type);
             }
@@ -263,7 +264,7 @@ internal sealed partial class BodyLowering
         return new BinaryOperation(binary, joins ? BinaryOperatorKind.Concatenate : binary.OperatorKind, evaluated[0], evaluated[1], type);
     }
 
-    private Operation LowerShortCircuit(BinaryExpression binary, ChoicePlan choice)
+    private Operation LowerShortCircuit(BinaryExpression binary, GuardedValue choice)
     {
         var result = Temporary(TypeOf(binary), binary);
         Emit(new Declare(binary, result, null));
@@ -292,10 +293,10 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(interpolated);
         var evaluated = new List<Operand>();
-        foreach(var part in facts.Content.Operands(interpolated))
+        foreach(var part in facts.Content.Of(interpolated).Operands)
         {
-            evaluated.Add(Snapshot(part.Text is { } text ? new Constant(interpolated, text, type, ConstantKind.SourceText)
-                : part.Format ? Text(Value(part.Source), part.Source, type)
+            evaluated.Add(Snapshot(part.Source is InterpolatedStringText { Text: { } text } ? new Constant(interpolated, text, type, ConstantKind.SourceText)
+                : part is { Use: OperandUse.Format, Source: Expression hole } ? Text(Value(hole), hole, type)
                 : throw new UnsupportedConstructException("interpolation: unknown part")));
         }
 

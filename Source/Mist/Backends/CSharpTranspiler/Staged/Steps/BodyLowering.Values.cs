@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -19,7 +20,7 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new Constant(origin, closed.Value, closed.Type));
         }
 
-        slot = source.Parameter;
+        slot = source.Slot;
         if(!source.OnReceiver && locals.TryGetValue(slot, out var local))
         {
             return new Copy(origin, new LocalValue(origin, local));
@@ -36,7 +37,7 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
-        var source = ValueCarrier.Read(owner, slot);
+        var source = ProgramFacts.Carrier(owner, slot);
         if(source.Length)
         {
             return new ArrayLength(origin, carrier, facts.Integer);
@@ -103,7 +104,7 @@ internal sealed partial class BodyLowering
                 var operation = operand switch
                 {
                     null => Entering(capture.Initializer, local.Type),
-                    _ when BodyContent.CarrierSlot(capture) is { } source => ReadSlot(call, operand, source),
+                    _ when ProgramFacts.CarrierSlot(capture) is { } source => ReadSlot(call, operand, source),
                     _ => new Copy(call, Converted(operand, operand.Type, local.Type, call)),
                 };
                 Emit(new Declare(call, local, operation));
@@ -114,9 +115,9 @@ internal sealed partial class BodyLowering
     private List<Operand> TupleInputs(TupleLiteralExpression tuple)
     {
         var elements = new List<Operand>();
-        foreach(var input in facts.Content.Operands(tuple))
+        foreach(var input in facts.Content.Of(tuple).Operands)
         {
-            elements.Add(Snapshot(Hold(Entering(input.Source, input.Target!))));
+            elements.Add(Snapshot(Hold(Entering((Expression)input.Source, input.Target!))));
         }
 
         return elements;
@@ -129,7 +130,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerAllocation(Expression site, IMistType type, IMistType element)
     {
-        if(facts.Content.Operands(site) is [{ Source: var size }, { Allocate: true }])
+        if(facts.Content.Of(site).Operands is [{ Source: Expression size }, { Use: OperandUse.Allocate }])
         {
             return new AllocateArray(site, element, Value(size), type) { OnStack = site is StackallocExpression };
         }
@@ -140,9 +141,9 @@ internal sealed partial class BodyLowering
     private Operation LowerArray(ArrayLiteralExpression array, IMistType type, IMistType element)
     {
         LocalValue? result = null;
-        foreach(var action in facts.Content.Operands(array))
+        foreach(var action in facts.Content.Of(array).Operands)
         {
-            if(action.Allocate)
+            if(action.Use == OperandUse.Allocate)
             {
                 var size = new Constant(array, array.Elements.Count, facts.Integer);
                 result = Capture(new AllocateArray(array, element, size, type));
@@ -150,7 +151,7 @@ internal sealed partial class BodyLowering
             }
 
             var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(action.Source, element))));
+            Emit(new Store(array, place, Hold(Entering((Expression)action.Source, element))));
         }
 
         return new Copy(array, result!);
@@ -166,20 +167,48 @@ internal sealed partial class BodyLowering
 
         var values = new Dictionary<object, Operand>();
         LocalValue? result = null;
-        facts.Content.Construction(initial).Follow([.. ValueClosings.Fields(storage.Type)],
-            (capture, field) => values[capture] = Capture(Entering(capture.Initializer, field.Type)),
-            (parameter, field) => values[field] = Hold(ReadParameter(initial, parameter)),
-            () => result = Capture(storage),
-            (field, capture) =>
+        var construction = facts.Content.Of(initial).Construction;
+        var fields = ValueClosings.Fields(storage.Type).ToArray();
+        foreach(var action in construction)
+        {
+            switch(action.Phase)
             {
-                if(!values.TryGetValue((object?)capture ?? field, out var value))
-                {
-                    throw new UnsupportedConstructException($"missing value for {field.Slot!.Name}");
-                }
+                case ConstructionPhase.Capture:
+                    var source = (SlotCapture)action.Site;
+                    var destination = construction.FirstOrDefault(item => item.Phase == ConstructionPhase.Install && item.Argument == source.Value);
+                    if(fields.FirstOrDefault(field => field.Slot == destination?.Site) is { } target)
+                    {
+                        values[source] = Capture(Entering(source.Initializer, target.Type));
+                    }
 
-                Operand holder = declaration is StructType ? new LocalPlace(initial, result!.Local) : result!;
-                Emit(new Store(initial, new MemberPlace(initial, holder, field.Declaration, field.Type), value));
-            });
+                    break;
+                case ConstructionPhase.Forward:
+                    if(fields.FirstOrDefault(field => field.Slot == action.Site) is { } slot)
+                    {
+                        values[slot] = Hold(ReadParameter(initial, (TypeParameter)action.Argument!));
+                    }
+
+                    break;
+                case ConstructionPhase.Construct or ConstructionPhase.Zero:
+                    result = Capture(storage);
+                    break;
+                case ConstructionPhase.Install:
+                    if(fields.FirstOrDefault(field => field.Slot == action.Site) is { } stored)
+                    {
+                        var capture = (action.Argument as CapturedValue)?.Capture;
+                        if(!values.TryGetValue((object?)capture ?? stored, out var value))
+                        {
+                            throw new UnsupportedConstructException($"missing value for {stored.Slot!.Name}");
+                        }
+
+                        Operand holder = declaration is StructType ? new LocalPlace(initial, result!.Local) : result!;
+                        Emit(new Store(initial, new MemberPlace(initial, holder, stored.Declaration, stored.Type), value));
+                    }
+
+                    break;
+            }
+        }
+
         return new Copy(initial, result!);
     }
 }

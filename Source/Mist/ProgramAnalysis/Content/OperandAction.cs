@@ -28,4 +28,37 @@ internal enum GuardResult
     Skip,
 }
 
-internal sealed record GuardedValue(Expression Guard, GuardResult Positive, GuardResult Negative, Expression? Alternative = null, bool AlwaysPresent = false);
+internal sealed record GuardedValue(Expression Guard, GuardResult Positive, GuardResult Negative, Expression? Alternative = null, bool AlwaysPresent = false)
+{
+    public (T Positive, T Negative) Logical<T>(Func<bool, T> constant, Func<Expression, T> read)
+    {
+        T arm(GuardResult result)
+        {
+            return result switch
+            {
+                GuardResult.Read => read(Alternative!),
+                GuardResult.True => constant(true),
+                GuardResult.False => constant(false),
+                _ => throw new InvalidOperationException("Expected a logical result."),
+            };
+        }
+
+        return (arm(Positive), arm(Negative));
+    }
+
+    public (T Positive, T Negative) Presence<T>(Func<T> open, Func<Expression?, T> missing)
+    {
+        T arm(GuardResult result)
+        {
+            return result switch
+            {
+                GuardResult.Access or GuardResult.Payload or GuardResult.Format => open(),
+                GuardResult.Read => missing(Alternative),
+                GuardResult.Absent or GuardResult.Skip or GuardResult.AbsentText => missing(null),
+                _ => throw new InvalidOperationException("Expected a presence guard."),
+            };
+        }
+
+        return (arm(Positive), arm(Negative));
+    }
+}

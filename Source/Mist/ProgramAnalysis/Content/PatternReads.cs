@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model;
 
 namespace Mist.ProgramAnalysis.Content;
 
@@ -29,4 +30,7 @@ internal enum SubjectTest
     Type,
 }
 
-internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistType? Opens, FlowWrite? Binding, object? Path);
+internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistType? Opens, FlowWrite? Binding, object? Path)
+{
+    public LocalVariable? Local => Binding is { Condition: WriteCondition.Match } write ? write.Destination.Root.Binding : null;
+}

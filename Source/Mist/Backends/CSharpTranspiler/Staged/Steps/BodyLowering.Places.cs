@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,7 +17,7 @@ internal sealed partial class BodyLowering
         return Acquire(plan, opened);
     }
 
-    private Place? Acquire(PlacePlan plan, Operand? opened = null, bool retain = false, bool backing = false)
+    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false, bool backing = false)
     {
         var source = plan.Source;
         if(!plan.HasStorage)
@@ -26,7 +27,7 @@ internal sealed partial class BodyLowering
 
         switch(source)
         {
-            case InvocationExpression call when plan.Returned:
+            case InvocationExpression call when plan.Access == Acquisition.Returned:
                 var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
                 {
                     Passing = ArgumentPassing.Reference,
@@ -35,7 +36,7 @@ internal sealed partial class BodyLowering
                 return new LocalPlace(call, reference);
 
             case LocalReferenceExpression:
-                var whole = new LocalPlace(source, LocalOf(plan.Local!));
+                var whole = new LocalPlace(source, LocalOf(plan.Root.Binding!));
                 if(!plan.Payload)
                 {
                     return whole;
@@ -50,18 +51,18 @@ internal sealed partial class BodyLowering
             case ThisExpression when self is not null:
                 return new LocalPlace(source, self);
 
-            case SwitchExpression selection when plan.CanChoose:
+            case SwitchExpression selection when plan.Alternatives.Length >= 2:
                 return ChosenPlaceOf(selection, plan);
 
             default:
-                if(!plan.SupportedMember || plan.Conditional != (opened is not null))
+                if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!)) || plan.Conditional != (opened is not null))
                 {
                     return null;
                 }
 
                 var member = plan.Member!;
                 var receiver = plan.Receiver;
-                if(plan.Static)
+                if(plan.StaticMember)
                 {
                     return backing || (receiver is not null && !NamesType(receiver)) ? null
                         : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access"));
@@ -84,9 +85,9 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private ElementPlace IndexedPlace(PlacePlan plan, IMistType type)
+    private ElementPlace IndexedPlace(FlowPlace plan, IMistType type)
     {
-        var parts = plan.Parts.Select(part => Snapshot(Value(part))).ToArray();
+        var parts = plan.Parts.Select(part => Snapshot(Value(part.Source))).ToArray();
         return new ElementPlace(plan.Source, parts[0], parts[1], type);
     }
 
@@ -140,7 +141,7 @@ internal sealed partial class BodyLowering
     private (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
     {
         var plan = facts.Content.Location(expression);
-        return plan is { SupportedAccess: true, Member: Property property } && plan.Conditional == conditional
+        return SupportedAccess(plan.Site) && plan.Member is Property property && plan.Conditional == conditional
             && facts.Content.Getter(expression) == property && ProgramFacts.Runs(property) ? (property, plan.Receiver) : null;
     }
 
@@ -192,7 +193,7 @@ internal sealed partial class BodyLowering
         }
 
         var plan = facts.Content.Location(receiver);
-        if(!(address ?? plan.Address) || ClassOf(type) == TypeClass.Primitive)
+        if(!(address ?? plan.ReceiverByAddress) || ClassOf(type) == TypeClass.Primitive)
         {
             var value = Value(receiver);
             return retain ? Snapshot(value) : value;
@@ -207,5 +208,11 @@ internal sealed partial class BodyLowering
         var temporary = Temporary(type, receiver);
         Emit(new Declare(receiver, temporary, Lower(receiver)));
         return new LocalPlace(receiver, temporary);
+    }
+
+    private static bool SupportedAccess(object site)
+    {
+        return site is FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
+            or MemberAccessExpression { Captures.Count: 0, MovesReceiver: false };
     }
 }

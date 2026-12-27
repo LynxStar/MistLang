@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -12,24 +13,24 @@ internal sealed partial class BodyLowering
         var reads = new Dictionary<Expression, Operand>(ReferenceEqualityComparer.Instance);
         foreach(var (phase, side, _) in facts.Content.Stores(swap))
         {
-            var source = side.Target.Source;
+            var source = side.Destination.Source;
             switch(phase)
             {
-                case StorePhase.Acquire:
+                case WritePhase.Acquire:
                     _ = Supported(TypeOf(source), "swap slot");
-                    places[source] = Acquire(side.Target, retain: true, backing: side.Backing)
+                    places[source] = Acquire(side.Destination, retain: true, backing: side.UsesBacking)
                         ?? throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
                     break;
 
-                case StorePhase.ReadOld:
-                    reads[source] = Capture(new Read(side.Old, places[source]));
+                case WritePhase.ReadOld:
+                    reads[source] = Capture(new Read(side.OldRead, places[source]));
                     break;
 
-                case StorePhase.Store:
-                    Emit(new Store(swap, places[source], reads[side.Peer!]));
+                case WritePhase.Store:
+                    Emit(new Store(swap, places[source], reads[side.Peer!.Source]));
                     break;
 
-                case StorePhase.TransferState:
+                case WritePhase.TransferState:
                     SwapFlags(swap);
                     break;
 

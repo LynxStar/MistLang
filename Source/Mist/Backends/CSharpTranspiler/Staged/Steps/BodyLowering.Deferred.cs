@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -35,13 +37,13 @@ internal sealed partial class BodyLowering
 
     private Operation LowerGroup(FunctionReferenceExpression group)
     {
-        var activation = facts.Content.Activation(group);
-        var plan = activation.Invocation;
+        var activation = facts.Content.Of(group).Activation!;
+        var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
         if(TypeOf(group) is not FunctionType type || activation.Receiver is not { } receiver || method.Modifiers.IsStatic
             || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
             || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
-            || plan.Inputs.Any(input => input.Passing != ArgumentPassing.Value)
+            || plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
             || method.Modifiers.IsRef || method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
         {
             throw new UnsupportedConstructException($"method group {method.Name}");
@@ -54,8 +56,8 @@ internal sealed partial class BodyLowering
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
         var function = Function(group, parameters, type.ReturnType, () =>
         {
-            var arguments = activation.Forwarded.Select(index =>
-                new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Parameter, parameters[index].Type)).ToArray();
+            var arguments = plan.Forwarded.Select(index =>
+                new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Formal, parameters[index].Type)).ToArray();
             var call = new Call(group, target, held, arguments, type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
@@ -90,15 +92,15 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
-        var activation = facts.Content.Activation(lambda);
+        var activation = facts.Content.Of(lambda).Activation!;
         var result = Close(type.ReturnType);
         var function = Function(lambda, parameters, result, () =>
         {
-            if(activation.Block is { } body)
+            if(activation.Body is Block body)
             {
                 LowerStatements(body.Statements);
             }
-            else if(activation.Result is { } value)
+            else if(activation.Body is Expression value)
             {
                 Yield(lambda, value, result);
             }
@@ -120,9 +122,9 @@ internal sealed partial class BodyLowering
 
     private Operation LowerAsync(AsyncExpression started)
     {
-        var activation = facts.Content.Activation(started);
-        var operand = activation.Result!;
-        if(!activation.Starts)
+        var activation = facts.Content.Of(started).Activation!;
+        var operand = (Expression)activation.Body!;
+        if(activation.Kind != ActivationKind.Start)
         {
             return Lower(operand);
         }
@@ -153,7 +155,7 @@ internal sealed partial class BodyLowering
         return new Copy(wait, new LocalValue(wait, result));
     }
 
-    private Operation LowerValueCall(InvocationExpression invocation, CallPlan plan)
+    private Operation LowerValueCall(InvocationExpression invocation, MemberRun plan)
     {
         if(TypeClasses.Unaliased(TypeOf(invocation.Receiver)) is not FunctionType function || invocation.Arguments.Count != function.ParameterTypes.Count)
         {
@@ -167,7 +169,7 @@ internal sealed partial class BodyLowering
         }
 
         Operand? receiver = null;
-        var passed = Inputs(plan, () => receiver = Snapshot(Value(plan.Receiver!)));
+        var passed = Inputs(plan, () => receiver = Snapshot(Value(plan.ReceiverExpression!)));
         return new Invoke(invocation, receiver!, passed, TypeOf(invocation));
     }
 }

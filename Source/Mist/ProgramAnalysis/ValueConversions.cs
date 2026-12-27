@@ -14,6 +14,8 @@ internal enum ValueConversion
     Present,
     Enter,
     Spread,
+    EnumValue,
+    EnumCopy,
 }
 
 internal static class ValueConversions
@@ -49,6 +51,21 @@ internal static class ValueConversions
             return ValueConversion.Widen;
         }
 
+        if(EnumSemantics.IsObject(target) && (source is EnumType || OptionalUnion.InnerType(source) is EnumType))
+        {
+            return ValueConversion.Upcast;
+        }
+
+        if(source is EnumType && EnumClosings.CopySource(source) is { } original && TypeIdentity.Same(original, target))
+        {
+            return ValueConversion.EnumCopy;
+        }
+
+        if(EnumClosings.Underlying(source) is { } underlying && TypeIdentity.Same(underlying, target))
+        {
+            return ValueConversion.EnumValue;
+        }
+
         if(target is UnknownType && (Primitive(source) || Reference(source)))
         {
             return ValueConversion.Upcast;
@@ -68,6 +85,14 @@ internal static class ValueConversions
         if(Direct(from, to) is { } direct)
         {
             return [(direct, to)];
+        }
+
+        if(Requirement.Unrefined(from) is EnumType enumeration && EnumClosings.Underlying(enumeration) is { } backing
+            && !TypeIdentity.Same(enumeration, backing)
+            && (to is not UnionType alternatives || !alternatives.Constituents.Any(part => TypeIdentity.Same(part, enumeration)))
+            && Route(backing, to) is { } rest)
+        {
+            return [(ValueConversion.EnumValue, backing), .. rest];
         }
 
         if(Requirement.Unrefined(to) is not UnionType union)
@@ -136,7 +161,7 @@ internal static class ValueConversions
 
     private static bool Value(IMistType type)
     {
-        return !OptionalUnion.IsVoid(type) && (type is ITupleType || Primitive(type)
+        return !OptionalUnion.IsVoid(type) && (type is ITupleType or EnumType || Primitive(type)
             || (PurityJudge.DefinitionOf(type) is StructType && !TaskResult.IsTask(type)));
     }
 

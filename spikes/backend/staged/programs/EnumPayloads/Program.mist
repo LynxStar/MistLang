@@ -1,0 +1,43 @@
+using System;
+
+public readonly class Point
+{
+    public int x;
+
+    public Point(int x)
+    {
+        this.x = x;
+    }
+}
+
+public enum Corner : Point { Near = new Point(1), default Far = new Point(2) }
+public enum Same : int { First = Program.Make(3), Second = Program.Make(3), Last = Program.Make(4) }
+public enum Color { Red, Green }
+public enum Door { Open, Shut }
+
+public class Program
+{
+    public static int Make(int n)
+    {
+        Console.WriteLine($"make {n}");
+        return n;
+    }
+
+    public static void Main(string[] args)
+    {
+        Point point = Corner.Far;
+        var found = (Corner)point;
+        Console.WriteLine($"{point.x} {found ?? Corner.Near} {Corner.Far == Corner.Near}");
+        Console.WriteLine($"{Same.Second} {Same.First == Same.Second} {Same.Second is Same.First} {(Same)3 ?? Same.Last}");
+        Object a = Color.Red;
+        Object b = Color.Red;
+        Object c = Door.Open;
+        Console.WriteLine($"{a == b} {a != c} {a is Color.Red} {c is Color.Red}");
+        if(a is Color color)
+        {
+            Console.WriteLine($"unboxed {color}");
+        }
+
+        Console.WriteLine(a switch { Color.Red => "red", _ => "other" });
+    }
+}

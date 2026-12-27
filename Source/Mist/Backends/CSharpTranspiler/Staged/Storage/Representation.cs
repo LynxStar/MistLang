@@ -30,8 +30,8 @@ internal sealed record Representation(
             _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
             ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
-            StructType => Held.ByValue,
-            Newtype or EnumType => throw new UnsupportedConstructException($"how a value of {type.Name} is held"),
+            StructType or EnumType => Held.ByValue,
+            Newtype => throw new UnsupportedConstructException($"how a value of {type.Name} is held"),
             _ => TypeClasses.IsPrimitive(type) && !TypeClasses.Is(type, WellKnownTypes.String) ? Held.ByValue : Held.ByReference,
         };
     }
@@ -62,9 +62,16 @@ internal sealed record Representation(
             var declaration = item.Declaration;
             var name = item.Type is ConstructedType ? unique(declaration.Name) : declaration.Name;
             types.Add(item.Type, new CsNamed(declaration.NamespaceName, name));
-            reserved.UnionWith(declaration.MethodsList.Select(method => method.Name));
+            if(declaration is EnumType enumeration)
+            {
+                reserved.UnionWith(enumeration.MembersList.Select(member => member.Name));
+                continue;
+            }
+
+            var memberType = (MemberType)declaration;
+            reserved.UnionWith(memberType.MethodsList.Select(method => method.Name));
             reserved.UnionWith(item.Fields.Select(field => field.Declaration.Name));
-            reserved.UnionWith(declaration.PropertiesList.Select(property => property.Name));
+            reserved.UnionWith(memberType.PropertiesList.Select(property => property.Name));
         }
 
         CsType typeOf(IMistType type)
@@ -195,8 +202,13 @@ internal sealed record Representation(
             return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
         }
 
+        if(type is EnumType { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null } enumeration)
+        {
+            return new CsNamed(enumeration.NamespaceName, enumeration.Name);
+        }
+
         if(type is UnionType { Constituents.Count: 2 } union && union.Constituents.Any(TypeClasses.IsPrimitive)
-            && union.Constituents.Any(part => part is ClassType && !TypeClasses.IsPrimitive(part)))
+            && union.Constituents.Any(part => part is ClassType))
         {
             return new CsNamed("System", "Object");
         }

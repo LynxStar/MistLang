@@ -8,7 +8,7 @@ internal static class TreeWalk
     {
         return statement switch
         {
-            null or CsBreak => [],
+            null or CsBreak or CsThrow => [],
             CsBlock block => block.Statements.SelectMany(Expressions),
             CsDeclarationStatement declare => Visit(declare.Initial),
             CsAssign assign => Visit(assign.Target).Concat(Visit(assign.Value)),

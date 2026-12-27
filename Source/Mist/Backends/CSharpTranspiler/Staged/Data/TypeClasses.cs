@@ -73,7 +73,7 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
-        if(unaliased is ITupleType)
+        if(unaliased is ITupleType or EnumType)
         {
             return (TypeClass.Value, null);
         }
@@ -174,7 +174,7 @@ internal static partial class TypeClasses
             QualifiedType => "type: ownership-qualified",
             ConstructedType sequence when SequenceElement(sequence) is not null => null,
             ConstructedType constructed => Constructed(constructed),
-            EnumType => "type: enum",
+            EnumType => null,
             Newtype => "type: newtype",
             MemberType { TypeParametersList.Count: > 0 } => "type: generic definition",
             MemberType member when Enclosing(member) => "type: nested in a generic",

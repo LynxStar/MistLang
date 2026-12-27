@@ -10,7 +10,7 @@ internal abstract record OptionalStorage(CsType Type)
     {
         return TypeClasses.Declaration(payload) switch
         {
-            StructType => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
+            StructType or EnumType => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
             ClassType => new Reference(type),
             _ => throw new UnsupportedConstructException($"optional of {payload.Name}"),
         };

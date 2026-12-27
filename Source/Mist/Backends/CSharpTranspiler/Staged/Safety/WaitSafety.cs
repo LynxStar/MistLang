@@ -49,6 +49,7 @@ internal sealed class WaitSafety(Func<IMistType, Held> holds, Func<MethodKey, bo
         {
             Constructor => "constructor",
             MemberBody { Origin: Property } => "getter",
+            MemberBody { Origin: EnumMember } => "enum initializer",
             MemberBody { Origin: Field } => "field initializer",
             _ => null,
         };

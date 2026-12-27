@@ -53,6 +53,12 @@ internal sealed class MemberBody(object origin, string name, IMistType result, M
         return new MethodKey(method, TypeClasses.Unaliased(owner), []);
     }
 
+    public static MethodKey Initializer(EnumMember member, EnumType owner)
+    {
+        return Initializer(member, member.Name, owner.UnderlyingType!, member.Value, null, owner)
+            ?? throw new UnsupportedConstructException($"missing initializer for {owner.Name}.{member.Name}");
+    }
+
     public static MethodKey? Initializer(Field field, IMistType owner)
     {
         return Initializer(field, field.Name, field.Type, field.Initializer, field.DeclaringType, owner);

@@ -111,6 +111,8 @@ internal sealed partial class BodyLowering
             VoidLiteralExpression { Reading: VoidReading.Absence } =>
                 throw new UnsupportedConstructException("absence: in a union wider than an optional"),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
+            MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
+            DefaultExpression when TypeClasses.Unaliased(type) is EnumType => StorageInitial(expression, type),
             MemberAccessExpression { IsConditional: true } conditional => LowerConditionalRead(conditional),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional => LowerConditionalCall(conditional),
             ThisExpression when self is not null => new Copy(expression, new LocalValue(expression, self)),
@@ -160,6 +162,10 @@ internal sealed partial class BodyLowering
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),
+            CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast
+                when TypeClasses.Unaliased(Close(cast.TargetType)) is EnumType target => EnumCast(cast, target, type),
+            CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast
+                when TypeClasses.Unaliased(TypeOf(cast.Operand)) is EnumType => EnumConversion(cast, type),
             CastExpression { Operator: not null, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
                 ConversionCall(cast, slot),
             ImplicitConversionExpression { Operator: not null, ParameterType: { } slot } conversion =>
@@ -183,7 +189,6 @@ internal sealed partial class BodyLowering
         {
             { IsConditional: true } => "access: conditional",
             { Captures.Count: > 0 } => "access: dependent captures",
-            { Member: EnumMemberResult } => "access: enum member",
             { Member: PropertyResult } => "access: property with accessor bodies or on an abstract",
             { Member: FieldResult } => "access: field outside the supported places",
             _ => $"access: {access.Member?.GetType().Name ?? "unresolved member"}",
@@ -200,6 +205,11 @@ internal sealed partial class BodyLowering
         if(!BuiltIn(unary.Operator) || unary.AmbiguousOperators.Count > 0)
         {
             throw new UnsupportedConstructException("operator: declared operator");
+        }
+
+        if(unary.OperatorKind == UnaryOperatorKind.BitwiseNot && TypeClasses.Unaliased(TypeOf(unary)) is EnumType { IsFlags: true } flags)
+        {
+            return Complement(unary, flags);
         }
 
         if(unary.OperatorKind is not (UnaryOperatorKind.Negate or UnaryOperatorKind.LogicalNot) || !TypeClasses.IsPrimitive(TypeOf(unary.Operand)))
@@ -229,6 +239,11 @@ internal sealed partial class BodyLowering
 
         var operands = facts.Content.Of(binary).Operands;
         var joins = operands is [{ Use: OperandUse.Format }, ..];
+        if(!joins && EnumBinary(binary, type) is { } operation)
+        {
+            return operation;
+        }
+
         if(!joins && (!TypeClasses.IsPrimitive(TypeOf(binary.Left)) || !TypeClasses.IsPrimitive(TypeOf(binary.Right))))
         {
             throw new UnsupportedConstructException("operator: built-in operator over a non-primitive");

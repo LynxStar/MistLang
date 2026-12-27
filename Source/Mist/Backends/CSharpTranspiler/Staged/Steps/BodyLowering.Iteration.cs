@@ -15,6 +15,13 @@ internal sealed partial class BodyLowering
     {
         var plan = facts.Content.Of(each);
         var collection = plan.Collection!;
+        if(!plan.UsesMembers && each.ElementConversion is null && each.Captures.Count == 0 && Same(TypeOf(collection), Close(each.Variable.Type))
+            && EnumFacts.Round(TypeOf(collection)) is { } flags)
+        {
+            Emit(Scope(each, () => LowerFlags(each, plan, flags)));
+            return;
+        }
+
         var read = plan.Round.Single(action => action.Phase == RoundPhase.Current);
         Emit(Scope(each, () =>
         {

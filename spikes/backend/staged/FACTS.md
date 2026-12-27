@@ -124,6 +124,15 @@ vocabulary.
 | P24 | Which route enters, wraps or spreads the value, and which union constituent accepts it? | 3 · `BodyLowering.Expressions.cs` | `ValueConversions.Route and Entered` | Exact membership takes precedence over a unique admitting constituent. ConversionFacts projects the route and checks representation support. |
 | P25 | Does a closed type test have a known outcome? | 3 · `BodyLowering.Patterns.cs` | `ValueConversions.KnownTest` | Distinguishes known success, distinct closed values and tests that still require the subject. |
 
+## Enum answers
+
+| ID | Question | Stage and reader | Producer | Use |
+| --- | --- | --- | --- | --- |
+| E01 | Which members have constant numbers, which default is designated and what does equality mean? | 2, 5, 7 · `CloseDeclarations`, `TypeLayout`, `TreeBuilder` | `EnumSemantics.Definition` through `EnumFacts` | The model supplies the ambient constraint answer. Initializers that need evaluation enter the ordinary checked queue. Storage chooses a native enum or a value type. |
+| E02 | Do these operands compare as members, boxed values, payloads, numbers or flag sets? | 3 · `BodyLowering.Enums`, `BodyLowering.Patterns` | `EnumSemantics.Compare` and `TestsBox` through `EnumFacts` | A comparison pattern and an operator share the decision. A flag pattern can ask for containment. |
+| E03 | How does a value enter or leave an enum? | 3 · `BodyLowering.Enums`, `ConversionFacts` | `ValueConversions.Route`, `EnumSemantics.Lookup` and `Default` | Projection, widening, boxing, ordered lookup, packed copies and the masks for accepted and retained bits. |
+| E04 | Which flags turn over, which are visited and how is a set named? | 3, 7 · `BodyLowering.Enums`, `TreeBuilder.Flags` | `EnumSemantics.Mask`, `Round` and `Definition` through `EnumFacts` | Complement uses owned bits. Iteration reads the original set once and visits named single bits in increasing order. Formatting consumes named sets in decreasing order. |
+
 ## Provisional answers
 
 Both answers use `Facts/Provisional/StepEffects.cs`. They inspect lowered

@@ -1,0 +1,28 @@
+public packed(3) enum Channels { default None, Low, _ : 15, High }
+public packed enum Wide { default None, Low, Mid, _ : 64, High, Pair = Mid | High }
+public packed(8096) enum Reserved { Low, _ : 1049, High }
+public packed enum Kind : ushort { default None, First, Second }
+public type Copied = new Kind;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        uint bits = (uint)(Channels.Low | Channels.High);
+        Console.WriteLine($"{bits} {(Channels)bits ?? Channels.None} {(Channels)16777216 is void}");
+        var all = Wide.Pair | Wide.Low;
+        Console.WriteLine($"{all} {all is Wide.Pair} {all is == Wide.Pair} {~all}");
+        foreach(var flag in all)
+        {
+            Console.WriteLine($"{flag}");
+        }
+
+        Reserved flags = Reserved.Low | Reserved.High;
+        Console.WriteLine($"{flags} {flags == ~default(Reserved)}");
+        flags ^= Reserved.Low;
+        Console.WriteLine($"{flags} {flags is Reserved.Low}");
+        Copied copy = Copied.First | Copied.Second;
+        Kind original = copy;
+        Console.WriteLine($"{original} {copy == (Copied)original}");
+    }
+}

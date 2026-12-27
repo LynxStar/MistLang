@@ -1,0 +1,123 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class ValueConversionsTests
+{
+    private readonly HandBuiltModel model = new();
+    private readonly ClassType number;
+    private readonly ClassType wide;
+    private readonly ClassType other = Class("Other");
+
+    public ValueConversionsTests()
+    {
+        number = model.Type("Int32");
+        wide = model.Type("Int64");
+    }
+
+    [Fact]
+    public void AnEstablishedRefinementAndAnArrayLengthNeedNoValueChange()
+    {
+        var array = model.Type("Array<,>");
+        var sized = new ConstructedType(array, [number, new LiftedType(number, 2L)]);
+        var unsized = new ConstructedType(array, [number, new UnknownValueType(number)]);
+        var different = new ConstructedType(array, [wide, new UnknownValueType(number)]);
+
+        Assert.Equal(ValueConversion.Retype, ValueConversions.Direct(Refined(number), number));
+        Assert.Equal(ValueConversion.Retype, ValueConversions.Direct(sized, unsized));
+        Assert.Null(ValueConversions.Direct(sized, different));
+    }
+
+    [Fact]
+    public void AClosedBaseUsesTheReceiversArguments()
+    {
+        var parent = Class("Parent");
+        var child = Class("Child");
+        var parameter = new TypeParameter("T", 0, new(null), child);
+        child.TypeParametersList.Add(parameter);
+        child.BaseType = new ConstructedType(parent, [parameter]);
+        var receiver = new ConstructedType(child, [number]);
+
+        Assert.Equal(ValueConversion.Upcast, ValueConversions.Direct(receiver, new ConstructedType(parent, [number])));
+        Assert.Null(ValueConversions.Direct(receiver, new ConstructedType(parent, [wide])));
+    }
+
+    [Fact]
+    public void WideningANumberDoesNotPreserveItsTypeForATest()
+    {
+        Assert.Equal(ValueConversion.Widen, ValueConversions.Direct(number, wide));
+        Assert.Null(ValueConversions.Direct(wide, number));
+        Assert.False(ValueConversions.Preserves(number, wide));
+        Assert.False(ValueConversions.KnownTest(number, wide, varies: true));
+        Assert.Null(ValueConversions.KnownTest(number, wide, varies: false));
+    }
+
+    [Fact]
+    public void TheUnitValueDoesNotEnterAUnionAsAnOrdinaryStruct()
+    {
+        var unit = new StructType("Void", "Standard", null, null, null);
+        var union = new UnionType([other, number, unit]);
+
+        Assert.Null(ValueConversions.Route(unit, union));
+        Assert.Null(ValueConversions.KnownTest(unit, number, varies: true));
+    }
+
+    [Fact]
+    public void AnUpcastSucceedsButTheReverseNeedsTheActualInstance()
+    {
+        var derived = Class("Derived", other);
+
+        Assert.True(ValueConversions.KnownTest(derived, other, varies: false));
+        Assert.True(ValueConversions.KnownTest(derived, UnknownType.Instance, varies: true));
+        Assert.Null(ValueConversions.KnownTest(other, derived, varies: true));
+        Assert.False(ValueConversions.KnownTest(Struct("A"), Struct("B"), varies: true));
+    }
+
+    [Fact]
+    public void AnOptionalConvertsBeforeEnteringItsPayload()
+    {
+        var optional = new UnionType([wide, model.Type("Void")]);
+
+        Assert.Collection(ValueConversions.Route(number, optional)!,
+            step => Assert.Equal((ValueConversion.Widen, wide), step),
+            step => Assert.Equal((ValueConversion.Present, optional), step));
+        Assert.Null(ValueConversions.Route(other, optional));
+    }
+
+    [Fact]
+    public void ExactMembershipWinsOverWideningAndTwoWideningsAreAmbiguous()
+    {
+        var exact = new UnionType([wide, number]);
+        var ambiguous = new UnionType([wide, model.Type("Double")]);
+
+        Assert.Same(number, ValueConversions.Entered(number, exact));
+        Assert.Equal((ValueConversion.Enter, exact), Assert.Single(ValueConversions.Route(number, exact)!));
+        Assert.Null(ValueConversions.Route(number, ambiguous));
+    }
+
+    [Fact]
+    public void EntryUsesTheOnlyAdmittingMember()
+    {
+        var union = new UnionType([other, wide]);
+
+        Assert.Collection(ValueConversions.Route(number, union)!,
+            step => Assert.Equal((ValueConversion.Widen, wide), step),
+            step => Assert.Equal((ValueConversion.Enter, union), step));
+    }
+
+    [Fact]
+    public void SpreadingRequiresEveryOriginalConstituent()
+    {
+        var unit = model.Type("Void");
+        var source = new UnionType([number, unit]);
+        var wider = new UnionType([other, number, unit]);
+        var changed = new UnionType([other, wide, unit]);
+
+        Assert.Equal((ValueConversion.Spread, wider), Assert.Single(ValueConversions.Route(source, wider)!));
+        Assert.Null(ValueConversions.Route(source, changed));
+    }
+}

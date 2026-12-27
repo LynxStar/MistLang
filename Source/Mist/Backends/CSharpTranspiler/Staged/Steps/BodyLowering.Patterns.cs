@@ -287,7 +287,7 @@ internal sealed partial class BodyLowering
         }
 
         var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
-        var known = ProgramFacts.KnownTest(facts.Clones, subject.Type, target, varies);
+        var known = ConversionFacts.KnownTest(subject.Type, target, varies);
         if(known == true)
         {
             if(match.Binding is { } same)

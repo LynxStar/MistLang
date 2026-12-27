@@ -26,7 +26,7 @@ internal static class StagedEmission
             var analysis = new AnalysisHandoff(model);
             var census = string.IsNullOrEmpty(censusPath) ? null : new StagedCensus();
             var closed = StagedProgram.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
-            var analyzed = WaitAnalysis.Run(closed);
+            var analyzed = WaitAnalysis.Run(closed, analysis.Facts.Waits(closed));
             if(census is not null)
             {
                 StagedCensusReport.Write(censusPath!, census, analyzed);

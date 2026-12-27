@@ -29,18 +29,18 @@ what it releases, which body it calls and when it waits are language facts.
 ## The facts interface
 
 Stages read the bound nodes, types and selected declarations directly.
-For a question another target would have to answer the same way to preserve
-output, use `Facts/ProgramFacts.cs` and its per-body `BodyContent`. It supplies per-body `IReleaseDuties`,
-temporary queries and whole-program `IWaitFacts` alongside the individual
-questions. Only this folder can import `Mist.ProgramAnalysis`. The answers
-use model identities and emitter data. No plan, flow graph, analysis enum or
-analysis cache is part of a stage input.
+Questions about what the program does go through `Facts/`. `ProgramFacts`
+provides the program-level entry points. Per-body `BodyContent` projects
+ordered flow steps and `IReleaseDuties` projects lifetime and loan answers.
+The door also adapts inheritance and slot selection, dependent value
+carriers, conversion routes and `MemberWaits` for the reached program.
+Only this folder imports `Mist.ProgramAnalysis`. Stages receive model
+identities and emitter data.
 
-Some questions pass through to analysis. Others still need a decision made
-by the provisional code. Both kinds have the same interface for callers.
-[FACTS.md](FACTS.md) names the producers and records the remaining cases
-where the order or structure of building steps itself supplies the answer.
-Those are limits of the current implementation of rule 4.
+`Facts/Provisional/StepEffects.cs` supplies captures and throw tests over
+lowered steps. The constructor handover still comes from where lowering
+clears its flags and where the check permits the clears. [FACTS.md](FACTS.md)
+names the producer for each question.
 
 ## The hand-offs
 
@@ -69,8 +69,8 @@ before stage 4 starts.
 
 `AnalysisHandoff.Request` takes a method and a `TypeSubstitution`. The request
 holds the method and its original bound block, substitution, model clone
-derivation, boolean, integer and unit types, owned receiver key, temporary
-queries and release duties. The coordinator attaches stage 2's receiver,
+derivation, boolean, integer and unit types, owned receiver key, flow
+content and release duties. The coordinator attaches stage 2's receiver,
 writer and program-local `ValueClosings`. The door supplies native overrides
 for the class table through `ProgramFacts.Overrides`.
 
@@ -98,17 +98,18 @@ also answer three questions about storage:
 * **Whether the target of an assignment was already constructed.**
   `ConstructionBefore` gives empty, constructed or path-dependent.
 
-Stage 3 and the check both read this one object and neither reads the plan
-itself. One reading is still doubled: stage 3 asks the temporary-ownership
-queries per statement root when it prepares loans, and the duties ask the
-same queries over every root. The duties of a constructor chain clause (what
-to end when a later argument fails) are not packaged.
+Stage 3 and the check share this object. `BodyLoans` classifies each
+loan as lasting through scope or through evaluation, and indexes lent
+occurrences for the whole body. `LifetimeExits` supplies ownership state
+at scope exits and at exceptional edges. `ReleaseSchedule` and
+`ExitSchedule` project those results. Constructor chain arguments use
+the call order but lack a packaged cleanup schedule for a failed later
+argument.
 
-The door scopes the analysis graph cache to the model when it obtains the
+The door enters the model's analysis graph scope when it obtains the
 plan and when it queries temporary owners and storage. It materializes
-temporary results before leaving that scope. No emitter context
-is installed. The method identity and the original bound nodes keep lifetime
-marks attached to the right owner.
+temporary results there. Method identity and the original bound nodes
+attach lifetime marks to the right owner.
 
 ## Stage 2. The closed program
 
@@ -195,13 +196,11 @@ is a reference to the lender's storage.
 What the lowering guarantees about these steps:
 
 * **Order.** A read is final when it happens. `Snapshot` settles an input at
-  the moment a sequence of operands reads it. `ProgramFacts.Settle` uses one
-  answer per kind, in the table below. The answer in `Facts/Provisional/Reads.cs` comes from the kind of the
-  operand, the kind of the local and the local's `Passing`, and from nothing
-  else. No input looks at what follows it, at the construct that reads it or
-  at a record of writes. A kind that is not in the table stops the lowering
-  with an internal error instead of being read as fixed. Short-circuit logic
-  branches before the right operand.
+  the moment an ordered input action reads it. `BodyContent.Settle` uses
+  the stability of bound places from `FlowPlace`. `Facts/LoweredReads.cs`
+  handles introduced locals and places using the operand, local kind and
+  passing mode, as summarized below. An unknown operand kind raises an
+  internal error. Guarded flow choices branch before the skipped work.
 
   | Read | Answer | Why |
   | --- | --- | --- |
@@ -303,11 +302,11 @@ What the lowering guarantees about these steps:
   stage 3 requests one extra member for it, `MemberBody.Routine`, and the
   action is one call of that member.
 * **A release made from storage.** A type that owes a release and declares
-  no release member gets the same extra member. Its body holds each slot the
-  request lists, in declaration order, so the slots end last-declared first
-  and a slot that fails to end does not stop the others. Ending a value of
-  that type is one call of the member. A reference read from storage is
-  bound to a temporary before it is ended.
+  no release member gets the same extra member. `BodyLifetimes.Storage`
+  supplies the slots in release order. Lowering nests the holds so the
+  slots end in that order and a failing release still runs the remaining
+  ones. Ending a value of that type calls the member once. A reference
+  read from storage is bound to a temporary before it is ended.
 * **Holding.** A value that owes a release is held by an `OnExit` from the
   step that fills it. A local whose initializer lends a temporary that owes
   its own release is declared empty and held first, then filled inside, so
@@ -387,19 +386,18 @@ shows it.
 
 ## Stage 4. What waits
 
-`ProgramFacts.Waits` supplies the fixed point from `Facts/Provisional/WaitGraph.cs`.
-A node is a `MethodKey`, a `LoweredFunction` or a function type. A member or
-function waits if it contains a `Suspend`, is declared `async`, or needs a
-node that waits. A body needs each synchronous member it calls, reads through a getter,
-constructs with or delegates to. A call through a function value needs the
-value's type, and a function type needs every function made as that type.
-Making or starting a function does not make the maker wait. Release actions
-are walked like any other steps, so cleanup carries waits to its owner.
+`ProgramFacts.Waits` asks `MemberWaits` for the fixed point over the
+reached members and their bound bodies, including nested work and release
+obligations. The door supplies the bound member, closing and writer's slot
+bindings, then maps the waiting answers back to member keys and function
+types. Calls through function values depend on the function type. Starting
+work or forming a function leaves the wait with the nested body. A call
+to a declared `async` member yields a task for its caller.
 
-Stage 4 rewrites the program using that answer. A `Declare` or `Evaluate` of a `Call` to a
-waiting member not declared `async`, or of an `Invoke` through a waiting
-function type, becomes a `Suspend` of that operation. Each `LoweredFunction`
-gets its `Waits` answer. From here on every wait is a `Suspend` step.
+Stage 4 rewrites a `Declare` or `Evaluate` as a `Suspend` when the door
+says the operation waits at that site. Each `LoweredFunction` receives its
+wait answer using the enclosing member and function origin. The rewritten
+program carries these suspensions and both waiting sets into storage.
 
 ## Stage 5. Storage, layout and signatures
 

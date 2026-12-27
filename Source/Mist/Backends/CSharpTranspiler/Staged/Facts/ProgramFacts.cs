@@ -97,22 +97,22 @@ internal sealed class ProgramFacts(Model model)
 
     public static IEnumerable<MethodKey> InheritedMethods(MemberTable? parent, IMistType owner)
     {
-        return Dispatch.InheritedMethods(parent, owner);
+        return InheritedMembers.InheritedMethods(parent, owner);
     }
 
     public static ImmutableArray<SlotBinding> Bindings(MemberTable? parent, IMistType owner, IEnumerable<SlotBinding> answers)
     {
-        return Dispatch.Bindings(parent, owner, answers);
+        return InheritedMembers.Bindings(parent, owner, answers);
     }
 
-    public static IEnumerable<SlotBinding> Answers(IMistType owner, ConcreteType declaration, MemberTable? parent, StagedCensus? census)
+    public static IEnumerable<SlotBinding> Answers(IMistType owner, MemberTable? parent, StagedCensus? census)
     {
-        return Dispatch.Answers(owner, declaration, parent, census);
+        return InheritedMembers.Answers(owner, parent, census);
     }
 
     public static MemberTable? Writer(MemberTable? table, Method method)
     {
-        return table is null ? null : Dispatch.Writer(table, method);
+        return table is null ? null : InheritedMembers.Writer(table, method);
     }
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
@@ -175,9 +175,10 @@ internal sealed class ProgramFacts(Model model)
         return LoweredReads.Settle(operand, copy);
     }
 
-    public static IWaitFacts Waits(ClosedProgram program)
+    public IWaitFacts Waits(ClosedProgram program)
     {
-        return WaitGraph.Of(program);
+        using var scope = FlowGraphs.Enter(model);
+        return new WaitFacts(program);
     }
 
     public static object DeclarationOf(PropertySubpattern sub)
@@ -185,14 +186,9 @@ internal sealed class ProgramFacts(Model model)
         return FlowContent.DeclarationOf(sub);
     }
 
-    public static IMistType? RuntimeDomain(IMistType type)
+    public static IMistType? RuntimeDomain(IMistType type, TypeParameter? slot = null)
     {
-        return RuntimeValues.RuntimeDomain(type);
-    }
-
-    public static bool NeedsDomain(IMistType argument, TypeParameter? slot)
-    {
-        return RuntimeValues.NeedsDomain(argument, slot);
+        return RuntimeValues.RuntimeDomain(type, slot);
     }
 
     public static IEnumerable<TypeParameter> Parameters(Method method, TypeSubstitution closing)
@@ -202,7 +198,7 @@ internal sealed class ProgramFacts(Model model)
 
     public static IMistType Domain(TypeParameter slot)
     {
-        return RuntimeValues.Domain(slot);
+        return RuntimeValues.Domain(slot) ?? throw new UnsupportedConstructException($"value domain of {slot.Name}");
     }
 
     public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)
@@ -243,30 +239,5 @@ internal sealed class ProgramFacts(Model model)
     public static bool Runs(Property property)
     {
         return FlowContent.HasGetter(property);
-    }
-
-    public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        return new Conversions(clones).Route(from, to);
-    }
-
-    public static ConvertKind? Conversion(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        return new Conversions(clones).Conversion(from, to);
-    }
-
-    public static bool IsLength(IMistType owner, TypeParameter slot)
-    {
-        return RuntimeValues.IsLength(owner, slot);
-    }
-
-    public static LiftedType? Literal(IMistType owner, TypeParameter slot)
-    {
-        return RuntimeValues.Literal(owner, slot);
-    }
-
-    public static bool? KnownTest(CloneDerivation clones, IMistType source, IMistType target, bool varies)
-    {
-        return new Conversions(clones).KnownTest(source, target, varies);
     }
 }

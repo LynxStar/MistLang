@@ -13,6 +13,11 @@ internal sealed class ValueClosings
 
     public IMistType Canonical(IMistType type)
     {
+        return Canonical(type, null);
+    }
+
+    private IMistType Canonical(IMistType type, TypeParameter? slot)
+    {
         if(type is FunctionType function)
         {
             var parameters = function.ParameterTypes.Select(Canonical).ToArray();
@@ -24,14 +29,12 @@ internal sealed class ValueClosings
         if(type is ConstructedType construction)
         {
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;
-            var arguments = construction.TypeArguments.Select((argument, i) =>
-                parameters?.ElementAtOrDefault(i) is { } slot && ProgramFacts.NeedsDomain(argument, slot)
-                    ? types.GetOrCreateUnknownValue(ProgramFacts.Domain(slot)) : Canonical(argument)).ToArray();
+            var arguments = construction.TypeArguments.Select((argument, i) => Canonical(argument, parameters?.ElementAtOrDefault(i))).ToArray();
             return arguments.SequenceEqual(construction.TypeArguments) ? type
                 : new ConstructedType(construction.Definition, arguments, construction.Enclosing, construction.ClrNonVectorArrayRank);
         }
 
-        return ProgramFacts.RuntimeDomain(type) is { } domain ? types.GetOrCreateUnknownValue(domain) : type;
+        return ProgramFacts.RuntimeDomain(type, slot) is { } domain ? types.GetOrCreateUnknownValue(domain) : type;
     }
 
     public static IEnumerable<ClosedField> Fields(IMistType owner)

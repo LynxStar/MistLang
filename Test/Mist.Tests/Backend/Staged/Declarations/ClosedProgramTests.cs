@@ -30,7 +30,7 @@ public sealed class ClosedProgramTests
         {
             var method = signature.Key.Declaration;
             visits.Add(method);
-            var references = new BodyReferences([], method == main ? [MethodKey.Plain(main), MethodKey.Plain(reached)] : [], [], false);
+            var references = new BodyReferences([], method == main ? [MethodKey.Plain(main), MethodKey.Plain(reached)] : [], []);
             return new LoweredBody(method, [], null, new LoweredBlock(method), references);
         });
 
@@ -59,7 +59,7 @@ public sealed class ClosedProgramTests
         var closure = new CloseDeclarations(signature =>
         {
             var method = signature.Key.Declaration;
-            return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [MethodKey.Plain(slot)] : [], [], false));
+            return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [MethodKey.Plain(slot)] : [], []));
         });
 
         if(refused)
@@ -115,7 +115,7 @@ public sealed class ClosedProgramTests
             visits.Add(signature);
             var references = new BodyReferences([], signature.Key.Declaration == main
                 ? [new(map, holder, [project]), new(map, new ConstructedType(box, [project]), [project]), new(map, holder, [holder])]
-                : [], [], false);
+                : [], []);
             return new LoweredBody(signature, [], null, new LoweredBlock(signature), references);
         });
 

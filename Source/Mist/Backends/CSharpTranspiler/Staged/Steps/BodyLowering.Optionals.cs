@@ -82,7 +82,7 @@ internal sealed partial class BodyLowering
         }
 
         List<(ConvertKind Kind, IMistType To)> narrows = [(match.Extraction, payload)];
-        if(ProgramFacts.Conversion(facts.Clones, payload, target) is ConvertKind.Retype or ConvertKind.Upcast)
+        if(ConversionFacts.Preserves(payload, target))
         {
             if(match.Binding is { IsDiscard: false } binding)
             {

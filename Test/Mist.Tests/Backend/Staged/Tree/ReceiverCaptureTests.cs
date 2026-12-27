@@ -28,7 +28,7 @@ public sealed class ReceiverCaptureTests
         var held = new LoweredLocal("held", function, LoweredLocalKind.Temporary, null);
         var body = Block(new Declare("made", held, new MakeFunction("made", nested ? outer : inner, function)),
             new Evaluate("use", new Copy("use", new LocalValue("use", self))));
-        return new LoweredBody("body", [], self, body, new BodyReferences([], [], [], false));
+        return new LoweredBody("body", [], self, body, new BodyReferences([], [], []));
     }
 
     [Theory]

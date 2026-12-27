@@ -50,7 +50,7 @@ public sealed class BodyCheckTests
     private IReadOnlyList<BodyFinding> Findings(LoweredBlock block, LifetimePlan? plan = null)
     {
         var request = Request(plan);
-        return BodyCheck.Findings(request, new LoweredBody(request.Body, [chosen], null, block, new BodyReferences([], [], [], false)));
+        return BodyCheck.Findings(request, new LoweredBody(request.Body, [chosen], null, block, new BodyReferences([], [], [])));
     }
 
     private LifetimePlan Owing(Expression? handedOn = null)
@@ -289,7 +289,7 @@ public sealed class BodyCheckTests
         var body = Steps(read, sum, new Return(null, new LocalValue(null, sum.Local)));
         var request = Request(method: method);
 
-        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [], self, body, new BodyReferences([], [], [], false)));
+        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [], self, body, new BodyReferences([], [], [])));
 
         if(settled)
         {
@@ -346,7 +346,7 @@ public sealed class BodyCheckTests
     {
         var request = Request(Owing());
         var steps = Steps(Made(), Risked(), Ends(), new Return(null, new LocalValue(null, Temporary("missing"))));
-        var body = new LoweredBody(request.Body, [chosen], null, steps, new BodyReferences([], [], [], false));
+        var body = new LoweredBody(request.Body, [chosen], null, steps, new BodyReferences([], [], []));
 
         var failure = Assert.Throws<BodyCheckException>(() => BodyCheck.Require(request, body));
 

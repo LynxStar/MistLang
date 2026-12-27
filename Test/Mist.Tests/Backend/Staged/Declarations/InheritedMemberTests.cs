@@ -87,7 +87,8 @@ public sealed class InheritedMemberTests
     [Fact]
     public void BothInheritedBodiesKeepTheTableWhereTheyWereTaken()
     {
-        var parent = new MemberTable(root, null, [], [MethodKey.Plain(go), new(label, root, [])], [contract], []);
+        var parent = new MemberTable(root, null, [], [MethodKey.Plain(go), new(label, root, [])], [contract],
+            [new(MethodKey.Plain(label), new(label, root, []))]);
         var table = new MemberTable(leaf, parent, [], [], [contract], []);
 
         Assert.Same(parent, ProgramFacts.Writer(table, go));

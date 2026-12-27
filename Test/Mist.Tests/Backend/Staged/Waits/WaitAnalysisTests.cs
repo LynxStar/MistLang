@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,13 +18,30 @@ public sealed class WaitAnalysisTests
     private readonly ClassType task = HandBuiltModel.Class("Pending");
     private readonly List<ClosedMember> members = [];
 
+    private sealed class Answers(ImmutableHashSet<MethodKey> members, ImmutableHashSet<IMistType> types,
+        Func<Operation, bool> suspends, Func<MethodKey, LoweredFunction, bool>? nested = null) : IWaitFacts
+    {
+        public ImmutableHashSet<MethodKey> Members => members;
+        public ImmutableHashSet<IMistType> Types => types;
+
+        public bool Suspends(Operation operation)
+        {
+            return suspends(operation);
+        }
+
+        public bool Waits(MethodKey owner, LoweredFunction function, IMistType? type)
+        {
+            return nested?.Invoke(owner, function) == true;
+        }
+    }
+
     private MethodKey Member(string name, MemberModifiers modifiers, params LoweredStatement[] steps)
     {
         var key = MethodKey.Plain(new Method(name, nothing, [], modifiers) { DeclaringType = owner });
         var block = new LoweredBlock(name);
         block.Statements.AddRange(steps);
         members.Add(new ClosedMember(new ClosedSignature(key, TypeSubstitution.Empty, nothing, [], null),
-            new LoweredBody(name, [], null, block, new BodyReferences([], [], [], false))));
+            new LoweredBody(name, [], null, block, new BodyReferences([], [], []))));
         return key;
     }
 
@@ -31,9 +50,9 @@ public sealed class WaitAnalysisTests
         return Member(name, default, steps);
     }
 
-    private (AnalyzedProgram Analysis, Func<MethodKey, List<LoweredStatement>> Steps) Run()
+    private (AnalyzedProgram Analysis, Func<MethodKey, List<LoweredStatement>> Steps) Run(Answers answers)
     {
-        var analysis = WaitAnalysis.Run(new ClosedProgram(null, [new ClosedType(owner, owner, new MemberTable(owner, null, [], [], [], []), [.. members], [])], [], []));
+        var analysis = WaitAnalysis.Run(new ClosedProgram(null, [new ClosedType(owner, owner, new MemberTable(owner, null, [], [], [], []), [.. members], [])], [], []), answers);
         return (analysis, key => analysis.Program.Declarations.Single().Members.Single(member => member.Signature.Key == key).Body.Block.Statements);
     }
 
@@ -65,7 +84,7 @@ public sealed class WaitAnalysisTests
             new Evaluate("second", new Call("second", waits, null, [], nothing)),
             new Evaluate("third", new Call("third", plain, null, [], nothing)));
 
-        var (analysis, steps) = Run();
+        var (analysis, steps) = Run(new Answers([waits, caller], [], operation => operation is Call call && call.Target == waits));
 
         Assert.True(analysis.Waiting.SetEquals([waits, caller]));
         Assert.True(steps(caller) is [Suspend { Work: Call first } declared, Suspend { Work: Call, Result: null }, Evaluate { Operation: Call }]
@@ -82,7 +101,7 @@ public sealed class WaitAnalysisTests
             new Declare("call", pending, new Call("call", declared, null, [], task)),
             new Suspend("wait", new Copy("wait", new LocalValue("wait", pending)), null));
 
-        var (analysis, steps) = Run();
+        var (analysis, steps) = Run(new Answers([declared, settles], [], _ => false));
 
         Assert.True(analysis.Waiting.SetEquals([declared, settles]));
         Assert.True(steps(keeps) is [Declare { Initial: Call }]);
@@ -90,14 +109,14 @@ public sealed class WaitAnalysisTests
     }
 
     [Fact]
-    public void AWaitInsideCleanupReachesEveryCallerThroughMembersWrittenWithoutOne()
+    public void RewritesWaitingCallsInsideBranchesAndAtEntry()
     {
         var place = new LocalPlace("held", Local("held", task));
         var cleans = Member("Cleans", new OnExit("held", Block(), Block(new Release("held", place, Block(Wait())))));
         var middle = Member("Middle", new Branch("if", new Constant("if", true, nothing), Block(new Evaluate("call", new Call("call", cleans, null, [], nothing))), null));
         var entry = Member("Main", new Evaluate("call", new Call("call", middle, null, [], nothing)));
 
-        var (analysis, steps) = Run();
+        var (analysis, steps) = Run(new Answers([cleans, middle, entry], [], operation => operation is Call));
 
         Assert.True(analysis.Waiting.SetEquals([cleans, middle, entry]));
         Assert.True(steps(middle) is [Branch { Then.Statements: [Suspend { Work: Call }] }]);
@@ -105,7 +124,7 @@ public sealed class WaitAnalysisTests
     }
 
     [Fact]
-    public void ACallThroughAFunctionValueWaitsWhenAFunctionOfItsTypeDoesAndMakingOneDoesNot()
+    public void RewritesInvocationsAndMarksFunctionsWithoutSuspendingCreation()
     {
         var shape = new FunctionType([], nothing);
         var other = new FunctionType([owner], nothing);
@@ -119,7 +138,8 @@ public sealed class WaitAnalysisTests
         var caller = Member("Caller", new Evaluate("call", new Invoke("call", new LocalValue("call", Local("f", shape)), [], nothing)));
         var apart = Member("Apart", new Evaluate("call", new Invoke("call", new LocalValue("call", Local("g", other)), [], nothing)));
 
-        var (analysis, steps) = Run();
+        var (analysis, steps) = Run(new Answers([caller], [shape], operation => operation is Invoke invoke && invoke.Function.Type == shape,
+            (key, function) => key == maker && (function == waiting || function == quiet)));
 
         Assert.True(analysis.Waiting.SetEquals([caller]));
         Assert.Same(shape, Assert.Single(analysis.WaitingFunctions));
@@ -135,7 +155,7 @@ public sealed class WaitAnalysisTests
         var work = new LoweredFunction("work", [], Block(new Evaluate("call", new Call("call", waits, null, [], nothing))), nothing, []);
         var starter = Member("Starter", new Declare("start", Local("pending", task), new Start("start", work, task)));
 
-        var (analysis, steps) = Run();
+        var (analysis, steps) = Run(new Answers([waits], [], operation => operation is Call, (key, function) => key == starter && function == work));
 
         Assert.True(analysis.Waiting.SetEquals([waits]));
         Assert.True(steps(starter) is [Declare { Initial: Start { Work: { Waits: true, Block.Statements: [Suspend { Work: Call }] } } }]);

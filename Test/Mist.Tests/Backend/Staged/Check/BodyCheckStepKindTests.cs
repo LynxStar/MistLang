@@ -49,7 +49,7 @@ public sealed class BodyCheckStepKindTests
     private IReadOnlyList<BodyFinding> Findings(LoweredBlock block, BodyRequest? request = null, LoweredLocal? self = null)
     {
         request ??= Request();
-        return BodyCheck.Findings(request, new LoweredBody(request.Body, [pending], self, block, new BodyReferences([], [], [], false)));
+        return BodyCheck.Findings(request, new LoweredBody(request.Body, [pending], self, block, new BodyReferences([], [], [])));
     }
 
     private static LifetimePlan Owing(params LocalDeclarationStatement[] declarations)
@@ -212,7 +212,7 @@ public sealed class BodyCheckStepKindTests
         };
         var request = Request();
 
-        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [length, pending], self, Steps(step), new BodyReferences([], [], [], false)));
+        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [length, pending], self, Steps(step), new BodyReferences([], [], [])));
 
         if(broken)
         {
@@ -241,7 +241,7 @@ public sealed class BodyCheckStepKindTests
         };
         var request = Request();
 
-        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [box, pending], null, Steps(step), new BodyReferences([], [], [], false)));
+        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [box, pending], null, Steps(step), new BodyReferences([], [], [])));
 
         Breaks(BodyRule.SettledOperands, "takes a MemberPlace as a value", findings);
     }

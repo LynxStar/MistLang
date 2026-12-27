@@ -183,7 +183,7 @@ internal sealed partial class BodyLowering
 
         var parent = facts.Writer?.Base ?? throw new UnsupportedConstructException("base constructor without a layout");
         var source = Hold(new Construct(chain, parent.Owner, target, arguments));
-        foreach(var field in parent.Fields.Where(field => !field.Declaration.Modifiers.IsStatic))
+        foreach(var field in parent.Fields.Where(InheritedMembers.Inherited))
         {
             var value = Hold(new Read(chain, new MemberPlace(chain, source, field.Declaration, field.Type)));
             Emit(new Store(chain, new MemberPlace(chain, SelfHolder(chain), field.Declaration, field.Type), value));

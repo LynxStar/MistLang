@@ -9,18 +9,16 @@ internal sealed record AnalyzedProgram(ClosedProgram Program, ImmutableHashSet<M
 
 internal static class WaitAnalysis
 {
-    public static AnalyzedProgram Run(ClosedProgram program)
+    public static AnalyzedProgram Run(ClosedProgram program, IWaitFacts waiting)
     {
-        var waiting = ProgramFacts.Waits(program);
-        var rewrite = new Rewriter(waiting);
         var declarations = program.Declarations.Select(type => type with
         {
-            Members = [.. type.Members.Select(member => member with { Body = rewrite.Body(member.Body) })],
+            Members = [.. type.Members.Select(member => member with { Body = new Rewriter(waiting, member.Signature.Key).Body(member.Body) })],
         });
         return new AnalyzedProgram(program with { Declarations = [.. declarations] }, waiting.Members, waiting.Types);
     }
 
-    private sealed class Rewriter(IWaitFacts waiting)
+    private sealed class Rewriter(IWaitFacts waiting, MethodKey owner)
     {
         public LoweredBody Body(LoweredBody body)
         {
@@ -64,7 +62,7 @@ internal static class WaitAnalysis
         private LoweredFunction Function(LoweredFunction function, IMistType? type)
         {
             return new LoweredFunction(function.Origin, function.Parameters, Block(function.Block), function.Result, function.Captures,
-                waiting.Waits(function, type));
+                waiting.Waits(owner, function, type));
         }
     }
 }

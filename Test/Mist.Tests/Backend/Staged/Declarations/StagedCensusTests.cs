@@ -36,7 +36,7 @@ public sealed class StagedCensusTests
             }
 
             var calls = signature.Key.Declaration == kept ? new[] { MethodKey.Plain(reached) } : [];
-            return new LoweredBody(signature, [], null, new LoweredBlock(signature), new BodyReferences([], [.. calls], [], false));
+            return new LoweredBody(signature, [], null, new LoweredBlock(signature), new BodyReferences([], [.. calls], []));
         }, census);
 
         var closed = closure.From(refused, [project]);

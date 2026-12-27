@@ -7,26 +7,21 @@ copies, generated names, layouts, C# wait safety and folding are emitter
 choices. See [the stage contracts](STAGES.md) for those.
 
 The 91 rows count questions, grouping overloads or a checker’s inverse
-lookup with the original question. Locations are representative calls in
-`Source/Mist/Backends/CSharpTranspiler/Staged/` at `be0fb6b9c`. Stage numbers
-are local to that tree. Files with shared signatures or type operations
-live in `Data/`. The coordinator is `StagedProgram.cs`. A location in the
-coordinator or a shared file is attributed to the stage using the answer.
+lookup with the original question. By primary source, **53** use analysis
+flow, lifetime or wait content, **35** use other analysis answers or shared
+model helpers, **2** use provisional answers behind the door, and **1**
+is still decided by the emitter. The IDs keep their original groups.
+Stage numbers are local to the staged emitter. Reader paths refer to
+`Source/Mist/Backends/CSharpTranspiler/Staged/` unless indicated otherwise.
 
-## Flow content
+## Analysis flow, lifetime and wait content
 
-[CONTENT.md](facts/CONTENT.md) describes the boundary. Of the 91 questions,
-14 use the step content or its shared selectors, 22 retain other analysis
-or model providers, 40 remain provisional and 15 remain in step-building
-or checking. The IDs keep their original groups. Two of the original 17
-order questions have moved here. For the other tables the line references
-are historical anchors at the revision above.
-
-The producers below live in `Source/Mist/ProgramAnalysis/Flow/` in
-`FlowContent.cs`, `FlowInputs.cs`, `FlowMembers.cs` and `FlowPatterns.cs`.
-A stage sees the projection through `Facts/BodyContent.cs` or a shared
-selector through `Facts/ProgramFacts.cs`. The answers describe the language
-operation even where the staged subset still refuses to represent it.
+[CONTENT.md](facts/CONTENT.md) describes the flow boundary. The producers
+below live in `Source/Mist/ProgramAnalysis/Flow/`. `Facts/BodyContent.cs`
+projects ordered flow steps. `Facts/ReleaseDuties.cs` and its related
+projections expose lifetime and loan answers. `Facts/WaitFacts.cs` adapts
+`MemberWaits` to closed member and function keys. The use column records where lowering still needs a representation
+check or builds the corresponding steps.
 
 | ID | Question | Producer | Use |
 | --- | --- | --- | --- |
@@ -63,6 +58,9 @@ operation even where the staged subset still refuses to represent it.
 | P46 | Does this discarded result end at the statement? | `BodyLifetimes.EndsAtStatement` | Filters the discarded occurrence by its substituted discipline. |
 | P47 | Does the overwritten value need release and who owns it? | `BodyLifetimes.Replacement` | Returns the owner and prior construction state when a closed replacement ends a value. |
 | P48 | Does a temporary count as lent anywhere in the body? | `BodyLoans.Lends` | One identity index over statement, loop, initializer and deferred roots supplies both readers. |
+| P49 | Which members and function types wait transitively for these type arguments? | `MemberWaits.Analyze` | WaitFacts projects the fixed point over runs, nested bodies and release obligations onto member keys and function types. |
+| P50 | Must this function wait for its bound body or its function type? | `MemberWaits.Waits` | WaitAnalysis supplies the enclosing member, function origin and type when rewriting a nested body. |
+| P51 | Does this call suspend here or merely return a task? | `MemberWaits.Suspends` | WaitFacts maps a call or invocation to its target or function type. WaitAnalysis inserts a suspension for a positive answer. |
 | T01 | In what order are eager operands read? | `FlowContent.Operands` | Each eager occurrence carries its read and conversion or formatting target. A size precedes allocation. A literal allocates before its ordered element stores. Only normal completion reaches the next occurrence. |
 | T02 | When does a logical or optional expression skip work? | `GuardedValue, FlowContent.Choice and Formatting` | Logical truth and presence edges select a read, payload, access, constant, absent text, absence or no work. Conditional writes use the guarded store actions of T08. |
 | T03 | Which receiver and arguments run before transfer or a caught call? | `FlowContent.Schedule, MemberRun.Order` | CallPlan.Follow supplies receiver, capture, read and transfer order up to invocation. A caught invocation protects only the operation. |
@@ -71,91 +69,73 @@ operation even where the staged subset still refuses to represent it.
 | T06 | When is a dependent value obtained? | `FlowContent.Schedule, ValueOf and Constructing` | Stated captures precede inputs. A carrier supplies its read at the input. Forwarded values name a parameter or receiver slot. Installation follows allocation. Carrier layout stays in lowering. |
 | T07 | What happens on each write or exchange? | `FlowContent.Actions and WriteOrder` | Early and late phases share one write. StorePlan supplies the target, incoming occurrence, old read, peer and result. TransferState follows both swap stores. |
 | T08 | Which value survives a failed replacement? | `FlowWrite.Condition and BodyLifetimes.Replacement` | The write identifies the incoming value. The duty specifies the old value test and installation even if ending the old value throws. |
-| T09 | Which exits and iterations execute each statement? | `FlowContent.IndexControl, Round, ExitOf and BranchEdges` | The loop header, successful introduction, latch and exit steps identify collection, move, current, body, iteration and selected disposal. Branch edges select the statements. Loan boundaries remain provisional. |
+| T09 | Which exits and iterations execute each statement? | `FlowContent.IndexControl, Round, ExitOf and BranchEdges` | The loop header, successful introduction, latch and exit steps identify collection, move, current, body, iteration and selected disposal. Branch edges select the statements. BodyLoans.At supplies the loan boundaries (P28). |
 | T10 | Which pattern reads and guards actually execute? | `FlowContent.Reads, ListTests and SharedPaths` | The graph supplies arm and guard edges. Pattern reads sequence the projected tests, first-demand paths and length before demanded elements. Lowering stores the subject and cached observations. |
-| T11 | What can each successful pattern bind or open? | `FlowContent.Success and the Bind write` | A match supplies the projected source path, destination and guarded payload or constituent. Lowering retains the observation. Conversion and narrowing proofs remain provisional. |
+| T11 | What can each successful pattern bind or open? | `FlowContent.Success and the Bind write` | A match supplies the projected source path, destination and guarded payload or constituent. Lowering retains the observation. ValueConversions supplies preservation and known type-test outcomes (P23 and P25). |
 | T12 | What value does default construction produce? | `FlowContent.Constructing and Default` | Default selects absence, zero or construction with its selected block. Ordered entries refer to their own writes and calls on the same receiver. Dependent fills use T06. |
-| T13 | When do base and sibling construction transfer storage? | `ConstructionAction and the delegation MemberRun` | Constructor entry distinguishes base from sibling, the initializer sites and the body. Chain arguments use the call order. Failed-construction obligations and flag handover remain with the duties and lowering. |
+| T13 | When do base and sibling construction transfer storage? | `ConstructionAction and the delegation MemberRun` | Constructor entry distinguishes base from sibling, the initializer sites and the body. Chain arguments use the call order. BodyLifetimes supplies failed-construction obligations. Lowering clears its flags at handover (P44). |
 | T14 | Where do holds begin and end? | `BodyLifetimes.Entry, Storage, Local, OfHeld, BodyLoans.At and LifetimePlan.MarksAfter` | Entry order, acquisition, loan boundaries, guarded handoffs and scope exits determine holds. Lowering nests cleanup and writes flags. |
 | T15 | What is the ordered action of a release? | `ValueEndings.Action and BodyLifetimes.Storage` | ReleaseAction projects a presence test, await, declared call with its next result, or storage in release order. Nested cleanup preserves the remaining releases on failure. |
-| T16 | Which work runs now and which runs inside a function or task? | `FlowContent.Activation and FlowActivation` | A function captures its receiver at formation and forwards arguments on activation. Nested bodies, lifted work, existing tasks and explicit wait actions keep their distinct execution sites. Wait propagation remains provisional. |
+| T16 | Which work runs now and which runs inside a function or task? | `FlowContent.Activation and FlowActivation` | A function captures its receiver at formation and forwards arguments on activation. Nested bodies, lifted work, existing tasks and explicit wait actions keep their distinct execution sites. MemberWaits supplies transitive waits (P49–P51). |
 | T17 | Where can control leave the checked body exceptionally? | `LifetimeExits and LifetimePlan.CanFail` | Solver replay records holdings on scope exits, returns, breaks and failures after transfer. ExitSchedule projects them for the check. P27 covers additional generated operations and stores. |
 
-## Passed through the door
+## Other analysis and shared model answers
 
-These 22 questions use existing answers. `Facts/ProgramFacts.cs` adapts
-analysis, including its shared model helpers. Two rows explicitly identify
-helpers defined in `ProgramModel`. The other producers are relative to
-`Source/Mist/ProgramAnalysis/`. Lifetime queries on `IReleaseDuties` use
-`Facts/Provisional/ReleaseDuties.cs` to project the plan into emitter data.
-A pure projection counts here. A decision that adds a condition appears
-in the next table.
+The door adapts producers in `Source/Mist/ProgramAnalysis/`, plus the
+shared model helpers identified below. `ProgramFacts` and its projections
+give stages the selected members, types, routes and duties in emitter
+vocabulary.
 
-| ID | Question | Stage and reader | Producer | Other analysis or shared input |
+| ID | Question | Stage and reader | Producer | Use |
 | --- | --- | --- | --- | --- |
-| A01 | Which entry method starts the program, or is there none? | 2 · `StagedProgram.cs:16` | EntryPointSelection.Of (`EntryPointSelection.cs:25`) | Single selection. Unsupported entry shapes have a separate emitter refusal. |
-| A02 | Which supplied virtual slots does this class override? | 2 · `StagedProgram.cs:27`, `CloseDeclarations.cs:272` | NativeSlotFills.Of (`NativeSlotFills.cs:46`) | NativeSlotFills supplies the filler identities. |
-| A03 | Which nodes belong to this bound body, including children below a refusal? | 2, 3 census · `StagedCensus.cs:24`, `BodyLowering.Census.cs:94` | BodyWalker.DescendantsAndSelf and ChildrenOf (`BodyWalker.cs:37, 21`) | Shared traversal. The census chooses to count statements excluding blocks. |
-| A04 | What lifetime plan belongs to this original block and method? | 1 · `AnalysisHandoff.cs:39` | Flow/LocalLifetimes.Plan under FlowGraphs.Enter (`Flow/LocalLifetimes.cs:182`) | PurityJudge.ExitDrops also examines exits for effects. |
-| A05 | Does the method own its receiver and under what identity? | 1 · `AnalysisHandoff.cs:37` | Flow/OwnedReceivers.Of (`Flow/OwnedReceivers.cs:15`) | LentValues.TakesThis supplies the underlying test. |
-| A06 | Which receivers are fresh for this root? | 1 → 3 · `AnalysisHandoff.cs:38`, `BodyLowering.Temporaries.cs:19` | Flow/FreshReceivers.Within (`Flow/FreshReceivers.cs:27`) | LentValues.HeldReceivers considers related loans. |
-| A07 | Which values are lent inside this root? | 1 → 3 · `AnalysisHandoff.cs:38`, `BodyLowering.Temporaries.cs:19` | Flow/LentValues.Within (`Flow/LentValues.cs:322`) | LentValues.Repeated and Once aggregate roots. |
-| A08 | Which loans initialize this local? | 1 → 3 · `AnalysisHandoff.cs:38`, `BodyLowering.Temporaries.cs:19` | Flow/LentValues.Initializing (`Flow/LentValues.cs:183`) | LentValues.LoanedBy also examines declarations. |
-| A09 | Which initializer receivers already have a hold? | 1 → 3 · `AnalysisHandoff.cs:38`, `BodyLowering.Temporaries.cs:19` | Flow/LentValues.InitializerReceivers (`Flow/LentValues.cs:189`) | Same family as Initializing. |
-| A10 | What discipline does the closed type carry? | 3 · `TypeClasses.cs:106` | OwnedTypes.DisciplineOf (`OwnedTypes.cs:346`) | OwnedTypes.Substructural is related. LocalLifetimes.IsRelevant also considers endings. |
-| A11 | Is this an owned value under the clone derivation? | 3 · `TypeClasses.cs:111` | OwnedTypes.IsOwnedValue (`OwnedTypes.cs:127`) | OwnedTypes.IsOwnedType and IsCopyable distinguish other ownership questions. |
-| A12 | When must the owned receiver be released? | 3, check · `BodyLowering.Releases.cs:21`, `BodyPaths.Index.cs:388` | LifetimePlan.ReleaseOf on the receiver key (`Flow/LifetimePlan.cs:153`) | PurityJudge.ExitDrops independently collects effects. |
-| A13 | Who owns the parameter on entry to the body? | 3, check · `BodyLowering.Releases.cs:32`, `BodyPaths.Steps.cs:142` | LifetimePlan.EntryOf (`Flow/LifetimePlan.cs:298`) | ChainLifetimes.AtBody describes the handover from delegation. |
-| A14 | Was the local task read, watched or handed on? | 3 · `BodyLowering.ReleaseActions.cs:79` | LifetimePlan.TaskOf (`Flow/LifetimePlan.cs:201`) | ReplacedTasks and TaskHandovers track task use. |
-| A15 | Which constructor fields need replacement flags? | 3 · `BodyLowering.Releases.cs:45` | LifetimePlan.ReplacementFields (`Flow/ReplacementLifetimes.cs:117`) | Same replacement plan. |
-| A16 | Was the target empty, constructed or path dependent before this store? | 3, check · `BodyLowering.Releases.cs:196`, `BodyPaths.Index.cs:411` | LifetimePlan.ConstructionBefore (`Flow/ReplacementLifetimes.cs:124`) | LocalLifetimes.PlanConstruction computes it. Rules/StorageDefaults considers initial state. |
-| A17 | Which owner changes after evaluation or transfer, under which gate? | 3, check · `BodyLowering.Releases.cs:133`, `BodyPaths.Index.cs:480` | LifetimePlan.MarksAfter including atArgument (`Flow/LifetimePlan.cs:263`) | The checker queries both phases of the same marks. |
-| A18 | Which side of a swap receives which ownership state or source? | 3, check · `BodyLowering.Exchange.cs:51`, `BodyPaths.Index.cs:483` | LifetimePlan.SwappedAt (`Flow/LifetimePlan.Swaps.cs:15`) | LocalLifetimes.Swaps records it. |
-| A19 | Which owner is rearmed by replacement? | check · `BodyPaths.Index.cs:482` | LifetimePlan.Replaces (`Flow/ReplacementLifetimes.cs:119`) | The checker matches the owner by identity. |
-| A20 | Did delegation hand a parameter on? | 3 · `BodyLowering.Calls.cs:191` | ChainLifetimes.Of and AtBody (`Flow/ChainLifetimes.cs:44`) | ChainLifetimes.Hands also gives an argument view. |
-| A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs:39`, `BodyPaths.Index.cs:142` | ProgramFacts.Duties scopes ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs:99`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
-| A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs:39` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs:101`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
+| A01 | Which entry method starts the program, or is there none? | 2 · `StagedProgram.cs` | EntryPointSelection.Of (`EntryPointSelection.cs`) | Single selection. Unsupported entry shapes have a separate emitter refusal. |
+| A02 | Which supplied virtual slots does this class override? | 2 · `StagedProgram.cs`, `CloseDeclarations.cs` | NativeSlotFills.Of (`NativeSlotFills.cs`) | NativeSlotFills supplies the filler identities. |
+| A03 | Which nodes belong to this bound body, including children below a refusal? | 2, 3 census · `StagedCensus.cs`, `BodyLowering.Census.cs` | BodyWalker.DescendantsAndSelf and ChildrenOf (`BodyWalker.cs`) | Shared traversal. The census chooses to count statements excluding blocks. |
+| A04 | What lifetime plan belongs to this original block and method? | 1 · `AnalysisHandoff.cs` | Flow/LocalLifetimes.Plan under FlowGraphs.Enter (`Flow/LocalLifetimes.cs`) | PurityJudge.ExitDrops also examines exits for effects. |
+| A05 | Does the method own its receiver and under what identity? | 1 · `AnalysisHandoff.cs` | Flow/OwnedReceivers.Of (`Flow/OwnedReceivers.cs`) | LentValues.TakesThis supplies the underlying test. |
+| A06 | Which receivers are fresh for this root? | 1 → 3 · `AnalysisHandoff.cs`, `BodyLowering.Temporaries.cs` | Flow/FreshReceivers.Within (`Flow/FreshReceivers.cs`) | LentValues.HeldReceivers considers related loans. |
+| A07 | Which values are lent inside this root? | 1 → 3 · `AnalysisHandoff.cs`, `BodyLowering.Temporaries.cs` | Flow/LentValues.Within (`Flow/LentValues.cs`) | BodyLoans uses the loan sources to group occurrences by evaluation or scope. |
+| A08 | Which loans initialize this local? | 1 → 3 · `AnalysisHandoff.cs`, `BodyLowering.Temporaries.cs` | Flow/LentValues.Initializing (`Flow/LentValues.cs`) | LentValues.LoanedBy also examines declarations. |
+| A09 | Which initializer receivers already have a hold? | 1 → 3 · `AnalysisHandoff.cs`, `BodyLowering.Temporaries.cs` | Flow/LentValues.InitializerReceivers (`Flow/LentValues.cs`) | Same family as Initializing. |
+| A10 | What discipline does the closed type carry? | 3 · `TypeClasses.cs` | OwnedTypes.DisciplineOf (`OwnedTypes.cs`) | OwnedTypes.Substructural is related. LocalLifetimes.IsRelevant also considers endings. |
+| A11 | Is this an owned value under the clone derivation? | 3 · `TypeClasses.cs` | OwnedTypes.IsOwnedValue (`OwnedTypes.cs`) | OwnedTypes.IsOwnedType and IsCopyable distinguish other ownership questions. |
+| A12 | When must the owned receiver be released? | 3, check · `BodyLowering.Releases.cs`, `BodyPaths.Index.cs` | `BodyLifetimes.Receiver` and `LifetimePlan.ReleaseOf` | The receiver key from OwnedReceivers selects its release duty. |
+| A13 | Who owns the parameter on entry to the body? | 3, check · `BodyLowering.Releases.cs`, `BodyPaths.Steps.cs` | `BodyLifetimes.Entry` and `LifetimePlan.EntryOf` | ChainLifetimes.AtBody describes the handover from delegation. |
+| A14 | Was the local task read, watched or handed on? | 3 · `BodyLowering.Statements.cs` | `BodyLifetimes.Local` via `LifetimePlan.TaskOf` | ReplacedTasks and TaskHandovers track task use. |
+| A15 | Which constructor fields need replacement flags? | 3 · `BodyLowering.Releases.cs` | `BodyLifetimes.ReplacedFields` via `LifetimePlan.ReplacementFields` | Same replacement plan. |
+| A16 | Was the target empty, constructed or path dependent before this store? | 3, check · `BodyLowering.Releases.cs`, `BodyPaths.Index.cs` | `BodyLifetimes.Replacement` via `LifetimePlan.ConstructionBefore` | LocalLifetimes.PlanConstruction computes it. Rules/StorageDefaults considers initial state. |
+| A17 | Which owner changes after evaluation or transfer, under which gate? | 3, check · `BodyLowering.Releases.cs`, `BodyPaths.Index.cs` | LifetimePlan.MarksAfter including atArgument (`Flow/LifetimePlan.cs`) | The checker queries both phases of the same marks. |
+| A18 | Which side of a swap receives which ownership state or source? | 3, check · `BodyLowering.Exchange.cs`, `BodyPaths.Index.cs` | LifetimePlan.SwappedAt (`Flow/LifetimePlan.Swaps.cs`) | LocalLifetimes.Swaps records it. |
+| A19 | Which owner is rearmed by replacement? | check · `BodyPaths.Index.cs` | `BodyLifetimes.Replacement` via `LifetimePlan.Replaces` | The checker matches the owner by identity. |
+| A20 | Did delegation hand a parameter on? | 3 · `BodyLowering.Calls.cs` | `BodyLifetimes.ChainHandsOn` via `ChainLifetimes.Of` and `AtBody` | ChainLifetimes.Hands also gives an argument view. |
+| A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs`, `BodyPaths.Index.cs` | ProgramFacts.Duties scopes ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
+| A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
+| P01 | Which instance methods carry over to the derived owner? | 2 · `MemberTable.cs` | `MemberInheritance.Inherited` | Selects instance members and excludes constructors. InheritedMembers changes the owner of the key. |
+| P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs` | `MemberInheritance.Preferred` | Current answers precede inherited answers by slot declaration identity. |
+| P03 | Which method or getter fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs` | `MemberInheritance.Answers` | Traverses contracts with mappings, using ConformanceAnalyzer.Fillers and ConformanceAnswers. InheritedMembers projects method and getter keys and reports unsupported forms. |
+| P04 | Which writer supplies the slot bindings of an inherited body? | 2 · `CloseDeclarations.cs` | `MemberInheritance.Writer` | Uses the declaring receiver or the first concrete receiver that took a default. The door retrieves its table. |
+| P16 | Which captured or unknown arguments use a run-time domain? | 2, 3 · `ValueClosings.cs` | `RuntimeValues.RuntimeDomain` | Reads the domain of captures, parameters and unknowns. ValueClosings interns the key argument. |
+| P17 | Which dependent method slots travel as parameters? | 2, 3 · `MethodKey.cs`, `BodyLowering.cs`, `BodyLowering.Values.cs` | `RuntimeValues.Parameters` | The method substitution selects dependent values in declaration order. |
+| P18 | What unrefined type carries the value? | 2, 3 · `ValueClosings.cs`, `BodyLowering.Values.cs` | `RuntimeValues.Domain` | ConversionRelation.Unrefined supplies the carrier type. |
+| P19 | Which dependent type slots travel on the instance? | 2, 3 · `ValueClosings.cs` | `RuntimeValues.StoredSlots` | Selects the instance values for this receiver substitution. Field layout and naming stay in ValueClosings. |
+| P21 | Is the value already the array or span length? | 3 · `BodyLowering.Values.cs` | `RuntimeValues.Carrier` | Lengths.IsIndexable identifies the sequence types whose second argument is their length. |
+| P22 | Is the carrier slot already a known constant? | 3 · `BodyLowering.Values.cs` | `RuntimeValues.Carrier` | Reads a lifted value only from the slot’s declaring construction. |
+| P23 | What direct conversion preserves this value? | 3 · `BodyLowering.Optionals.cs` | `ValueConversions.Direct and Preserves` | Uses type identity, array element identity and ConversionRelation. Numeric widening changes the tested type. |
+| P24 | Which route enters, wraps or spreads the value, and which union constituent accepts it? | 3 · `BodyLowering.Expressions.cs` | `ValueConversions.Route and Entered` | Exact membership takes precedence over a unique admitting constituent. ConversionFacts projects the route and checks representation support. |
+| P25 | Does a closed type test have a known outcome? | 3 · `BodyLowering.Patterns.cs` | `ValueConversions.KnownTest` | Distinguishes known success, distinct closed values and tests that still require the subject. |
 
 ## Provisional answers
 
-Each of these 40 decisions belongs in analysis eventually. Only the door
-uses the implementations in `Facts/Provisional/`. The ranges below count
-physical lines of the named methods, signatures through closing braces.
-They exclude imports, surrounding types, adapter methods and shared data.
-A helper counted with one row can serve other rows. “Partial” means a
-related answer exists at a different granularity or for a different
-purpose. “No” records a search result within analysis, without inferring
-a language rule from absence.
+Both answers use `Facts/Provisional/StepEffects.cs`. They inspect lowered
+steps, including operations and locals introduced by the emitter.
 
-| ID | Question | Stage and reader | Provisional implementation | Does analysis also answer it? | Lines |
+| ID | Question | Stage and reader | Provisional implementation | Related analysis | Lines |
 | --- | --- | --- | --- | --- | --- |
-| P01 | Which instance methods carry over to the derived owner? | 2 · `MemberTable.cs:30` | `Dispatch.cs:15–19` | Partial. SlotFillers.Answers treats slots, without this copy list. | 5 |
-| P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs:34` | `Dispatch.cs:21–25` | Partial. DefaultSlots.Answering and SlotFillers.Answers consider competing answers. | 5 |
-| P03 | Which method or getter fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs:343` | `Dispatch.cs:27–90` | Partial. Rules/ConformanceAnalyzer.Fillers, ConformanceAnswers.Method and Property pick fillers. SlotFillers.Answers also enumerates method answers. The recursion and fallback live here. | 64 |
-| P04 | Which writer supplies the slot bindings of an inherited body? | 2 · `CloseDeclarations.cs:125` | `Dispatch.cs:93–103` | Partial. DefaultSlots.Answering and Rules/AbstractDefaultCallAnalyzer cover defaults, without the first concrete writer table. | 11 |
-| P16 | Which captured or unknown arguments use a run-time domain? | 2, 3 · `ValueClosings.cs:34`, `ValueClosings.cs:28` | `RuntimeValues.cs:12–22, 24–27` | Partial. Rules/ClosingDependencies and ClosingIdentity track uses and equivalence. | 15 |
-| P17 | Which dependent method slots travel as parameters? | 2, 3 · `MethodKey.cs:53`, `BodyLowering.cs:78`, `BodyLowering.Values.cs:70` | `RuntimeValues.cs:29–32` | Partial. Rules/ClosingDependencies.Recorded inventories uses without a transport list. | 4 |
-| P18 | What unrefined type carries the value? | 2, 3 · `ValueClosings.cs:29`, `BodyLowering.Values.cs:73` | `RuntimeValues.cs:34–37` | Shared model ConversionRelation.Unrefined. No separate analysis transport answer found. | 4 |
-| P19 | Which dependent type slots travel on the instance? | 2, 3 · `ValueClosings.cs:44` | `RuntimeValues.cs:39–43` | Partial. Rules/StorageClosing and ClosingDependencies track storage and dependencies. | 5 |
-| P21 | Is the value already the array or span length? | 3 · `BodyLowering.Values.cs:37` | `RuntimeValues.cs:59–62` | Partial. Rules/RefinementAnalyzer.ReturnLengths.cs concerns length proofs. | 4 |
-| P22 | Is the carrier slot already a known constant? | 3 · `BodyLowering.Values.cs:42` | `RuntimeValues.cs:64–68` | Bound LiftedType in the model. No separate analysis storage selection found. | 5 |
-| P23 | What direct conversion preserves this value? | 3 · `BodyLowering.Optionals.cs:68` | `Conversions.cs:22–50` | Shared model ConversionRelation.Inherits and WidensNumerically. Rules/AssignabilityAnalyzer checks admissibility. | 29 |
-| P24 | Which route enters, wraps or spreads the value, and which union constituent accepts it? | 3 · `BodyLowering.Expressions.cs:36` | `Conversions.cs:52–68, 70–78, 80–90` | Partial. Rules/AssignabilityAnalyzer judges the conversion without these steps. | 37 |
-| P25 | Does a closed type test have a known outcome? | 3 · `BodyLowering.Patterns.cs:299` | `Conversions.cs:92–101` | Partial. Rules/FactReading and FlowGraphBuilder.Pattern track tests without this specialization. | 10 |
-| P26 | Which outer locals must a nested function capture? | 3 · `BodyLowering.Deferred.cs:26` | `StepEffects.cs:8–23` | Yes on bound locals. Captures.Outer and OwnNames cannot see introduced temporaries. | 16 |
-| P27 | Which operations or stores can throw while a release is owed? | check · `BodyPaths.Steps.cs:101`, `BodyPaths.Steps.cs:179` | `StepEffects.cs:25–35, 37–40` | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. | 15 |
-| P44 | Does this exit hand the constructed slot over? | check · `BodyPaths.Index.cs:481` | `ReleaseDuties.cs:238–241` | No equivalent constructor flag handover answer found. | 4 |
-| P49 | Which closed members and function types wait transitively? | 4 · `WaitAnalysis.cs:14` | `WaitGraph.cs:19–30, 47–80, 82–124` | Partial. ReferenceReceivers.Suspends and Awaits, Refinements/ObjectMembers.Suspends and PatternSuspensions.AwaitingExits all cover narrower questions. | 89 |
-| P50 | Must this function wait by its own steps or its function type? | 4 · `WaitAnalysis.cs:67` | `WaitGraph.cs:32–35` | Partial. BlockingWaits.Within and ReferenceReceivers.Suspends. No closed function-type set found. | 4 |
-| P51 | Does this call suspend here or merely return a task? | 4 · `WaitAnalysis.cs:42` | `WaitGraph.cs:37–45` | Partial. ReferenceReceivers.Awaits, BlockingWaits.InMember and PatternSuspensions.Conflicts. | 9 |
+| P26 | Which outer locals must a nested function capture? | 3 · `BodyLowering.Deferred.cs` | `StepEffects.cs:8–23` | Yes on bound locals. Captures.Outer and OwnNames cannot see introduced temporaries. | 16 |
+| P27 | Which operations or stores can throw while a release is owed? | check · `BodyPaths.Steps.cs`, `BodyPaths.Steps.cs` | `StepEffects.cs:25–35, 37–40` | Yes on source expressions. LocalLifetimes.MayThrow and StatementExits.CanLeave use different inputs. | 15 |
 
-## Facts tangled into step-building and checking
+## Decision still in the emitter
 
-These 15 questions still have answers encoded in control flow. Each row
-names the information an analysis result would need to supply. The last
-column distinguishes related flow or effect analysis from a complete
-schedule a stage could follow. Moving the code that emits the steps would
-leave the decision embedded in that code.
-
-| ID | Question | Stage and location | What the fact must specify | Related analysis |
-| --- | --- | --- | --- | --- |
+| ID | Question | Stage and reader | Where the answer comes from |
+| --- | --- | --- | --- |
+| P44 | Does this exit hand the constructed slot over? | 3, check · `BodyLowering.Releases.cs`, `BodyPaths.Index.cs` | Lowering clears flags for tracked slots at a return or body fallthrough. `Facts/ReleaseDuties.cs` recognizes those sites for the check and gets the tracked slots from `BodyLifetimes.Builds`. |

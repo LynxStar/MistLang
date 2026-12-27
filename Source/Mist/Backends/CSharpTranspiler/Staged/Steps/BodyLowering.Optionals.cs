@@ -88,7 +88,23 @@ internal sealed partial class BodyLowering
         {
             if(match.Local is { IsDiscard: false } binding)
             {
-                Emit(new Branch(typed, holds, Scope(typed, () => Bind(frame, binding, Along(narrows, subject, typed), typed)), null));
+                Operand opened()
+                {
+                    if(frame.Loan is { } loan && ReferenceEquals(loan.Value, subject))
+                    {
+                        foreach(var (index, part) in loan.Parts.Index())
+                        {
+                            if(Same(part, payload))
+                            {
+                                return new MemberPlace(typed, new LocalPlace(typed, loan.Source), new LentPart(index), part);
+                            }
+                        }
+                    }
+
+                    return Along(narrows, subject, typed);
+                }
+
+                Emit(new Branch(typed, holds, Scope(typed, () => Bind(frame, binding, opened(), typed)), null));
             }
 
             return (holds, narrows);

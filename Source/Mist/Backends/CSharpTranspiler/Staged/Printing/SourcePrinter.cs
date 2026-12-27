@@ -121,7 +121,7 @@ internal sealed class SourcePrinter
 
     private string Parameters(IEnumerable<CsLocal> parameters)
     {
-        return string.Join(", ", parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
+        return string.Join(", ", parameters.SelectMany(local => local.Loans.Prepend(local)).Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
     }
 
     private static string Prefix(ArgumentPassing passing)

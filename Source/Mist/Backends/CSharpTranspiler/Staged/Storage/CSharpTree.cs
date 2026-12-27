@@ -45,6 +45,8 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 
 internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false, bool ReadonlyResult = false)
 {
+    public ImmutableArray<ImmutableArray<CsType>> LentParts { get; init; } = [];
+
     public bool External { get; init; }
 
     public bool Blocks { get; init; }
@@ -69,6 +71,8 @@ internal sealed record CsMethod(
 
 internal sealed class CsLocal(string hint, CsType type, bool temporary)
 {
+    public ImmutableArray<CsLocal> Loans { get; init; } = [];
+
     public Held Storage { get; init; }
 
     public bool Scoped { get; init; }

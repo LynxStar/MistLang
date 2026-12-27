@@ -35,6 +35,12 @@ internal sealed partial class FlowContent
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
 
+    public static ImmutableArray<IMistType> LentParts(Parameter? parameter, IMistType type)
+    {
+        return parameter is not null && Passing(parameter, type) == InputMode.Lent && type is UnionType union
+            ? [.. union.Constituents.Where(LendingConvention.LocatedMember)] : [];
+    }
+
     internal int? PackLength(MemberAccessExpression access)
     {
         return access.MemberName == "Length" && Close(access.Receiver.Type) is LiftedType { Value: TypePackValue pack }

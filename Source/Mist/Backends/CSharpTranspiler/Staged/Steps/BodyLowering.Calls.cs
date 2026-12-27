@@ -47,9 +47,9 @@ internal sealed partial class BodyLowering
             return new Invoke(invocation, localTarget, Inputs(frame, plan, null), TypeOf(invocation));
         }
 
-        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.FlatCopy(TypeOf(original)))
+        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.MemberwiseCopy(TypeOf(original)))
         {
-            return new Clone(invocation, Snapshot(Value(frame, original)));
+            return CopyValue(invocation, Snapshot(Value(frame, original)), callee, []);
         }
 
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
@@ -281,10 +281,6 @@ internal sealed partial class BodyLowering
         var argument = input.Source!;
         var slot = input.Target is { } target ? facts.Values.Canonical(target) : TypeOf(argument);
         var lent = input.Mode == InputMode.Lent;
-        if(lent && ClassOf(slot) != TypeClass.Value)
-        {
-            throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
-        }
 
         if(input.Location is { } locationPlan && (!lent || locationPlan.HasStorage))
         {
@@ -319,13 +315,6 @@ internal sealed partial class BodyLowering
         var value = Hold(AfterEvaluation(frame, copy, CopyValue(copy, input.Value)));
         MarkOwnership(copy, atArgument: true);
         return value;
-    }
-
-    private ArgumentPassing Passing(Parameter parameter, IMistType closed)
-    {
-        var passing = ProgramFacts.Passing(parameter, closed);
-        return passing == ProgramFacts.Written(parameter) || ClassOf(closed) == TypeClass.Value ? passing
-            : throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
     }
 
     private Operation LowerNew(StepScope frame, NewExpression creation)

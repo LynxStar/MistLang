@@ -174,6 +174,8 @@ internal sealed record Representation(
             {
                 External = external,
                 Blocks = blocks,
+                LentParts = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
+                    ProgramFacts.LentParts(parameter, signature.Parameters[index]).Select(typeOf).ToImmutableArray())] : [],
                 Passing = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.Passing(parameter, signature.Parameters[index]))] : [],
                 Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
@@ -187,7 +189,7 @@ internal sealed record Representation(
             type =>
             {
                 var layout = TypeLayout.Choose(type, typeOf, signatures, slots) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
-                return typeOf(type.Type) is CsNamed owner && TypeClasses.FlatCopy(type.Type)
+                return typeOf(type.Type) is CsNamed owner && TypeClasses.MemberwiseCopy(type.Type)
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }
                     : layout;
             }, Defaultability.ClosingComparer);

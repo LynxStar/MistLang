@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -15,7 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies, Observations? Reads = null);
+    internal sealed record LoanSubject(Operand Value, LoweredLocal Source, IReadOnlyList<IMistType> Parts);
+
+    private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies, Observations? Reads = null, LoanSubject? Loan = null);
 
     private IMistType Truth => facts.Truth;
 
@@ -96,14 +99,18 @@ internal sealed partial class BodyLowering
             return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0);
         }
 
-        return new Subject(Snapshot(Value(frame, scrutinee)), [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0);
+        var read = Value(frame, scrutinee);
+        var saved = Snapshot(read);
+        var loan = read is LocalValue { Local: { Origin: Parameter parameter } local }
+            && ProgramFacts.LentParts(parameter, local.Type) is { Count: > 0 } alternatives ? new LoanSubject(saved, local, alternatives) : null;
+        return new Subject(saved, [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0, Loan: loan);
     }
 
     private Operand Matches(StepScope frame, Pattern pattern, Subject subject)
     {
         if(subject.Whole is { } whole)
         {
-            return Matches(frame, pattern, whole, subject.Reads);
+            return Matches(frame with { Loan = subject.Loan }, pattern, whole, subject.Reads);
         }
 
         switch(pattern)
@@ -240,7 +247,20 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(Owned(Close(binding.Type)) && ClassOf(Close(binding.Type)) != TypeClass.Reference)
+        if(value is MemberPlace { Member: LentPart })
+        {
+            var alias = new LoweredLocal(binding.Name, value.Type, LoweredLocalKind.Declared, binding)
+            {
+                Passing = ArgumentPassing.Reference,
+                Scoped = true,
+            };
+            locals[binding] = alias;
+            frame.Bindings.Add(alias);
+            Emit(new Store(origin, new LocalPlace(origin, alias), value) { Rebind = true });
+            return;
+        }
+
+        if(Owned(Close(binding.Type)) && ClassOf(Close(binding.Type)) != TypeClass.Reference && duties.EndsYield(Close(binding.Type)))
         {
             throw new UnsupportedConstructException("pattern: binding of an owned value");
         }

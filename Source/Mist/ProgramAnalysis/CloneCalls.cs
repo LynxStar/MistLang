@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -80,6 +81,19 @@ internal static class CloneCalls
             OwnedCopyKind.Tuple or OwnedCopyKind.Union => copy.Elements.SelectMany(CopiedTypes),
             _ => [],
         };
+    }
+
+    public static IEnumerable<(InstanceStorage Storage, IMistType Type, Method? Copy)> Components(ConcreteType owner,
+        TypeSubstitution closing, CloneDerivation clones)
+    {
+        foreach(var slot in InstanceStorage.Of(owner))
+        {
+            var type = closing.Apply(slot.Type, null);
+            if(clones.Judge(type).Kind != CloneKind.Unchangeable)
+            {
+                yield return (slot, type, FieldCloneOf(type));
+            }
+        }
     }
 
     private static Method? FieldCloneOf(IMistType type)

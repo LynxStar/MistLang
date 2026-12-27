@@ -12,7 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null, bool Entry = false)
+    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null, bool Entry = false, LoanSubject? Loan = null)
     {
         public (Operand Value, bool Closed) Evaluate(Func<StepScope, Operand> test)
         {
@@ -91,7 +91,7 @@ internal sealed partial class BodyLowering
             var type = parameter.Type;
             lowering.Check(() => type = lowering.Close(parameter.Type));
             var passing = ProgramFacts.Written(parameter);
-            lowering.Check(() => passing = lowering.Passing(parameter, type));
+            lowering.Check(() => passing = ProgramFacts.Passing(parameter, type));
             var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = passing };
             lowering.locals[parameter] = local;
             parameters.Add(local);

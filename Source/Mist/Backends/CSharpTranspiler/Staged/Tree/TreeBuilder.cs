@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel;
@@ -25,7 +26,8 @@ internal sealed partial class TreeBuilder(Representation representation)
     private static IEnumerable<ClosedMember> Copies(Representation representation)
     {
         return representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
-            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null });
+            .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true } or CastOperator { ClonesThrough: not null }
+                || StepWalk.Statements(member.Body.Block).Any(step => StepWalk.OperationOf(step) is Clone));
     }
 
     public static CsProgram Build(WaitSafeProgram safe)
@@ -188,9 +190,12 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         if(!locals.TryGetValue(local, out var variable))
         {
-            variable = new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
-                local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
-            { Passing = local.Passing, Scoped = local.Scoped, Storage = Representation.Holds(local.Type) };
+            variable = local.Kind == LoweredLocalKind.Parameter
+                ? ParameterLocal(local.Name, Representation.Stored(representation.Types[local.Type]), local.Passing,
+                    [.. ProgramFacts.LentParts(local.Origin as Parameter, local.Type).Select(part => representation.Types[part])], Representation.Holds(local.Type))
+                : new CsLocal(local.Name, Representation.Stored(representation.Types[local.Type]),
+                    local.Kind == LoweredLocalKind.Temporary && local.Passing == ArgumentPassing.Value)
+                { Passing = local.Passing, Scoped = local.Scoped, Storage = Representation.Holds(local.Type) };
             locals.Add(local, variable);
         }
 
@@ -207,7 +212,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         return step switch
         {
             LoweredBlock block => Block(block, blocks),
-            Declare { Initial: null, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
+            Declare { Initial: null, Local.Passing: ArgumentPassing.Value, Local.Origin: LocalVariable { IsPatternBound: true } } binding =>
                 new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store { Rebind: true } store => new CsAssign(Value(store.Target), new CsReference(Value(store.Value), ArgumentPassing.Reference)),
@@ -408,8 +413,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private ImmutableArray<CsExpression> Arguments(IReadOnlyList<LoweredArgument> arguments, bool supplied = false)
     {
-        return [.. arguments.Select(argument => supplied && representation.Analysis.WaitingFunctions.Contains(argument.Value.Type)
-            ? Callback(argument.Value) : Argument(Value(argument.Value), argument.Passing))];
+        return [.. arguments.SelectMany(argument => Expand(argument, supplied))];
     }
 
     private static CsExpression Argument(CsExpression value, ArgumentPassing passing)
@@ -430,6 +434,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
             PayloadPlace payload => Optional(payload.Optional).Unwrap(Value(payload.Optional)),
+            MemberPlace { Member: LentPart part, Holder: LocalPlace source } => new CsVariable(Local(source.Local).Loans[part.Index]),
             MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
             StaticPlace { Keys.Count: > 0, Holder: { } holder } keyed =>
                 Stored((CsNamed)representation.Types[holder], keyed.Property?.Name ?? keyed.Field!.Name, keyed.Keys.Select(Value)),

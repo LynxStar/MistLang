@@ -42,6 +42,13 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return (new BodyContent(content, refinements), duties);
     }
 
+    public static IEnumerable<(object Member, IMistType Type, Method? Copy)> CloneParts(IMistType type, CloneDerivation clones)
+    {
+        var owner = (ConcreteType)TypeClasses.Declaration(type);
+        return CloneCalls.Components(owner, TypeSubstitution.ForReceiver(type as ConstructedType), clones)
+            .Select(part => (part.Storage.Member, part.Type, part.Copy));
+    }
+
     public static bool EndsElements(IMistType type, CloneDerivation clones)
     {
         return OwnedTypes.DroppableArrayElement(type, clones) is not null;
@@ -239,6 +246,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
     public static ArgumentPassing Written(Parameter parameter)
     {
         return Transport(FlowContent.Declared(parameter));
+    }
+
+    public static IReadOnlyList<IMistType> LentParts(Parameter? parameter, IMistType type)
+    {
+        return FlowContent.LentParts(parameter, TypeClasses.Unaliased(type));
     }
 
     public static ArgumentPassing Passing(Parameter parameter, IMistType closed)

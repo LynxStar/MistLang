@@ -64,6 +64,8 @@ internal sealed class MemberPlace(object? origin, Operand holder, object member,
     public override LoweredLocal? Root => Holder is Place place ? place.Root : null;
 }
 
+internal sealed record LentPart(int Index);
+
 internal sealed record ContextCell(IMistType Key);
 
 internal sealed class StaticPlace(object? origin, object member, IMistType type, IMistType? holder = null) : Place(origin, type)

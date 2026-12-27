@@ -48,17 +48,16 @@ internal sealed partial class TreeBuilder
 
     private static ImmutableArray<CsLocal> Parameters(CsSignature signature)
     {
-        return [.. signature.Parameters.Select((type, index) => new CsLocal($"arg{index}", type, false)
-        {
-            Passing = index < signature.Passing.Length ? signature.Passing[index] : ArgumentPassing.Value,
-        })];
+        return [.. signature.Parameters.Select((type, index) => ParameterLocal($"arg{index}", type,
+            index < signature.Passing.Length ? signature.Passing[index] : ArgumentPassing.Value,
+            index < signature.LentParts.Length ? signature.LentParts[index] : []))];
     }
 
     private static CsMethod Forward(Forwarder forward)
     {
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
-        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))]);
+        CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.SelectMany(parameter => parameter.Loans.Prepend(parameter)).Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))]);
         if(forward.Target.Async && !forward.Slot.Async)
         {
             value = TaskStorage.Complete(value);

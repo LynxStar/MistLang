@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -40,7 +41,7 @@ internal sealed partial class BodyLowering
         {
             CheckParameter(parameter);
             var type = Close(parameter.Type);
-            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = Passing(parameter, type) };
+            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = ProgramFacts.Passing(parameter, type) };
             locals[parameter] = local;
             locals[statement.Parameters[index]] = local;
             parameters.Add(local);

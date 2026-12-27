@@ -46,18 +46,41 @@ internal sealed partial class BodyLowering
 
     private Operation CopyValue(CloneExpression clone, Operand value)
     {
-        if(TypeClasses.FlatCopy(value.Type))
+        var selected = facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Member: Method method, Conditional: false }] ? method : null;
+        return CopyValue(clone, value, selected, []);
+    }
+
+    private Operation CopyValue(Expression origin, Operand value, Method? selected, HashSet<IMistType> copying)
+    {
+        var type = TypeClasses.Unaliased(value.Type);
+        if(selected is { Body: not null, IsDerivedClone: false })
         {
-            return new Clone(clone, value);
+            var target = ProgramFacts.Resolve(new MethodKey(selected, type, []), null);
+            return new Call(origin, target, value, [], type);
         }
 
-        if(facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Member: Method { Body: not null } selected, Conditional: false }])
+        if(!TypeClasses.MemberwiseCopy(type) || !copying.Add(type))
         {
-            var target = ProgramFacts.Resolve(new MethodKey(selected, TypeClasses.Unaliased(value.Type), []), null);
-            return new Call(clone, target, value, [], TypeOf(clone));
+            throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
         }
 
-        throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
+        var copy = new Clone(origin, value);
+        LocalValue? result = null;
+        foreach(var (member, part, nested) in ProgramFacts.CloneParts(type, facts.Clones))
+        {
+            if(nested is null || member is Field { Modifiers.IsReadonly: true })
+            {
+                throw new UnsupportedConstructException($"derived copy of storage in {type.Name}");
+            }
+
+            result ??= Capture(copy);
+            var read = Capture(new Read(origin, new MemberPlace(origin, value, member, part) { Storage = true }));
+            var replacement = Hold(CopyValue(origin, read, nested, copying));
+            Emit(new Store(origin, new MemberPlace(origin, result, member, part) { Storage = true }, replacement));
+        }
+
+        _ = copying.Remove(type);
+        return result is null ? copy : new Copy(origin, result);
     }
 
     private Call ConversionCall(StepScope frame, Expression origin, IMistType slot)

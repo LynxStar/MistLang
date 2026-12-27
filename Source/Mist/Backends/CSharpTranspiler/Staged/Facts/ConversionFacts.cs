@@ -72,6 +72,8 @@ internal static class ConversionFacts
     {
         return conversion switch
         {
+            ValueConversion.PackNumber => ConvertKind.PackNumber,
+            ValueConversion.UnpackNumber => ConvertKind.UnpackNumber,
             ValueConversion.Number => ConvertKind.Number,
             ValueConversion.UnitType => ConvertKind.UnitType,
             ValueConversion.EnumValue => ConvertKind.EnumValue,

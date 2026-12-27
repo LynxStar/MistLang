@@ -17,7 +17,7 @@ using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Tests.Backend.Staged.Steps;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class OptionalAndUnionLoweringTests
 {
     private readonly HandBuiltModel built = new();
@@ -231,14 +231,10 @@ public sealed class OptionalAndUnionLoweringTests
             """
             declare slot: Int32 | Void = absent
             declare t1: Int32 | Void = read slot
-            declare t2: Int32 | Void
-            declare t3: Boolean = IsAbsent(t1)
-            branch t3
-              declare t4: Int32 | Void = Present(7) as Int32 | Void
-              store slot = t4
-              store t2 = t4
-            otherwise
-              store t2 = t1
+            declare t2: Boolean = IsAbsent(t1)
+            branch t2
+              declare t3: Int32 | Void = Present(7) as Int32 | Void
+              store slot = t3
             """,
             LoweredSteps.Of(lowered));
     }
@@ -424,6 +420,6 @@ public sealed class OptionalAndUnionLoweringTests
     {
         var method = new Method("Probe", result, parameters, new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Probes") };
         return BodyLowering.Lower(TestRequests.Create(method, HandBuiltModel.Block(statements), TypeSubstitution.Empty,
-            LifetimePlan.Empty, new CloneDerivation([animal, dog, gauge]), truth, number));
+            LifetimePlan.Empty, new CloneDerivation([animal, dog, gauge]), truth, number, unit: nothing));
     }
 }

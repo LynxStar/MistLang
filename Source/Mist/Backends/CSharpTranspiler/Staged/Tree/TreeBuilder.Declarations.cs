@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -96,7 +97,18 @@ internal sealed partial class TreeBuilder
             Getter: forward.Getter, Implements: forward.Slot.Owner);
     }
 
-    private CsExpression Callback(Operand function)
+    private CsExpression Retype(Operand function, IMistType target)
+    {
+        if(!representation.Functions.TryGetValue(function.Type, out var source)
+            || !representation.Functions.TryGetValue(target, out var destination) || source.Waits == destination.Waits)
+        {
+            return Value(function);
+        }
+
+        return new CsNew(destination.Type, [Callback(function, destination.Waits)]);
+    }
+
+    private CsExpression Callback(Operand function, bool waits = false)
     {
         if(TypeClasses.Unaliased(function.Type) is not FunctionType type)
         {
@@ -106,9 +118,9 @@ internal sealed partial class TreeBuilder
         var parameters = type.ParameterTypes.Select((parameter, index) =>
             new CsLocal($"arg{index}", Representation.Stored(representation.Types[parameter]), false)).ToImmutableArray();
         var call = FunctionStorage.Call(Value(function), [.. parameters.Select(parameter => new CsVariable(parameter))]);
-        var value = TaskStorage.Complete(call);
+        var value = waits ? call : TaskStorage.Complete(call);
         CsStatement step = representation.Types[type.ReturnType] is CsVoid ? new CsEvaluate(value) : new CsReturn(value);
-        return new CsLambda(parameters, new CsBlock([step]), false);
+        return new CsLambda(parameters, new CsBlock([step]), waits);
     }
 
     private static CsMethod WrapperConstructor(CsNamed owner, string field, CsType type)
@@ -116,7 +128,7 @@ internal sealed partial class TreeBuilder
         var signature = new CsSignature(owner, owner.Name, null, false, [type]);
         var value = new CsLocal("value", type, false);
         var body = new CsBlock([new CsAssign(new CsMember(new CsThis(), field), new CsVariable(value))]);
-        return new CsMethod(Accessibility.Private, signature, [value], null, body);
+        return new CsMethod(Accessibility.Internal, signature, [value], null, body);
     }
 
     private static CsMethod CopyMethod(CsSignature signature)

@@ -191,6 +191,11 @@ internal sealed class SourcePrinter
             {
                 inner.Line("get");
                 inner.Block(method.Body);
+                if(method.Setter is { } setter)
+                {
+                    inner.Line("set");
+                    inner.Block(setter);
+                }
             });
             return;
         }

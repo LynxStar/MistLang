@@ -50,6 +50,7 @@ internal sealed partial class BodyLowering
                 ValueConversion.Absent => new Copy(origin, new Constant(origin, null, target, ConstantKind.Absent)),
                 ValueConversion.MapPresent => MapPresent(origin, value, target),
                 ValueConversion.MapUnion => MapUnion(origin, value, target),
+                ValueConversion.Enter => new Convert(origin, ConvertKind.Enter, value, target) { Entry = facts.Content.Entry(origin, value.Type) },
                 _ => new Convert(origin, ConversionFacts.Kind(kind), value, target),
             };
         }
@@ -165,7 +166,7 @@ internal sealed partial class BodyLowering
             MemberAccessExpression access when ResultTypes.IsTag(access.Member) =>
                 new Convert(access, ConvertKind.ResultTag, Value(frame, access.Receiver), type),
             BackingFieldReferenceExpression or FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression when PlaceOf(frame, expression) is { } place =>
-                new Read(expression, place),
+                Conversion(new Read(expression, place), place.Type, type, expression),
             PropertyReferenceExpression or MemberAccessExpression when Getter(expression) is var (property, receiver) =>
                 LowerGetter(frame, expression, property, receiver),
             RangeExpression range => LowerRange(frame, range, type),
@@ -203,7 +204,7 @@ internal sealed partial class BodyLowering
             IndexExpression index when PlaceOf(frame, index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Slice: null } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(frame, plan, type),
-            DefaultExpression { Captures.Count: 0 } initial => Default(frame, initial, ProgramFacts.Default(type)),
+            DefaultExpression initial => LowerDefault(frame, initial),
             NewExpression creation => LowerNew(frame, creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(frame, interpolated),
             CastExpression { Operator: null, IsConditional: false, AmbiguousOperators.Count: 0, Captures.Count: 0 } cast
@@ -272,7 +273,7 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(binary);
         if(binary.OperatorKind is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual
-            && (ProgramFacts.AnonymousEquality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
+            && (ProgramFacts.AnonymousEquality(binary) || PackedFacts.Equality(binary) || (OptionalUnionIsUnit(TypeOf(binary.Left)) && OptionalUnionIsUnit(TypeOf(binary.Right)))
                 || (TypeClasses.Is(TypeOf(binary.Left), WellKnownTypes.Type) && TypeClasses.Is(TypeOf(binary.Right), WellKnownTypes.Type))))
         {
             return new BinaryOperation(binary, binary.OperatorKind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), type) { ValueEquality = true };

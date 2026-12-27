@@ -13,6 +13,19 @@ namespace Mist.Tests.Backend.Staged.Storage;
 public sealed class GenericStorageTests
 {
     [Fact]
+    public void IndependentlyClosedArraysOfNullableValuesCollideOnlyForTheSameElement()
+    {
+        var nullable = new CsNamed("System", "Nullable");
+        CsArray array(string element)
+        {
+            return new CsArray(new CsConstructed(nullable, [new CsNamed("System", element)]));
+        }
+
+        Assert.True(Representation.SameParameters([array("Int32")], [array("Int32")]));
+        Assert.False(Representation.SameParameters([array("Int32")], [array("Int64")]));
+    }
+
+    [Fact]
     public void AStorageProjectionUsesItsOriginalMetadataName()
     {
         var source = new ClassType("List<>", "Standard", null, null, null) { StoredByTarget = true };

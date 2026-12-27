@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -85,6 +86,21 @@ public sealed class RuntimeValuesTests
     }
 
     [Fact]
+    public void ABlankSlotDoesNotEraseALiteralCheckOnItsSibling()
+    {
+        var first = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        var second = new TypeParameter("M", 1, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.AddRange([first, second]);
+        var input = new ConstructedType(holder, [new UnknownValueType(number), new UnknownValueType(number)]);
+        var target = new ConstructedType(holder, [UnknownType.Instance, new LiftedType(number, 3L)]);
+
+        var test = Assert.Single(RuntimeValues.Tests(input, target, null)!);
+
+        Assert.Same(second, test.Slot);
+        Assert.Equal(new SlotInterval(3, 3), Assert.Single(test.Intervals));
+    }
+
+    [Fact]
     public void TransportFollowsTheMethodDeclarationAndTheSuppliedArguments()
     {
         var method = new Method("Size", number, [], default);
@@ -98,6 +114,40 @@ public sealed class RuntimeValuesTests
         Assert.Equal([first, last], RuntimeValues.Parameters(method, both));
         Assert.Equal([last], RuntimeValues.Parameters(method, one));
         Assert.Empty(RuntimeValues.Parameters(method, TypeSubstitution.Empty));
+    }
+
+    [Fact]
+    public void AFixedContractNeedsOneDistinctClosingThatFits()
+    {
+        var contract = new AbstractType("Sized", "Test", null, null, null);
+        var slot = new TypeParameter("N", 0, new(null), contract) { IsDependent = true, Domain = number };
+        contract.TypeParametersList.Add(slot);
+        var first = new ConstructedType(contract, [new LiftedType(number, 1L)]);
+        var second = new ConstructedType(contract, [new LiftedType(number, 2L)]);
+        var target = new ConstructedType(contract, [new UnknownValueType(number)]);
+        var proofs = new SlotRefinements();
+
+        Assert.Same(first, RuntimeValues.FixedContract(target, [first, first], proofs));
+        Assert.Null(RuntimeValues.FixedContract(target, [first, second], proofs));
+        Assert.Null(RuntimeValues.FixedContract(target, [], proofs));
+    }
+
+    [Fact]
+    public void AClosedOrdinaryArgumentCarriesTheDependentSlotItContains()
+    {
+        var size = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.Add(size);
+        var method = new Method("Blank", number, [], default);
+        var parameter = new TypeParameter("T", 0, new(null), null);
+        method.TypeParametersList.Add(parameter);
+        var hidden = new ConstructedType(holder, [new UnknownValueType(number)]);
+        var literal = new LiftedType(number, 7L);
+        var written = new ConstructedType(holder, [literal]);
+
+        Assert.Equal([size], RuntimeValues.Parameters(method, TypeSubstitution.ForMethod(method, [hidden])));
+        Assert.Same(literal, RuntimeValues.CallArgument(method, [written], size));
+        Assert.Same(size, Assert.Single(RuntimeValues.WitnessTests(hidden, parameter)).Witness);
+        Assert.Empty(RuntimeValues.WitnessTests(hidden, hidden));
     }
 
     [Fact]

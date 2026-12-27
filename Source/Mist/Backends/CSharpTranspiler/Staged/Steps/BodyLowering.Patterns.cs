@@ -333,7 +333,7 @@ internal sealed partial class BodyLowering
 
         IReadOnlyList<SlotTest>? required(IMistType carrier)
         {
-            var constraints = facts.Content.SlotTests(carrier, match.Target);
+            var constraints = facts.Content.PatternTests(carrier, match.Target, typed.NarrowedType);
             return constraints is null && typed.Captures.Count > 0
                 ? throw new UnsupportedConstructException("pattern: missing evidence for dependent slots")
                 : constraints;

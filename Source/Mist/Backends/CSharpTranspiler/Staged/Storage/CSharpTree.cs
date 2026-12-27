@@ -68,6 +68,8 @@ internal sealed record CsMethod(
 
     public bool Complement { get; init; }
 
+    public CsBlock? Setter { get; init; }
+
     public bool JsonConstructor { get; init; }
 }
 

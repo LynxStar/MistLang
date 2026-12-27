@@ -24,6 +24,16 @@ internal sealed partial class BodyContent(FlowContent content, CompoundAssignmen
         return RuntimeValues.Tests(subject, target, refinements);
     }
 
+    public IReadOnlyList<SlotTest>? PatternTests(IMistType carrier, IMistType target, IMistType written)
+    {
+        return RuntimeValues.PatternTests(carrier, target, written, refinements);
+    }
+
+    public IMistType? Entry(object? origin, IMistType stored)
+    {
+        return origin is Expression expression ? content.Entry(expression, stored, refinements) : null;
+    }
+
     public StepContent Of(object site)
     {
         return content.Of(site);

@@ -198,19 +198,30 @@ internal sealed record Representation(
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });
-        foreach(var type in program.Declarations.Where(type => type.Type is ConstructedType))
+
+        var names = signatures.ToBuilder();
+        foreach(var type in program.Declarations)
         {
-            foreach(var group in type.Members.Select(member => member.Signature.Key)
-                .Where(key => key.Declaration is not Constructor && key.Declaration.ParametersList.All(parameter => !parameter.Modifier.IsRef))
-                .Select(key => signatures[key]).GroupBy(signature => signature.Name))
+            var keys = type.Members.Select(member => member.Signature.Key).Concat(type.Signatures.Select(item => item.Signature.Key));
+            foreach(var group in keys.Where(key => key.Declaration is not Constructor && !signatures[key].External)
+                .GroupBy(key => signatures[key].Name))
             {
-                if(group.Any(left => group.Any(right => left != right && left.Parameters.SequenceEqual(right.Parameters))))
+                var seen = new List<MethodKey>();
+                foreach(var key in group)
                 {
-                    throw new UnsupportedConstructException("overloads with identical closed signatures");
+                    var signature = signatures[key];
+                    if(seen.Any(other => SameParameters(signatures[other].Parameters, signature.Parameters)
+                        && other.Declaration.ParametersList.Select(p => p.Modifier.IsRef).SequenceEqual(key.Declaration.ParametersList.Select(p => p.Modifier.IsRef))))
+                    {
+                        names[key] = signature with { Name = unique(signature.Name) };
+                    }
+
+                    seen.Add(key);
                 }
             }
         }
 
+        signatures = names.ToImmutable();
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
             .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
         var defaults = DefaultConstructor.Uses(program);
@@ -227,6 +238,22 @@ internal sealed record Representation(
             functions.ToImmutableDictionary(functions.Comparer), layouts)
         {
             Carriers = carriers.ToImmutableDictionary(carriers.Comparer),
+        };
+    }
+
+    internal static bool SameParameters(ImmutableArray<CsType> left, ImmutableArray<CsType> right)
+    {
+        return left.Length == right.Length && left.Zip(right).All(pair => SameType(pair.First, pair.Second));
+    }
+
+    private static bool SameType(CsType left, CsType right)
+    {
+        return (left, right) switch
+        {
+            (CsConstructed a, CsConstructed b) => a.Definition == b.Definition && SameParameters(a.Arguments, b.Arguments),
+            (CsNested a, CsNested b) => a.Name == b.Name && SameType(a.Owner, b.Owner) && SameParameters(a.Arguments, b.Arguments),
+            (CsArray a, CsArray b) => SameType(a.Element, b.Element),
+            _ => left == right,
         };
     }
 

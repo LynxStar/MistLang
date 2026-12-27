@@ -79,12 +79,16 @@ internal sealed partial class BodyLowering
                     allocation = new AllocateArray(site, element, size!, type) { OnStack = site is StackallocExpression };
                     break;
                 case OperandUse.Stamp:
-                    var field = ValueClosings.Fields(TypeClasses.Unaliased(element)).FirstOrDefault(slot => slot.Slot == action.Target)
-                        ?? throw new UnsupportedConstructException("array stamp without storage for its dependent slot");
+                    var field = ValueClosings.Fields(TypeClasses.Unaliased(element)).FirstOrDefault(slot => slot.Slot == action.Target);
+                    if(field is null)
+                    {
+                        break;
+                    }
+
                     var value = action.Source switch
                     {
                         CapturedValue captured when captures.TryGetValue(captured.Capture, out var input) => input,
-                        TypeParameter parameter => Hold(ReadParameter(site, parameter)),
+                        TypeParameter or LiftedType => SlotValue(site, (IMistType)action.Source),
                         _ => throw new UnsupportedConstructException("array stamp without a value for its dependent slot"),
                     };
                     slots.Add((field, value));

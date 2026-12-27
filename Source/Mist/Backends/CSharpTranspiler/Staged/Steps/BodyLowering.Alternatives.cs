@@ -110,7 +110,11 @@ internal sealed partial class BodyLowering
                 Emit(new Store(site, place, Converted(narrowed, target, type, site)));
             }
 
-            if(view.Refinement is { } predicate)
+            if(facts.Content.SlotTests(target, view.Target) is { } tests)
+            {
+                _ = TestSlots(frame, site, narrowed, tests, store);
+            }
+            else if(view.Refinement is { } predicate)
             {
                 Emit(new Branch(site, Matches(frame, predicate, narrowed, null), Scope(site, store), null));
             }
@@ -138,7 +142,7 @@ internal sealed partial class BodyLowering
         var target = facts.Values.Canonical(probe.Type);
         var kind = TypeClasses.Unaliased(subject.Type) is UnknownType or UnionType || EnumFacts.TestsBox(subject.Type, target)
             ? TestKind.Holds : TestKind.IsType;
-        var test = Asked(site, probe.Entry ? TestKind.Entry : kind, subject, target);
+        var test = probe.Entry ? Hold(new Test(site, TestKind.Entry, subject, target, Truth) { Entry = probe.Type }) : Asked(site, kind, subject, target);
         if(probe.Lengths.Count == 0)
         {
             return test;

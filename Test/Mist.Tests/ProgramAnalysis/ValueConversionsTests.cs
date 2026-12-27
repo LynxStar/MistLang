@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -18,6 +19,26 @@ public sealed class ValueConversionsTests
     {
         number = model.Type("Int32");
         wide = model.Type("Int64");
+    }
+
+    [Fact]
+    public void ACompletePacketConvertsExplicitlyAndDecodingRequiresAnOptional()
+    {
+        var packet = Struct("Packet");
+        var octet = new StructType("Byte", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var field = new Field("Value", octet, default, default) { DeclaringType = packet };
+        packet.FieldsList.Add(field);
+        var region = new PackedRegion(Node(), true, 1, null);
+        packet.PackedRegions.Add(region);
+        var optional = new UnionType([packet, model.Type("Void")]);
+
+        Assert.Null(ValueConversions.Route(packet, number, explicitCast: true));
+        region.Entries.Add(new PackedEntry(field, 0, Node()));
+
+        Assert.Null(ValueConversions.Route(packet, number));
+        Assert.Null(ValueConversions.Route(number, packet, explicitCast: true));
+        Assert.Equal((ValueConversion.PackNumber, number), Assert.Single(ValueConversions.Route(packet, number, explicitCast: true)!));
+        Assert.Equal((ValueConversion.UnpackNumber, optional), Assert.Single(ValueConversions.Route(number, optional, explicitCast: true)!));
     }
 
     [Fact]

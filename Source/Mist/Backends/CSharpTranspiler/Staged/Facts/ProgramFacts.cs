@@ -107,6 +107,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("conversion: storage copy without matching fields");
     }
 
+    public static TypeParameter? ExtensionSlot(Method method, TypeParameter parameter)
+    {
+        return ExtensionReceivers.Slot(method, parameter);
+    }
+
     public static LocalVariable? ExtensionReceiver(Method method)
     {
         return ExtensionReceivers.Input(method);
@@ -320,12 +325,28 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public ValueClosings Closings()
     {
-        return new ValueClosings([.. RuntimeValues.ForwardedContracts(model.Clones.Concretes)]);
+        var declarations = model.Clones.Concretes;
+        var contracts = declarations.SelectMany(MemberInheritance.Contracts).OfType<ConstructedType>()
+            .Where(type => type.Definition is AbstractType).ToLookup(type => type.Definition);
+        var shared = RuntimeValues.ForwardedContracts(declarations).ToHashSet();
+        var owners = declarations.Where(owner => MemberInheritance.Contracts(owner).Any(type =>
+            TypeClasses.Declaration(type) is AbstractType contract && shared.Contains(contract)));
+        ConstructedType? resolve(ConstructedType target)
+        {
+            return RuntimeValues.FixedContract(target, contracts[target.Definition], refinements);
+        }
+
+        return new ValueClosings([.. shared, .. owners], resolve, captured => RuntimeValues.FixedArgument(captured, resolve));
     }
 
-    public static int? OperatorCarrier(Method method, TypeParameter slot)
+    public static int? OperatorCarrier(MethodKey method, TypeParameter slot)
     {
-        return RuntimeValues.OperatorCarrier(method, slot);
+        return RuntimeValues.OperatorCarrier(method.Declaration, method.Owner, slot);
+    }
+
+    public static IMistType CallArgument(Method method, IReadOnlyList<IMistType> written, TypeParameter slot)
+    {
+        return RuntimeValues.CallArgument(method, written, slot);
     }
 
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
@@ -345,7 +366,21 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public static IEnumerable<TypeParameter> ValueParameters(Method method, TypeSubstitution closing)
     {
-        return Parameters(method, closing).Concat(RuntimeValues.OwnerParameters(method, closing));
+        return UniqueSlots(Parameters(method, closing).Concat(RuntimeValues.OwnerParameters(method, closing)));
+    }
+
+    private static IEnumerable<TypeParameter> UniqueSlots(IEnumerable<TypeParameter> slots)
+    {
+        var seen = new HashSet<TypeParameter>();
+        foreach(var slot in slots)
+        {
+            if(!seen.Add(slot))
+            {
+                throw new UnsupportedConstructException("multiple independent witnesses for one dependent slot");
+            }
+
+            yield return slot;
+        }
     }
 
     public static Constructor ImplicitBase(ClassType owner, ValueClosings values)
@@ -370,7 +405,7 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 
     public static IEnumerable<TypeParameter> StoredSlots(MemberType declaration, ConstructedType construction)
     {
-        return RuntimeValues.StoredSlots(declaration, construction);
+        return UniqueSlots(RuntimeValues.StoredSlots(declaration, construction));
     }
 
     public static bool OwesRelease(IMistType type)

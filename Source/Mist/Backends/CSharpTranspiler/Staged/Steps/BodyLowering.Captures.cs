@@ -30,6 +30,11 @@ internal sealed partial class BodyLowering
             var value = boxed is null
                 ? Hold(ReadSlot(site, ProjectPart(site, subject, test.Path), test.Slot))
                 : Hold(new Convert(site, ConvertKind.ClosingSlot, subject, ProgramFacts.Domain(test.Slot)) { Closing = (boxed, test.Slot) });
+            if(test.Witness is { } witness)
+            {
+                return Hold(new BinaryOperation(site, BinaryOperatorKind.Equal, value, SlotValue(site, witness), Truth));
+            }
+
             Operand compare(BinaryOperatorKind kind, BigInteger bound)
             {
                 object literal = TypeClasses.Is(value.Type, WellKnownTypes.Boolean) ? !bound.IsZero : bound;

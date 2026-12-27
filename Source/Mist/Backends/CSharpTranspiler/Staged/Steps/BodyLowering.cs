@@ -174,7 +174,7 @@ internal sealed partial class BodyLowering
 
     private void CheckMember()
     {
-        if(method is Constructor { Modifiers.IsStatic: true })
+        if(method is Constructor { Modifiers.IsStatic: true } && !ValueClosings.Fields(facts.Receiver!).Any())
         {
             Refuse("member: static constructor");
         }

@@ -12,6 +12,17 @@ internal sealed partial class FlowContent
 {
     private readonly Dictionary<Pattern, FlowStep> bindings = [];
 
+    public IMistType? Entry(Expression expression, IMistType stored, SlotRefinements? refinements)
+    {
+        if(Ancestry.Unwrap(stored) is not FunctionType function)
+        {
+            return null;
+        }
+
+        var entered = refinements?.EnteredAs(expression)?.Constituent ?? expression.Type;
+        return Ancestry.Unwrap(Close(entered)) is FunctionType original && original.IsPure == function.IsPure ? original : null;
+    }
+
     public TupleRead Tuple(TuplePattern pattern, IMistType subject)
     {
         if(PurityJudge.DefinitionOf(subject) is ITupleType tuple)

@@ -75,6 +75,21 @@ public sealed class AlternativeValueTests
     }
 
     [Fact]
+    public void ACallableProbeRetainsItsWrittenResultEvenWhenTheUnionStoresOneShape()
+    {
+        var number = model.Type("Int32");
+        var cell = Class("Cell");
+        var shared = new FunctionType([], new ConstructedType(cell, [new UnknownValueType(number)]));
+        var written = new FunctionType([], new ConstructedType(cell, [new LiftedType(number, 7L)]));
+        var union = new UnionType([shared, model.Type("String")]);
+
+        var probe = Assert.Single(ValueConversions.Probes(union, written));
+
+        Assert.True(probe.Entry);
+        Assert.Same(written, probe.Type);
+    }
+
+    [Fact]
     public void AnArrayProbeKeepsTheRequiredLengthAfterErasure()
     {
         var number = model.Type("Int32");

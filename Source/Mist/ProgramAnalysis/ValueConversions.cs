@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -101,6 +102,21 @@ internal static class ValueConversions
     {
         var source = Requirement.Unrefined(from);
         var target = Requirement.Unrefined(to);
+        if(explicitCast && PackedCasts.Packed(source, OptionalUnion.InnerType(target) ?? target) is not null)
+        {
+            if(PackedCasts.Refusal(source, OptionalUnion.InnerType(target) ?? target) is not null)
+            {
+                return null;
+            }
+
+            if(PackedStorage.IsPacked(source))
+            {
+                return [(ValueConversion.PackNumber, to)];
+            }
+
+            return OptionalUnion.InnerType(target) is not null ? [(ValueConversion.UnpackNumber, to)] : null;
+        }
+
         if((explicitCast && OperatorAdmissibility.IsNumeric(source) && OperatorAdmissibility.IsNumeric(target))
             || (origin is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
                 && Requirement.IsIntegral(source) && Requirement.IsIntegral(target)
@@ -243,9 +259,7 @@ internal static class ValueConversions
             return alternatives.Constituents.SelectMany(part => Probes(source, part));
         }
 
-        var entry = input is UnionType union && tested is FunctionType function
-            && union.Constituents.Select(Requirement.Unrefined).OfType<FunctionType>()
-                .Any(other => other.IsPure != function.IsPure && DelegateShape.SameShape(other, function));
+        var entry = input is UnionType && tested is FunctionType;
         return [new(tested, OptionalUnion.IsVoid(tested), entry, [.. LengthTests(tested)])];
     }
 

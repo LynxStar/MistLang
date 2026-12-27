@@ -1,0 +1,26 @@
+using System;
+using Standard;
+
+namespace RoutesClosings;
+
+public class Size<N:ZeroOrPositiveInt> { }
+public class Probe<T>
+{
+    public bool Test(unknown item) { return item is T; }
+    public static int Count;
+    static Probe() { Count++; }
+}
+
+public class Program
+{
+    public static void Main() { Check(5); }
+
+    public static void Check(ZeroOrPositiveInt n)
+    {
+        var first = new Probe<Size<n>>();
+        var next = new Probe<Size<6>>();
+        unknown value = new Size<5>();
+        Probe<Size<5>>.Count++;
+        Console.WriteLine($"{first.Test(value)} {next.Test(value)} {Probe<Size<n>>.Count} {Probe<Size<6>>.Count}");
+    }
+}

@@ -82,9 +82,11 @@ internal sealed partial class BodyLowering
                     }
 
                     var owner = StaticHolder(DeclaringOf(member), receiver, "access");
-                    return new StaticPlace(source, member, TypeOf(source), owner)
+                    var storage = ValueClosings.Fields(owner).Any() ? facts.Values.Canonical(ProgramFacts.StorageType(owner, member)) : TypeOf(source);
+                    return new StaticPlace(source, member, storage, owner)
                     {
                         Storage = plan.Access == Acquisition.Backing,
+                        Initializing = method is Constructor { Modifiers.IsStatic: true } && receiver is null && method.DeclaringType == DeclaringOf(member),
                         Keys = [.. ClosingArguments(source, owner, WrittenOwner(receiver)).Select(input => input.Value)],
                     };
                 }

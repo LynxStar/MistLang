@@ -69,7 +69,7 @@ internal sealed partial class TreeBuilder
     private CsNew Wrap(Conversion wrap)
     {
         var storage = representation.Types[wrap.Type];
-        var tag = Tag(wrap.Value);
+        var tag = wrap.Entry is { } entry ? TagOf(entry) : Tag(wrap.Value);
         var value = representation.Types[wrap.Value.Type] is CsVoid ? new CsDefault(ObjectType) : Boxed(wrap.Value);
         return wrap.Kind is ConvertKind.Success or ConvertKind.Failure
             ? new CsNew(storage, [new CsLiteral(wrap.Kind == ConvertKind.Success, BooleanType), tag, value])

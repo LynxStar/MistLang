@@ -23,6 +23,25 @@ public sealed class ValueSlotStorageTests
     }
 
     [Fact]
+    public void EqualClosingLayoutsShareAUnionPayloadWithoutLosingOtherMembers()
+    {
+        var model = new HandBuiltModel();
+        var number = model.Type("Int32");
+        var text = model.Type("String");
+        var holder = Class("Holder");
+        holder.TypeParametersList.Add(new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number });
+        var first = new ConstructedType(holder, [new LiftedType(number, 5L)]);
+        var second = new ConstructedType(holder, [new LiftedType(number, 8L)]);
+
+        var storage = Assert.IsType<UnionType>(new ValueClosings().Canonical(new UnionType([first, second, text])));
+
+        Assert.Contains(text, storage.Constituents);
+        var shared = Assert.Single(storage.Constituents.OfType<ConstructedType>());
+        Assert.Same(holder, shared.Definition);
+        _ = Assert.IsType<UnknownValueType>(Assert.Single(shared.TypeArguments));
+    }
+
+    [Fact]
     public void ExtensionParameterHasNoInstanceFieldOnTheCarrier()
     {
         var carrier = Class("Extensions");

@@ -3,6 +3,7 @@ using Mist.Backends.Contracts;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
@@ -31,7 +32,8 @@ internal sealed partial class TreeBuilder
         var cache = new CsField(Accessibility.Private, true, true, map, "closings", new CsNew(map, []));
         var fields = new List<CsField> { cache };
         var init = new CsSignature(name, name.Name, null, false, domains);
-        var parameters = Parameters(init);
+        var initializerBody = type.Members.SingleOrDefault(member => member.Signature.Key.Declaration is Constructor { Modifiers.IsStatic: true });
+        var parameters = initializerBody is null ? Parameters(init) : initializerBody.Body.Parameters.Select(Local).ToImmutableArray();
         var arguments = parameters.Select(local => (CsExpression)new CsVariable(local)).ToImmutableArray();
         var body = new List<CsStatement>();
         foreach(var field in type.Fields.Where(field => field.Declaration.Modifiers.IsStatic))
@@ -45,6 +47,11 @@ internal sealed partial class TreeBuilder
                 var value = new CsCall(Target(initializer, null), arguments);
                 body.Add(new CsAssign(new CsMember(new CsThis(), storage), value));
             }
+        }
+
+        if(initializerBody is not null)
+        {
+            body.AddRange(MemberBlock(initializerBody.Body, false).Statements);
         }
 
         var constructor = new CsMethod(Accessibility.Private, init, parameters, null, new CsBlock([.. body]));

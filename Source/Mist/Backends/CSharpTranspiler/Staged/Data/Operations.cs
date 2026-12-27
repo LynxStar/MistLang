@@ -99,6 +99,10 @@ internal enum ConvertKind
 
     EnumBits,
 
+    PackNumber,
+
+    UnpackNumber,
+
     Widen,
 
     Upcast,
@@ -146,6 +150,8 @@ internal sealed class Convert(object? origin, ConvertKind kind, Operand value, I
 {
     public ConvertKind Kind { get; } = kind;
 
+    public IMistType? Entry { get; init; }
+
     public int? Position { get; init; }
 
     public (IMistType Owner, TypeParameter Slot)? Closing { get; init; }
@@ -182,6 +188,8 @@ internal enum TestKind
 internal sealed class Test(object? origin, TestKind kind, Operand value, IMistType? tested, IMistType boolean) : Operation(origin, boolean)
 {
     public TestKind Kind { get; } = kind;
+
+    public IMistType? Entry { get; init; }
 
     public string? Property { get; init; }
 

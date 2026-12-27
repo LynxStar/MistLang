@@ -10,6 +10,8 @@ namespace Mist.ProgramAnalysis.Content;
 
 internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 {
+    public ValueAction? Value { get; init; }
+
     public ImmutableArray<OperandAction> Operands { get; init; } = [];
 
     public ImmutableArray<ConstructionAction> Construction { get; init; } = [];

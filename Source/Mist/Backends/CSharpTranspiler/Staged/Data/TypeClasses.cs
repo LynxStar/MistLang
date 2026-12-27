@@ -73,6 +73,16 @@ internal static partial class TypeClasses
             return (TypeClass.Unit, null);
         }
 
+        if(unaliased is UnknownType)
+        {
+            return (TypeClass.Reference, null);
+        }
+
+        if(unaliased is QualifiedType qualified)
+        {
+            return Of(qualified.ReferentType, clones, owned: true);
+        }
+
         if(unaliased is ITupleType or EnumType)
         {
             return (TypeClass.Value, null);
@@ -151,11 +161,6 @@ internal static partial class TypeClasses
         if(TypeParameterOccurrences.In(constructed).Count > 0)
         {
             return "type: constructed generic with an open argument";
-        }
-
-        if(TypeParameterOccurrences.BearsUnknown(constructed))
-        {
-            return "type: constructed generic closed with unknown";
         }
 
         return constructed.Definition is ConcreteType { IsSupplied: false } or AbstractType { IsSupplied: false, Assembly.HasMistSource: true } ? null : $"type: generic construction {constructed.FullyQualifiedName}";

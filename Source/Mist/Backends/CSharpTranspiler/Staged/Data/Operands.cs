@@ -19,6 +19,8 @@ internal enum ConstantKind
     Unit,
 
     Absent,
+
+    TypeObject,
 }
 
 internal sealed class Constant(object? origin, object? value, IMistType type, ConstantKind kind = ConstantKind.Value) : Operand(origin, type)

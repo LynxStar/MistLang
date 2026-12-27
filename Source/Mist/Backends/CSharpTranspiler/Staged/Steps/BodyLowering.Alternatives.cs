@@ -1,0 +1,100 @@
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
+
+namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
+
+internal sealed partial class BodyLowering
+{
+    private Operation LowerAction(Expression site, IMistType type)
+    {
+        switch(facts.Content.Of(site).Value)
+        {
+            case ValueAction.TypeObject literal:
+                return new Copy(site, new Constant(site, Close(literal.Referent), type, ConstantKind.TypeObject));
+
+            case ValueAction.Identity identity:
+                return new Copy(site, Value(identity.Source));
+
+            case ValueAction.Wrap wrap:
+                var slot = facts.Values.Canonical(wrap.Payload);
+                Operand payload;
+                if(wrap.Absent)
+                {
+                    _ = Value(wrap.Source);
+                    payload = new Constant(site, null, slot, ConstantKind.Absent);
+                }
+                else
+                {
+                    payload = Hold(Entering(wrap.Source, slot));
+                }
+
+                return new Convert(site, wrap.Success ? ConvertKind.Success : ConvertKind.Failure, payload, type);
+
+            case ValueAction.Propagate propagation:
+                var result = Snapshot(Value(propagation.Source));
+                var success = Hold(new Convert(site, ConvertKind.ResultTag, result, Truth));
+                Emit(new Branch(site, success, new LoweredBlock(site), Scope(site, () =>
+                {
+                    locals[propagation.Error] = Capture(new Convert(site, ConvertKind.ResultValue, result, TypeOf(propagation.Error))).Local;
+                    LowerReturn(propagation.Failure);
+                })));
+                return OptionalUnionIsUnit(type)
+                    ? new Copy(site, new Constant(site, null, type, ConstantKind.Unit))
+                    : new Convert(site, ConvertKind.ResultValue, result, type);
+
+            case ValueAction.View view when site is AsExpression { Captures.Count: 0 }:
+                return view.Checked ? CheckedView(site, type, view) : Entering(view.Source, type);
+
+            default:
+                throw new UnsupportedConstructException($"expression: {site.GetType().Name}");
+        }
+    }
+
+    private Operation CheckedView(Expression site, IMistType type, ValueAction.View view)
+    {
+        var subject = Snapshot(Value(view.Source));
+        var target = facts.Values.Canonical(view.Target);
+        var result = Temporary(type, site);
+        var place = new LocalPlace(site, result);
+        Emit(new Declare(site, result, new Copy(site, new Constant(site, null, type, ConstantKind.Absent))));
+        var test = RuntimeTest(site, subject, target);
+        Emit(new Branch(site, test, Scope(site, () =>
+        {
+            var narrowed = Hold(new Convert(site, ConvertKind.Take, subject, target));
+            void store()
+            {
+                Emit(new Store(site, place, Converted(narrowed, target, type, site)));
+            }
+
+            if(view.Refinement is { } predicate)
+            {
+                Emit(new Branch(site, Matches(predicate, narrowed, null), Scope(site, store), null));
+            }
+            else
+            {
+                store();
+            }
+        }), null));
+        return new Copy(site, new LocalValue(site, result));
+    }
+
+    private Operand RuntimeTest(object site, Operand subject, IMistType target)
+    {
+        _ = Supported(target, "tested type");
+        if(TypeClasses.Unaliased(target) is UnionType union)
+        {
+            return Any(site, [.. union.Constituents.Select<IMistType, Func<Operand>>(part => () => RuntimeTest(site, subject, part))]);
+        }
+
+        if(OptionalUnionIsUnit(target))
+        {
+            return Asked(site, TestKind.IsAbsent, subject);
+        }
+
+        return Asked(site, TestKind.Holds, subject, target);
+    }
+}

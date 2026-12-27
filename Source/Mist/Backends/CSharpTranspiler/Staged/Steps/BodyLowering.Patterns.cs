@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -222,7 +223,7 @@ internal sealed partial class BodyLowering
 
     private static bool Plain(TypeTestPattern typed)
     {
-        return typed is { Refinement: null, Captures.Count: 0, TupleSlotConstituents.Count: 0, MovesScrutinee: false };
+        return typed is { Captures.Count: 0, TupleSlotConstituents.Count: 0, MovesScrutinee: false };
     }
 
     private void Bind(LocalVariable binding, Operand value, object origin)
@@ -270,13 +271,31 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}");
         }
 
-        var against = Converted(Value(limit), TypeOf(limit), subject.Type, comparison);
+        var against = Hold(Entering(limit, subject.Type));
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));
     }
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
     {
         var match = facts.Content.Match(typed, subject.Type);
+        if(!opened && typed.Refinement is { } predicate)
+        {
+            var (guard, route) = TestedCore(typed, subject, match with { Binding = null }, opened);
+            var value = subject;
+            var test = All(typed, [() => guard, () =>
+            {
+                value = route is null ? subject : Along(route, subject, typed);
+                return Matches(predicate, value, null);
+            }], match.Local is { } binding ? () => Bind(binding, value, typed) : null);
+            return (test, route);
+        }
+
+        return TestedCore(typed, subject, match, opened);
+    }
+
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedCore(
+        TypeTestPattern typed, Operand subject, PatternSuccess match, bool opened)
+    {
         var target = facts.Values.Canonical(match.Target);
         switch(ClassOf(subject.Type))
         {
@@ -314,9 +333,9 @@ internal sealed partial class BodyLowering
             return (Answer(typed, false), null);
         }
 
-        if(EnumFacts.TestsBox(subject.Type, target))
+        if(TypeClasses.Unaliased(subject.Type) is UnknownType || EnumFacts.TestsBox(subject.Type, target))
         {
-            var holds = Asked(typed, TestKind.Holds, subject, target);
+            var holds = RuntimeTest(typed, subject, target);
             if(match.Local is { IsDiscard: false } found)
             {
                 Emit(new Branch(typed, holds, Scope(typed, () => Bind(found, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
@@ -424,6 +443,11 @@ internal sealed partial class BodyLowering
             PropertyResult { BaseConstructions.Count: 0 } found => (found.Property, found.Property.DeclaringType),
             _ => (new object(), (MemberType?)null),
         };
+
+        if(ResultTypes.IsPayload(sub.Member))
+        {
+            return Hold(new Convert(sub, ConvertKind.ResultValue, held, Close(sub.MemberType)));
+        }
 
         if(sub.IsMemberFailed || declaring is null || Static(member) || !Declares(held.Type, declaring)
             || !(Same(declaring, TypeClasses.Declaration(held.Type)) || ConversionRelation.Inherits(TypeClasses.Unaliased(held.Type), declaring)))

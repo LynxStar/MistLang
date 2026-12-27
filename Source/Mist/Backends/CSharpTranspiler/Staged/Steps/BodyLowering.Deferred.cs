@@ -87,9 +87,9 @@ internal sealed partial class BodyLowering
 
     private Operation LowerLambda(LambdaExpression lambda)
     {
-        if(TypeOf(lambda) is not FunctionType type || lambda.IsAsync || lambda.UnionCarrierDelegateType is not null)
+        if(TypeOf(lambda) is not FunctionType type || lambda.IsAsync)
         {
-            throw new UnsupportedConstructException("function value: declared async or carried as a union");
+            throw new UnsupportedConstructException("function value: declared async");
         }
 
         var parameters = new List<LoweredLocal>();

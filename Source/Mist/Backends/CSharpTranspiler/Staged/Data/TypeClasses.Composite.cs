@@ -56,7 +56,7 @@ internal static partial class TypeClasses
         var named = optional ? "optional" : "union";
         foreach(var constituent in union.Constituents)
         {
-            var (found, refusal) = Of(constituent, clones, owned: optional && ProgramFacts.OwesRelease(constituent));
+            var (found, refusal) = Of(constituent, clones, owned: true);
             if(refusal is not null)
             {
                 return (TypeClass.Unsupported, $"type: {named} of {refusal["type: ".Length..]}");

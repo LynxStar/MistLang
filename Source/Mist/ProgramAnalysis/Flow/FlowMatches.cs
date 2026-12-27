@@ -26,7 +26,7 @@ internal sealed partial class FlowContent
         }
 
         var payload = OptionalUnion.InnerType(input);
-        if(payload is not null && typed is not null && (typed.TestsAbsence || OptionalUnion.IsVoid(target)))
+        if(typed is not null && OptionalUnion.ContainsVoid(input) && (typed.TestsAbsence || OptionalUnion.IsVoid(target)))
         {
             return new(SubjectTest.Absent, target, null, write, path);
         }
@@ -45,7 +45,7 @@ internal sealed partial class FlowContent
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             var member = union.Constituents.FirstOrDefault(part => TypeIdentity.Same(part, written));
-            return new(SubjectTest.Constituent, target, member, write, path);
+            return new(SubjectTest.Constituent, target, member ?? target, write, path);
         }
 
         return new(typed is null ? SubjectTest.Whole : SubjectTest.Type, target, null, write, path);

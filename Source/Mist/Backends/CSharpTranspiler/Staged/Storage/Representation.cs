@@ -28,6 +28,7 @@ internal sealed record Representation(
         return TypeClasses.Declaration(TypeClasses.Payload(type) ?? type) switch
         {
             _ when TypeClasses.SpanElement(type) is not null => Held.OnStackOnly,
+            QualifiedType qualified => Holds(qualified.ReferentType),
             ITupleType => Held.ByValue,
             StructType { Modifiers.IsRef: true } => Held.OnStackOnly,
             StructType or EnumType => Held.ByValue,
@@ -98,7 +99,7 @@ internal sealed record Representation(
             {
                 if(!functions.TryGetValue(value, out var shape))
                 {
-                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
+                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf).Select(Stored)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
                     functions.Add(value, shape);
                 }
 
@@ -176,7 +177,7 @@ internal sealed record Representation(
 
         if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
         {
-            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);
+            return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent).Select(Stored)]);
         }
 
         if(TypeClasses.SpanElement(type) is { } item)
@@ -200,7 +201,7 @@ internal sealed record Representation(
             return TaskStorage.Of(represent(awaited)).Type;
         }
 
-        if(ResultTypes.Of(type) is { } result && TypeClasses.IsPrimitive(result.Success) && result.Error is ClassType)
+        if(ResultTypes.Of(type) is not null)
         {
             return new CsConstructed(new CsNamed("System", "Tuple"), [new CsNamed("System", "Boolean"), new CsNamed("System", "Object")]);
         }
@@ -210,9 +211,13 @@ internal sealed record Representation(
             return new CsNamed(enumeration.NamespaceName, enumeration.Name);
         }
 
-        if(type is UnionType { Constituents.Count: 2 } union && union.Constituents.Any(TypeClasses.IsPrimitive)
-            && union.Constituents.Any(part => part is ClassType))
+        if(type is UnionType union)
         {
+            if(union.Constituents.Any(part => Holds(part) == Held.OnStackOnly))
+            {
+                throw new UnsupportedConstructException("union with stack-only storage");
+            }
+
             return new CsNamed("System", "Object");
         }
 

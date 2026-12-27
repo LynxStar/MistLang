@@ -72,7 +72,8 @@ internal sealed partial class BodyLowering
         var values = PrepareLoans(initial);
         if(values.Count == 0)
         {
-            Emit(new Declare(declaration, local, Entering(initial, local.Type)));
+            var value = Entering(initial, local.Type);
+            Emit(new Declare(declaration, local, OptionalUnionIsUnit(local.Type) ? new Copy(initial, Hold(value)) : value));
             return;
         }
 

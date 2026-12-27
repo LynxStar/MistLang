@@ -17,6 +17,22 @@ internal sealed partial class FlowContent
         return [.. captures.Select(capture => new OperandAction(OperandUse.Capture, capture, Close(capture.Type)))];
     }
 
+    private ValueAction? ValueOf(Expression expression)
+    {
+        return expression switch
+        {
+            ResultConstructionExpression formed when ResultTypes.Of(Close(formed.Type)) is { } result =>
+                new ValueAction.Wrap(formed.Payload, result.PayloadType(formed.Case), formed.Case == ResultCase.Success,
+                    OptionalUnion.IsVoid(Close(formed.Payload.Type)) && OptionalUnion.ContainsVoid(result.PayloadType(formed.Case))),
+            ResultIdentityExpression identity => new ValueAction.Identity(identity.Operand),
+            ResultPropagationExpression propagation => new ValueAction.Propagate(propagation.Operand, propagation.ErrorValue, propagation.FailureReturn),
+            AsExpression view => new ValueAction.View(view.Operand, Close(view.TargetType),
+                view.Kind is AsConversionKind.Narrowing or AsConversionKind.UnionExtraction, view.Refinement),
+            TypeLiteralExpression literal => new ValueAction.TypeObject(Close(literal.ReferencedType)),
+            _ => null,
+        };
+    }
+
     private IEnumerable<OperandAction> Operands(Expression site, StepContent result)
     {
         switch(site)

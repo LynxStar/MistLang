@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
@@ -8,10 +7,10 @@ internal abstract record OptionalStorage(CsType Type)
 {
     public static OptionalStorage Choose(IMistType payload, CsType type)
     {
-        return TypeClasses.Declaration(payload) switch
+        return Representation.Holds(payload) switch
         {
-            StructType or EnumType => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
-            ClassType => new Reference(type),
+            Held.ByValue => new NullableValue(new CsConstructed(new CsNamed("System", "Nullable"), [type])),
+            Held.ByReference => new Reference(type),
             _ => throw new UnsupportedConstructException($"optional of {payload.Name}"),
         };
     }

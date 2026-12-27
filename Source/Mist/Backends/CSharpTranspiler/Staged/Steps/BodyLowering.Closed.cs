@@ -212,6 +212,10 @@ internal sealed partial class BodyLowering
         CheckClosed(operand?.Type);
         switch(operand)
         {
+            case Constant { Kind: ConstantKind.TypeObject, Value: IMistType referent }:
+                CheckClosed(referent);
+                break;
+
             case MemberPlace member:
                 if(member.Field is { } field)
                 {

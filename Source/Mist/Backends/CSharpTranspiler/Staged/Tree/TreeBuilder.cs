@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Safety;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -37,7 +38,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var modifiers = ((MemberType)declared).Modifiers;
         var fields = type.Fields.Select(field => new CsField(FieldAccess(field.Declaration),
-            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
+            field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type)));
         var owner = (CsNamed)representation.Types[type.Type];
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
@@ -175,18 +176,28 @@ internal sealed partial class TreeBuilder(Representation representation)
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => new CsUnary(CsUnaryKind.Complement, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => new CsUnary(CsUnaryKind.Negate, Value(unary.Operand)),
-            Test { Kind: TestKind.Holds, Tested: { } held } test => new CsIs(Value(test.Value), representation.Types[held]),
+            Test { Kind: TestKind.Holds or TestKind.IsType, Tested: { } held } test =>
+                new CsIs(new CsCast(ObjectType, Value(test.Value)), representation.Types[held]),
             Conversion { Kind: ConvertKind.EnumValue } payload => EnumPayload(payload),
             Conversion { Kind: ConvertKind.EnumBits } bits => EnumBits(bits),
             Conversion { Kind: ConvertKind.Enter or ConvertKind.Spread } cast =>
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
-            Conversion { Kind: ConvertKind.ResultValue } result => new CsMember(Value(result.Value), "Item2"),
+            Conversion { Kind: ConvertKind.Success or ConvertKind.Failure } wrap =>
+                new CsNew(representation.Types[wrap.Type], [new CsLiteral(wrap.Kind == ConvertKind.Success, new CsNamed("System", "Boolean")), Value(wrap.Value)]),
+            Conversion { Kind: ConvertKind.ResultValue } result =>
+                new CsCast(Representation.Stored(representation.Types[result.Type]), new CsMember(Value(result.Value), "Item2")),
+            Conversion { Kind: ConvertKind.UnitType } => new CsTypeOf(new CsVoid()),
             Conversion { Kind: ConvertKind.ResultTag } result => new CsMember(Value(result.Value), "Item1"),
-            Conversion { Kind: ConvertKind.Take } take => new CsCast(representation.Types[take.Type], Value(take.Value)),
+            Conversion { Kind: ConvertKind.Take or ConvertKind.Narrow } take =>
+                new CsCast(representation.Types[take.Type], new CsCast(ObjectType, Value(take.Value))),
             Test { Kind: TestKind.IsPresent } test => Optional(test.Value).HasValue(Value(test.Value)),
             Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Optional(test.Value).HasValue(Value(test.Value))),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
+            Conversion { Kind: ConvertKind.Text } text when representation.Types[text.Value.Type] is CsVoid =>
+                new CsLiteral("Void", representation.Types[text.Type]),
+            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is UnionType union =>
+                new CsLiteral("Union_" + string.Join("_", union.Constituents.Select(part => TypeClasses.Unaliased(part).Name).Order(StringComparer.Ordinal)), representation.Types[text.Type]),
             Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is EnumType =>
                 InvariantText(new CsCast(ObjectType, Value(text.Value))),
             Conversion { Kind: ConvertKind.Text } text => InvariantText(Value(text.Value)),
@@ -291,6 +302,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return operand switch
         {
+            Constant { Kind: ConstantKind.TypeObject, Value: IMistType type } => new CsTypeOf(representation.Types[type]),
             Constant { Kind: ConstantKind.Unit } unit => new CsDefault(Representation.Stored(representation.Types[unit.Type])),
             Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>

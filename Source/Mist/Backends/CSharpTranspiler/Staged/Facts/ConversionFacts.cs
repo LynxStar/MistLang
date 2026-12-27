@@ -49,6 +49,7 @@ internal static class ConversionFacts
     {
         return conversion switch
         {
+            ValueConversion.UnitType => ConvertKind.UnitType,
             ValueConversion.EnumValue => ConvertKind.EnumValue,
             ValueConversion.EnumCopy => ConvertKind.EnumBits,
             ValueConversion.Retype => ConvertKind.Retype,

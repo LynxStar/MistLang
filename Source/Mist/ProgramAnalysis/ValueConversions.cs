@@ -16,6 +16,7 @@ internal enum ValueConversion
     Spread,
     EnumValue,
     EnumCopy,
+    UnitType,
 }
 
 internal static class ValueConversions
@@ -66,7 +67,18 @@ internal static class ValueConversions
             return ValueConversion.EnumValue;
         }
 
-        if(target is UnknownType && (Primitive(source) || Reference(source)))
+        if(OptionalUnion.IsVoid(source) && target.FullyQualifiedName == WellKnownTypes.Type.FullyQualifiedName)
+        {
+            return ValueConversion.UnitType;
+        }
+
+        if(source is QualifiedType || target is QualifiedType)
+        {
+            return Direct(source is QualifiedType input ? input.ReferentType : source,
+                target is QualifiedType output ? output.ReferentType : target);
+        }
+
+        if(target is UnknownType && !OptionalUnion.IsVoid(source))
         {
             return ValueConversion.Upcast;
         }
@@ -108,7 +120,7 @@ internal static class ValueConversions
                 ? [(ValueConversion.Spread, to)] : null;
         }
 
-        if(!Value(source) && !Reference(source))
+        if(!Value(source) && !Reference(source) && source is not (QualifiedType or UnknownType))
         {
             return null;
         }

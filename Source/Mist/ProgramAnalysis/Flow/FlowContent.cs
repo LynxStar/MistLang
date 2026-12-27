@@ -161,7 +161,7 @@ internal sealed partial class FlowContent
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression })
         {
-            result = result with { Operands = [.. Operands(expression, result)], Choice = Choice(expression) };
+            result = result with { Operands = [.. Operands(expression, result)], Choice = Choice(expression), Value = ValueOf(expression) };
         }
 
         return step.Kind switch

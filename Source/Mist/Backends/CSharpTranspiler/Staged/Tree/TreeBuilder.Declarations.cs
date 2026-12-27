@@ -34,6 +34,11 @@ internal sealed partial class TreeBuilder
 
     private static CsMethod Forward(Forwarder forward)
     {
+        if(forward.Slot.Async != forward.Target.Async)
+        {
+            throw new UnsupportedConstructException($"different wait conventions on abstract slot {forward.Slot.Name}");
+        }
+
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
         CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => new CsVariable(parameter))]);

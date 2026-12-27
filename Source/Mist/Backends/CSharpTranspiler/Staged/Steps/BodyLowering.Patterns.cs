@@ -167,7 +167,7 @@ internal sealed partial class BodyLowering
 
                 return Answer(pattern, true);
 
-            case ComparisonPattern comparison when facts.Content.Match(comparison, subject.Type).Opens is { } payload:
+            case ComparisonPattern comparison when ClassOf(subject.Type) == TypeClass.Optional && facts.Content.Match(comparison, subject.Type).Opens is { } payload:
                 return WhenPresent(pattern, subject, payload, opened => Compared(comparison, opened));
 
             case ComparisonPattern comparison:
@@ -376,7 +376,7 @@ internal sealed partial class BodyLowering
                         return test;
                     });
                     break;
-                case PropertyPattern when match.Opens is { } payload:
+                case PropertyPattern when ClassOf(subject.Type) == TypeClass.Optional && match.Opens is { } payload:
                     steps.Add(() =>
                     {
                         proved = [(ConvertKind.Unwrap, payload)];

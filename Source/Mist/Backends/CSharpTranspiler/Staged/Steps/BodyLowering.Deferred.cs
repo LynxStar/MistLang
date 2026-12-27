@@ -35,9 +35,10 @@ internal sealed partial class BodyLowering
 
     private Operation LowerGroup(FunctionReferenceExpression group)
     {
-        var plan = facts.Content.Call(group);
+        var activation = facts.Content.Activation(group);
+        var plan = activation.Invocation;
         var method = (Method)plan.Member!;
-        if(TypeOf(group) is not FunctionType type || plan.Receiver is not { } receiver || method.Modifiers.IsStatic
+        if(TypeOf(group) is not FunctionType type || activation.Receiver is not { } receiver || method.Modifiers.IsStatic
             || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
             || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
             || plan.Inputs.Any(input => input.Passing != ArgumentPassing.Value)
@@ -53,8 +54,8 @@ internal sealed partial class BodyLowering
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
         var function = Function(group, parameters, type.ReturnType, () =>
         {
-            var arguments = parameters.Select((local, index) =>
-                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, plan.Inputs[index].Parameter, local.Type)).ToArray();
+            var arguments = activation.Forwarded.Select(index =>
+                new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Parameter, parameters[index].Type)).ToArray();
             var call = new Call(group, target, held, arguments, type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
@@ -89,14 +90,15 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
+        var activation = facts.Content.Activation(lambda);
         var result = Close(type.ReturnType);
         var function = Function(lambda, parameters, result, () =>
         {
-            if(lambda.Body is { } body)
+            if(activation.Block is { } body)
             {
                 LowerStatements(body.Statements);
             }
-            else if(lambda.Result is { } value)
+            else if(activation.Result is { } value)
             {
                 Yield(lambda, value, result);
             }
@@ -118,13 +120,15 @@ internal sealed partial class BodyLowering
 
     private Operation LowerAsync(AsyncExpression started)
     {
-        if(!started.IsLift)
+        var activation = facts.Content.Activation(started);
+        var operand = activation.Result!;
+        if(!activation.Starts)
         {
-            return Lower(started.Operand);
+            return Lower(operand);
         }
 
-        var result = TypeOf(started.Operand);
-        var work = Function(started, [], result, () => Yield(started, started.Operand, result));
+        var result = TypeOf(operand);
+        var work = Function(started, [], result, () => Yield(started, operand, result));
         return new Start(started, work, TypeOf(started));
     }
 

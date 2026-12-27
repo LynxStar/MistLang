@@ -78,6 +78,8 @@ internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 
     public BranchEdges? Branch { get; init; }
 
+    public FlowActivation? Activation { get; init; }
+
     public GuardedValue? Choice { get; init; }
 
     public object? ProjectionPath { get; init; }
@@ -153,8 +155,9 @@ internal sealed partial class FlowContent
             }
         }
 
-        foreach(var nested in graph.Nested.Values)
+        foreach(var (owner, nested) in graph.Nested)
         {
+            nestedBodies[owner] = nested;
             Index(nested);
         }
     }
@@ -229,9 +232,15 @@ internal sealed partial class FlowContent
             Inputs = [.. run.Inputs.Select(Located)],
             Order = [.. Schedule(run)],
         })]));
-        if(node is DefaultExpression or Constructor || node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }])
+        if(step is { Kind: FlowStepKind.Evaluate, Node: DefaultExpression } or { Kind: FlowStepKind.Run, Node: Constructor }
+            || node is NewExpression && result.Runs is [{ Kind: RunKind.Construct }])
         {
             result = result with { Construction = [.. Constructing(node)] };
+        }
+
+        if(step.Kind == FlowStepKind.Evaluate && node is FunctionReferenceExpression or LambdaExpression or LocalFunctionStatement or AsyncExpression or AsyncBlockExpression)
+        {
+            result = result with { Activation = Activation(node, result) };
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression })

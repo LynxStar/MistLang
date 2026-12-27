@@ -64,7 +64,7 @@ internal sealed partial class BodyLowering
             return (Answer(typed, true), null);
         }
 
-        if(match.Opens is not { } payload)
+        if(match.Opens is not { } payload || !match.Present && !Same(payload, Close(typed.Constituent ?? typed.NarrowedType)))
         {
             var written = Close(typed.Constituent ?? typed.NarrowedType);
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");

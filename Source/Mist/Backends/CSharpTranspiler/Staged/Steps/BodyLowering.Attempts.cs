@@ -23,7 +23,8 @@ internal sealed partial class BodyLowering
 
     private MakeFunction LowerReference(FunctionReferenceExpression reference)
     {
-        var plan = facts.Content.Call(reference);
+        var activation = facts.Content.Activation(reference);
+        var plan = activation.Invocation;
         var method = (Method)plan.Member!;
         if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null || reference.Captures.Count > 0
             || reference.TypeArguments.Count > 0 || TypeOf(reference) is not FunctionType signature
@@ -36,8 +37,9 @@ internal sealed partial class BodyLowering
         var target = new MethodKey(method, owner, []);
         var parameters = new List<LoweredLocal>();
         var passed = new List<LoweredArgument>();
-        foreach(var (index, input) in plan.Inputs.Index())
+        foreach(var index in activation.Forwarded)
         {
+            var input = plan.Inputs[index];
             var parameter = input.Parameter!;
             var type = signature.ParameterTypes[index];
             if(!Same(type, Close(parameter.Type)) || input.Passing != ArgumentPassing.Value || parameter.IsFlattened)

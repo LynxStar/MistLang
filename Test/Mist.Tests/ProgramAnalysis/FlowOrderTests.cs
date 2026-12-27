@@ -194,4 +194,33 @@ public sealed class FlowOrderTests
         Assert.Same(type, success.Opens);
         Assert.Null(success.Binding);
     }
+
+    [Fact]
+    public void AFunctionCapturesItsReceiverBeforeAnyForwardedInputIsAvailable()
+    {
+        var receiver = Literal(type);
+        var method = new Method("Use", type, [new Parameter("x", type)], default);
+        var reference = new FunctionReferenceExpression(Node(), receiver, method, new FunctionType([type], type));
+        var plan = View(reference).Of(reference).Activation!;
+        Assert.Same(receiver, plan.Capture.Source);
+        Assert.Equal(CallPhase.Receiver, Assert.Single(plan.Creation).Phase);
+        Assert.Same(method, plan.Invocation!.Member);
+        Assert.Equal([CallPhase.Arguments, CallPhase.Read, CallPhase.Transfer, CallPhase.Invoke],
+            plan.Invocation.Order.Select(action => action.Phase));
+    }
+
+    [Fact]
+    public void NestedBodiesAndTaskLiftsNameTheirOwnWork()
+    {
+        var value = Literal(type);
+        var lambda = new LambdaExpression(Node(), [], value, null, false, new FunctionType([], type));
+        var graph = FlowGraphBuilder.Build(lambda);
+        var activation = new FlowContent(graph).Of(lambda).Activation!;
+        Assert.Same(graph.Nested[lambda], activation.Nested);
+        Assert.Same(value, activation.Body);
+        var start = new AsyncExpression(Node(), value, type, true);
+        var task = new AsyncExpression(Node(), value, type, false);
+        Assert.Equal(new FlowActivation(ActivationKind.Start, value), View(start).Of(start).Activation);
+        Assert.Equal(new FlowActivation(ActivationKind.ExistingTask, value), View(task).Of(task).Activation);
+    }
 }

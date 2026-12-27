@@ -44,7 +44,7 @@ internal sealed partial class FlowContent
 
             case BinaryExpression binary:
                 var format = binary.OperatorKind is BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate
-                    && PurityJudge.DefinitionOf(ConversionRelation.Unrefined(Close(binary.Type))) is MemberType member
+                    && PurityJudge.DefinitionOf(Close(binary.Type)) is MemberType member
                     && member.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
                 foreach(var (index, source) in new[] { binary.Left, binary.Right }.Index())
                 {
@@ -100,7 +100,7 @@ internal sealed partial class FlowContent
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd } both => new(both.Left, GuardResult.Read, GuardResult.False, both.Right),
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalOr } either => new(either.Left, GuardResult.True, GuardResult.Read, either.Right),
             CoalesceExpression value => new(value.Left, GuardResult.Payload, GuardResult.Read, value.Right,
-                TypeParameterOccurrences.In(value.Left.Type).Count > 0 && Close(value.Left.Type) is not (UnionType or TypeParameter or UnknownType)),
+                TypeParameterOccurrences.In(value.Left.Type).Count > 0 && PurityJudge.DefinitionOf(Close(value.Left.Type)) is not (UnionType or TypeParameter or UnknownType)),
             MemberAccessExpression { IsConditional: true } access => Conditional(access.Receiver, site),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } call } => Conditional(call.Receiver, site),
             _ => null,
@@ -109,6 +109,6 @@ internal sealed partial class FlowContent
 
     private GuardedValue Conditional(Expression receiver, Expression site)
     {
-        return new(receiver, GuardResult.Access, OptionalUnion.IsVoid(Close(site.Type)) ? GuardResult.Skip : GuardResult.Absent);
+        return new(receiver, GuardResult.Access, OptionalUnion.IsVoid(PurityJudge.DefinitionOf(Close(site.Type))) ? GuardResult.Skip : GuardResult.Absent);
     }
 }

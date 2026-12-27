@@ -111,7 +111,7 @@ internal sealed partial class BodyLowering
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Operands(tuple))
         {
-            elements.Add(Snapshot(Hold(Entering(input.Source, facts.Values.Canonical(input.Target!)))));
+            elements.Add(Snapshot(Hold(Entering(input.Source, input.Target!))));
         }
 
         return elements;
@@ -145,7 +145,7 @@ internal sealed partial class BodyLowering
             }
 
             var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering(action.Source, facts.Values.Canonical(action.Target!)))));
+            Emit(new Store(array, place, Hold(Entering(action.Source, element))));
         }
 
         return new Copy(array, result!);

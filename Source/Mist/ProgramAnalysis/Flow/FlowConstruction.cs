@@ -82,7 +82,7 @@ internal sealed partial class FlowContent
             }
         }
 
-        if(site is DefaultExpression && OptionalUnion.IsOptional(type))
+        if(site is DefaultExpression && OptionalUnion.IsOptional(PurityJudge.DefinitionOf(type)))
         {
             yield return new(ConstructionPhase.Absent, site);
             yield break;

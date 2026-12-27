@@ -2,6 +2,7 @@ using Mist.Lowering;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -47,6 +48,40 @@ public sealed class ClosedProgramTests
 
         Assert.Equal([main, unused, reached], visits);
         Assert.Same(reached, Assert.Single(program.Declarations.Single(type => type.Declaration == library).Members).Signature.Key.Declaration);
+    }
+
+    [Theory]
+    [InlineData("ref", true)]
+    [InlineData("lent", true)]
+    [InlineData("value", false)]
+    public void ASlotOfAnAbstractThatTakesAReferenceIsRefusedByName(string taking, bool refused)
+    {
+        var assembly = new MistAssembly("Project", MistAssemblyKind.Self);
+        var project = HandBuiltModel.Class("Program");
+        var contract = new AbstractType("IChange", "Probe", null, null, null);
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        project.Assembly = contract.Assembly = gauge.Assembly = assembly;
+        var modifier = new ParameterModifier(IsReadonly: false, IsRef: taking == "ref", taking == "lent" ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted);
+        var slot = new Method("Change", project, [new Parameter("target", gauge, modifier)], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        var main = new Method("Main", project, [], default) { DeclaringType = project };
+        project.MethodsList.Add(main);
+        var closure = new CloseDeclarations(signature =>
+        {
+            var method = signature.Key.Declaration;
+            return new LoweredBody(method, [], null, new LoweredBlock(method), new BodyReferences([], method == main ? [MethodKey.Plain(slot)] : [], [], false));
+        });
+
+        if(refused)
+        {
+            var refusal = Assert.Throws<UnsupportedConstructException>(() => closure.From(main, [project]));
+            Assert.Equal("a parameter passed by reference on a slot of an abstract (Change)", refusal.Message);
+        }
+        else
+        {
+            var program = closure.From(main, [project]);
+            Assert.Same(slot, Assert.Single(program.Declarations.Single(type => type.Declaration == contract).Signatures).Signature.Key.Declaration);
+        }
     }
 
     [Fact]

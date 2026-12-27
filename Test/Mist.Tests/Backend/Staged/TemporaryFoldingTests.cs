@@ -41,6 +41,30 @@ public sealed class TemporaryFoldingTests
     }
 
     [Fact]
+    public void ACopyOfTheReceiverNestsAheadOfALaterCall()
+    {
+        var copy = new CsVariable(new CsLocal("t", Owner, true) { Storage = Held.ByValue });
+        var steps = Clean(new CsDeclarationStatement(copy.Local, new CsThis()), new CsReturn(Call("Join", copy, Call("Bump"))));
+
+        Assert.True(steps is [CsReturn { Value: CsCall { Arguments: [CsThis, CsCall { Target: CsMember { Name: "Bump" } }] } }]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyOfTheReceiverStaysBehindAStoreToItsFieldAndBehindAnEarlierCall(bool store)
+    {
+        var copy = new CsVariable(new CsLocal("t", Owner, true) { Storage = Held.ByValue });
+        var declared = new CsDeclarationStatement(copy.Local, new CsThis());
+        var steps = store
+            ? Clean(declared, new CsAssign(new CsMember(new CsThis(), "Count"), one), new CsReturn(copy))
+            : Clean(declared, new CsEvaluate(Call("Bump")), new CsReturn(copy));
+
+        Assert.Equal(declared, steps[0]);
+        Assert.Equal(new CsReturn(copy), steps[^1]);
+    }
+
+    [Fact]
     public void AReadStopsAtAStoreToItsSourceEvenWithAnotherReadAfterwards()
     {
         var steps = Clean(new CsDeclarationStatement(saved.Local, x), new CsAssign(x, one), new CsReturn(Call("Pair", saved, x)));

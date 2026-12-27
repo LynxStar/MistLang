@@ -183,6 +183,45 @@ public sealed class BodyCheckStepKindTests
     }
 
     [Theory]
+    [InlineData("stored receiver", true)]
+    [InlineData("receiver by reference", true)]
+    [InlineData("value parameter by reference", true)]
+    [InlineData("stored storage of a struct", false)]
+    public void ALocalWhoseReadsAreTakenAsFixedIsNeverWritten(string write, bool broken)
+    {
+        var storage = write == "stored storage of a struct";
+        var self = new LoweredLocal("this", storage ? HandBuiltModel.Struct("Tally") : f.Box, LoweredLocalKind.Self, null)
+        {
+            Passing = storage ? ArgumentPassing.Reference : ArgumentPassing.Value,
+        };
+        var length = new LoweredLocal("N", f.Int32, LoweredLocalKind.ValueParameter, null);
+        LoweredStatement call(LoweredLocal target)
+        {
+            var written = new LoweredArgument(new LocalPlace(null, target), ArgumentPassing.Reference, null);
+            return new Evaluate(null, new Call(null, MethodKey.Plain(f.Risky), null, [written], f.Int32));
+        }
+
+        var step = write switch
+        {
+            "receiver by reference" => call(self),
+            "value parameter by reference" => call(length),
+            _ => new Store(null, new LocalPlace(null, self), new LocalValue(null, self)),
+        };
+        var request = Request();
+
+        var findings = BodyCheck.Findings(request, new LoweredBody(request.Body, [length, pending], self, Steps(step), new BodyReferences([], [], [], false)));
+
+        if(broken)
+        {
+            Breaks(BodyRule.SettledOperands, $"can store to {(write.StartsWith("value", StringComparison.Ordinal) ? "N" : "this")}, whose reads are taken as fixed", findings);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
     [InlineData("wait")]
     [InlineData("choice")]
     [InlineData("function value")]

@@ -70,6 +70,26 @@ public sealed class RuntimeValueTests
     }
 
     [Fact]
+    public void AValueParameterIsReadAheadOfALaterCallWithoutACopy()
+    {
+        var risky = new Method("Risky", integer, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var later = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), risky), [], integer, risky, []);
+        var pair = new TupleType([integer, integer]);
+        var both = new Method("Both", pair, [new Parameter("data", ArrayOf(slot))], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Body = Block(new ReturnStatement(new TupleLiteralExpression(Node(), [new TypeReferenceExpression(Node(), slot), later], [null, null], pair), pair)),
+        };
+        both.TypeParametersList.Add(slot);
+
+        var body = Lower(both, TypeSubstitution.Empty.With(slot, new UnknownValueType(integer)));
+
+        Assert.Equal(LoweredLocalKind.ValueParameter, body.Parameters[1].Kind);
+        Assert.True(body.Block.Statements is [Declare { Initial: Call }, Declare { Initial: Construct { Arguments: [{ Value: LocalValue first }, _] } }, Return]
+            && first.Local == body.Parameters[1]);
+    }
+
+    [Fact]
     public void AConstantClosingNeedsNoStorage()
     {
         var body = Lower(read, TypeSubstitution.Empty.With(slot, new LiftedType(integer, 7L)));

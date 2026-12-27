@@ -66,15 +66,14 @@ internal sealed partial class BodyPaths(BodyRequest request, LoweredBody body, A
 
     private readonly ReleaseDuties duties = request.Duties;
 
-    private (int Slot, LoweredLocal Local)[] tracked = [];
+    private readonly List<(int Slot, LoweredLocal Local)> tracked = [];
 
     public void Check()
     {
         var entered = body.Self is { } self ? body.Parameters.Append(self).ToList() : [.. body.Parameters, .. nested?.Captures ?? []];
         entered.ForEach(local => _ = SlotOf(local));
-        Index(body.Block, null, nested is null && request.Method is MemberBody { Origin: MemberType });
+        Index(body.Block, null, nested is null && request.Method is MemberBody { Origin: MemberType }, null);
         Plan();
-        tracked = [.. slots.Where(entry => Tracks(entry.Key)).Select(entry => (entry.Value, entry.Key))];
 
         var cells = new char[slots.Count + held.Count];
         Array.Fill(cells, Undeclared);

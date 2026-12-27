@@ -86,7 +86,7 @@ internal static class StepWalk
             DelegateConstruction chain => chain.Arguments.Select(argument => argument.Value),
             _ => [],
         };
-        return direct.Concat(Operands(OperationOf(statement))).OfType<Operand>().SelectMany(Parts);
+        return direct.Concat(DirectOperands(OperationOf(statement)) ?? []).OfType<Operand>().SelectMany(Parts);
     }
 
     public static IEnumerable<LoweredLocal> Locals(LoweredStatement statement)
@@ -100,25 +100,26 @@ internal static class StepWalk
         return FunctionOf(OperationOf(statement)) is { } function ? read.Concat(function.Captures) : read;
     }
 
-    private static IEnumerable<Operand?> Operands(Operation? operation)
+    public static IEnumerable<Operand>? DirectOperands(Operation? operation)
     {
         return operation switch
         {
+            null or StorageDefault or MakeFunction or Start => [],
             Copy copy => [copy.Value],
             Read read => [read.Place],
             UnaryOperation unary => [unary.Operand],
             BinaryOperation binary => [binary.Left, binary.Right],
-            Call call => call.Arguments.Select(argument => argument.Value).Prepend(call.Receiver),
+            Call call => call.Arguments.Select(argument => argument.Value).Prepend(call.Receiver).OfType<Operand>(),
             Attempt attempt => [attempt.Function, .. attempt.Arguments],
             Invoke invoke => invoke.Arguments.Select(argument => argument.Value).Prepend(invoke.Function),
-            GetProperty get => [get.Receiver],
+            GetProperty get => get.Receiver is { } receiver ? [receiver] : [],
             Construct construct => construct.Arguments.Select(argument => argument.Value),
             Convert convert => [convert.Value],
             Clone clone => [clone.Value],
             Test test => [test.Value],
             AllocateArray allocation => [allocation.Size],
             ArrayLength length => [length.Array],
-            _ => [],
+            _ => null,
         };
     }
 

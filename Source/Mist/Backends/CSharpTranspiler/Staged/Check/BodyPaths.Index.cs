@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Convert = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Check;
 
@@ -27,8 +26,6 @@ internal sealed partial class BodyPaths
     private readonly Dictionary<LoweredLocal, int> lastRead = [];
 
     private readonly Dictionary<LoweredBlock, List<LoweredLocal>> declared = [];
-
-    private readonly Stack<(int Start, HashSet<LoweredLocal> Read)> loops = new();
 
     private readonly List<(Release Step, LoweredLocal? Guard)> releases = [];
 
@@ -52,7 +49,7 @@ internal sealed partial class BodyPaths
 
     private readonly List<LoweredFunction> functions = [];
 
-    private void Index(LoweredBlock block, LoweredLocal? guard, bool ending)
+    private void Index(LoweredBlock block, LoweredLocal? guard, bool ending, HashSet<LoweredLocal>? loopReads)
     {
         var locals = new List<LoweredLocal>();
         declared[block] = locals;
@@ -67,16 +64,16 @@ internal sealed partial class BodyPaths
             switch(step)
             {
                 case LoweredBlock inner:
-                    Index(inner, guard, ending);
+                    Index(inner, guard, ending, loopReads);
                     break;
 
                 case Declare declare:
-                    Introduce(declare, locals, ending);
+                    Introduce(declare, locals, ending, loopReads);
                     break;
 
                 case Store store:
-                    Mention(store.Target, step);
-                    Mention(store.Value, step);
+                    Mention(store.Target, step, loopReads);
+                    Mention(store.Value, step, loopReads);
                     if(store.Target is LocalPlace { Local.Kind: LoweredLocalKind.OwnershipFlag })
                     {
                         flagStores.Add(store);
@@ -85,44 +82,44 @@ internal sealed partial class BodyPaths
                     break;
 
                 case Evaluate evaluate:
-                    Mention(evaluate.Operation, step);
+                    Mention(evaluate.Operation, step, loopReads);
                     break;
 
                 case DelegateConstruction chain:
-                    Mention(chain.Arguments, step);
+                    Mention(chain.Arguments, step, loopReads);
                     break;
 
                 case Branch branch:
-                    Mention(branch.Condition, step);
-                    Index(branch.Then, branch.Condition is LocalValue { Local: { Kind: LoweredLocalKind.OwnershipFlag } flag } ? flag : guard, ending);
+                    Mention(branch.Condition, step, loopReads);
+                    Index(branch.Then, branch.Condition is LocalValue { Local: { Kind: LoweredLocalKind.OwnershipFlag } flag } ? flag : guard, ending, loopReads);
                     if(branch.Otherwise is { } otherwise)
                     {
-                        Index(otherwise, guard, ending);
+                        Index(otherwise, guard, ending, loopReads);
                     }
 
                     break;
 
                 case Loop loop:
-                    Repeat(loop, guard, ending);
+                    Repeat(loop, guard, ending, loopReads);
                     break;
 
                 case Return returned:
-                    Mention(returned.Value, step);
+                    Mention(returned.Value, step, loopReads);
                     break;
 
                 case Release released:
-                    Mention(released.Target, step);
+                    Mention(released.Target, step, loopReads);
                     releases.Add((released, guard));
-                    Index(released.Action, null, true);
+                    Index(released.Action, null, true, loopReads);
                     break;
 
                 case OnExit exit:
-                    Index(exit.During, guard, ending);
-                    Index(exit.Cleanup, guard, ending);
+                    Index(exit.During, guard, ending, loopReads);
+                    Index(exit.Cleanup, guard, ending, loopReads);
                     break;
 
                 case Suspend wait:
-                    Mention(wait.Work, step);
+                    Mention(wait.Work, step, loopReads);
                     if(wait.Result is { } result)
                     {
                         declaredAt[result] = order[step];
@@ -150,7 +147,7 @@ internal sealed partial class BodyPaths
         }
     }
 
-    private void Introduce(Declare declare, List<LoweredLocal> locals, bool ending)
+    private void Introduce(Declare declare, List<LoweredLocal> locals, bool ending, HashSet<LoweredLocal>? loopReads)
     {
         var local = declare.Local;
         _ = SlotOf(local);
@@ -180,28 +177,24 @@ internal sealed partial class BodyPaths
 
         if(declare.Initial is { } initial)
         {
-            Mention(initial, declare);
+            Mention(initial, declare, loopReads);
         }
     }
 
-    private void Repeat(Loop loop, LoweredLocal? guard, bool ending)
+    private void Repeat(Loop loop, LoweredLocal? guard, bool ending, HashSet<LoweredLocal>? loopReads)
     {
         var start = order[loop];
-        loops.Push((start, []));
-        Index(loop.Body, guard, ending);
-        var (_, read) = loops.Pop();
+        var read = new HashSet<LoweredLocal>();
+        Index(loop.Body, guard, ending, read);
         foreach(var local in read)
         {
             if(declaredAt.GetValueOrDefault(local, -1) < start)
             {
                 lastRead[local] = Math.Max(lastRead.GetValueOrDefault(local, -1), order.Count - 1);
             }
-
-            if(loops.TryPeek(out var outer))
-            {
-                _ = outer.Read.Add(local);
-            }
         }
+
+        loopReads?.UnionWith(read);
     }
 
     private int SlotOf(LoweredLocal local)
@@ -209,54 +202,58 @@ internal sealed partial class BodyPaths
         if(!slots.TryGetValue(local, out var slot))
         {
             slots.Add(local, slot = slots.Count);
+            if(Tracks(local))
+            {
+                tracked.Add((slot, local));
+            }
         }
 
         return slot;
     }
 
-    private void Mention(Operand? operand, LoweredStatement step)
+    private void Mention(Operand? operand, LoweredStatement step, HashSet<LoweredLocal>? loopReads)
     {
         switch(operand)
         {
             case LocalValue value:
-                Mention(value.Local, step);
+                Mention(value.Local, step, loopReads);
                 break;
 
             case LocalPlace place:
-                Mention(place.Local, step);
+                Mention(place.Local, step, loopReads);
                 break;
 
             case MemberPlace member:
-                Mention(member.Holder, step);
+                Mention(member.Holder, step, loopReads);
                 break;
 
             case StaticPlace storage:
                 foreach(var key in storage.Keys)
                 {
-                    Mention(key, step);
+                    Mention(key, step, loopReads);
                 }
 
                 break;
 
             case ElementPlace element:
-                Mention(element.Holder, step);
-                Mention(element.Index, step);
+                Mention(element.Holder, step, loopReads);
+                Mention(element.Index, step, loopReads);
                 break;
 
             case PayloadPlace payload:
-                Mention(payload.Optional, step);
+                Mention(payload.Optional, step, loopReads);
                 foreach(var proof in presence.Keys.Where(test => Proves(test, payload.Optional)))
                 {
-                    Mention(proof, step);
+                    Mention(proof, step, loopReads);
                 }
 
                 break;
 
             case ChosenPlace chosen:
-                Mention(chosen.Choice, step);
+                Mention(chosen.Choice, step, loopReads);
                 foreach(var candidate in chosen.Places)
                 {
-                    Mention(candidate, step);
+                    Mention(candidate, step, loopReads);
                 }
 
                 break;
@@ -284,29 +281,26 @@ internal sealed partial class BodyPaths
         };
     }
 
-    private void Mention(LoweredLocal local, LoweredStatement step)
+    private void Mention(LoweredLocal local, LoweredStatement step, HashSet<LoweredLocal>? loopReads)
     {
         _ = SlotOf(local);
         lastRead[local] = Math.Max(lastRead.GetValueOrDefault(local, -1), order[step]);
-        if(loops.TryPeek(out var loop))
-        {
-            _ = loop.Read.Add(local);
-        }
+        _ = loopReads?.Add(local);
     }
 
-    private void Mention(IReadOnlyList<LoweredArgument> arguments, LoweredStatement step)
+    private void Mention(IReadOnlyList<LoweredArgument> arguments, LoweredStatement step, HashSet<LoweredLocal>? loopReads)
     {
         foreach(var argument in arguments)
         {
-            Mention(argument.Value, step);
+            Mention(argument.Value, step, loopReads);
         }
     }
 
-    private void Mention(Operation operation, LoweredStatement step)
+    private void Mention(Operation operation, LoweredStatement step, HashSet<LoweredLocal>? loopReads)
     {
         foreach(var operand in Operands(operation))
         {
-            Mention(operand, step);
+            Mention(operand, step, loopReads);
         }
 
         if(StepWalk.FunctionOf(operation) is { } function)
@@ -314,32 +308,15 @@ internal sealed partial class BodyPaths
             functions.Add(function);
             foreach(var capture in function.Captures)
             {
-                Mention(capture, step);
+                Mention(capture, step, loopReads);
             }
         }
     }
 
     private static IEnumerable<Operand> Operands(Operation operation)
     {
-        return operation switch
-        {
-            StorageDefault or MakeFunction or Start => [],
-            Attempt attempt => [attempt.Function, .. attempt.Arguments],
-            Invoke invoke => [invoke.Function, .. invoke.Arguments.Select(argument => argument.Value)],
-            Copy copy => [copy.Value],
-            Read read => [read.Place],
-            UnaryOperation unary => [unary.Operand],
-            BinaryOperation binary => [binary.Left, binary.Right],
-            Call call => [.. call.Receiver is { } receiver ? new[] { receiver } : [], .. call.Arguments.Select(argument => argument.Value)],
-            GetProperty get => get.Receiver is { } holder ? [holder] : [],
-            Construct construct => construct.Arguments.Select(argument => argument.Value),
-            Convert convert => [convert.Value],
-            Clone clone => [clone.Value],
-            Test test => [test.Value],
-            AllocateArray allocation => [allocation.Size],
-            ArrayLength length => [length.Array],
-            _ => throw new InvalidOperationException($"BodyPaths has no row for the operation {operation.GetType().Name}."),
-        };
+        return StepWalk.DirectOperands(operation)
+            ?? throw new InvalidOperationException($"BodyPaths has no row for the operation {operation.GetType().Name}.");
     }
 
     private void Plan()

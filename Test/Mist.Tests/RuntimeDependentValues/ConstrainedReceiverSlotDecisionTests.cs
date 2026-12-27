@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -23,7 +22,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class ConstrainedReceiverSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly AbstractType take;
     private readonly TypeParameter own;
     private readonly AbstractType more;
@@ -35,6 +35,7 @@ public sealed class ConstrainedReceiverSlotDecisionTests
 
     public ConstrainedReceiverSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         take = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITake<>", "Probe", new Scope(null), null, null), "N", slots.ZeroOrPositive);
         own = take.TypeParametersList[0];
         more = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IMore<>", "Probe", new Scope(null), null, null), "M", slots.ZeroOrPositive);
@@ -43,8 +44,8 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         taker = HandBuiltSlots.Generic(HandBuiltModel.Class("Taker<>"), "N", slots.ZeroOrPositive);
         ((ClassType)taker).BaseAbstractTypes.Add(slots.Closed(take, taker.TypeParametersList[0]));
         first = slots.Capture(new LocalVariable("n", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        m = new Value(slots.Int, "m", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        m = graphs.FactValues.Create(slots.Int, "m", HandBuiltModel.Node());
     }
 
     private IMistType Unknown => slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
@@ -233,7 +234,7 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         var closing = slots.Closed(take, UnknownType.Instance);
         var t = new LocalVariable("t", Constrained(closing));
         var receiver = HandBuiltRefinements.Read(t);
-        var held = new Value(t.Type, "t", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(t.Type, "t", HandBuiltModel.Node());
         var holder = new MemberHolder(held, new AbstractSlot(own, closing.FullyQualifiedName));
         var state = Evaluated(FactState.Empty with { Bindings = Bindings.Empty.Set(first, n).Set(t, held).Set(holder, m) }, receiver, held);
         var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(own) };
@@ -254,7 +255,7 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         var text = slots.Closed(take, Unknown, slots.Refinements.String);
         var t = new LocalVariable("t", Constrained(numeric, text));
         var receiver = HandBuiltRefinements.Read(t);
-        var held = new Value(t.Type, "t", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(t.Type, "t", HandBuiltModel.Node());
         var firstSlot = new MemberHolder(held, new AbstractSlot(own, numeric.FullyQualifiedName));
         var secondSlot = new MemberHolder(held, new AbstractSlot(own, text.FullyQualifiedName));
         var state = Evaluated(FactState.Empty with
@@ -274,7 +275,7 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         var closing = slots.Closed(take, range);
         var t = new LocalVariable("t", Constrained(closing));
         var receiver = HandBuiltRefinements.Read(t);
-        var held = new Value(t.Type, "t", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(t.Type, "t", HandBuiltModel.Node());
         var holder = new MemberHolder(held, new AbstractSlot(own, closing.FullyQualifiedName));
         var state = Evaluated(FactState.Empty with { Bindings = Bindings.Empty.Set(first, n).Set(t, held).Set(holder, m) }, receiver, held);
         var meeting = new SlotMeeting([first], Receiver: receiver);

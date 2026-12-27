@@ -43,7 +43,7 @@ internal sealed partial class RefinementAnalyzer
         public FactState? At(object node)
         {
             var entry = entries.GetValueOrDefault(node);
-            return calls.TryGetValue(node, out var lending) ? FactFlow.Lent(entry ?? FactFlow.Nothing, lending) : entry;
+            return calls.TryGetValue(node, out var lending) ? flow.Lent(entry ?? FactFlow.Nothing, lending) : entry;
         }
 
         public void Record(FactState state, FlowStep step)

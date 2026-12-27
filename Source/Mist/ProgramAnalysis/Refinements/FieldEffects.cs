@@ -51,8 +51,8 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: IndexExpression { Indexer: { } indexer } } => !Keeps(indexer.Setter, indexer, indexer.Modifiers, indexer.DeclaringType),
             AssignmentExpression => false,
-            CompoundAssignmentExpression compound => Writes(CompoundAssignments.LongForm(compound), handed)
-                || Writes(CompoundAssignments.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
+            CompoundAssignmentExpression compound => Writes(flowGraphs.Compounds.LongForm(compound), handed)
+                || Writes(flowGraphs.Compounds.LongForm(compound).Value, handed) || Writes(compound.Target, handed),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
             PropertyReferenceExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
             ExtensionPropertyAccessExpression { Property: var property } => !Keeps(property.Getter, property, property.Modifiers, property.DeclaringType),
@@ -78,7 +78,7 @@ internal sealed class FieldEffects(FlowGraphs flowGraphs, ConstructorSignatures?
             }
         }
 
-        if(TypeInitializer.TriggeredBy(node).Any(trigger => TypeInitializer.Of(trigger.Type).Initializers().Any()))
+        if(TypeInitializer.TriggeredBy(node).Any(trigger => new TypeInitializer(trigger.Type).Initializers().Any()))
         {
             return false;
         }

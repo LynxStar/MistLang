@@ -22,7 +22,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 {
     private readonly BodyHolders holders = holders;
     private readonly FieldEffects effects = effects ?? new(flowGraphs);
-    private readonly FactReading reading = new(lifted);
+    private readonly FactReading reading = new(lifted, flowGraphs.FactValues);
     private readonly Dictionary<object, List<CompoundAssignmentExpression>> compoundReads = CompoundReads(graph);
     private readonly Dictionary<object, IndexExpression> countedIndexes = CountedIndexes(graph);
     private readonly Dictionary<object, List<LocalVariable>> implicitlyWritten = new(ReferenceEqualityComparer.Instance);
@@ -111,9 +111,9 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
                     state = state with { Bindings = state.Bindings.Remove([compound]) };
                 }
 
-                var longForm = CompoundAssignments.LongForm(compound);
+                var longForm = flowGraphs.Compounds.LongForm(compound);
                 var old = state.CompoundInputs.GetValueOrDefault(compound) ?? reading.Read(ref state, compound.Target);
-                var result = FactReading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, compound.Value));
+                var result = reading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, compound.Value));
                 state = state with { Results = state.Results.SetItem(longForm.Value, result), CompoundInputs = state.CompoundInputs.Remove(compound) };
                 if(effects.MayWrite(compound))
                 {
@@ -188,7 +188,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
     private FactState Select(FactState state, SwitchExpression result, Expression selected)
     {
         var term = reading.Evaluated(ref state, selected);
-        var value = FactReading.Fresh(ref state, result.Type, RefinementFindings.Display(result), result.Node);
+        var value = reading.Fresh(ref state, result.Type, RefinementFindings.Display(result), result.Node);
         state = state with { Bindings = state.Bindings.Set(result, value) };
         reading.AddSymbols(ref state, value, result.Type);
         state = state.SetItem(result, KnowledgeOf(state, selected, result.Type, term));
@@ -235,7 +235,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         var trusted = matched || term is null || AssignmentHolds(ref state, local.Type, term);
         var supplied = expression is null && local.Parameter is { } parameter ? state.Bindings.Get(parameter) : null;
         var shared = Controlled(state, local, term) ?? Shared(local.Type, expression, term) ?? Held(local, expression, term);
-        var value = supplied ?? shared ?? FactReading.Fresh(ref state, local.Type, local.Name, local.Parameter?.DeclarationNode!, trusted);
+        var value = supplied ?? shared ?? reading.Fresh(ref state, local.Type, local.Name, local.Parameter?.DeclarationNode!, trusted);
         state = state with { Bindings = state.Bindings.Set(local, value) };
         if(term is not null && expression is not null)
         {
@@ -275,7 +275,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         var trusted = AssignmentHolds(ref state, assignment.Target.Type, term);
         var value = (assignment is { IsCoalescing: false, Target: LocalReferenceExpression { Local: var stored } } ? Controlled(state, stored, term) : null)
             ?? Shared(assignment.Target.Type, assignment.Value, term)
-            ?? FactReading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Node, trusted);
+            ?? reading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Node, trusted);
         state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = state.Results.SetItem(assignment, new Term(value)) };
         state = EndAliases(state, holder);
         FactReading.CarryLength(ref state, term, assignment.Value.Type, value, assignment.Target.Type);
@@ -311,7 +311,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
                     && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
                     && read.Multipliers[0].IsOne)
                 {
-                    var snapshot = FactReading.Fresh(ref state, field.Type, held.DisplayName, held.Node);
+                    var snapshot = reading.Fresh(ref state, field.Type, held.DisplayName, held.Node);
                     state = CarrySlots(state, read, element, snapshot, field.Type);
                     state = state with { Bindings = state.Bindings.Set(new MemberHolder(target, field), snapshot) };
                 }
@@ -356,7 +356,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
             var (first, second) = (reading.Evaluated(ref state, comparison.Left), reading.Evaluated(ref state, comparison.Right));
             var binary = mine != RealKind.Decimal || theirs != RealKind.Decimal;
             var witness = binary && kind == ComparisonKind.Equal
-                ? RealFacts.Witness(first, second, new Value(mine != RealKind.Decimal ? left : right, RefinementFindings.Display(comparison), comparison.Node)) : null;
+                ? RealFacts.Witness(first, second, flowGraphs.FactValues.Create(mine != RealKind.Decimal ? left : right, RefinementFindings.Display(comparison), comparison.Node)) : null;
             return (RealFacts.Compare(first, kind, second), !binary, witness);
         }
 
@@ -469,7 +469,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
     private FactState End(FactState state, object holder)
     {
         var old = state.Bindings.Values[holder];
-        var value = FactReading.Fresh(ref state, HolderType(holder) ?? old.Type, old.DisplayName, old.Node);
+        var value = reading.Fresh(ref state, HolderType(holder) ?? old.Type, old.DisplayName, old.Node);
         state = Release(state, old) with { Bindings = state.Bindings.Set(holder, value) };
         return EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
     }
@@ -504,7 +504,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         {
             if(state.Bindings.Get(alias) is { } old)
             {
-                var value = FactReading.Fresh(ref state, HolderType(alias) ?? old.Type, old.DisplayName, old.Node);
+                var value = reading.Fresh(ref state, HolderType(alias) ?? old.Type, old.DisplayName, old.Node);
                 state = state with { Bindings = state.Bindings.Set(alias, value) };
                 state = StorePresence(state, alias, null, throughAlias: false);
             }
@@ -529,7 +529,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         {
             if(reading.Holder(ref state, location) is { } holder)
             {
-                var value = FactReading.Fresh(ref state, HolderType(holder) ?? location.Type, RefinementFindings.Display(location), location.Node);
+                var value = reading.Fresh(ref state, HolderType(holder) ?? location.Type, RefinementFindings.Display(location), location.Node);
                 state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
                 state = EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
             }
@@ -592,7 +592,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
         {
             if(reading.Holder(ref state, written) is { } holder)
             {
-                var value = FactReading.Fresh(ref state, written.Type, RefinementFindings.Display(written), written.Node);
+                var value = reading.Fresh(ref state, written.Type, RefinementFindings.Display(written), written.Node);
                 state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
                 state = EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
             }
@@ -606,7 +606,7 @@ internal sealed partial class FactFlow(FlowGraphs flowGraphs,
 
         if(exchange is ReplaceExpression replace)
         {
-            state = state with { Bindings = state.Bindings.Set(replace, new Value(replace.Type, RefinementFindings.Display(replace), replace.Node)) };
+            state = state with { Bindings = state.Bindings.Set(replace, flowGraphs.FactValues.Create(replace.Type, RefinementFindings.Display(replace), replace.Node)) };
             state = RememberPayload(state, replace, PayloadTag(before, replace.Slot));
         }
 

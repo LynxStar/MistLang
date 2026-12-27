@@ -409,7 +409,7 @@ internal static partial class CloneDispatch
 
     private static ConcreteType? Initializes(Trigger trigger, Scope? scope)
     {
-        return trigger.Type is ConcreteType type && TypeInitializer.Of(type) is { IsPrecise: true } initializer
+        return trigger.Type is ConcreteType type && new TypeInitializer(type) is { IsPrecise: true } initializer
             && !initializer.NotRunBy(trigger, EnclosingType(scope)) ? type : null;
     }
 

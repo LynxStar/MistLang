@@ -37,7 +37,7 @@ internal static class ObjectMembers
         };
     }
 
-    public static bool KeepsPrivate(Method method)
+    public static bool KeepsPrivate(ThisEscapes escapes, Method method)
     {
         var declaration = method.SourceDeclaration ?? method;
         if(method.Modifiers.IsStatic || method.Modifiers.IsRef || RefStructs.Is(method.ReturnType) || method.ParametersList.Any(LendsRefStruct) || Suspends(declaration))
@@ -46,16 +46,16 @@ internal static class ObjectMembers
         }
 
         return (ProjectionLocality.Declared(declaration.Modifiers, declaration.DeclaringType) is { IsLocal: true } or { IsPure: true }
-            && !Origins.Shares(method.ReturnType)) || !ThisEscapes.Leaks(declaration);
+            && !Origins.Shares(method.ReturnType)) || !escapes.Leaks(declaration);
     }
 
-    public static bool KeepsPrivate(PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type, MemberType? declaring)
+    public static bool KeepsPrivate(ThisEscapes escapes, PropertyAccessor? getter, PropertyAccessor? setter, MemberModifiers owner, IMistType type, MemberType? declaring)
     {
         return !owner.IsRef && !RefStructs.Is(type)
-            && KeepsPrivate(getter, owner, declaring, Origins.Shares(type)) && KeepsPrivate(setter, owner, declaring, shares: false);
+            && KeepsPrivate(escapes, getter, owner, declaring, Origins.Shares(type)) && KeepsPrivate(escapes, setter, owner, declaring, shares: false);
     }
 
-    private static bool KeepsPrivate(PropertyAccessor? accessor, MemberModifiers owner, MemberType? declaring, bool shares)
+    private static bool KeepsPrivate(ThisEscapes escapes, PropertyAccessor? accessor, MemberModifiers owner, MemberType? declaring, bool shares)
     {
         if(accessor is null || accessor.IsAuto)
         {
@@ -64,34 +64,34 @@ internal static class ObjectMembers
 
         return !Suspends(accessor)
             && ((ProjectionLocality.Declared(ReadonlyInference.Declared(accessor, owner), declaring) is { IsLocal: true } or { IsPure: true } && !shares)
-                || !ThisEscapes.Leaks(accessor));
+                || !escapes.Leaks(accessor));
     }
 
-    public static bool BuildsPrivate(NewExpression creation)
+    public static bool BuildsPrivate(ThisEscapes escapes, NewExpression creation)
     {
         var definition = Requirement.Unrefined(creation.Type) switch
         {
             ConstructedType { Definition: ClassType generic } => generic,
             var plain => plain as ClassType,
         };
-        if(definition is null || !creation.Initializer.All(KeepsPrivate))
+        if(definition is null || !creation.Initializer.All(entry => KeepsPrivate(escapes, entry)))
         {
             return false;
         }
 
         var built = creation.Constructor is { } constructor ? ConstructorSignatures.DeclarationOf(constructor) : definition;
-        return !Suspends(built) && !ThisEscapes.Leaks(built);
+        return !Suspends(built) && !escapes.Leaks(built);
     }
 
-    private static bool KeepsPrivate(ObjectInitializerAssignment entry)
+    private static bool KeepsPrivate(ThisEscapes escapes, ObjectInitializerAssignment entry)
     {
         return entry switch
         {
             { IsTargetFailed: true } => false,
-            { Add: { DeclaringBlock: null } add } => KeepsPrivate(add),
+            { Add: { DeclaringBlock: null } add } => KeepsPrivate(escapes, add),
             { Member: FieldResult } => true,
             { Member: PropertyResult { Property: { DeclaringBlock: null } property } } =>
-                KeepsPrivate(null, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
+                KeepsPrivate(escapes, null, property.Setter, property.Modifiers, property.Type, property.DeclaringType),
             _ => false,
         };
     }

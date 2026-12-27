@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -24,7 +25,7 @@ internal readonly record struct FormatUse(object Callee, MemberModifiers Declare
 /// </summary>
 internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 {
-    private static readonly IReadOnlySet<TypeParameter> None = new HashSet<TypeParameter>();
+    private static readonly IReadOnlySet<TypeParameter> None = ImmutableHashSet<TypeParameter>.Empty;
 
     private readonly TypeInterner types = interner ?? new();
     private readonly Dictionary<object, IReadOnlySet<TypeParameter>> settled = new(ReferenceEqualityComparer.Instance);
@@ -266,7 +267,7 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 
     private Edges EdgesOf(CloneDerivation clones, object member, MistType? scope)
     {
-        var opens = new HashSet<TypeParameter>();
+        var opens = ImmutableHashSet<TypeParameter>.Empty;
         var uses = new List<FormatUse>();
 
         foreach(var node in ReadonlyInference.Roots(member).SelectMany(BodyWalker.DescendantsAndSelf))
@@ -359,5 +360,5 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
         };
     }
 
-    private sealed record Edges(HashSet<TypeParameter> Opens, List<FormatUse> Uses, MistType? Scope);
+    private sealed record Edges(IReadOnlySet<TypeParameter> Opens, List<FormatUse> Uses, MistType? Scope);
 }

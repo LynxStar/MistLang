@@ -46,7 +46,7 @@ internal sealed partial class FactFlow
         {
             if(!pairs.TryGetValue((before, after), out var value))
             {
-                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
+                value = ReferenceEquals(before, after) ? before : flowGraphs.FactValues.Create(before.Type, before.DisplayName, before.Node);
                 pairs.Add((before, after), value);
                 if(!ReferenceEquals(before, after))
                 {
@@ -98,7 +98,7 @@ internal sealed partial class FactFlow
             var after = right.Bindings.Get(holder);
             if((before ?? after) is { } observed && (before is not null ? leftMembers : rightMembers)[observed].Any())
             {
-                var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
+                var carried = flowGraphs.FactValues.Create(observed.Type, observed.DisplayName, observed.Node);
                 joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
                 pending.Enqueue((before, after, carried, ImmutableHashSet<Value>.Empty));
             }
@@ -152,7 +152,7 @@ internal sealed partial class FactFlow
                 }
                 else if((first ?? second) is { } observed && !IsTupleField(holder))
                 {
-                    var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
+                    var carried = flowGraphs.FactValues.Create(observed.Type, observed.DisplayName, observed.Node);
                     joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
                     if(slot)
                     {

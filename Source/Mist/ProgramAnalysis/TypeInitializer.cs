@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -15,9 +14,7 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal sealed class TypeInitializer
 {
-    private static readonly ConditionalWeakTable<MistType, TypeInitializer> Keys = [];
-
-    private TypeInitializer(MistType type)
+    public TypeInitializer(MistType type)
     {
         Type = type;
     }
@@ -25,11 +22,6 @@ internal sealed class TypeInitializer
     public MistType Type { get; }
 
     public bool IsPrecise => Type is ConcreteType concrete && concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);
-
-    public static TypeInitializer Of(MistType type)
-    {
-        return Keys.GetValue(type, declared => new TypeInitializer(declared));
-    }
 
     public static IEnumerable<Trigger> TriggeredBy(object node)
     {

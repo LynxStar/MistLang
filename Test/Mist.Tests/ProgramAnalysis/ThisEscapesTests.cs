@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -40,7 +41,7 @@ public sealed class ThisEscapesTests
         };
         var caller = Method("Caller", new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), get), [], get.ReturnType, get, null)));
 
-        Assert.Equal(leaks, ThisEscapes.Leaks(caller));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(caller));
     }
 
     [Theory]
@@ -55,7 +56,7 @@ public sealed class ThisEscapesTests
             : Ref(self);
         var extension = new Method("Touch", integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(new ExpressionStatement(used)) };
 
-        Assert.Equal(leaks, ThisEscapes.Leaks(extension));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(extension));
     }
 
     [Theory]
@@ -69,7 +70,18 @@ public sealed class ThisEscapesTests
             : Ref(self);
         var getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ExpressionStatement(used)) };
 
-        Assert.Equal(leaks, ThisEscapes.LeaksReceiver(getter, self));
+        Assert.Equal(leaks, new ThisEscapes().LeaksReceiver(getter, self));
+    }
+
+    [Fact]
+    public void AnAccessorDoesNotReuseAnotherCompilationsAnswer()
+    {
+        var self = new LocalVariable("self", widget) { IsReceiver = true };
+        var other = new LocalVariable("other", widget) { IsReceiver = true };
+        var getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ExpressionStatement(Ref(self))) };
+
+        Assert.True(new FlowGraphs().ReceiverEscapes.LeaksReceiver(getter, self));
+        Assert.False(new FlowGraphs().ReceiverEscapes.LeaksReceiver(getter, other));
     }
 
     [Theory]
@@ -80,7 +92,7 @@ public sealed class ThisEscapesTests
         var (block, self) = Block();
         var touch = new Method("Touch", integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(new ExpressionStatement(Used(self, onlyReadThrough))) };
 
-        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, OnThis(touch))));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(Constructor(false, OnThis(touch))));
     }
 
     [Theory]
@@ -92,7 +104,7 @@ public sealed class ThisEscapesTests
         var declaration = new Method("Touch", integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(new ExpressionStatement(Used(self, onlyReadThrough))) };
         var closed = new Method("Touch", integer, [], default) { ClosedBlock = block, SourceDeclaration = declaration };
 
-        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, OnThis(closed))));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(Constructor(false, OnThis(closed))));
     }
 
     [Theory]
@@ -106,7 +118,7 @@ public sealed class ThisEscapesTests
         var shown = new Property("Shown", integer, default) { DeclaringBlock = block, Getter = getter };
         var read = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), This(), shown, "WidgetExtensions", integer) { Block = inBlock ? block : null };
 
-        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(false, new ExpressionStatement(read))));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(Constructor(false, new ExpressionStatement(read))));
     }
 
     [Theory]
@@ -114,7 +126,7 @@ public sealed class ThisEscapesTests
     [InlineData(false, true)]
     public void APureConstructorIsTrustedUnread(bool pure, bool leaks)
     {
-        Assert.Equal(leaks, ThisEscapes.Leaks(Constructor(pure, new ExpressionStatement(This()))));
+        Assert.Equal(leaks, new ThisEscapes().Leaks(Constructor(pure, new ExpressionStatement(This()))));
     }
 
     private Method Method(string name, params Statement[] statements)

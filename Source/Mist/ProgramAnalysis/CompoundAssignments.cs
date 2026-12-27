@@ -6,13 +6,18 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// Cache one expansion per node so rules keyed by operation identity share it.
 /// </summary>
-internal static class CompoundAssignments
+internal sealed class CompoundAssignments
 {
-    private static readonly ConditionalWeakTable<CompoundAssignmentExpression, AssignmentExpression> LongForms = [];
+    private readonly ConditionalWeakTable<CompoundAssignmentExpression, AssignmentExpression> longForms = [];
 
-    public static AssignmentExpression LongForm(CompoundAssignmentExpression compound)
+    public AssignmentExpression LongForm(CompoundAssignmentExpression compound)
     {
-        return LongForms.GetValue(compound, written => new AssignmentExpression(
+        return longForms.GetValue(compound, Expand);
+    }
+
+    public static AssignmentExpression Expand(CompoundAssignmentExpression written)
+    {
+        return new AssignmentExpression(
             written.Node,
             written.Target,
             new BinaryExpression(written.Node, written.Target, written.OperatorKind, written.Value, written.ResultType)
@@ -21,6 +26,6 @@ internal static class CompoundAssignments
                 OperatorClosing = written.OperatorClosing,
                 ParameterTypes = written.ParameterTypes,
             },
-            written.Target.Type));
+            written.Target.Type);
     }
 }

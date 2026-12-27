@@ -37,7 +37,7 @@ internal sealed partial class FactFlow
         }
 
         return step.Node is NewExpression creation && Named(state.Results.GetValueOrDefault(creation)) is { } built
-            && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(creation)
+            && holders.Objects.Keeps(creation) && ObjectMembers.BuildsPrivate(flowGraphs.ReceiverEscapes, creation)
             ? state with { Controlled = state.Controlled.Add(built) } : state;
     }
 
@@ -138,17 +138,17 @@ internal sealed partial class FactFlow
 
     public ImmutableDictionary<LocalVariable, Value> LendingUncalled(object closure)
     {
-        return holders.Objects.LentTo(closure).ToImmutableDictionary(local => local, local => new Value(local.Type, local.Name, local.DeclarationNode!));
+        return holders.Objects.LentTo(closure).ToImmutableDictionary(local => local, local => flowGraphs.FactValues.Create(local.Type, local.Name, local.DeclarationNode!));
     }
 
     // Two names the callers always give one object share it inside as well, so a guard through either proves both.
-    public static FactState Lent(FactState entry, IReadOnlyList<ImmutableDictionary<LocalVariable, Value>> calls)
+    public FactState Lent(FactState entry, IReadOnlyList<ImmutableDictionary<LocalVariable, Value>> calls)
     {
         var given = new List<(LocalVariable Local, Value Value)>();
         foreach(var local in calls[0].Keys.Where(local => calls.All(call => call.ContainsKey(local))))
         {
             var same = given.Find(other => calls.All(call => ReferenceEquals(call[local], call[other.Local])));
-            var value = same.Value ?? FactReading.Fresh(ref entry, local.Type, local.Name, calls[0][local].Node);
+            var value = same.Value ?? reading.Fresh(ref entry, local.Type, local.Name, calls[0][local].Node);
             given.Add((local, value));
             entry = entry with { Bindings = entry.Bindings.Set(local, value), Controlled = entry.Controlled.Add(value) };
         }

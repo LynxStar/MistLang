@@ -61,8 +61,9 @@ public sealed class FactTests
     {
         var model = new FactModel();
         var local = HandBuiltRefinements.Local(model.Expressions.Int).Local;
-        var (bindings, old) = Bindings.Empty.Read(local, local.Type, "x@1", HandBuiltModel.Node());
-        var (same, read) = bindings.Read(local, local.Type, "x@2", HandBuiltModel.Node());
+        var values = new FactValues();
+        var (bindings, old) = Bindings.Empty.Read(values, local, local.Type, "x@1", HandBuiltModel.Node());
+        var (same, read) = bindings.Read(values, local, local.Type, "x@2", HandBuiltModel.Node());
         var next = model.Value("x@3");
         var written = bindings.Set(local, next);
         var member = new Field("member", local.Type, default, new MemberModifiers());

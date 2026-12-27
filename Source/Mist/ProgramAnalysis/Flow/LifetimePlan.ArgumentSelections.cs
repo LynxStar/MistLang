@@ -48,6 +48,7 @@ internal sealed partial class LifetimePlan
 
     internal void DeferSelection(ArgumentSelection selection, Expression leaf, object owner, InvocationExpression? gate)
     {
+        RequireWritable();
         if(!argumentSelections.TryGetValue(owner, out var selections))
         {
             selections = [];

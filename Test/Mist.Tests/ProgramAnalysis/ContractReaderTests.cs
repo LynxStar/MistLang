@@ -15,13 +15,14 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class ContractReaderTests
 {
+    private readonly FlowGraphs graphs = new();
     [Fact]
     public void TheDenialOfSeparatedIntervalsIncludesTheHoleAndBothOutsideEnds()
     {
         var h = new HandBuiltRefinements();
         var target = HandBuiltRefinements.RefinePattern(h.Int, new DisjunctionPattern(HandBuiltModel.Node(), h.Int,
             [h.Compare(h.Int, ComparisonKind.Equal, 1L), h.Compare(h.Int, ComparisonKind.Equal, 100L)]));
-        var value = new Value(h.Int, "value", HandBuiltModel.Node());
+        var value = graphs.FactValues.Create(h.Int, "value", HandBuiltModel.Node());
 
         var denial = ContractReader.Denial(target, new Term(value), _ => null);
 
@@ -39,8 +40,8 @@ public sealed class ContractReaderTests
         var available = new Parameter("available", h.Int);
         var bound = HandBuiltRefinements.Read(new LocalVariable("available", h.Int) { Parameter = available });
         var target = h.Refine(h.Int, ComparisonKind.LessThanOrEqual, bound);
-        var used = new Value(h.Int, "used", HandBuiltModel.Node());
-        var capacity = new Value(h.Int, "capacity", HandBuiltModel.Node());
+        var used = graphs.FactValues.Create(h.Int, "used", HandBuiltModel.Node());
+        var capacity = graphs.FactValues.Create(h.Int, "capacity", HandBuiltModel.Node());
 
         var denial = ContractReader.Denial(target, new Term(used), symbol => ReferenceEquals(symbol.Named, available) ? new Term(capacity).Scale(2) : null);
 
@@ -54,9 +55,9 @@ public sealed class ContractReaderTests
     {
         var h = new HandBuiltRefinements();
         var show = new ShowContract(h);
-        var count = new Value(h.Int, "count", HandBuiltModel.Node());
-        var length = new Value(h.Int, "items.Length", HandBuiltModel.Node());
-        var start = new Value(h.Int, "start", HandBuiltModel.Node());
+        var count = graphs.FactValues.Create(h.Int, "count", HandBuiltModel.Node());
+        var length = graphs.FactValues.Create(h.Int, "items.Length", HandBuiltModel.Node());
+        var start = graphs.FactValues.Create(h.Int, "start", HandBuiltModel.Node());
         var required = Assert.IsType<Requirement>(Requirement.OfType(show.CountType));
         var bound = Assert.Single(required.Bounds);
 
@@ -83,7 +84,7 @@ public sealed class ContractReaderTests
     {
         var h = new HandBuiltRefinements();
         var show = new ShowContract(h);
-        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
+        var reading = new FactReading(graphs);
         var state = FactState.Empty;
         var items = new LocalVariable("items", show.Span) { Parameter = show.Items };
         var startLocal = new LocalVariable("start", show.ZeroOrPositive) { Parameter = show.Start };
@@ -106,9 +107,9 @@ public sealed class ContractReaderTests
         var a = new LocalVariable("a", h.Int);
         var b = new LocalVariable("b", h.Int);
         var sum = h.Binary(HandBuiltRefinements.Read(a), BinaryOperatorKind.Add, HandBuiltRefinements.Read(b), h.Int);
-        var x = new Value(h.Int, "x", HandBuiltModel.Node());
-        var left = new Value(h.Int, "a", HandBuiltModel.Node());
-        var right = new Value(h.Int, "b", HandBuiltModel.Node());
+        var x = graphs.FactValues.Create(h.Int, "x", HandBuiltModel.Node());
+        var left = graphs.FactValues.Create(h.Int, "a", HandBuiltModel.Node());
+        var right = graphs.FactValues.Create(h.Int, "b", HandBuiltModel.Node());
 
         var required = Assert.IsType<Requirement>(Requirement.OfType(h.Refine(h.Int, ComparisonKind.Equal, sum, null)));
         var denial = ContractReader.Denial(required, new Term(x), symbol => ReferenceEquals(symbol.Named, a) ? new Term(left) : ReferenceEquals(symbol.Named, b) ? new Term(right) : null);
@@ -127,7 +128,7 @@ public sealed class ContractReaderTests
         var limitRead = new PropertyReferenceExpression(HandBuiltModel.Node(), property);
         var startRead = HandBuiltRefinements.Local(bounded, "start");
         var target = h.Refine(h.Int, ComparisonKind.LessThanOrEqual, h.Binary(limitRead, BinaryOperatorKind.Subtract, startRead, h.Int), null);
-        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
+        var reading = new FactReading(graphs);
         var state = FactState.Empty;
 
         var count = reading.Read(ref state, HandBuiltRefinements.Local(target, "count"));
@@ -157,7 +158,7 @@ public sealed class ContractReaderTests
         var limitRead = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(ownerLocal), "Limit", bounded, member: new PropertyResult(property, owner, []));
         var startRead = HandBuiltRefinements.Local(bounded, "start");
         var target = h.Refine(h.Int, ComparisonKind.LessThanOrEqual, h.Binary(limitRead, BinaryOperatorKind.Subtract, startRead, h.Int), null);
-        var reading = new FactReading(new LiftedReturns(new FlowGraphs()));
+        var reading = new FactReading(graphs);
         var state = FactState.Empty;
 
         var count = reading.Read(ref state, HandBuiltRefinements.Local(target, "count"));

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Resolution;
@@ -137,7 +138,7 @@ internal sealed class BindingContext
 
     public LambdaReadings LambdaReadings { get; } = new();
 
-    private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
+    private static readonly IReadOnlySet<string> EmptyNames = ImmutableHashSet<string>.Empty;
 
     public BindingContext(BodyScope scope, IMistType? returnType)
     {

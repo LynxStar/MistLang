@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
@@ -12,7 +13,7 @@ internal readonly record struct ConstructorSignature(bool KeepsReceiver, Promise
 
 internal sealed class ConstructorSignatures(IReadOnlyDictionary<object, ConstructorSignature> signatures)
 {
-    public static ConstructorSignatures Empty { get; } = new(new Dictionary<object, ConstructorSignature>());
+    public static ConstructorSignatures Empty { get; } = new(ImmutableDictionary<object, ConstructorSignature>.Empty);
 
     public bool KeepsReceiver(object constructor)
     {

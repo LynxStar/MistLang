@@ -16,7 +16,7 @@ internal static class StagedProgram
         var (supported, selected) = ProgramFacts.Entry(project);
         var entry = supported ? selected : census is not null ? CensusRoots.RefusedEntry(project, census)
             : throw new UnsupportedConstructException("top-level statements or an unresolved entry point");
-        var units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project]);
+        IEnumerable<CompilationUnit> units = census is null ? project.CompilationUnits : CensusRoots.Units(project, assemblies ?? [project]);
         var closings = new ValueClosings();
         var carriers = units.SelectMany(unit => unit.Extensions).Select(closings.Carriers.Of);
         var closure = new CloseDeclarations(signature => BodyCheck.Lower(bodyRequest(signature)), census,

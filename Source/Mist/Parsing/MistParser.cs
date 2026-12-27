@@ -11,6 +11,11 @@ public sealed partial class MistParser : IParser
 {
     public ParseResult Parse(TokenStream tokens, DiagnosticBag diagnostics)
     {
+        return Parse(tokens, diagnostics, new Generated.MistParser());
+    }
+
+    internal static ParseResult Parse(TokenStream tokens, DiagnosticBag diagnostics, Generated.MistParser parser)
+    {
         diagnostics.Stage = PipelineStage.Parsing;
         var processedTokens = ReclassifyKeywordsInQualifiedNames(tokens.AllTokens);
 
@@ -22,7 +27,7 @@ public sealed partial class MistParser : IParser
         Storm.Runtime.SyntaxNode? root = null;
         try
         {
-            root = Generated.MistParser.ParseCompilationUnit(stormTokenStream, stormDiagnostics);
+            root = parser.ParseCompilationUnit(stormTokenStream, stormDiagnostics);
         }
         catch(NotImplementedException)
         {
@@ -48,7 +53,7 @@ public sealed partial class MistParser : IParser
         {
             var recovery = new TypeArgumentRecovery(stormTokenStream, tokens.Source, diagnostics);
             // The CompilationUnit rule leaves the EOF sentinel unconsumed, so it is not counted.
-            var lastPos = Generated.MistParser.LastPosition;
+            var lastPos = parser.LastPosition;
             var defaultTokens = tokens.DefaultChannelTokens;
             var contentTokenCount = defaultTokens.Length > 0
                 && defaultTokens[^1].Kind == (int)Generated.TokenKind.EndOfFile
@@ -57,7 +62,7 @@ public sealed partial class MistParser : IParser
 
             if(lastPos < contentTokenCount)
             {
-                var farthest = Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1);
+                var farthest = Math.Min(parser.FarthestPosition, defaultTokens.Length - 1);
                 if(!recovery.ReportIncomplete(farthest))
                 {
                     var unconsumedToken = defaultTokens[farthest];

@@ -237,7 +237,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var initializer = TypeInitializer.Of(trigger.Type);
+            var initializer = origins.Graphs.InitializerOf(trigger.Type);
 
             if(initializer.NotRunBy(trigger, ScopeType())
                 || !initialized.Add(initializer)

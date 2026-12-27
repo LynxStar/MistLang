@@ -65,6 +65,7 @@ internal sealed class CloneDerivation
             }
         }
 
+        Concretes = concretes.AsReadOnly();
         DropCandidates = new DropCandidates(concretes, this);
     }
 
@@ -96,7 +97,7 @@ internal sealed class CloneDerivation
         }
     }
 
-    public IReadOnlyList<ConcreteType> Concretes => concretes;
+    public IReadOnlyList<ConcreteType> Concretes { get; }
 
     public CloneVerdict Judge(IMistType type)
     {

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -66,7 +67,7 @@ public sealed class UnseenWriteDecisionTests
         var root = HandBuiltModel.Block(FactHolderFragments.Declare(d, f.Number(5L)), FactHolderFragments.Declare(array, f.H.Array(3L)),
             FactHolderFragments.Declare(other, null), nested);
 
-        Assert.Equal(unseen, Names(UnseenWrites.Of(root)));
+        Assert.Equal(unseen, Names(UnseenWrites.Of(root, new CompoundAssignments())));
     }
 
     [Theory]
@@ -106,7 +107,7 @@ public sealed class UnseenWriteDecisionTests
             _ => throw new InvalidOperationException(form),
         };
 
-        Assert.Equal(unseen, Names(UnseenWrites.Of(HandBuiltModel.Block(FactHolderFragments.Declare(a, f.Number(0L)), statement))));
+        Assert.Equal(unseen, Names(UnseenWrites.Of(HandBuiltModel.Block(FactHolderFragments.Declare(a, f.Number(0L)), statement), new CompoundAssignments())));
     }
 
     private static string Names(IEnumerable<object> holders)

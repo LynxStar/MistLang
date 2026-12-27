@@ -18,10 +18,11 @@ public sealed class ParenthesizedElementTypeParsingTests
         var parts = source.Split(' ');
         var (tokens, diagnostics) = Tokens(source, parts);
 
-        var primary = MistParser.ParsePrimary(tokens, diagnostics);
+        var parser = new MistParser();
+        var primary = parser.ParsePrimary(tokens, diagnostics);
 
         Assert.Equal(expected, primary?.GetType().Name);
-        Assert.Equal(parts.Length, MistParser.LastPosition);
+        Assert.Equal(parts.Length, parser.LastPosition);
         Assert.Empty(diagnostics.Entries);
     }
 
@@ -31,7 +32,8 @@ public sealed class ParenthesizedElementTypeParsingTests
         const string source = "new ( a ) [ 0 ]";
         var (tokens, diagnostics) = Tokens(source, source.Split(' '));
 
-        var postfix = Assert.IsType<PostfixNode>(MistParser.ParsePostfix(tokens, diagnostics));
+        var parser = new MistParser();
+        var postfix = Assert.IsType<PostfixNode>(parser.ParsePostfix(tokens, diagnostics));
 
         _ = Assert.IsType<TargetTypedNewExpressionPrimaryNode>(postfix.Target);
         _ = Assert.IsType<IndexSuffixPostfixSuffixNode>(Assert.Single(postfix.Suffix));

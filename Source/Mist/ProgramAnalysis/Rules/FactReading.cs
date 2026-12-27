@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -13,9 +14,13 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed partial class FactReading(LiftedReturns lifted)
+internal sealed partial class FactReading(LiftedReturns lifted, FactValues values)
 {
     private readonly HashSet<Value> learningSlotFacts = [];
+
+    public FactReading(FlowGraphs graphs) : this(new LiftedReturns(graphs), graphs.FactValues)
+    {
+    }
 
     public Term Read(ref FactState state, Expression expression)
     {
@@ -63,7 +68,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         if(expression is ImplicitConversionExpression { Operator: null } conversion && IntegralTypes.Range(conversion.Type) is { } range)
         {
             var operand = Evaluated(ref state, conversion.Operand);
-            var temporary = new Value(conversion.Type, "conversion", conversion.Node);
+            var temporary = values.Create(conversion.Type, "conversion", conversion.Node);
             var bag = AddRange(state.Bag, temporary, range);
             if(Chain.Prove(bag, BoundsDenial(operand, range), operand.Variables.ToHashSet()) is Proven)
             {
@@ -311,7 +316,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         }
     }
 
-    private static void Measure(ref FactState state, Value sequence, IMistType type, Expression measured, Term size)
+    private void Measure(ref FactState state, Value sequence, IMistType type, Expression measured, Term size)
     {
         var length = size is { Constant.IsZero: true, Variables: [var named] } && size.Multipliers[0].IsOne
             ? named
@@ -329,7 +334,7 @@ internal sealed partial class FactReading(LiftedReturns lifted)
         return state.Results.TryGetValue(expression, out var term) ? term : Read(ref state, expression);
     }
 
-    public static Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
+    public Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
     {
         if(BitwiseOperators.IsBinary(operation.OperatorKind))
         {
@@ -398,9 +403,9 @@ internal sealed partial class FactReading(LiftedReturns lifted)
             ? definition.TypeParametersList[1] : "Length";
     }
 
-    public static Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
+    public Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
     {
-        var value = new Value(type, name, node);
+        var value = values.Create(type, name, node);
         LearnTypeFacts(ref state, value, type, declared);
         return value;
     }

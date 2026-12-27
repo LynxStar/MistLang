@@ -26,8 +26,11 @@ internal sealed class OriginSurvey
     private readonly Dictionary<LocalVariable, LambdaExpression> heldLambdas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
 
-    public OriginSurvey(object root, bool isClosure)
+    private readonly ThisEscapes escapes;
+
+    public OriginSurvey(ThisEscapes escapes, object root, bool isClosure)
     {
+        this.escapes = escapes;
         var (parameters, inside) = (isClosure, root) switch
         {
             (true, LambdaExpression lambda) => (lambda.Parameters, Captures.Inside(lambda)),
@@ -140,7 +143,7 @@ internal sealed class OriginSurvey
                         MarkStructAssigned(Operands.ReceiverOf(invocation));
                     }
 
-                    if(invocation.Method is { Modifiers.IsStatic: false } called && Operands.ReceiverOf(invocation) is { } receiver && ThisEscapes.Leaks(called))
+                    if(invocation.Method is { Modifiers.IsStatic: false } called && Operands.ReceiverOf(invocation) is { } receiver && escapes.Leaks(called))
                     {
                         MarkEscaped(receiver);
                     }
@@ -282,21 +285,21 @@ internal sealed class OriginSurvey
         };
     }
 
-    private static bool Leaks(ExtensionPropertyAccessExpression access)
+    private bool Leaks(ExtensionPropertyAccessExpression access)
     {
         return access.Block?.Receiver is not { } receiver
-            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && ThisEscapes.LeaksReceiver(accessor, receiver));
+            || new[] { access.Property.Getter, access.Property.Setter }.Any(accessor => accessor is { IsAuto: false } && escapes.LeaksReceiver(accessor, receiver));
     }
 
-    private static bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
+    private bool Leaks(PropertyAccessor? getter, PropertyAccessor? setter)
     {
-        return (getter is { IsAuto: false } && ThisEscapes.Leaks(getter)) || (setter is { IsAuto: false } && ThisEscapes.Leaks(setter));
+        return (getter is { IsAuto: false } && escapes.Leaks(getter)) || (setter is { IsAuto: false } && escapes.Leaks(setter));
     }
 
-    private static bool Retains(CastOperator conversion)
+    private bool Retains(CastOperator conversion)
     {
         return conversion.ClonesThrough is { } through
-            ? ThisEscapes.Leaks(through)
+            ? escapes.Leaks(through)
             : !(conversion.CopiesClone || conversion.CopiesDerivedClone || conversion.Modifiers.IsIntrinsic);
     }
 

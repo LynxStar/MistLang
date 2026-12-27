@@ -85,7 +85,7 @@ internal static class StructWrites
         foreach(var node in nodes)
         {
             if((local is null && node is ThisExpression && !receivers.Contains(node))
-                || UnseenWrites.Stores(node).Any(store => Stores(store.Target, local)) || Lends(node, local))
+                || UnseenWrites.Stores(node, EmissionFlow.Graphs.Compounds).Any(store => Stores(store.Target, local)) || Lends(node, local))
             {
                 return true;
             }

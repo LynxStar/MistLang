@@ -33,7 +33,7 @@ internal static class SlotIndices
 
         foreach(var (root, graph) in flows)
         {
-            var flow = new FactFlow(flowGraphs, BodyHolders.Of(root), new LiftedReturns(flowGraphs), graph: graph);
+            var flow = new FactFlow(flowGraphs, BodyHolders.Of(root, flowGraphs), new LiftedReturns(flowGraphs), graph: graph);
             flow.Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
             {
                 if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } && reads.ContainsKey(read)

@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -24,7 +23,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class AbstractClosingDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly AbstractType sized;
     private readonly ClassType both;
     private readonly ClassType pair;
@@ -33,11 +33,12 @@ public sealed class AbstractClosingDecisionTests
 
     public AbstractClosingDecisionTests()
     {
+        reading = new FactReading(graphs);
         sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
         both = Implementing("Both", 1, 2);
         pair = Implementing("Pair", 12, 20);
         first = slots.Capture(new LocalVariable("n", slots.Int));
-        n = new Value(slots.Int, "n", HandBuiltModel.Node());
+        n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
     }
 
     private ClassType Implementing(string name, params long[] values)

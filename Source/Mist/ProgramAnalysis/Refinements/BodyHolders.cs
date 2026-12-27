@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,7 +30,7 @@ internal sealed class BodyHolders
     private readonly IReadOnlySet<object> owned;
     private readonly Dictionary<object, List<LocalVariable>> shared;
     private readonly Dictionary<Method, WriteReach> calls;
-    private Lazy<ObjectReach> objects = new(() => ObjectReach.None);
+    private Lazy<ObjectReach>? ObjectReading { get; init; }
 
     private BodyHolders(IReadOnlySet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached,
         Dictionary<object, WriteReach> storage, IReadOnlySet<object> created, IReadOnlySet<object> owned, Dictionary<object, List<LocalVariable>> shared,
@@ -54,18 +55,18 @@ internal sealed class BodyHolders
             && Requirement.Unrefined(local.Type) is StructType && owned.Contains(local) && !aliases.ContainsKey(local) && !Unseen.Contains(local);
     }
 
-    public ObjectReach Objects => objects.Value;
+    public ObjectReach Objects => ObjectReading?.Value ?? ObjectReach.None;
 
     public IReadOnlySet<object> UnseenOptional { get; private init; }
 
     public IReadOnlySet<object> UnseenOptionalFills { get; private init; } = UnseenWrites.None;
 
-    public BodyHolders WithOptionalWrites(object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
+    public BodyHolders WithOptionalWrites(CompoundAssignments compounds, object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
         IReadOnlyDictionary<object, HashSet<Expression>> filling)
     {
-        var fills = new HashSet<object>(UnseenWrites.Of(root, filling), ReferenceEqualityComparer.Instance);
+        var fills = new HashSet<object>(UnseenWrites.Of(root, compounds, filling), ReferenceEqualityComparer.Instance);
         ExpandUnseen(fills, aliases, reached);
-        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, clearing), ReferenceEqualityComparer.Instance), fills);
+        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, compounds, clearing), ReferenceEqualityComparer.Instance), fills);
     }
 
     public BodyHolders WithOutsideOptionalWrites(IReadOnlySet<LocalVariable> writes)
@@ -78,7 +79,7 @@ internal sealed class BodyHolders
     {
         ExpandUnseen(unseen, aliases, reached);
         return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
-        { UnseenOptional = unseen, UnseenOptionalFills = fills, objects = objects };
+        { UnseenOptional = unseen, UnseenOptionalFills = fills, ObjectReading = ObjectReading };
     }
 
     public IEnumerable<object> SameStorage(object holder)
@@ -199,13 +200,15 @@ internal sealed class BodyHolders
         };
     }
 
-    public static BodyHolders Of(object root)
+    public static BodyHolders Of(object root, FlowGraphs? flowGraphs = null)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        var unseen = new HashSet<object>(UnseenWrites.Of(root), ReferenceEqualityComparer.Instance);
+        flowGraphs ??= new FlowGraphs();
+        var compounds = flowGraphs.Compounds;
+        var unseen = new HashSet<object>(UnseenWrites.Of(root, compounds), ReferenceEqualityComparer.Instance);
         var aliases = Aliases(nodes);
         var reached = Reached(nodes, aliases);
-        var functions = Functions(nodes);
+        var functions = Functions(nodes, compounds);
         var captured = new HashSet<LocalVariable>(functions.SelectMany(function => function.Reads), ReferenceEqualityComparer.Instance);
         ExpandUnseen(unseen, aliases, reached);
 
@@ -219,7 +222,7 @@ internal sealed class BodyHolders
         var shared = Shared(nodes, functions, captured, aliases, reached);
         var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
             Calls(functions, shared))
-        { objects = new Lazy<ObjectReach>(() => ObjectReach.Of(root)) };
+        { ObjectReading = new Lazy<ObjectReach>(() => ObjectReach.Of(root, flowGraphs)) };
         holders.Store(nodes);
         return holders;
     }
@@ -357,7 +360,7 @@ internal sealed class BodyHolders
         }
     }
 
-    private static List<Nested> Functions(List<object> nodes)
+    private static List<Nested> Functions(List<object> nodes, CompoundAssignments compounds)
     {
         var functions = new List<Nested>();
         void inside(IReadOnlyList<LocalVariable> parameters, IReadOnlyList<object> body, Method? function)
@@ -366,7 +369,7 @@ internal sealed class BodyHolders
             var reads = new HashSet<LocalVariable>(body.OfType<LocalReferenceExpression>().Select(reference => reference.Local).Where(local => !own.Contains(local)),
                 ReferenceEqualityComparer.Instance);
             var calls = body.OfType<InvocationExpression>().Select(call => call.Method?.SourceDeclaration ?? call.Method).OfType<Method>().ToList();
-            functions.Add(new(parameters, own, reads, new HashSet<object>(UnseenWrites.CapturedWrites(own, body), ReferenceEqualityComparer.Instance), function, calls));
+            functions.Add(new(parameters, own, reads, new HashSet<object>(UnseenWrites.CapturedWrites(own, body, compounds), ReferenceEqualityComparer.Instance), function, calls));
         }
 
         foreach(var node in nodes)

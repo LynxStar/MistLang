@@ -95,7 +95,7 @@ internal sealed partial class FactFlow
     {
         if(!UsesLiftedUpdate(compound))
         {
-            return PresenceOf(state, CompoundAssignments.LongForm(compound).Value, holders.UnseenOptionalFills);
+            return PresenceOf(state, flowGraphs.Compounds.LongForm(compound).Value, holders.UnseenOptionalFills);
         }
 
         var left = state.Bindings.Get(compound) is { } input ? new Term(input) : null;
@@ -108,10 +108,10 @@ internal sealed partial class FactFlow
         return ProvesPresent(state, left) || ProvesPresence(state, right, Absent) ? right : null;
     }
 
-    private static FactState SetPresence(FactState state, LocalVariable local, Term? presence)
+    private FactState SetPresence(FactState state, LocalVariable local, Term? presence)
     {
         var key = new Presence(local);
-        var value = new Value(local.Type, local.Name, local.DeclarationNode!);
+        var value = flowGraphs.FactValues.Create(local.Type, local.Name, local.DeclarationNode!);
         var bag = state.Bag.Add(Fact.In(value, Optional));
         if(presence is not null)
         {

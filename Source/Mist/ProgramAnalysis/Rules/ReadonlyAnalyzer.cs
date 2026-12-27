@@ -353,7 +353,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         foreach(var trigger in TypeInitializer.TriggeredBy(node))
         {
             if(trigger.Type is ConcreteType or EnumType
-                && TypeInitializer.Of(trigger.Type) is var initializer
+                && context.Graphs.InitializerOf(trigger.Type) is var initializer
                 && !initializer.NotRunBy(trigger, frame.ScopeType())
                 && !inference.Of(initializer).Readonly)
             {

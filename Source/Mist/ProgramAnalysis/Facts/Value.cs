@@ -5,11 +5,21 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Facts;
 
-internal sealed class Value(IMistType type, string displayName, SyntaxNode node)
+internal sealed class FactValues
 {
-    private static long nextId;
+    private long nextId;
+    private readonly Chain.Memos memos = new();
 
-    internal long Id { get; } = Interlocked.Increment(ref nextId);
+    public Value Create(IMistType type, string displayName, SyntaxNode node)
+    {
+        return new Value(type, displayName, node, Interlocked.Increment(ref nextId), memos);
+    }
+}
+
+internal sealed class Value(IMistType type, string displayName, SyntaxNode node, long id, Chain.Memos memos)
+{
+    internal long Id { get; } = id;
+    internal Chain.Memos Memos { get; } = memos;
     public IMistType Type { get; } = type;
     public string DisplayName { get; } = displayName;
     public SyntaxNode Node { get; } = node;
@@ -40,14 +50,14 @@ internal sealed record Bindings
         return this with { Values = Values.SetItem(holder, value), Order = Values.ContainsKey(holder) ? Order : Order.Add(holder) };
     }
 
-    public (Bindings Bindings, Value Value) Read(object holder, IMistType type, string name, SyntaxNode node)
+    public (Bindings Bindings, Value Value) Read(FactValues values, object holder, IMistType type, string name, SyntaxNode node)
     {
         if(Get(holder) is { } existing)
         {
             return (this, existing);
         }
 
-        var value = new Value(type, name, node);
+        var value = values.Create(type, name, node);
         return (Set(holder, value), value);
     }
 

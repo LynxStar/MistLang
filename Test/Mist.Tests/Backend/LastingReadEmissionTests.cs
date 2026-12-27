@@ -97,10 +97,11 @@ public sealed class LastingReadEmissionTests
     private string Emitted(Expression read, Block body, bool routed)
     {
         using var routes = SlotRoutes.Enter(routed ? [capacity, n] : []);
-        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new FlowGraphs(), new Dictionary<LocalVariable, LocalDeclarationStatement>())
+        var graphs = new FlowGraphs();
+        using var lifetime = LifetimeLowering.Enter(new LifetimePlan(graphs, new Dictionary<LocalVariable, LocalDeclarationStatement>())
         {
-            RefScopes = RefLocalScopes.Of(body),
-            StoredSlots = new(() => RefLocalScopes.StoredSlots(body)),
+            RefScopes = RefLocalScopes.Of(body, graphs.Compounds),
+            StoredSlots = new(() => RefLocalScopes.StoredSlots(body, graphs.Compounds)),
         });
         return Emit(read);
     }

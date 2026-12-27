@@ -12,7 +12,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
-internal sealed partial class BodyContent(FlowContent content, SlotRefinements? refinements = null)
+internal sealed partial class BodyContent(FlowContent content, CompoundAssignments compounds, SlotRefinements? refinements = null)
 {
     public IReadOnlyList<SlotTest>? SlotTests(IMistType subject, IMistType target)
     {
@@ -30,7 +30,7 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
     {
         if(!scopes.TryGetValue(body, out var reading))
         {
-            reading = RefLocalScopes.Of(body);
+            reading = RefLocalScopes.Of(body, compounds);
             scopes.Add(body, reading);
         }
 

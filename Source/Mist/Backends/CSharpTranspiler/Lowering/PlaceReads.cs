@@ -59,7 +59,7 @@ internal static class PlaceReads
             {
                 foreach(var node in BodyWalker.DescendantsAndSelf(root))
                 {
-                    if(UnseenWrites.Stores(node).Any(store => replaces(store.Target, member)))
+                    if(UnseenWrites.Stores(node, EmissionFlow.Graphs.Compounds).Any(store => replaces(store.Target, member)))
                     {
                         return true;
                     }

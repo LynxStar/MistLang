@@ -8,6 +8,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class BagCoveringJoinTests
 {
+    private readonly FactValues symbols = new();
     [Fact]
     public void ComplementaryComparisonsDoNotAddAlternativesToUnchangedValues()
     {
@@ -46,8 +47,8 @@ public sealed class BagCoveringJoinTests
     {
         var built = new HandBuiltModel();
         var real = built.Type("Double");
-        var a = new Value(real, "a", HandBuiltModel.Node());
-        var b = new Value(real, "b", HandBuiltModel.Node());
+        var a = symbols.Create(real, "a", HandBuiltModel.Node());
+        var b = symbols.Create(real, "b", HandBuiltModel.Node());
         var left = Bag.Empty.Add(new Comparison(new Term(a).Subtract(new Term(b))));
         var right = Bag.Empty.Add(new Comparison(new Term(b).Subtract(new Term(a)), Relation.LessThan));
 

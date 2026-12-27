@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
@@ -22,6 +23,8 @@ internal sealed class FlowGraphs(
 
     private readonly ConcurrentDictionary<object, Readings> readings = new(ReferenceEqualityComparer.Instance);
 
+    private readonly ConditionalWeakTable<MistType, TypeInitializer> initializers = [];
+
     private readonly ConcurrentDictionary<ConcreteType, bool> synthesized = new(ReferenceEqualityComparer.Instance);
 
     private OwnershipResults? check;
@@ -39,6 +42,14 @@ internal sealed class FlowGraphs(
     public IEnumerable<SourceRoot> Bodies => model is null ? [] : SourceBodies.Of(model);
 
     public HandoverJudgments Handovers => model is null ? new HandoverJudgments() : LazyInitializer.EnsureInitialized(ref field, () => new HandoverJudgments());
+
+    public FactValues FactValues { get; } = new();
+
+    public CompoundAssignments Compounds { get; } = new();
+
+    public Method UnknownDrop => LazyInitializer.EnsureInitialized(ref field, PurityJudge.NewUnknownDrop);
+
+    public ThisEscapes ReceiverEscapes { get; } = new();
 
     public CloneDerivation Clones => model?.Clones ?? CloneDerivation.Empty;
 
@@ -60,6 +71,11 @@ internal sealed class FlowGraphs(
                 program.Clones, program.TypeInterner, [.. SourceTypes.ExtensionsOf(program)]));
     }
 
+    public TypeInitializer InitializerOf(MistType type)
+    {
+        return initializers.GetValue(type, static declared => new TypeInitializer(declared));
+    }
+
     public FlowGraph GraphOf(object root)
     {
         return Of(root).Graph;
@@ -67,7 +83,7 @@ internal sealed class FlowGraphs(
 
     public OriginSurvey SurveyOf(object root, bool isClosure)
     {
-        return model is null ? new OriginSurvey(root, isClosure) : ReadingsOf(root).Survey(root, isClosure);
+        return model is null ? new OriginSurvey(ReceiverEscapes, root, isClosure) : ReadingsOf(root).Survey(ReceiverEscapes, root, isClosure);
     }
 
     public IEnumerable<ExitDrop> ExitsOf(object root, object? member, IEnumerable<ExitDrop> drops)
@@ -200,9 +216,9 @@ internal sealed class FlowGraphs(
 
         private OriginSurvey? closure;
 
-        public OriginSurvey Survey(object root, bool isClosure)
+        public OriginSurvey Survey(ThisEscapes escapes, object root, bool isClosure)
         {
-            return LazyInitializer.EnsureInitialized(ref isClosure ? ref closure : ref whole, () => new OriginSurvey(root, isClosure));
+            return LazyInitializer.EnsureInitialized(ref isClosure ? ref closure : ref whole, () => new OriginSurvey(escapes, root, isClosure));
         }
 
         public Replayed<ExitDrop> Exits(object? member, bool isChecked, IEnumerable<ExitDrop> drops)

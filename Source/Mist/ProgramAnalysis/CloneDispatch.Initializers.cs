@@ -21,7 +21,7 @@ internal static partial class CloneDispatch
 
         public void Register(SourceRoot body, ConcreteType? initializer)
         {
-            if(initializer is ClassType type && TypeInitializer.Of(type).IsPrecise)
+            if(initializer is ClassType type && new TypeInitializer(type).IsPrecise)
             {
                 _ = precise.Add(type);
                 owners[body.Root] = type;

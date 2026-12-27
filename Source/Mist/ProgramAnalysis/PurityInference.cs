@@ -160,7 +160,7 @@ internal sealed partial class PurityInference(FlowGraphs flowGraphs,
         if(!built)
         {
             built = true;
-            constructorRetention = ThisEscapes.ConstructorRetention(constructors.Where(constructor => publishedConstructors.Of(constructor) is null)
+            constructorRetention = flowGraphs.ReceiverEscapes.ConstructorRetention(constructors.Where(constructor => publishedConstructors.Of(constructor) is null)
                 .ToHashSet(ReferenceEqualityComparer.Instance));
             Seed();
             Settle();

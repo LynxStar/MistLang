@@ -79,7 +79,7 @@ internal static partial class UnitHoisting
 
         var later = following.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         return later.Exists(node => Writes(node, local)) || StructWrites.To(local, following)
-            || (later.Exists(node => RunsCode(node) || UnseenWrites.Stores(node).Any())
+            || (later.Exists(node => RunsCode(node) || UnseenWrites.Stores(node, EmissionFlow.Graphs.Compounds).Any())
                 && (local.IsRef || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter)) || MayBeWrittenElsewhere(local)));
     }
 
@@ -103,7 +103,7 @@ internal static partial class UnitHoisting
 
     private static bool Writes(object node, LocalVariable local)
     {
-        return UnseenWrites.Stores(node).Any(store => Mentions(store.Target, local))
+        return UnseenWrites.Stores(node, EmissionFlow.Graphs.Compounds).Any(store => Mentions(store.Target, local))
             || (node is InvocationExpression call
                 && ((call.Receiver is MemberAccessExpression { Receiver: var receiver } && IsStructInstance(receiver.Type) && Mentions(receiver, local))
                     || call.Arguments.Any(argument => LendingConvention.LendsStorage(argument.Type) && Mentions(argument, local))));

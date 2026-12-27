@@ -14,7 +14,8 @@ public sealed class FactJoinTests
     [Fact]
     public void JoiningRebindsBothHoldersInsideTheirPairedAlternatives()
     {
-        var model = new FactModel();
+        var graphs = new FlowGraphs();
+        var model = new FactModel(graphs.FactValues);
         var a = new object();
         var b = new object();
         var a1 = model.Value("a");
@@ -24,7 +25,7 @@ public sealed class FactJoinTests
         var left = State((a, a1, 1, 1), (b, b1, 2, 2));
         var right = State((a, a2, 100, 100), (b, b2, 200, 200));
 
-        var joined = Lattice().Join(left, right);
+        var joined = Lattice(graphs).Join(left, right);
         var ma = joined.Bindings.Get(a)!;
         var mb = joined.Bindings.Get(b)!;
 
@@ -111,9 +112,10 @@ public sealed class FactJoinTests
         Assert.Equal(new IntegralSet([new(0, int.MaxValue)]), widened.Intervals(after));
     }
 
-    private static FactFlow Lattice()
+    private static FactFlow Lattice(FlowGraphs? graphs = null)
     {
-        return new FactFlow(new FlowGraphs(), BodyHolders.None, new LiftedReturns(new FlowGraphs()));
+        graphs ??= new FlowGraphs();
+        return new FactFlow(graphs, BodyHolders.None, new LiftedReturns(graphs));
     }
 
     private static FactState State(params (object Holder, Value Value, int Low, int High)[] bindings)

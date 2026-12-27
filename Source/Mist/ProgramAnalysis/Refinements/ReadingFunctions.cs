@@ -43,11 +43,11 @@ internal static class ReadingFunctions
         return waited;
     }
 
-    public static IEnumerable<LocalVariable> Exposed(LocalFunctionStatement function, Func<Expression, bool> keeps)
+    public static IEnumerable<LocalVariable> Exposed(LocalFunctionStatement function, Func<Expression, bool> keeps, CompoundAssignments compounds)
     {
         var inside = Captures.Inside(function);
         var own = Captures.OwnNames(function.Parameters, inside);
-        var assigned = inside.SelectMany(UnseenWrites.Stores).Select(store => (Target: (store.Target as LocalReferenceExpression)?.Local, store.Value)).ToList();
+        var assigned = inside.SelectMany(node => UnseenWrites.Stores(node, compounds)).Select(store => (Target: (store.Target as LocalReferenceExpression)?.Local, store.Value)).ToList();
         var stores = assigned.Concat(inside.OfType<LocalDeclarationStatement>().Select(declaration => (Target: (LocalVariable?)declaration.Local, Value: declaration.Initializer)))
             .Select(store => (store.Target, Source: Handed(store.Value))).ToList();
 

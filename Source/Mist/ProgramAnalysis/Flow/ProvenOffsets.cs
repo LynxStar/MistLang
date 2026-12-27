@@ -23,9 +23,9 @@ internal sealed class ProvenOffsets(object root)
         var found = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         var graph = flowGraphs.GraphOf(root);
         var lifted = new LiftedReturns(flowGraphs);
-        var reading = new FactReading(lifted);
+        var reading = new FactReading(lifted, flowGraphs.FactValues);
 
-        new FactFlow(flowGraphs, BodyHolders.Of(root), lifted, graph: graph).Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
+        new FactFlow(flowGraphs, BodyHolders.Of(root, flowGraphs), lifted, graph: graph).Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
         {
             foreach(var offset in step.Kind == FlowStepKind.Evaluate ? OffsetsOf(step.Node) : [])
             {

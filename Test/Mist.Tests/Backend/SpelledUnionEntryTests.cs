@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -97,7 +98,9 @@ public sealed class SpelledUnionEntryTests
         var compound = new CompoundAssignmentExpression(
             HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "x"), BinaryOperatorKind.Add, HandBuiltRefinements.Local(h.String, "r"), h.Int, added, IncrementForm.None)
         { ParameterTypes = [smallOrByte, h.String] };
-        refinements.Enter(CompoundAssignments.LongForm(compound).Value, h.Built.Type("Byte"), smallOrByte);
+        var graphs = new FlowGraphs();
+        using var entered = EmissionFlow.Enter(graphs);
+        refinements.Enter(graphs.Compounds.LongForm(compound).Value, h.Built.Type("Byte"), smallOrByte);
 
         Assert.Equal("x = ((byte)x) + (r)", Entering(compound, null));
     }

@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -21,7 +20,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 public sealed class SelectedPathSlotDecisionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly FactReading reading = new(new LiftedReturns(new FlowGraphs()));
+    private readonly FlowGraphs graphs = new();
+    private readonly FactReading reading;
     private readonly AbstractType root;
     private readonly AbstractType leaf;
     private readonly TypeParameter a;
@@ -32,6 +32,7 @@ public sealed class SelectedPathSlotDecisionTests
 
     public SelectedPathSlotDecisionTests()
     {
+        reading = new FactReading(graphs);
         root = Abstract("IBase<>", "N");
         var middle = Abstract("IMiddle<>", "M");
         leaf = Abstract("ILeaf<>", "A");
@@ -118,11 +119,11 @@ public sealed class SelectedPathSlotDecisionTests
     public void AnArgumentIsProvenAgainstTheSelectedPathsSlotOnly(bool viaMiddle)
     {
         var first = slots.Capture(new LocalVariable("n", slots.Int));
-        var n = new Value(slots.Int, "n", HandBuiltModel.Node());
-        var other = new Value(slots.Int, "other", HandBuiltModel.Node());
+        var n = graphs.FactValues.Create(slots.Int, "n", HandBuiltModel.Node());
+        var other = graphs.FactValues.Create(slots.Int, "other", HandBuiltModel.Node());
         var m = new LocalVariable("m", closing);
         var receiver = HandBuiltRefinements.Read(m);
-        var held = new Value(closing, "m", HandBuiltModel.Node());
+        var held = graphs.FactValues.Create(closing, "m", HandBuiltModel.Node());
         var bindings = Bindings.Empty.Set(first, n).Set(m, held).Set(Holder(held, a), n).Set(Holder(held, b), other);
         var state = FactState.Empty with { Bindings = bindings, Results = ImmutableDictionary<object, Term>.Empty.SetItem(receiver, new Term(held)) };
         var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(Slot), Path = viaMiddle ? throughMiddle : direct };
@@ -141,9 +142,9 @@ public sealed class SelectedPathSlotDecisionTests
         var boxed = new Property("Boxed", slots.Closed(box, Slot), new MemberModifiers()) { DeclaringType = root };
         var receiver = HandBuiltRefinements.Local(single, "m");
         var reached = new MemberAccessExpression(HandBuiltModel.Node(), receiver, boxed.Name, result, member: new PropertyResult(boxed, root, []));
-        var owner = new Value(single, "m", HandBuiltModel.Node());
-        var made = new Value(result, "m.Boxed", HandBuiltModel.Node());
-        var kept = new Value(slots.Int, "kept", HandBuiltModel.Node());
+        var owner = graphs.FactValues.Create(single, "m", HandBuiltModel.Node());
+        var made = graphs.FactValues.Create(result, "m.Boxed", HandBuiltModel.Node());
+        var kept = graphs.FactValues.Create(slots.Int, "kept", HandBuiltModel.Node());
         var state = FactState.Empty with
         {
             Bindings = Bindings.Empty.Set(new MemberHolder(owner, new AbstractSlot(Slot, single.FullyQualifiedName)), kept),

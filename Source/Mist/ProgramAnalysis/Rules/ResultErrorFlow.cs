@@ -11,17 +11,17 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVariable>>
 {
-    private static readonly ConditionalWeakTable<ReplaceExpression, LocalVariable> Yields = [];
+    private readonly ConditionalWeakTable<ReplaceExpression, LocalVariable> yields = [];
 
     public static void Judge(object root, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven)
     {
-        Judge(context.GraphOf(root), context, proven, ImmutableHashSet<LocalVariable>.Empty);
+        new ResultErrorFlow().Judge(context.GraphOf(root), context, proven, ImmutableHashSet<LocalVariable>.Empty);
     }
 
-    private static void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<LocalVariable> entry)
+    private void Judge(FlowGraph graph, AnalysisContext context, IReadOnlyDictionary<ResultIdentityExpression, ResultCase> proven, ImmutableHashSet<LocalVariable> entry)
     {
         var hoisted = graph.Nested.Where(pair => pair.Key is LocalFunctionStatement).ToDictionary(ReferenceEqualityComparer.Instance);
-        FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, new ResultErrorFlow(), entry).Replay((state, step) =>
+        FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(graph, this, entry).Replay((state, step) =>
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: ResultIdentityExpression identity }
                 && (proven.TryGetValue(identity, out var selected) ? selected == ResultCase.Failure : IsError(identity.Operand, state)))
@@ -65,7 +65,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
         };
     }
 
-    private static ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
+    private ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
     {
         var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(replace.Slot, state)) : state;
         return Exchanges.Stores(exchange)
@@ -77,9 +77,9 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
     /// A replace yields its slot's old value, which the replace's own store has already overwritten by the time
     /// anything reads the result, so the result is tracked as a stand-in local of its own.
     /// </summary>
-    private static LocalVariable Yielded(ReplaceExpression replace)
+    private LocalVariable Yielded(ReplaceExpression replace)
     {
-        return Yields.GetValue(replace, replaced => new LocalVariable("<replaced>", replaced.Type));
+        return yields.GetValue(replace, replaced => new LocalVariable("<replaced>", replaced.Type));
     }
 
     private static ImmutableHashSet<LocalVariable> Set(ImmutableHashSet<LocalVariable> state, LocalVariable local, bool error)
@@ -87,7 +87,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
         return error ? state.Add(local) : state.Remove(local);
     }
 
-    private static bool IsError(Expression expression, ImmutableHashSet<LocalVariable> state)
+    private bool IsError(Expression expression, ImmutableHashSet<LocalVariable> state)
     {
         return expression switch
         {

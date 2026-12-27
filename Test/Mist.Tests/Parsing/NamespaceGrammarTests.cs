@@ -31,10 +31,11 @@ public sealed class NamespaceGrammarTests
         }
 
         var diagnostics = new DiagnosticBag();
-        var parsed = MistParser.ParseCompilationUnit(new TokenStream(new SourceText("namespace.mist", text), tokens.MoveToImmutable()), diagnostics);
+        var parser = new MistParser();
+        var parsed = parser.ParseCompilationUnit(new TokenStream(new SourceText("namespace.mist", text), tokens.MoveToImmutable()), diagnostics);
 
         Assert.Empty(diagnostics.Entries);
-        Assert.Equal(parts.Length, MistParser.LastPosition);
+        Assert.Equal(parts.Length, parser.LastPosition);
         var unit = Assert.IsType<CompilationUnitNode>(parsed);
         Assert.Collection(unit.Items, first =>
         {

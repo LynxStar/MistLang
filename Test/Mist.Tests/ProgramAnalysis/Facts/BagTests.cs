@@ -10,6 +10,7 @@ namespace Mist.Tests.ProgramAnalysis.Facts;
 [Trait("Tier", "1")]
 public sealed class BagTests
 {
+    private readonly FactValues symbols = new();
     [Fact]
     public void AddingAlternativesPairsEveryExistingPath()
     {
@@ -198,7 +199,7 @@ public sealed class BagTests
         var h = model.Expressions;
         var type = HandBuiltRefinements.RefinePattern(h.Int, new DisjunctionPattern(HandBuiltModel.Node(), h.Int,
             [h.Compare(h.Int, ComparisonKind.Equal, 1), h.Compare(h.Int, ComparisonKind.Equal, 100)]));
-        var value = new Value(type, "a", HandBuiltModel.Node());
+        var value = symbols.Create(type, "a", HandBuiltModel.Node());
         var fact = Comparison.In(value, IntegralSet.Of(Requirement.OfType(type)!.Values));
         var bag = MakeBag(fact);
 

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
@@ -48,7 +49,7 @@ internal static class HostedArguments
     private static IEnumerable<Parameter> Written(object root)
     {
         return BodyWalker.DescendantsAndSelf(root)
-            .SelectMany(node => UnseenWrites.Stores(node).Select(store => store.Target).Concat(WrittenReceivers(node)))
+            .SelectMany(node => UnseenWrites.Stores(node, EmissionFlow.Graphs.Compounds).Select(store => store.Target).Concat(WrittenReceivers(node)))
             .Select(Rooted).OfType<Parameter>();
     }
 

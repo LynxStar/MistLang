@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -15,7 +16,7 @@ internal sealed class Signatures(
 {
     private List<Asked>? asking;
 
-    public static Signatures Empty { get; } = new(new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
+    public static Signatures Empty => new(ImmutableDictionary<object, MemberSignature>.Empty, ImmutableDictionary<object, MemberSignature>.Empty, ImmutableDictionary<object, MemberSignature>.Empty);
 
     public MemberSignature Of(object member)
     {

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.ProgramModel;
@@ -62,7 +63,7 @@ internal static class WellKnownTypes
         return name == Array.FullyQualifiedName || name == Span.FullyQualifiedName || name == ReadOnlySpan.FullyQualifiedName;
     }
 
-    public static readonly IReadOnlyList<WellKnownType> PrimitiveTypes =
+    public static readonly ImmutableArray<WellKnownType> PrimitiveTypes =
     [
         Int32, Int64, Int16, UInt32, UInt64, UInt16,
         Byte, SByte, Single, Double, Decimal,
@@ -72,7 +73,7 @@ internal static class WellKnownTypes
     /// <summary>
     /// Not every type above: Index, Range and the generic types outside the task family are left out.
     /// </summary>
-    public static readonly IReadOnlyList<WellKnownType> AllStandardTypes =
+    public static readonly ImmutableArray<WellKnownType> AllStandardTypes =
     [
         Int32, Int64, Int16, UInt32, UInt64, UInt16,
         Byte, SByte, Single, Double, Decimal,

@@ -1,0 +1,4 @@
+name = "PropertyInitializer"
+
+[global_usings]
+namespaces = ["Standard"]

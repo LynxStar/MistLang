@@ -1,0 +1,16 @@
+using Standard;
+
+namespace PropertySupplied;
+
+using System.Text;
+
+public class Program
+{
+    public static void Main()
+    {
+        var text = new StringBuilder("123");
+        text.Length = 2;
+        text[0] = 'A';
+        Console.WriteLine($"{text.Length} {text[0]} {text[1]}");
+    }
+}

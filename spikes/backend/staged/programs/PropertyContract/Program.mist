@@ -1,0 +1,42 @@
+using Standard;
+
+namespace PropertyContract;
+
+public abstract Reading
+{
+    int Value { get; set; }
+}
+
+public class Gauge : Reading
+{
+    public int Value
+    {
+        get
+        {
+            Console.WriteLine("get");
+            return field;
+        }
+        set
+        {
+            Console.WriteLine($"set {value}");
+            field = value;
+        }
+    }
+}
+
+public class Program
+{
+    public static int Next()
+    {
+        Console.WriteLine("next");
+        return 7;
+    }
+
+    public static void Main()
+    {
+        Reading gauge = new Gauge();
+        gauge.Value = 10;
+        gauge.Value += Next();
+        Console.WriteLine(gauge.Value);
+    }
+}

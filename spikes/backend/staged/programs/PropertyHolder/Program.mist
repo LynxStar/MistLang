@@ -1,0 +1,27 @@
+using Standard;
+
+namespace PropertyHolder;
+
+public class Box
+{
+    private int stored;
+    public int Number
+    {
+        get => stored;
+        set => stored = value;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var first = new Box();
+        var second = new Box();
+        var holder = first;
+        func<int> move = () => { holder = second; return 4; };
+        holder.Number = 8;
+        holder.Number += move();
+        Console.WriteLine($"{first.Number} {second.Number}");
+    }
+}

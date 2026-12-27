@@ -12,8 +12,17 @@ internal sealed partial class TreeBuilder
     {
         var key = member.Signature.Key;
         var signature = representation.Signatures[key];
-        var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), [])
-            : TypeClasses.Declaration(key.Owner) is ProgramModel.Model.Types.ClassType ? EnumInitializer(member.Signature.Result) : null;
+        if(key.Declaration is MemberBody { Automatic: true } body)
+        {
+            var property = (Property)(body.SetterFor ?? body.Origin);
+            CsExpression receiver = signature.Static ? new CsTypeName(signature.Owner) : new CsThis();
+            var storage = new CsMember(receiver, property.Name);
+            var parameters = Parameters(signature);
+            CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
+            return new CsMethod(body.Modifiers.Accessibility, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null);
+        }
+
+        var initial = member.Initializer is { } initializer ? new CsCall(Target(initializer, null), []) : null;
         return new CsMethod(key.Declaration.Modifiers.Accessibility, signature, Parameters(signature), null, new CsBlock([]),
             Getter: key.Declaration is MemberBody { Origin: Property }, Bodyless: true, Initial: initial);
     }
@@ -28,6 +37,11 @@ internal sealed partial class TreeBuilder
         var parameters = Parameters(forward.Slot);
         var target = new CsMember(new CsThis(), forward.Target.Name);
         CsExpression value = forward.Getter ? target : new CsCall(target, [.. parameters.Select(parameter => new CsVariable(parameter))]);
+        if(forward.Slot.RefResult)
+        {
+            value = new CsReference(value, ArgumentPassing.Reference);
+        }
+
         CsStatement step = forward.Slot.Result is CsVoid ? new CsEvaluate(value) : new CsReturn(value);
         return new CsMethod(Accessibility.Public, forward.Slot, parameters, null, new CsBlock([step]),
             Getter: forward.Getter, Implements: forward.Slot.Owner);

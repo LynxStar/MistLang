@@ -299,7 +299,9 @@ internal sealed partial class BodyLowering
 
     private Operation LowerNew(NewExpression creation)
     {
-        if(facts.Content.Of(creation).HasEntries)
+        var content = facts.Content.Of(creation);
+        if(content.HasEntries && content.Construction.Any(action => action.Phase == ConstructionPhase.Entry
+            && action.Site is not ObjectInitializerAssignment { Add: null, IsTargetFailed: false, Member: PropertyResult or FieldResult }))
         {
             Refuse("construction: initializer block");
         }
@@ -317,7 +319,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"dependent constructor on {type.Name}");
             }
 
-            return InitializeSlots(creation, new Construct(creation, type, null, []));
+            return InitializeMembers(content, InitializeSlots(creation, new Construct(creation, type, null, [])));
         }
 
         if(creation.Captures.Count > 0 || creation.EmptySpreads.Count > 0 || creation.ContextTypes.Count > 0)
@@ -337,6 +339,6 @@ internal sealed partial class BodyLowering
         var plan = facts.Content.Call(creation);
         var constructor = plan.Member as Constructor;
         var arguments = LowerArguments(plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
-        return new Construct(creation, type, constructor, arguments);
+        return InitializeMembers(content, new Construct(creation, type, constructor, arguments));
     }
 }

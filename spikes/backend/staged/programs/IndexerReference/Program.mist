@@ -1,0 +1,27 @@
+using Standard;
+
+namespace IndexerReference;
+
+public class Lookup
+{
+    private int stored;
+    public ref int this[int key]
+    {
+        get
+        {
+            Console.WriteLine($"address {key}");
+            return ref stored;
+        }
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var table = new Lookup();
+        table[1] = 3;
+        table[2] *= 7;
+        Console.WriteLine(table[3]);
+    }
+}

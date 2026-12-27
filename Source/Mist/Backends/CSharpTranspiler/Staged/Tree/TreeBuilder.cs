@@ -107,6 +107,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsDeclarationStatement(Local(binding.Local), new CsDefault(Local(binding.Local).Type)),
             Declare declaration => new CsDeclarationStatement(Local(declaration.Local), declaration.Initial is null ? null : Expression(declaration.Initial)),
             Store store => new CsAssign(Value(store.Target), Value(store.Value)),
+            Evaluate { Operation: Call { Target.Declaration: MemberBody { External: true, SetterFor: { } member } } setter } =>
+                new CsAssign(ExternalAccess(setter, member), Value(setter.Arguments[^1].Value)),
             Evaluate evaluate => new CsEvaluate(Expression(evaluate.Operation)),
             Branch branch => new CsIf(Value(branch.Condition), Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
             Loop loop => new CsWhile(new CsLiteral(true, new CsNamed("System", "Boolean")), Block(loop.Body)),
@@ -139,6 +141,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Invoke invoke => FunctionStorage.Call(Value(invoke.Function), Arguments(invoke.Arguments)),
             AllocateArray array => Allocation(array),
             ArrayLength length => new CsMember(Value(length.Array), "Length"),
+            Call { Target.Declaration: MemberBody { External: true, Origin: Indexer indexer } } getter => ExternalAccess(getter, indexer),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
@@ -226,6 +229,16 @@ internal sealed partial class TreeBuilder(Representation representation)
         return new CsCall(new CsMember(convert, "ToString"), [value, new CsMember(culture, "InvariantCulture")]);
     }
 
+    private CsExpression ExternalAccess(Call call, object member)
+    {
+        if(member is Indexer)
+        {
+            return new CsElement(Value(call.Receiver!), Value(call.Arguments[0].Value));
+        }
+
+        return Target(call.Target, call.Receiver) with { Name = ((Property)member).Name };
+    }
+
     private CsMember Target(MethodKey key, Operand? receiver)
     {
         var method = representation.Signatures[key];
@@ -249,6 +262,8 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsLiteral(value, representation.Types[literal.Type]),
             LocalValue local => Reference(local.Local),
             LocalPlace place => Reference(place.Local),
+            MemberPlace { Property: { } property } member => new CsMember(Value(member.Holder), property.Name),
+            StaticPlace { Property: { } property, Holder: { } owner } => new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), property.Name),
             MemberPlace { Field: { } field } member => new CsMember(Value(member.Holder), field.Name),
             StaticPlace { Member: EnumMember member, Holder: { } owner } =>
                 new CsMember(new CsTypeName((CsNamed)representation.Types[owner]), member.Name),

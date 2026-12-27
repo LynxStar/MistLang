@@ -1,0 +1,4 @@
+name = "IndexerReference"
+
+[global_usings]
+namespaces = ["Standard"]

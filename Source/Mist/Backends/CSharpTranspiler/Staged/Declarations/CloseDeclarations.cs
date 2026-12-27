@@ -13,7 +13,7 @@ internal sealed class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
     Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<Method>>? overrides = null,
-    ValueClosings? closings = null)
+    ValueClosings? closings = null, IMistType? unit = null)
 {
     private readonly ValueClosings values = closings ?? new();
     private readonly HashSet<IMistType> types = new(Defaultability.ClosingComparer);
@@ -157,15 +157,9 @@ internal sealed class CloseDeclarations(
             return;
         }
 
-        if(method is MemberBody { Origin: Property { Getter.IsAuto: true } property, Modifiers.IsStatic: false })
+        if(method is MemberBody { Automatic: true })
         {
-            var initializer = MemberBody.Initializer(property, key.Owner);
-            if(initializer is not null)
-            {
-                Reach(initializer);
-            }
-
-            signatures.Add(new SignatureOnly(signature, initializer));
+            signatures.Add(new SignatureOnly(signature, null));
             return;
         }
 
@@ -356,8 +350,8 @@ internal sealed class CloseDeclarations(
             }
 
             var slots = census is null
-                ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Getters(type, contract.PropertiesList, null))
-                : CensusRoots.Slots(type, contract, census);
+                ? contract.MethodsList.Select(MethodKey.Plain).Concat(MemberTable.Accessors(type, contract, null, unit))
+                : CensusRoots.Slots(type, contract, census, unit);
             return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(contract, census)], []);
         }
 
@@ -378,6 +372,6 @@ internal sealed class CloseDeclarations(
             }
         }
 
-        return MemberTable.Create(type, concrete, parent, InheritedMembers.Answers(type, parent, census), census, values);
+        return MemberTable.Create(type, concrete, parent, InheritedMembers.Answers(type, parent, census, unit), census, values, unit);
     }
 }

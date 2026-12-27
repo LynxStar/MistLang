@@ -72,6 +72,11 @@ internal static class MemberInheritance
                 yield return (slot, answer?.Member ?? slot);
             }
 
+            foreach(var slot in contract.IndexersList)
+            {
+                yield return (slot, ConformanceAnswers.Indexer(slot, TypeSubstitution.Empty, fillers, interner: null) ?? slot);
+            }
+
             foreach(var ancestor in contracts(contract))
             {
                 foreach(var answer in bind(ancestor, mapping))

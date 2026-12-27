@@ -17,7 +17,7 @@ internal sealed partial class BodyLowering
         return Acquire(plan, opened);
     }
 
-    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false, bool backing = false)
+    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false)
     {
         var source = plan.Source;
         if(!plan.HasStorage)
@@ -27,6 +27,14 @@ internal sealed partial class BodyLowering
 
         switch(source)
         {
+            case MemberAccessExpression or PropertyReferenceExpression or IndexExpression when plan.Access == Acquisition.Returned:
+                var alias = new LoweredLocal($"ref{++temporaries}", TypeOf(source), LoweredLocalKind.Temporary, source)
+                {
+                    Passing = ArgumentPassing.Reference,
+                };
+                Emit(new Declare(source, alias, AccessorRead(plan, alias.Type, opened)));
+                return new LocalPlace(source, alias);
+
             case InvocationExpression call when plan.Access == Acquisition.Returned:
                 var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
                 {
@@ -55,7 +63,8 @@ internal sealed partial class BodyLowering
                 return ChosenPlaceOf(selection, plan);
 
             default:
-                if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!)) || plan.Conditional != (opened is not null))
+                if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
+                    || plan.Conditional != (opened is not null))
                 {
                     return null;
                 }
@@ -64,8 +73,8 @@ internal sealed partial class BodyLowering
                 var receiver = plan.Receiver;
                 if(plan.StaticMember)
                 {
-                    return backing || (receiver is not null && !NamesType(receiver)) ? null
-                        : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access"));
+                    return receiver is not null && !NamesType(receiver) ? null
+                        : new StaticPlace(source, member, TypeOf(source), StaticHolder(DeclaringOf(member), receiver, "access")) { Storage = plan.Access == Acquisition.Backing };
                 }
 
                 if(plan.Tuple && (receiver is null || TypeOf(receiver) is not TupleType shape || !shape.PositionalFields.Contains((Field)member)))
@@ -81,7 +90,7 @@ internal sealed partial class BodyLowering
 
                 var holder = opened ?? (receiver is null ? SelfHolder(source) : Holder(receiver, retain, plan.ReceiverStorage));
                 var type = opened is null ? TypeOf(source) : Present((MemberAccessExpression)source);
-                return new MemberPlace(source, holder, member, type) { Storage = backing };
+                return new MemberPlace(source, holder, member, type) { Storage = plan.Access == Acquisition.Backing };
         }
     }
 
@@ -212,7 +221,7 @@ internal sealed partial class BodyLowering
 
     private static bool SupportedAccess(object site)
     {
-        return site is FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
+        return site is BackingFieldReferenceExpression or FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
             or MemberAccessExpression { Captures.Count: 0, MovesReceiver: false };
     }
 }

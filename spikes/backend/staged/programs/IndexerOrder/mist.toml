@@ -1,0 +1,4 @@
+name = "IndexerOrder"
+
+[global_usings]
+namespaces = ["Standard"]

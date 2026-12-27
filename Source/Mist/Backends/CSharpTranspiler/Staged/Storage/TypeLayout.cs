@@ -53,8 +53,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
         for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
         {
             var fields = ancestor.Fields.Where(InheritedMembers.Inherited).ToArray();
-            if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private })
-                || ancestor.Methods.Any(key => key.Declaration is MemberBody { Origin: Property { Getter.IsAuto: true } }))
+            if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private }))
             {
                 throw new UnsupportedConstructException($"conversion with inaccessible or readonly storage on {ancestor.Owner.Name}");
             }

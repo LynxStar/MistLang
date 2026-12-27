@@ -1,0 +1,47 @@
+using Standard;
+
+namespace IndexerOffset;
+
+public class Series
+{
+    private int stored;
+    public int Count
+    {
+        get
+        {
+            Console.WriteLine("count");
+            return 4;
+        }
+    }
+
+    public int this[int index]
+    {
+        get
+        {
+            Console.WriteLine($"get {index}");
+            return stored;
+        }
+        set
+        {
+            Console.WriteLine($"set {index}");
+            stored = value;
+        }
+    }
+}
+
+public class Program
+{
+    public static int Distance()
+    {
+        Console.WriteLine("offset");
+        return 2;
+    }
+
+    public static void Main()
+    {
+        var series = new Series();
+        series[^Distance()] = 6;
+        series[^Distance()] += 2;
+        Console.WriteLine(series[^Distance()]);
+    }
+}

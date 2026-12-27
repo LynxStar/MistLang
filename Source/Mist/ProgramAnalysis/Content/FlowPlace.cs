@@ -96,7 +96,7 @@ internal sealed record FlowPlace(object Site, PlaceRoot Root, IMistType Type, Ac
     public bool Slice => Hops is [.., { Kind: HopKind.Slice }] && Access == Acquisition.Copy;
     public bool Element => Hops is [.., { Kind: HopKind.Element }] && Access == Acquisition.Direct;
     public Expression? Receiver => Parts.IsEmpty ? (Site as MemberAccessExpression)?.Receiver : Parts[0].Source;
-    public bool ReceiverStorage => Parts is [{ Use: PartUse.Storage }];
+    public bool ReceiverStorage => Parts is [{ Use: PartUse.Storage }, ..];
 
     public FlowPlace Candidate(SwitchArm arm)
     {

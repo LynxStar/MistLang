@@ -1,0 +1,33 @@
+using Standard;
+
+namespace IndexerStruct;
+
+public struct Cell
+{
+    public int Amount;
+    public int this[int key]
+    {
+        set => Amount = value + key;
+    }
+
+    public int this[string label]
+    {
+        get => Amount + label.Length;
+    }
+}
+
+public class Holder
+{
+    public Cell Cell;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var box = new Holder();
+        box.Cell[2] = 7;
+        var answer = box.Cell["abc"];
+        Console.WriteLine($"{box.Cell.Amount} {answer}");
+    }
+}

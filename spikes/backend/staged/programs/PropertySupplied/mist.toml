@@ -1,0 +1,4 @@
+name = "PropertySupplied"
+
+[global_usings]
+namespaces = ["Standard"]

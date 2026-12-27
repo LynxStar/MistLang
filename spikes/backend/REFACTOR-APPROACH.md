@@ -23,7 +23,7 @@ The owner ruled on the design on 2026-12-27, and it differs from what the sectio
 |---|---|---|
 | 1 | Reshape the new emitter to the design and list the facts it needs | Done, verified |
 | 2 | Move those facts into analysis, once | Done, verified |
-| 3 | Bring the rest of the language over, by kind of construct | Next |
+| 3 | Bring the rest of the language over, by kind of construct | Wave 1 done, verified. Wave 2 running |
 | 4 | Switch, and delete the old `Emitter` and `Lowering` folders | |
 | 5 | Move analysis's own rules onto the same facts | |
 
@@ -65,6 +65,36 @@ No existing flow step changed, no existing analysis rule decides differently, an
 - **"Does a call through a function value wait" is decided by the function's type, program-wide.** One waiting function of a given type marks every call through that type. It is safe and coarse, and it will make more emitted C# async than needed once whole samples run.
 - **Three slot answers differ from analysis's own rule** in one sample, and 233 conversions the assignability rule accepts have no route in the new emitter yet. Both are recorded for step 3.
 - **None of the results that would have stopped the design showed up** in any of the six tasks that moved facts. In particular the content did not turn into a second copy of the step-building: it names actions and their order, and only the emitter makes locals and branches.
+
+### Step 3: the language comes over
+
+The rest of the language comes over one kind of construct at a time. Each wave is four tasks on four branches from the working branch, then a join that merges them, runs mixes of the four kinds and recounts. Three numbers are reported after every wave: statements of `samples/AllFeaturesV2` that get through the step-building, source lines added per newly lowered statement, and samples that run whole and print what the standard pipeline prints. If the second number rises wave over wave, the work stops.
+
+**Wave 1 (2026-12-27):** arrays and spans; enums; properties and indexers; class inheritance, nested types, extension blocks and declared operators. Joined at `ea9092f26`.
+
+| | Before | After wave 1 |
+|---|---:|---:|
+| Samples that print the same on both pipelines, of 115 | 16 | 42 |
+| Statements that lower | 3,473 of 10,436 | 6,196 of 11,601 |
+| Bodies that lower | 1,486 of 2,148 | 2,186 of 2,680 |
+| Declarations refused | 344 | 30 |
+| New emitter, lines | 10,405 | 12,175 |
+| Analysis, lines | 85,895 | 86,278 |
+| Tests in the whole suite | 39,701 | 39,735 |
+
+The totals grow because the count follows references out of code that lowers. The wave added 2,543 source lines for 2,723 more statements, 0.93 per statement, against about 1.4 for the first piece. By task: arrays 0.60, properties 0.88, declarations 1.76, enums 2.31. Only 418 of the lines went into analysis, because the content from step 2 already said most of what these constructs needed.
+
+No task and no join met a stopping result. No sample prints something different, none is refused for anything but a named construct, and none lost a match. Rerun on Kyrios, the numbers agree with the workers' on every count.
+
+**What wave 1 found:**
+
+- **The coverage count cannot see the later stages.** It stops after the step-building. One sample failed inside the stage that picks storage, and another got through to C# that did not compile. The per-sample run is the only measure of stages 5 to 9, so it is reported with every wave.
+- **Three disputed slot answers were settled from the spec.** The qualified member wins (explicit closing implementations, Requirements 3, 5, 6.1 to 6.3). Analysis already said so; the new emitter was asking with the wrong receiver.
+- **Emitted C# got noisier in one place.** To make constant arithmetic wrap, the join prints `unchecked(...)` around every integer `+`, `-` and `*`. C# needs it only for constant operands. Wave 2 corrects it.
+- **One program runs that the standard pipeline refuses.** An indexer whose parameter is passed by reference is refused by the old backend (`MIST0626`), because C# has no such indexer. The new emitter emits a method and the program prints what it says. Whether such an indexer should be legal Mist at all is a language question to settle before the switch.
+- **A join brief must name the programs that differ on purpose.** The first join stopped for four hours on that question.
+
+**Wave 2 (running):** generic construction and members reached through a type parameter; `unknown`, `Result`, unions, optionals and the type tests over them; `with` blocks, context clauses and run-time type arguments; calls, function values, conversions and operators. What stops the most statements after wave 1: generic construction 1,042, `unknown` 893, type tests through a union 596, `with` blocks 532.
 
 ## The approach
 

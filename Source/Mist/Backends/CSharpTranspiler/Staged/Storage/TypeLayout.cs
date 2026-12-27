@@ -12,6 +12,7 @@ internal enum CsKind
 {
     Class,
     Struct,
+    RefStruct,
     Interface,
 }
 
@@ -28,6 +29,7 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
     {
         var kind = type.Declaration switch
         {
+            StructType { IsRef: true } => CsKind.RefStruct,
             StructType => CsKind.Struct,
             AbstractType => CsKind.Interface,
             _ => CsKind.Class,

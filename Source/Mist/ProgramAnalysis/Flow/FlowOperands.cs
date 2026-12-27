@@ -48,6 +48,19 @@ internal sealed partial class FlowContent
 
                 break;
 
+            case RangeExpression range:
+                if(range.Start is { } first)
+                {
+                    yield return new(OperandUse.Read, first, Position: 0);
+                }
+
+                if(range.End is { } last)
+                {
+                    yield return new(OperandUse.Read, last, Position: 1);
+                }
+
+                break;
+
             case ArrayLiteralExpression array:
                 yield return new(OperandUse.Allocate, array);
                 foreach(var write in result.Writes)

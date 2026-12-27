@@ -243,41 +243,6 @@ internal sealed partial class BodyLowering
         WithLoans(iterator, PrepareLoans(iterator), () => Discard(iterator));
     }
 
-    private void LowerEach(ForEachStatement each)
-    {
-        var plan = facts.Content.Of(each);
-        var collection = plan.Collection!;
-        if(TypeClasses.ArrayElement(TypeOf(collection)) is not { } element || !Same(element, Close(each.Variable.Type))
-            || each.ElementConversion is not null || each.Captures.Count > 0 || plan.UsesMembers)
-        {
-            throw new UnsupportedConstructException("foreach over a non-array or converted element");
-        }
-
-        Emit(Scope(each, () =>
-        {
-            var array = Capture(Lower(collection));
-            var length = Hold(new ArrayLength(each, array, facts.Integer));
-            var index = new LoweredLocal("index", facts.Integer, LoweredLocalKind.Counter, each);
-            Emit(new Declare(each, index, new Copy(each, new Constant(each, 0, facts.Integer))));
-            var position = new LocalValue(each, index);
-            var body = Scope(each, () =>
-            {
-                plan.FollowRound(RepeatTest, RoundBody, Iterate, () =>
-                {
-                    var test = Hold(new BinaryOperation(each, BinaryOperatorKind.LessThan, position, length, Truth));
-                    Emit(new Branch(each, test, new LoweredBlock(each), Leaving(each)));
-                }, variable =>
-                {
-                    var place = new ElementPlace(each, array, position, element);
-                    Emit(new Declare(each, LocalOf(variable), new Read(each, place)));
-                });
-                var next = Hold(new BinaryOperation(each, BinaryOperatorKind.Add, position, new Constant(each, 1, facts.Integer), facts.Integer));
-                Emit(new Store(each, new LocalPlace(each, index), next));
-            });
-            Emit(new Loop(each, body));
-        }));
-    }
-
     private static LoweredBlock Leaving(object? origin)
     {
         var leaving = new LoweredBlock(origin);

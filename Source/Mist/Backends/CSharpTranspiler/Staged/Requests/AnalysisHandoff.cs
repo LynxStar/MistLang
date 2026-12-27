@@ -24,6 +24,12 @@ internal sealed record BodyRequest(
     IMistType? Receiver = null,
     MemberTable? Writer = null)
 {
+    public IMistType? Index { get; init; }
+
+    public IMistType? Range { get; init; }
+
+    public IMistType? Character { get; init; }
+
     public ValueClosings Values { get; init; } = new();
 }
 
@@ -37,7 +43,12 @@ internal sealed class AnalysisHandoff(Model model)
         var owner = ProgramFacts.Receiver(method);
         var (content, duties) = Facts.Read(method, body, closing, owner);
         return new BodyRequest(method, body, closing, content, duties, model.Clones,
-            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, Required(WellKnownTypes.Void));
+            Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, Required(WellKnownTypes.Void))
+        {
+            Index = Required(WellKnownTypes.Index),
+            Range = Required(WellKnownTypes.Range),
+            Character = Required(WellKnownTypes.Char),
+        };
     }
 
     private IMistType Required(WellKnownType type)

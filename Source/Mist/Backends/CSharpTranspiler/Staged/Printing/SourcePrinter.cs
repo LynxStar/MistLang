@@ -49,7 +49,7 @@ internal sealed class SourcePrinter
         }
 
         var modifier = declaration.Static ? "static " : declaration.Sealed && declaration.Kind == CsKind.Class ? "sealed " : "";
-        var kind = declaration.Kind.ToString().ToLowerInvariant();
+        var kind = declaration.Kind == CsKind.RefStruct ? "ref struct" : declaration.Kind.ToString().ToLowerInvariant();
         var contracts = declaration.Contracts.IsEmpty ? "" : " : " + string.Join(", ", declaration.Contracts.Select(Type));
         Line($"{Access(declaration.Access)} {modifier}{kind} {Identifier(type.Name)}{contracts}");
         Open();
@@ -212,7 +212,7 @@ internal sealed class SourcePrinter
             CsTypeName name => imports.Contains(name.Type) ? Identifier(name.Type.Name) : Type(name.Type),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}",
             CsElement element => $"{Expression(element.Array)}[{Expression(element.Index)}]",
-            CsNewArray array => $"{(array.OnStack ? "stackalloc" : "new")} {Type(array.Element)}[{Expression(array.Size)}]",
+            CsNewArray array => Allocation(array),
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
@@ -274,6 +274,19 @@ internal sealed class SourcePrinter
     private static string Namespace(string name)
     {
         return string.Join(".", name.Split('.').Select(Identifier));
+    }
+
+    private string Allocation(CsNewArray array)
+    {
+        var element = array.Element;
+        var ranks = "";
+        while(element is CsArray nested)
+        {
+            ranks += "[]";
+            element = nested.Element;
+        }
+
+        return $"{(array.OnStack ? "stackalloc" : "new")} {Type(element)}[{Expression(array.Size)}]{ranks}";
     }
 
     private static string Qualified(CsNamed type)

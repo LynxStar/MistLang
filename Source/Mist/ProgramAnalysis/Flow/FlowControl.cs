@@ -50,7 +50,10 @@ internal sealed partial class FlowContent
                 var end = At(new FlowStep(FlowStepKind.End, each));
                 return [new(RoundPhase.Collect, each.Collection, site.Runs.FirstOrDefault(run => run.Kind == RunKind.Call)),
                     new(RoundPhase.Move, each, site.Runs.FirstOrDefault(run => run.Kind == RunKind.Advance)),
-                    new(RoundPhase.Current, introduction.Variable!, current.Runs.FirstOrDefault(run => run.Kind == RunKind.Current)),
+                    new(RoundPhase.Current, introduction.Variable!, current.Runs.FirstOrDefault(run => run.Kind == RunKind.Current))
+                    {
+                        Binding = current.Writes.Single(),
+                    },
                     new(RoundPhase.Body, each.Body), .. end.Runs.Select(run => new RoundAction(RoundPhase.End, each, run))];
 
             case WhileStatement repeat:

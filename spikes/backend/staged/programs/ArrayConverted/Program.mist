@@ -1,0 +1,36 @@
+using Standard;
+
+namespace ArrayConverted;
+
+public struct Source
+{
+    public int Value;
+
+    public Source(int value) { Value = value; }
+
+    public static implicit operator Target(Source source)
+    {
+        Console.WriteLine($"convert {source.Value}");
+        return new Target(source.Value + 10);
+    }
+}
+
+public struct Target
+{
+    public int Value;
+
+    public Target(int value) { Value = value; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var values = [new Source(1), new Source(2), new Source(3)];
+        foreach (Target item in values)
+        {
+            Console.WriteLine(item.Value);
+            if (item.Value == 12) { break; }
+        }
+    }
+}

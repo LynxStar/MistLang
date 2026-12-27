@@ -107,7 +107,7 @@ internal sealed record Representation(
         bool yields(IMistType type)
         {
             var value = TypeClasses.Unaliased(type);
-            return analysis.WaitingFunctions.Contains(value) || ((TypeClasses.ArrayElement(value) ?? TypeClasses.Payload(value)) is { } part && yields(part));
+            return analysis.WaitingFunctions.Contains(value) || ((TypeClasses.SequenceElement(value) ?? TypeClasses.Payload(value)) is { } part && yields(part));
         }
 
         foreach(var supplied in program.Supplied)
@@ -134,7 +134,8 @@ internal sealed record Representation(
                 ? unique(method.Name) : method.Name;
             var waits = analysis.Waiting.Contains(key);
             var result = typeOf(signature.Result);
-            return new CsSignature((CsNamed)typeOf(key.Owner), name,
+            var owner = typeOf(key.Owner);
+            return new CsSignature(owner is CsConstructed generic ? generic.Definition : (CsNamed)owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 method.Modifiers.IsStatic, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef);
         });
@@ -170,12 +171,18 @@ internal sealed record Representation(
 
         if(TypeClasses.SpanElement(type) is { } item)
         {
-            return new CsConstructed(new CsNamed("System", "Span"), [represent(item)]);
+            var readOnly = TypeClasses.Declaration(type).FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;
+            return new CsConstructed(new CsNamed("System", readOnly ? "ReadOnlySpan" : "Span"), [represent(item)]);
         }
 
         if(TypeClasses.ArrayElement(type) is { } element)
         {
-            return new CsArray(represent(element));
+            return new CsArray(Stored(represent(element)));
+        }
+
+        if(type is QualifiedType qualified)
+        {
+            return represent(qualified.ReferentType);
         }
 
         if(TypeClasses.Awaited(type) is { } awaited)

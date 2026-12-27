@@ -69,11 +69,6 @@ internal static class CensusRoots
             yield return "class inheritance";
         }
 
-        if(declaration is StructType { IsRef: true })
-        {
-            yield return "ref struct";
-        }
-
         if(declaration is AbstractType { OperatorsList.Count: > 0 })
         {
             yield return "abstract operator";

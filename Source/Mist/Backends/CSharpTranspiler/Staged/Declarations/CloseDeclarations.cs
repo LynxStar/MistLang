@@ -193,9 +193,15 @@ internal sealed class CloseDeclarations(
             return;
         }
 
-        if(TypeClasses.ArrayElement(type) is { } element)
+        if(TypeClasses.SequenceElement(type) is { } element)
         {
             Reach(element);
+            return;
+        }
+
+        if(type is QualifiedType qualified)
+        {
+            Reach(qualified.ReferentType);
             return;
         }
 

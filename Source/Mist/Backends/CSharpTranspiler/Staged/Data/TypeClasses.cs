@@ -118,8 +118,13 @@ internal static partial class TypeClasses
 
     public static IMistType? SpanElement(IMistType type)
     {
-        return Unaliased(type) is ConstructedType span && span.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-            ? span.TypeArguments[0] : null;
+        return Unaliased(type) is ConstructedType span && (span.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
+            || span.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName) ? span.TypeArguments[0] : null;
+    }
+
+    public static IMistType? SequenceElement(IMistType type)
+    {
+        return ArrayElement(type) ?? SpanElement(type);
     }
 
     public static IMistType? ArrayElement(IMistType type)
@@ -167,9 +172,8 @@ internal static partial class TypeClasses
             TypeParameter => "type: type parameter",
             UnknownType => "type: unknown",
             QualifiedType => "type: ownership-qualified",
-            ConstructedType span when SpanElement(span) is { } element && IsPrimitive(element) => null,
-            ConstructedType array when ArrayElement(array) is MemberType { TypeParametersList.Count: 0 } => null,
-            ConstructedType constructed => WellKnownTypes.HasErasedLength(constructed.Definition) ? "type: array or span" : Constructed(constructed),
+            ConstructedType sequence when SequenceElement(sequence) is not null => null,
+            ConstructedType constructed => Constructed(constructed),
             EnumType => "type: enum",
             Newtype => "type: newtype",
             MemberType { TypeParametersList.Count: > 0 } => "type: generic definition",

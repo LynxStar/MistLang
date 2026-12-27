@@ -29,6 +29,22 @@ internal static class ValueConversions
             return ValueConversion.Retype;
         }
 
+        if(source is ConstructedType { TypeArguments: [var element, _] } view
+            && target is ConstructedType { TypeArguments: [var destination, _] } other
+            && WellKnownTypes.HasErasedLength(view.Definition) && TypeIdentity.Same(element, destination))
+        {
+            if(view.Definition.FullyQualifiedName == other.Definition.FullyQualifiedName)
+            {
+                return ValueConversion.Retype;
+            }
+
+            if(view.Definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
+                && other.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+            {
+                return ValueConversion.Widen;
+            }
+        }
+
         if(source is MemberType narrow && target is MemberType wide && narrow.FullyQualifiedName != WellKnownTypes.Char.FullyQualifiedName
             && ConversionRelation.WidensNumerically(narrow.FullyQualifiedName, wide.FullyQualifiedName))
         {

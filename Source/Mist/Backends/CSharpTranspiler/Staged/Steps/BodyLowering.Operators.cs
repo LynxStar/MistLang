@@ -46,12 +46,12 @@ internal sealed partial class BodyLowering
     private Operand Listed(ListPattern list, Operand subject)
     {
         var reads = facts.Content.Of(list).Pattern!;
-        if(Opens(subject) is not null || (reads.HasSlice && reads.Count))
+        var array = TypeClasses.SequenceElement(subject.Type);
+        if(Opens(subject) is not null || (reads.HasSlice && reads.Count && array is null))
         {
             throw new UnsupportedConstructException("list pattern with a slice or optional input");
         }
 
-        var array = TypeClasses.ArrayElement(subject.Type);
         var tests = new List<Func<Operand>>();
         foreach(var read in reads.Tests)
         {
@@ -59,15 +59,32 @@ internal sealed partial class BodyLowering
             {
                 if(read is not ListPosition position)
                 {
-                    var size = new Constant(list, list.Elements.Count, facts.Integer);
+                    var size = new Constant(list, reads.RequiredLength, facts.Integer);
                     Operation length = facts.Content.Getter(list) is { } count ? GetterCall(list, count, subject, facts.Integer)
                         : array is not null ? new ArrayLength(list, subject, facts.Integer)
                         : throw new UnsupportedConstructException("list pattern without a count");
-                    return Hold(new BinaryOperation(list, BinaryOperatorKind.Equal, Hold(length), size, Truth));
+                    var comparison = reads.HasSlice ? BinaryOperatorKind.GreaterThanOrEqual : BinaryOperatorKind.Equal;
+                    return Hold(new BinaryOperation(list, comparison, Hold(length), size, Truth));
                 }
 
                 var element = position.Element;
-                var index = new Constant(list, position.Offset, facts.Integer);
+                Operand index = new Constant(list, Math.Abs(position.Offset), facts.Integer);
+                if(element.IsSlice)
+                {
+                    var first = Hold(IndexValue(element, index, false, facts.Index!));
+                    var count = new Constant(element, reads.RequiredLength - position.Offset, facts.Integer);
+                    var last = Hold(IndexValue(element, count, true, facts.Index!));
+                    var range = Hold(new Construct(element, facts.Range!, null,
+                        [new(first, ArgumentPassing.Value, null), new(last, ArgumentPassing.Value, null)]));
+                    var slice = new ElementPlace(element, subject, range, Close(element.ScrutineeType!));
+                    return Matches(element.Subpattern!, Hold(new Read(element, slice)));
+                }
+
+                if(position.Offset < 0)
+                {
+                    index = Hold(IndexValue(element, index, true, facts.Index!));
+                }
+
                 Operation item = facts.Content.Of(element).Runs.FirstOrDefault()?.Member is Indexer getter ? Indexed(element, getter, subject, index, Close(element.ScrutineeType!))
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");

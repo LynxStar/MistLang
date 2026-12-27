@@ -18,7 +18,10 @@ internal enum RoundPhase
     End,
 }
 
-internal sealed record RoundAction(RoundPhase Phase, object Site, MemberRun? Member = null);
+internal sealed record RoundAction(RoundPhase Phase, object Site, MemberRun? Member = null)
+{
+    public FlowWrite? Binding { get; init; }
+}
 
 internal sealed record BranchEdges(Expression Test, Block Positive, Statement? Negative);
 
@@ -29,6 +32,7 @@ internal enum ConstructionPhase
     Absent,
     Zero,
     Construct,
+    FillElements,
     DefaultBlock,
     Install,
     Entry,

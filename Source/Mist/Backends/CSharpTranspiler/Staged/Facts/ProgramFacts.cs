@@ -185,14 +185,9 @@ internal sealed class ProgramFacts(Model model)
         return FlowContent.DeclarationOf(sub);
     }
 
-    public static IMistType? RuntimeDomain(IMistType type)
+    public static IMistType? RuntimeDomain(IMistType type, TypeParameter? slot = null)
     {
-        return RuntimeValues.RuntimeDomain(type);
-    }
-
-    public static bool NeedsDomain(IMistType argument, TypeParameter? slot)
-    {
-        return RuntimeValues.NeedsDomain(argument, slot);
+        return RuntimeValues.RuntimeDomain(type, slot);
     }
 
     public static IEnumerable<TypeParameter> Parameters(Method method, TypeSubstitution closing)
@@ -202,7 +197,7 @@ internal sealed class ProgramFacts(Model model)
 
     public static IMistType Domain(TypeParameter slot)
     {
-        return RuntimeValues.Domain(slot);
+        return RuntimeValues.Domain(slot) ?? throw new UnsupportedConstructException($"value domain of {slot.Name}");
     }
 
     public static IEnumerable<TypeParameter> StoredSlots(ConcreteType declaration, ConstructedType construction)

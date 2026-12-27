@@ -1,0 +1,100 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class RuntimeValuesTests
+{
+    private readonly HandBuiltModel model = new();
+    private readonly ClassType holder = Class("Holder");
+    private readonly ClassType number;
+
+    public RuntimeValuesTests()
+    {
+        number = model.Type("Int32");
+    }
+
+    [Fact]
+    public void CapturesParametersAndUnknownValuesHaveAnUnrefinedDomain()
+    {
+        var domain = Refined(number);
+        var capture = new SlotCapture("n", domain, domain, Literal(number, 1L), 0);
+        var parameter = new ParameterValue(new Parameter("n", domain), domain, Node());
+
+        Assert.Same(number, RuntimeValues.RuntimeDomain(capture.Value));
+        Assert.Same(number, RuntimeValues.RuntimeDomain(parameter));
+        Assert.Same(number, RuntimeValues.RuntimeDomain(new UnknownValueType(domain)));
+        Assert.Same(number, RuntimeValues.RuntimeDomain(new RefinementArgument(number, domain, null)));
+        Assert.Null(RuntimeValues.RuntimeDomain(new LiftedType(number, 1L)));
+    }
+
+    [Fact]
+    public void BareUnknownNeedsADependentNonPackSlot()
+    {
+        var slot = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = Refined(number) };
+        var pack = new TypeParameter("Ns", 1, new(null), holder) { IsDependent = true, Domain = number, PackKind = TypePackKind.Bracketed };
+
+        Assert.Same(number, RuntimeValues.Domain(slot));
+        Assert.Same(number, RuntimeValues.RuntimeDomain(UnknownType.Instance, slot));
+        Assert.Null(RuntimeValues.RuntimeDomain(UnknownType.Instance, pack));
+        Assert.Null(RuntimeValues.RuntimeDomain(UnknownType.Instance, new TypeParameter("T", 2, new(null), holder)));
+        Assert.Null(RuntimeValues.RuntimeDomain(UnknownType.Instance));
+    }
+
+    [Fact]
+    public void TransportFollowsTheMethodDeclarationAndTheSuppliedArguments()
+    {
+        var method = new Method("Size", number, [], default);
+        var first = new TypeParameter("M", 0, new(null), holder) { IsDependent = true, Domain = number };
+        var last = new TypeParameter("N", 1, new(null), holder) { IsDependent = true, Domain = number };
+        method.TypeParametersList.AddRange([first, last]);
+        var value = new SlotCapture("n", number, number, Literal(number), 0).Value;
+        var both = TypeSubstitution.ForMethod(method, [new UnknownValueType(number), value]);
+        var one = TypeSubstitution.ForMethod(method, [new LiftedType(number, 1L), value]);
+
+        Assert.Equal([first, last], RuntimeValues.Parameters(method, both));
+        Assert.Equal([last], RuntimeValues.Parameters(method, one));
+        Assert.Empty(RuntimeValues.Parameters(method, TypeSubstitution.Empty));
+    }
+
+    [Fact]
+    public void AConstantNeedsNoInstanceValueAndBelongsOnlyToItsOwnSlot()
+    {
+        var slot = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.Add(slot);
+        var literal = new LiftedType(number, 9L);
+        var known = new ConstructedType(holder, [literal]);
+        var unknown = new ConstructedType(holder, [UnknownType.Instance]);
+
+        Assert.Empty(RuntimeValues.StoredSlots(holder, known));
+        Assert.Same(literal, RuntimeValues.Literal(known, slot));
+        Assert.Null(RuntimeValues.Literal(known, new TypeParameter("N", 0, new(null), Class("Other"))));
+        Assert.Null(RuntimeValues.Literal(unknown, slot));
+        Assert.Equal([slot], RuntimeValues.StoredSlots(holder, unknown));
+    }
+
+    [Theory]
+    [InlineData("Array<,>")]
+    [InlineData("Span<,>")]
+    [InlineData("ReadOnlySpan<,>")]
+    public void OnlyTheSecondSlotIsAlreadyCarriedAsLength(string name)
+    {
+        var sequence = model.Type(name);
+        var element = new TypeParameter("T", 0, new(null), sequence);
+        var length = new TypeParameter("N", 1, new(null), sequence) { IsDependent = true, Domain = number };
+        sequence.TypeParametersList.AddRange([element, length]);
+        var type = new ConstructedType(sequence, [number, new UnknownValueType(number)]);
+
+        Assert.True(RuntimeValues.IsLength(type, length));
+        Assert.False(RuntimeValues.IsLength(type, element));
+        Assert.False(RuntimeValues.IsLength(new ConstructedType(holder, type.TypeArguments), length));
+        Assert.Empty(RuntimeValues.StoredSlots(sequence, type));
+    }
+}

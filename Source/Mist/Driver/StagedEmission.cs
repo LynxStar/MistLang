@@ -1,9 +1,16 @@
-using Mist.Backends.Contracts;
-using Mist.Backends.CSharpTranspiler;
+using Mist.Backends.CSharpTranspiler.Staged.Cleanup;
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Printing;
+using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.Backends.CSharpTranspiler.Staged.Safety;
+using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.Backends.CSharpTranspiler.Staged.Tree;
+using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.Backends.CSharpTranspiler.Staged;
+using Mist.Backends.CSharpTranspiler;
+using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
-using Mist.Lowering;
 using Mist.ProgramAnalysis;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -19,7 +26,7 @@ internal static class StagedEmission
         {
             var analysis = new AnalysisHandoff(model, refinements);
             var census = string.IsNullOrEmpty(censusPath) ? null : new StagedCensus();
-            var closed = CloseDeclarations.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
+            var closed = StagedProgram.Build(model.SelfAssembly!, analysis, census, model.Assemblies);
             var analyzed = WaitAnalysis.Run(closed);
             if(census is not null)
             {

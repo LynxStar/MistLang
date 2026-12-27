@@ -1,5 +1,6 @@
 using System.Globalization;
-using Mist.Lowering;
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Waits;
 
 namespace Mist.Driver;
 

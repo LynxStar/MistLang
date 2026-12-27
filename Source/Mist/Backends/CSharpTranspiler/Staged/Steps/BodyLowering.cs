@@ -1,0 +1,324 @@
+using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
+using Mist.Backends.CSharpTranspiler.Staged.Requests;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.ProgramModel.Model;
+
+namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
+
+internal sealed partial class BodyLowering
+{
+    private readonly Method method;
+
+    private readonly BodyRequest facts;
+
+    private int closedTests;
+
+    private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
+
+    private readonly ReleaseDuties duties;
+
+    private readonly LoweredLocal? self;
+
+    private List<LoweredStatement> current = [];
+
+    private int temporaries;
+
+    private BodyLowering(BodyRequest facts, BodyRefusals? refusals)
+    {
+        method = facts.Method;
+        duties = facts.Duties;
+        this.facts = facts;
+        this.refusals = refusals;
+        visited = refusals is null ? null : new(ReferenceEqualityComparer.Instance);
+        delivered = Close(method.ReturnType);
+        if(method.Modifiers.IsAsync)
+        {
+            delivered = TypeClasses.Awaited(delivered) ?? delivered;
+        }
+
+        if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner })
+        {
+            var receiver = facts.Receiver ?? Holder(owner);
+            self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
+            {
+                Passing = ClassOf(receiver) == TypeClass.Reference ? ArgumentPassing.Value : ArgumentPassing.Reference,
+            };
+        }
+    }
+
+    public static LoweredBody Lower(BodyRequest request)
+    {
+        return Lower(request, null);
+    }
+
+    private static LoweredBody Lower(BodyRequest request, BodyRefusals? refusals)
+    {
+        var lowering = new BodyLowering(request, refusals);
+        var method = request.Method;
+        var body = request.Body;
+        lowering.Check(lowering.CheckMember);
+        var parameters = new List<LoweredLocal>();
+        foreach(var parameter in method.ParametersList)
+        {
+            lowering.Check(() => lowering.CheckParameter(parameter));
+            var type = parameter.Type;
+            lowering.Check(() => type = lowering.Close(parameter.Type));
+            var passing = Passing(parameter);
+            lowering.Check(() => passing = lowering.Passing(parameter, type));
+            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter) { Passing = passing };
+            lowering.locals[parameter] = local;
+            parameters.Add(local);
+        }
+
+        foreach(var slot in ValueClosings.Parameters(method, request.Closing))
+        {
+            var local = new LoweredLocal(slot.Name, ValueClosings.Domain(slot), LoweredLocalKind.ValueParameter, slot);
+            lowering.locals.Add(slot, local);
+            parameters.Add(local);
+        }
+
+        var block = lowering.Scope(body, () =>
+        {
+            lowering.Check(lowering.HoldParameters);
+            lowering.Check(lowering.LowerChain);
+            lowering.Check(lowering.HoldStorage);
+            lowering.LowerStatements(body.Statements);
+            if(lowering.current is not [.., Return or Unreachable])
+            {
+                lowering.Deliver(body);
+            }
+
+            if(method is MemberBody { Origin: MemberType })
+            {
+                lowering.EndSteps(method, lowering.SelfHolder(method), routine: true);
+            }
+        });
+
+        lowering.CheckBody(block);
+        var references = new BodyReferences([.. lowering.types], [.. lowering.calls], [.. lowering.fields], lowering.suspends);
+        return new LoweredBody(body, parameters, lowering.self, block, references);
+    }
+
+    private void CheckMember()
+    {
+        if(method is Constructor { Modifiers.IsStatic: true })
+        {
+            Refuse("member: static constructor");
+        }
+
+        if(method.SourceDeclaration is not null || method.TypeParametersList.Exists(Open))
+        {
+            Refuse("member: open generic method");
+        }
+
+        if(method.ContextBindingsList.Count > 0)
+        {
+            Refuse("member: context clause");
+        }
+
+        if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
+        {
+            Refuse("member: extension block member");
+        }
+
+        if(method.DeclaringType is null)
+        {
+            Refuse("member: local function");
+        }
+        else if(method.DeclaringType is AbstractType && facts.Writer is null)
+        {
+            Refuse("member: declared on an abstract");
+        }
+        else if(Enclosing(method.DeclaringType).Exists(Open))
+        {
+            Refuse("member: declared in an open generic type");
+        }
+        else if(self is not null)
+        {
+            _ = Supported(self.Type, "receiver");
+        }
+
+        if(method is not Constructor && !OptionalUnionIsUnit(Close(method.ReturnType)))
+        {
+            _ = Supported(Close(method.ReturnType), "result");
+        }
+
+        if(method.Modifiers.ReturnsReadonlyRef)
+        {
+            Refuse("member: returns a readonly reference");
+        }
+    }
+
+    private void CheckParameter(Parameter parameter)
+    {
+        if(parameter.Modifier.Direction == ByRefDirection.Out)
+        {
+            Refuse("parameter: output reference");
+        }
+
+        if(parameter.IsFlattened)
+        {
+            Refuse("parameter: variadic");
+        }
+
+        _ = Supported(Close(parameter.Type), "parameter");
+    }
+
+    private static List<TypeParameter> Enclosing(MemberType type)
+    {
+        var parameters = new List<TypeParameter>();
+        for(IMistType? outer = type; outer is not null; outer = outer.DeclaringType)
+        {
+            if(outer is MemberType generic)
+            {
+                parameters.AddRange(generic.TypeParametersList);
+            }
+        }
+
+        return parameters;
+    }
+
+    private bool Open(TypeParameter parameter)
+    {
+        return TypeParameterOccurrences.In(Close(parameter)).Count > 0;
+    }
+
+    private IMistType Close(IMistType type)
+    {
+        var closed = facts.Values.Canonical(facts.Closing.Apply(type, interner: null));
+        return TypeClasses.Unaliased(closed) is MemberType { TypeParametersList.Count: > 0 } definition ? Holder(definition) : closed;
+    }
+
+    private IMistType Holder(MemberType declaring)
+    {
+        return facts.Closing.EnclosingInstantiation(declaring, interner: null) ?? (IMistType)declaring;
+    }
+
+    private IMistType TypeOf(Expression expression)
+    {
+        if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
+            && TypeClasses.ArrayElement(Close(length.Receiver.Type)) is not null)
+        {
+            return facts.Integer;
+        }
+
+        return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
+    }
+
+    private static bool OptionalUnionIsUnit(IMistType type)
+    {
+        return ProgramModel.OptionalUnion.IsVoid(TypeClasses.Unaliased(type));
+    }
+
+    private bool Owned(IMistType type)
+    {
+        return TypeClasses.IsOwned(type, facts.Clones);
+    }
+
+    private TypeClass Supported(IMistType type, string role)
+    {
+        var holds = Owned(type);
+        var (found, refusal) = TypeClasses.Of(type, facts.Clones, owned: holds);
+        if(refusal is not null)
+        {
+            Refuse($"{refusal} ({role})");
+        }
+        else if(found == TypeClass.Unit && role is not ("result" or "parameter"))
+        {
+            Refuse($"type: unit value ({role})");
+        }
+
+        return found;
+    }
+
+    private TypeClass ClassOf(IMistType type)
+    {
+        return TypeClasses.Of(type, facts.Clones, owned: true).Class;
+    }
+
+    private static bool Same(IMistType left, IMistType right)
+    {
+        return ReferenceEquals(left, right) || TypeIdentity.Same(left, right);
+    }
+
+    private void Emit(LoweredStatement statement)
+    {
+        current.Add(statement);
+    }
+
+    private LoweredBlock Scope(object? origin, Action fill)
+    {
+        var block = new LoweredBlock(origin);
+        var enclosing = current;
+        current = block.Statements;
+        try
+        {
+            fill();
+        }
+        finally
+        {
+            current = enclosing;
+        }
+
+        return block;
+    }
+
+    private LoweredLocal Temporary(IMistType type, object? origin)
+    {
+        return new LoweredLocal($"t{++temporaries}", type, LoweredLocalKind.Temporary, origin);
+    }
+
+    private Operand Hold(Operation operation)
+    {
+        if(operation is Copy copy)
+        {
+            return copy.Value;
+        }
+
+        if(OptionalUnionIsUnit(operation.Type))
+        {
+            Emit(new Evaluate(operation.Origin, operation));
+            return new Constant(operation.Origin, null, operation.Type, ConstantKind.Unit);
+        }
+
+        var temporary = Temporary(operation.Type, operation.Origin);
+        Emit(new Declare(operation.Origin, temporary, operation));
+        return new LocalValue(operation.Origin, temporary);
+    }
+
+    private LoweredLocal LocalOf(LocalVariable local)
+    {
+        if(local.Parameter is { } parameter && locals.TryGetValue(parameter, out var declared))
+        {
+            return declared;
+        }
+
+        if(!locals.TryGetValue(local, out var found))
+        {
+            if(local.IsReceiver || local.IsContextBound || local.IsClauseBound)
+            {
+                throw new UnsupportedConstructException("local: receiver or context binding");
+            }
+
+            var type = Close(local.Type);
+            _ = Supported(type, "local");
+            found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local)
+            {
+                Passing = local.IsRef ? ArgumentPassing.Reference : ArgumentPassing.Value,
+            };
+            locals[local] = found;
+        }
+
+        return found;
+    }
+
+    private Operand Snapshot(Operand value)
+    {
+        return Reads.Settle(value, read => Capture(new Copy(read.Origin, read)));
+    }
+}

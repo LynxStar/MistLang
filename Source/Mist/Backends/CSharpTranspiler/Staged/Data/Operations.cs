@@ -153,6 +153,8 @@ internal sealed class Clone(object? origin, Operand value) : Operation(origin, v
 
 internal enum TestKind
 {
+    Regex,
+
     IsTuple,
 
     IsType,
@@ -173,6 +175,8 @@ internal sealed class Test(object? origin, TestKind kind, Operand value, IMistTy
     public Operand Value { get; } = value;
 
     public IMistType? Tested { get; } = tested;
+
+    public string? Pattern { get; init; }
 }
 
 internal sealed class AllocateArray(object origin, IMistType element, Operand size, IMistType type) : Operation(origin, type)

@@ -38,6 +38,11 @@ internal sealed partial class TreeBuilder(Representation representation)
         var files = program.Declarations
             .Where(type => layout.Types[type.Type] is not CsConstructed || definitions.Add(type.Declaration))
             .Select(builder.FileOf).ToList();
+        if(builder.patterns.Count > 0)
+        {
+            files.Add(builder.PatternFile());
+        }
+
         if(builder.contexts.Count > 0)
         {
             files.Add(builder.ContextFile());
@@ -227,6 +232,8 @@ internal sealed partial class TreeBuilder(Representation representation)
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
             Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
+            Construct { Arguments: [var pattern] } creation when TypeClasses.Is(creation.Type, WellKnownTypes.Regex) =>
+                CompiledRegex(representation.Types[creation.Type], Value(pattern.Value)),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
@@ -248,12 +255,15 @@ internal sealed partial class TreeBuilder(Representation representation)
                 }, Arguments: [var receiver]
             } universal =>
                 new CsCall(new CsMember(Value(receiver.Value), universal.Target.Declaration.Name), []),
+            Call call when TypeClasses.Is(call.Target.Owner, WellKnownTypes.Regex) => RegexCall(call),
+            GetProperty { Receiver: { } regex } get when TypeClasses.Is(get.Target.Owner, WellKnownTypes.Regex) => RegexText(Value(regex)),
             Call call => new CsCall(Target(call.Target, call.Receiver), Arguments(call.Arguments)),
             GetProperty get => Target(get.Target, get.Receiver),
             BinaryOperation binary => Binary(binary),
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot } unary => new CsUnary(CsUnaryKind.Not, Value(unary.Operand)),
             UnaryOperation { Kind: UnaryOperatorKind.BitwiseNot } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Complement, Value(unary.Operand))),
             UnaryOperation { Kind: UnaryOperatorKind.Negate } unary => Narrow(unary.Type, new CsUnary(CsUnaryKind.Negate, Value(unary.Operand))),
+            Test { Kind: TestKind.Regex, Pattern: { } body } regex => PatternTest(body, Value(regex.Value)),
             Test { Kind: TestKind.IsTuple } tuple => new CsIs(Value(tuple.Value), TupleInterface),
             Conversion { Kind: ConvertKind.TupleLength } tuple => new CsMember(new CsCast(TupleInterface, Value(tuple.Value)), "Length"),
             Conversion { Kind: ConvertKind.TupleItem, Position: { } index } tuple =>
@@ -272,6 +282,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Test { Kind: TestKind.IsAbsent } test => new CsUnary(CsUnaryKind.Not, Presence(test.Value)),
             Conversion { Kind: ConvertKind.Present } present => representation.Optionals[TypeClasses.Unaliased(present.Type)].Present(Value(present.Value)),
             Conversion { Kind: ConvertKind.Unwrap } unwrap => Optional(unwrap.Value).Unwrap(Value(unwrap.Value)),
+            Conversion { Kind: ConvertKind.Text } text when TypeClasses.Is(text.Value.Type, WellKnownTypes.Regex) => RegexText(Value(text.Value)),
             Conversion { Kind: ConvertKind.Text } text when representation.Types[text.Value.Type] is CsVoid =>
                 new CsLiteral("Void", representation.Types[text.Type]),
             Conversion { Kind: ConvertKind.Text } text when TypeClasses.Unaliased(text.Value.Type) is EnumType =>

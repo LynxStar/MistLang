@@ -60,8 +60,16 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
     }
 
-    private Call ConversionCall(StepScope frame, Expression origin, IMistType slot)
+    private Operation ConversionCall(StepScope frame, Expression origin, IMistType slot)
     {
+        if(facts.Content.Of(origin).Value is ValueAction.RegexConversion conversion)
+        {
+            var input = Value(frame, conversion.Source);
+            return conversion.Compile
+                ? new Construct(origin, TypeOf(origin), null, [new(input, ArgumentPassing.Value, null)])
+                : new Data.Convert(origin, ConvertKind.Text, input, TypeOf(origin));
+        }
+
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
         {
             throw new UnsupportedConstructException("conversion without a declared body");

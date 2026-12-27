@@ -28,7 +28,7 @@ internal static class StepEffects
         {
             StorageDefault => false,
             Copy { Value: Constant or LocalValue or LocalPlace } => false,
-            Test { Value: Constant or LocalValue or LocalPlace } => false,
+            Test { Kind: not TestKind.Regex, Value: Constant or LocalValue or LocalPlace } => false,
             UnaryOperation { Kind: UnaryOperatorKind.LogicalNot, Operand: Constant or LocalValue or LocalPlace } => false,
             _ => true,
         };

@@ -127,6 +127,8 @@ internal sealed partial class BodyLowering
         {
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
                 LowerAction(frame, expression, type),
+            RegexLiteralExpression regex => new Construct(regex, type, null,
+                [new(new Constant(regex, regex.Pattern, facts.Text!, ConstantKind.SourceText), ArgumentPassing.Value, null)]),
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),
             SpreadExpression spread when facts.Content.Of(spread).Source is { } source && Same(type, TypeOf(source)) => Lower(frame, source),
             SpreadSourceExpression source => SaveSpread(frame, source),

@@ -145,6 +145,9 @@ internal sealed partial class BodyLowering
 
         switch(pattern)
         {
+            case RegexPattern regex:
+                return Hold(new Test(regex, TestKind.Regex, subject, null, Truth) { Pattern = regex.Pattern });
+
             case CatchAllPattern caught:
                 if(facts.Content.Match(caught, subject.Type).Local is { } binding)
                 {

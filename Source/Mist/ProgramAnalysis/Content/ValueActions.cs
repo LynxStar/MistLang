@@ -16,6 +16,8 @@ internal abstract record ValueAction
 {
     public sealed record Wrap(Expression Source, IMistType Payload, bool Success, bool Absent) : ValueAction;
 
+    public sealed record RegexConversion(Expression Source, bool Compile) : ValueAction;
+
     public sealed record Identity(Expression Source) : ValueAction;
 
     public sealed record Propagate(Expression Source, ElementReadExpression Error, ReturnStatement Failure) : ValueAction;

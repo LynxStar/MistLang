@@ -31,6 +31,8 @@ internal sealed record BodyRequest(
 
     public IMistType? MutableSpan { get; init; }
 
+    public IMistType? Text { get; init; }
+
     public IMistType? Character { get; init; }
 
     public ValueClosings Values { get; init; } = new();
@@ -55,6 +57,7 @@ internal sealed class AnalysisHandoff(Model model, ProgramFacts facts)
             Index = Required(WellKnownTypes.Index),
             Range = Required(WellKnownTypes.Range),
             MutableSpan = Required(WellKnownTypes.Span),
+            Text = Required(WellKnownTypes.String),
             Character = Required(WellKnownTypes.Char),
         };
     }

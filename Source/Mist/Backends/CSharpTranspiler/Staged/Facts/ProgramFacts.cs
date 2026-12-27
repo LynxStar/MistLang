@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -22,6 +23,8 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
 {
     // Queries made while lowering the finished facts have no inferred ownership scope.
     private readonly FlowGraphs declarations = new();
+
+    public static (string Start, string End) FullMatch => (LiteralBinder.Quoted(RegexSyntax.Start), LiteralBinder.Quoted(RegexSyntax.End));
 
     public IEnumerable<object> Overrides(ConcreteType type)
     {

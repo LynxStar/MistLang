@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Declarations;
 internal sealed partial class CloseDeclarations(
     Func<ClosedSignature, LoweredBody> lower,
     StagedCensus? census = null,
-    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<object>>? overrides = null,
+    Action<ClosedSignature, BodyRefusals>? inspect = null, Func<ConcreteType, IEnumerable<(object Filler, object Slot)>>? overrides = null,
     ValueClosings? closings = null, IMistType? unit = null)
 {
     private readonly ValueClosings values = closings ?? new();
@@ -398,7 +398,7 @@ internal sealed partial class CloseDeclarations(
         if(declaration is ClassType { BaseType: { } parent } derived && TypeClasses.Declaration(parent).Assembly.Kind == MistAssemblyKind.Ambient)
         {
             Reach(parent);
-            closed = closed with { Overrides = [.. overrides?.Invoke(derived) ?? []] };
+            closed = closed with { Overrides = (overrides?.Invoke(derived) ?? []).ToImmutableDictionary(fill => fill.Filler, fill => fill.Slot) };
         }
 
         declarations.Add(type, closed);

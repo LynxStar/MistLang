@@ -123,7 +123,7 @@ internal sealed partial class TreeBuilder(Representation representation)
 
         var fields = type.Fields.Where(field => !dynamicSlots || !field.Declaration.Modifiers.IsStatic).Select(field => new CsField(layout.Fields[field.Declaration].Access,
             field.Declaration.Modifiers.IsStatic, layout.Fields[field.Declaration].Readonly,
-            Representation.Stored(representation.Types[field.Type]), field.Declaration.Name,
+            layout.Fields[field.Declaration].Type, field.Declaration.Name,
             !dynamicSlots && field.Initializer is { } key ? new CsCall(Target(key, null), []) : EnumInitializer(field.Type))
         {
             Property = layout.Stored(field.Declaration),
@@ -179,12 +179,12 @@ internal sealed partial class TreeBuilder(Representation representation)
         return overrides && method.Modifiers.IsSealed;
     }
 
-    private CsMethod MethodOf(ClosedMember member, ImmutableHashSet<object> overrides)
+    private CsMethod MethodOf(ClosedMember member, ImmutableDictionary<object, object> overrides)
     {
         var method = member.Signature.Key.Declaration;
         var signature = representation.Signatures[member.Signature.Key];
         var layout = representation.Layouts[member.Signature.Key.Owner];
-        var isOverride = method.IsDerivedClone ? layout.CloneOverride : overrides.Contains(method is MemberBody body ? body.Origin : method);
+        var isOverride = method.IsDerivedClone ? layout.CloneOverride : overrides.ContainsKey(method is MemberBody body ? body.Origin : method);
         var parameters = new List<CsLocal>();
         if(signature.Static && member.Body.Self is { } self)
         {

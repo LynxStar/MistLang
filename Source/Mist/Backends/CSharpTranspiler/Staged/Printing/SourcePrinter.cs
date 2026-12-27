@@ -171,7 +171,9 @@ internal sealed class SourcePrinter
         {
             var attributes = method is not null && item.Index >= 0 && item.Index < method.ParameterAttributes.Length
                 ? string.Concat(method.ParameterAttributes[item.Index].Select(attribute => Attribute(attribute) + " ")) : "";
-            return $"{attributes}{prefix(item.Local)}{Type(item.Local.Type)} {Name(item.Local)}";
+            var type = signature is not null && item.Index >= 0 && item.Index < signature.Parameters.Length
+                ? signature.Parameters[item.Index] : item.Local.Type;
+            return $"{attributes}{prefix(item.Local)}{Type(type)} {Name(item.Local)}";
         }));
     }
 
@@ -199,7 +201,7 @@ internal sealed class SourcePrinter
     {
         var arguments = attribute.Arguments.Select(pair =>
             (pair.Name is null ? "" : Identifier(pair.Name) + " = ") + Expression(pair.Value));
-        return $"[{Type(attribute.Type)}({string.Join(", ", arguments)})]";
+        return $"[{(attribute.Return ? "return: " : "")}{Type(attribute.Type)}({string.Join(", ", arguments)})]";
     }
 
     private static string Modifier(Accessibility? access)
@@ -408,6 +410,7 @@ internal sealed class SourcePrinter
             CsNotNull test => $"({Expression(test.Value)} is not null)",
             CsThis => "this",
             CsLiteral literal => Literal(literal),
+            CsParameterName parameter => SymbolDisplay.FormatLiteral(Name(parameter.Parameter).TrimStart('@'), true),
             CsVariable local => Name(local.Local),
             CsTypeName name => Type(name.Type, true),
             CsMember member => $"{Expression(member.Receiver)}.{Identifier(member.Name)}{ArgumentsOf(member.TypeArguments)}",
@@ -499,6 +502,7 @@ internal sealed class SourcePrinter
             CsNested nested => $"{Type(nested.Owner, receiver)}.{Identifier(nested.Name)}{ArgumentsOf(nested.Arguments)}",
             CsAnonymous => "object",
             CsArray array => Type(array.Element) + "[]",
+            CsNullable nullable => Type(nullable.Type) + "?",
             CsNamed named => scope.Reference(named, receiver),
             _ => throw new UnsupportedConstructException(type.GetType().Name),
         };

@@ -18,6 +18,8 @@ internal abstract record OptionalStorage(CsType Type)
         };
     }
 
+    public CsType Signature => this is Reference ? Type.NullableReference() : Type;
+
     public CsDefault Absent => new(Type);
 
     public abstract CsExpression Present(CsExpression value);

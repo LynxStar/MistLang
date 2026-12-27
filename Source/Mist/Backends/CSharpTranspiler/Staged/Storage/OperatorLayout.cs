@@ -8,6 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
 internal sealed record OperatorLayout(string? Symbol, bool Implicit)
 {
+    public CsSignature? NullableCopy { get; init; }
+
     public static ImmutableDictionary<MethodKey, OperatorLayout> Choose(ClosedType type, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
         if(type.Companion || type.IsView)
@@ -30,7 +32,7 @@ internal sealed record OperatorLayout(string? Symbol, bool Implicit)
                 return Representation.SameParameters(signatures[other].Parameters, signature.Parameters);
             }
 
-            if(key.Declaration is Operator op && signature.Parameters.Contains(signature.Owner)
+            if(key.Declaration is Operator op && signature.Parameters.Any(parameter => parameter.RuntimeType == signature.Owner)
                 && op.Kind is not (OperatorKind.LogicalAnd or OperatorKind.LogicalOr))
             {
                 var pair = Pair(op.Kind);
@@ -45,12 +47,17 @@ internal sealed record OperatorLayout(string? Symbol, bool Implicit)
                 }
             }
             else if(key.Declaration is CastOperator conversion && signature.Parameters is [var source]
-                && (source == signature.Owner || signature.Result == signature.Owner) && source != signature.Result
+                && signature.Result is { } target && (source.RuntimeType == signature.Owner || target.RuntimeType == signature.Owner)
+                && !Representation.SameType(source, target)
                 && TypeClasses.Declaration(conversion.SourceParameter.Type) is not AbstractType
                 && TypeClasses.Declaration(conversion.TargetType) is not AbstractType
-                && !result.Keys.Any(other => other.Declaration is CastOperator && signatures[other].Result == signature.Result && matches(other)))
+                && !result.Keys.Any(other => other.Declaration is CastOperator && Representation.SameType(signatures[other].Result!, target) && matches(other)))
             {
-                result.Add(key, new OperatorLayout(null, conversion.IsImplicit));
+                var copy = conversion.CopiesClone && type.Declaration is ClassType;
+                result.Add(key, new OperatorLayout(null, conversion.IsImplicit)
+                {
+                    NullableCopy = copy ? signature with { Parameters = [source.NullableReference()], Result = target.NullableReference() } : null,
+                });
             }
         }
 

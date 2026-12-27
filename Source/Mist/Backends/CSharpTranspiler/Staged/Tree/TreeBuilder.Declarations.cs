@@ -154,7 +154,17 @@ internal sealed partial class TreeBuilder
             var signature = method.Signature;
             var receiver = new CsTypeName(signature.Owner);
             var call = new CsCall(new CsMember(receiver, signature.Name), [.. method.Parameters.Select(local => new CsVariable(local))]);
-            yield return method with { Operator = op, Body = new CsBlock([new CsReturn(call)]) };
+            CsExpression result = call;
+            if(op.NullableCopy is { } copy)
+            {
+                var input = method.Parameters.Single();
+                result = new CsConditional(new CsNotNull(new CsVariable(input)), call, new CsDefault(signature.Result!));
+                var attribute = new CsAttribute(new CsNamed("System.Diagnostics.CodeAnalysis", "NotNullIfNotNull"),
+                    [(null, new CsParameterName(input))]) { Return = true };
+                method = method with { Signature = copy with { Attributes = copy.Attributes.Add(attribute) } };
+            }
+
+            yield return method with { Operator = op, Body = new CsBlock([new CsReturn(result)]) };
             yield return method with { Access = Accessibility.Internal, Signature = signature with { Attributes = [] }, ParameterAttributes = [] };
             yield break;
         }

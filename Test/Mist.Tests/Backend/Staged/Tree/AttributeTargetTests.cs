@@ -28,7 +28,7 @@ public sealed class AttributeTargetTests
         var program = new ClosedProgram(null, [new ClosedType(owner, owner, table, [], [])], [owner, closing], []);
         var layout = new TypeLayout(CsKind.Struct, [], [], [])
         {
-            Fields = ImmutableDictionary<Field, FieldLayout>.Empty.Add(field, new FieldLayout(Accessibility.Public, false)),
+            Fields = ImmutableDictionary<Field, FieldLayout>.Empty.Add(field, new FieldLayout(Accessibility.Public, false, new CsNamed("Probe", "Entry"))),
         };
         var mark = new CsNamed("Probe", "ClosedMark");
         var representation = new Representation(new AnalyzedProgram(program, [], []),
@@ -69,6 +69,38 @@ public sealed class AttributeTargetTests
         var helper = Assert.Single(surface, item => item.Operator is null);
         Assert.Empty(helper.Signature.Attributes);
         Assert.Empty(helper.ParameterAttributes);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void TheReturnContractNamesTheInputThatGuardsTheCopy()
+    {
+        var type = HandBuiltModel.Class("Receipt");
+        var key = MethodKey.Plain(new Method("Copy", type, [], default) { DeclaringType = type });
+        var owner = new CsNamed("Probe", "Receipt");
+        var result = new CsNamed("Probe", "Bill");
+        var signature = new CsSignature(owner, "Copy", result, true, [owner]);
+        var op = new OperatorLayout(null, true)
+        {
+            NullableCopy = signature with { Result = new CsNullable(result), Parameters = [new CsNullable(owner)] },
+        };
+        var layout = new TypeLayout(CsKind.Class, [], [], [])
+        {
+            Operators = ImmutableDictionary<MethodKey, OperatorLayout>.Empty.Add(key, op),
+        };
+        var input = new CsLocal("source", owner, false);
+        var method = new CsMethod(Accessibility.Public, signature, [input], null, new CsBlock([]));
+
+        var surface = TreeBuilder.Surface(layout, key, method).First();
+
+        var attribute = Assert.Single(surface.Signature.Attributes);
+        Assert.True(attribute.Return);
+        Assert.Equal(new CsNamed("System.Diagnostics.CodeAnalysis", "NotNullIfNotNull"), attribute.Type);
+        Assert.Equal(new CsParameterName(input), Assert.Single(attribute.Arguments).Value);
+        var body = Assert.IsType<CsReturn>(Assert.Single(surface.Body.Statements));
+        var choice = Assert.IsType<CsConditional>(body.Value);
+        Assert.Equal(new CsNotNull(new CsVariable(input)), choice.Condition);
+        Assert.Equal(new CsDefault(result), choice.Else);
     }
 
     [Fact]

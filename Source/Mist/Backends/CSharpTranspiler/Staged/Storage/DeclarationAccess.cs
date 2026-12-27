@@ -38,12 +38,12 @@ internal sealed class DeclarationAccess(ClosedProgram program)
         return Limit(access, key.Owner, signature.Parameters.Append(signature.Result), key.Declaration.DeclaringBlock is not null);
     }
 
-    public FieldLayout Storage(ClosedType type, ClosedField field)
+    public FieldLayout Storage(ClosedType type, ClosedField field, CsType signature)
     {
         var member = field.Declaration;
         var access = Member(type.Type, member.Modifiers.Accessibility, shared.Contains((member.DeclaringType, member.Name)));
         var readOnly = (TypeLayout.ReadonlyType(type.Declaration) && !member.Modifiers.IsStatic) || member.Modifiers.IsReadonly;
-        return new FieldLayout(Limit(access, type.Type, [field.Type]), readOnly);
+        return new FieldLayout(Limit(access, type.Type, [field.Type]), readOnly, signature);
     }
 
     public static Accessibility Limit(Accessibility access, IMistType owner, IEnumerable<IMistType> types, bool extension = false)

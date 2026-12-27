@@ -29,7 +29,7 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 
 internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
 
-internal sealed record FieldLayout(Accessibility Access, bool Readonly);
+internal sealed record FieldLayout(Accessibility Access, bool Readonly, CsType Type);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)

@@ -24,7 +24,7 @@ internal sealed partial class TreeBuilder
         {
             ("Standard", "String", "ToUpper" or "ToLower") => call with { Target = target with { Name = target.Name + "Invariant" } },
             ("Standard", "Convert", "ToInt32") => call with { Arguments = call.Arguments.Add(InvariantCulture) },
-            ("Standard", "Console", "WriteLine" or "Write") when call.Arguments is [var value] && signature.Parameters[0] != TextType =>
+            ("Standard", "Console", "WriteLine" or "Write") when call.Arguments is [var value] && signature.Parameters[0].RuntimeType != TextType =>
                 call with { Arguments = [InvariantText(value)] },
             ("Standard", _, "Sort") when call.Arguments.IsEmpty => InvariantCall("Sort", target, new CsNamed("System", "Action"), new CsVoid(),
                 action => new CsEvaluate(new CsCall(action, []))),

@@ -174,6 +174,55 @@ public sealed class DeclarationShapeTests
         Assert.Equal(result.Types[child], result.Signatures[derived.Members[0].Signature.Key].Result);
     }
 
+    [Fact]
+    public void OnlyReferenceInputsOfBoundNativeSlotsAreWidened()
+    {
+        var answer = HandBuiltModel.Class("Answer");
+        var text = HandBuiltModel.Class("Text");
+        var count = HandBuiltModel.Struct("Count");
+        var contract = new AbstractType("IShow", "Probe", null, null, null)
+        {
+            Assembly = new MistAssembly("Runtime", MistAssemblyKind.Ambient),
+        };
+        var slot = new Method("Show", text, [new Parameter("first", text) { ClrDeclaresNullable = true },
+            new Parameter("second", count) { ClrDeclaresNullable = true }], default) { DeclaringType = contract };
+        var render = Member(answer, new Method("Render", text, [new Parameter("a", text), new Parameter("b", count)], default) { DeclaringType = answer });
+        var ordinary = Member(answer, new Method("Ordinary", text, render.Signature.Key.Declaration.ParametersList, default) { DeclaringType = answer });
+        var owner = Type(answer, members: [render, ordinary]);
+        var binding = new SlotBinding(MethodKey.Plain(slot), render.Signature.Key);
+        owner = owner with { Table = owner.Table with { Bindings = [binding] } };
+        var program = new ClosedProgram(null, [owner, Type(text), Type(count)], [answer, text, count], [Member(contract, slot).Signature]);
+
+        var result = Representation.Choose(new AnalyzedProgram(program, [], []));
+
+        var forward = Assert.Single(result.Layouts[answer].Forwarders);
+        Assert.Equal(new CsNullable(result.Types[text]), forward.Slot.Parameters[0]);
+        Assert.Equal(forward.Slot.Parameters[0], forward.Target.Parameters[0]);
+        Assert.Equal(result.Types[count], forward.Target.Parameters[1]);
+        Assert.Equal(result.Types[text], result.Signatures[ordinary.Signature.Key].Parameters[0]);
+    }
+
+    [Fact]
+    public void AReferenceCloneConversionHasANullableSurfaceAndANonnullableCopyBody()
+    {
+        var owner = HandBuiltModel.Class("Receipt");
+        var other = HandBuiltModel.Class("Bill");
+        var copy = new CastOperator(other, new Parameter("value", owner), true, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            CopiesClone = true,
+        };
+        var member = Member(owner, copy);
+
+        var result = Choose(Type(owner, members: [member]), Type(other));
+
+        var key = member.Signature.Key;
+        var signature = Assert.IsType<CsSignature>(result.Layouts[owner].Operators[key].NullableCopy);
+        Assert.Equal(new CsNullable(result.Types[owner]), Assert.Single(signature.Parameters));
+        Assert.Equal(new CsNullable(result.Types[other]), signature.Result);
+        Assert.Equal(result.Types[other], result.Signatures[key].Result);
+    }
+
     private static ClosedMember Clone(ClassType owner)
     {
         owner.DerivedClone = new Method("Clone", owner, [], default) { DeclaringType = owner, IsDerivedClone = true };

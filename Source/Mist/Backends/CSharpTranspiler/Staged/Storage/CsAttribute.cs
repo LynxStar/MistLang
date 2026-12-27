@@ -8,10 +8,14 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
+internal sealed record CsParameterName(CsLocal Parameter) : CsExpression;
+
 internal sealed record CsAttributeArray(CsType Element, ImmutableArray<CsExpression> Items) : CsExpression;
 
 internal sealed record CsAttribute(CsType Type, ImmutableArray<(string? Name, CsExpression Value)> Arguments)
 {
+    public bool Return { get; init; }
+
     public static ImmutableArray<CsAttribute> Project(IEnumerable<DeclaredAttribute> attributes, Func<IMistType, CsType> represent)
     {
         return [.. attributes.Select(attribute => Of(attribute, represent))];

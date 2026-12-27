@@ -31,9 +31,9 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return SourceBodies.Of(model).Select(body => RefLocalScopes.EscapingRebind(body.Root, flowGraphs)).FirstOrDefault(rebind => rebind is not null);
     }
 
-    public IEnumerable<object> Overrides(ConcreteType type)
+    public IEnumerable<(object Filler, object Slot)> Overrides(ConcreteType type)
     {
-        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => fill.Filler.Member);
+        return NativeSlotFills.Of(type, model.TypeInterner).Select(fill => (fill.Filler.Member, fill.Slot.Member));
     }
 
     public (BodyContent Content, ReleaseDuties Duties) Read(Method method, Block body, TypeSubstitution closing, object? owner, IReadOnlyList<int>? retained = null)

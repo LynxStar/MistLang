@@ -7,6 +7,17 @@ namespace Mist.Tests.Backend.Staged.Storage;
 public sealed class OptionalStorageTests
 {
     [Fact]
+    public void OnlyOptionalReferencesNeedAnAnnotationOnTheirStorageType()
+    {
+        var text = new CsNamed("System", "String");
+        var reference = OptionalStorage.Choose(HandBuiltModel.Class("Text"), text);
+        var number = OptionalStorage.Choose(HandBuiltModel.Struct("Count"), new CsNamed("System", "Int32"));
+
+        Assert.Equal(new CsNullable(text), reference.Signature);
+        Assert.Same(number.Type, number.Signature);
+    }
+
+    [Fact]
     public void ValueStorageDistinguishesZeroFromAbsence()
     {
         var integer = new CsNamed("System", "Int32");

@@ -5,7 +5,17 @@ using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Storage;
 
-internal abstract record CsType;
+internal abstract record CsType
+{
+    public CsType RuntimeType => this is CsNullable reference ? reference.Type : this;
+
+    public CsType NullableReference()
+    {
+        return this is CsNullable ? this : new CsNullable(this);
+    }
+}
+
+internal sealed record CsNullable(CsType Type) : CsType;
 
 internal sealed record CsNamed(string Namespace, string Name) : CsType
 {

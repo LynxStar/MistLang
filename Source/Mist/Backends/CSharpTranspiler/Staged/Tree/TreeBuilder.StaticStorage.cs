@@ -35,7 +35,7 @@ internal sealed partial class TreeBuilder
         {
             var member = field.Declaration;
             var storage = $"value_{member.Name}";
-            fields.Add(new CsField(Accessibility.Internal, false, member.Modifiers.IsReadonly, representation.Types[field.Type],
+            fields.Add(new CsField(Accessibility.Internal, false, member.Modifiers.IsReadonly, representation.Layouts[type.Type].Fields[member].Type,
                 storage, EnumInitializer(field.Type))
             {
                 Attributes = CsAttribute.Project(member.DeclaredAttributesList, source => representation.Types[source]),

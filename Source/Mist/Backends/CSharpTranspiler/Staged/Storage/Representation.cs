@@ -126,6 +126,14 @@ internal sealed record Representation(
             reserved.UnionWith(memberType.PropertiesList.Select(property => property.Name));
         }
 
+        FunctionStorage functionOf(FunctionType function, Func<IMistType, CsType> represent)
+        {
+            var waits = analysis.WaitingFunctions.Contains(function);
+            return !waits && function.ClrDelegateType is { } nominal and not (ErrorType or NotProjectedType)
+                ? new FunctionStorage(represent(nominal), false)
+                : FunctionStorage.Choose([.. function.ParameterTypes.Select(represent).Select(Stored)], represent(function.ReturnType), waits);
+        }
+
         CsType typeOf(IMistType type)
         {
             if(types.TryGetValue(type, out var known))
@@ -158,10 +166,7 @@ internal sealed record Representation(
             {
                 if(!functions.TryGetValue(value, out var shape))
                 {
-                    var waits = analysis.WaitingFunctions.Contains(value);
-                    shape = !waits && function.ClrDelegateType is { } nominal and not (ErrorType or NotProjectedType)
-                        ? new FunctionStorage(typeOf(nominal), false)
-                        : FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf).Select(Stored)], typeOf(function.ReturnType), waits);
+                    shape = functionOf(function, typeOf);
                     functions.Add(value, shape);
                 }
 
@@ -172,6 +177,29 @@ internal sealed record Representation(
             var result = ReferenceEquals(value, type) ? ChooseType(value, typeOf) : typeOf(value);
             types.Add(type, result);
             return result;
+        }
+
+        CsType signatureType(IMistType type)
+        {
+            var value = TypeClasses.Unaliased(type);
+            if(TypeClasses.Payload(value) is { } payload)
+            {
+                return OptionalStorage.Choose(payload, signatureType(payload)).Signature;
+            }
+
+            if(value is QualifiedType qualified)
+            {
+                return signatureType(qualified.ReferentType);
+            }
+
+            var storage = typeOf(value);
+            if(value is FunctionType function)
+            {
+                return functionOf(function, signatureType).Type;
+            }
+
+            return storage is CsArray or CsConstructed or CsNested && !declarations.ContainsKey(value)
+                ? ChooseType(value, signatureType) : storage;
         }
 
         bool yields(IMistType type)
@@ -209,6 +237,7 @@ internal sealed record Representation(
             .Select(item => (CsNamed)types[item.Type])
             .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage") with { Parent = owner.Parent });
         var access = new DeclarationAccess(program);
+        var nativeSlots = SignatureNullability.Slots(program);
         var methods = program.Declarations.SelectMany(type => type.Members.Select(member => member.Signature)
             .Concat(type.Bodyless.Select(item => item.Signature))).Concat(program.Supplied);
         var signatures = methods.ToImmutableDictionary(signature => signature.Key, signature =>
@@ -225,7 +254,14 @@ internal sealed record Representation(
             var waits = analysis.Waiting.Contains(key) || method is { Modifiers.IsAsync: true, Body: not null };
             var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
-            var result = typeOf(signature.Result);
+            var emitsSignature = !external || TypeClasses.NativeContract(key.Owner);
+            var result = emitsSignature ? signatureType(signature.Result) : typeOf(signature.Result);
+            var fills = nativeSlots[key];
+            CsType parameter(IMistType type, int index)
+            {
+                return emitsSignature ? SignatureNullability.Parameter(type, Stored(signatureType(type)), index, method, fills) : Stored(typeOf(type));
+            }
+
             var companion = external ? null : hosts.GetValueOrDefault(key.Owner);
             var owner = (method is Constructor || method.Modifiers.IsStatic) && instances.TryGetValue(key.Owner, out var concrete)
                 ? concrete : companion ?? typeOf(key.Owner);
@@ -240,7 +276,7 @@ internal sealed record Representation(
             return new CsSignature(owner, extension ? method.Name : name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
-                [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
+                [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(parameter)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
                 Access = external ? method.Modifiers.Accessibility : access.Method(signature),
                 Readonly = !external && SignatureModifiers.ReadonlyReceiver(key, readOnly),
@@ -307,7 +343,7 @@ internal sealed record Representation(
                     Readonly = TypeLayout.ReadonlyType(type.Declaration),
                     Accessors = accessors[type.Type],
                     Operators = OperatorLayout.Choose(type, signatures),
-                    Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field)),
+                    Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field, Stored(signatureType(field.Type)))),
                     Default = DefaultConstructor.Choose(type, defaults[type.Type]),
                     Instance = instances.GetValueOrDefault(type.Type),
                 };
@@ -338,8 +374,10 @@ internal sealed record Representation(
         return left.Length == right.Length && left.Zip(right).All(pair => SameType(pair.First, pair.Second));
     }
 
-    private static bool SameType(CsType left, CsType right)
+    internal static bool SameType(CsType left, CsType right)
     {
+        left = left.RuntimeType;
+        right = right.RuntimeType;
         return (left, right) switch
         {
             (CsConstructed a, CsConstructed b) => a.Definition == b.Definition && SameParameters(a.Arguments, b.Arguments),
@@ -356,6 +394,7 @@ internal sealed record Representation(
             || item.Declaration is not ClassType { DeclaringType: null, BaseType: null, Modifiers.IsStatic: false, DeclaredAttributesList.Count: 0 } declaration
             || item.Declaration.NestedTypes.Any() || item.IsView || !item.Views.IsEmpty || !item.Fields.IsEmpty || !item.Members.IsEmpty || !item.Signatures.IsEmpty || !item.Table.Contracts.IsEmpty
             || declaration.TypeParametersList.Count != construction.TypeArguments.Count
+            || declaration.TypeParametersList.Exists(parameter => parameter.ConstraintsList.Count > 0)
             || !construction.TypeArguments.All(argument => argument is ClassType or StructType { Modifiers.IsRef: false } && names.ContainsKey(argument)))
         {
             return null;

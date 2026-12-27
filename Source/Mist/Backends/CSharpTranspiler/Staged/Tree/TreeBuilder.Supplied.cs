@@ -32,7 +32,7 @@ internal sealed partial class TreeBuilder
             return TaskStorage.Combine(method, Value(tasks.Value));
         }
 
-        if(method.External && method.Name == "ToString" && method.Result == TextType && call.Arguments.Count == 0
+        if(method.External && method.Name == "ToString" && method.Result?.RuntimeType == TextType && call.Arguments.Count == 0
             && call.Receiver is { } formatted && Representation.Holds(formatted.Type) != Held.OnStackOnly)
         {
             return InvariantText(Value(formatted));

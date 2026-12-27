@@ -189,7 +189,7 @@ internal sealed record Representation(
                 : copy || key.Qualified || !key.Arguments.IsEmpty || method is Operator or CastOperator
                 or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
                 ? unique(method.Name) : method.Name;
-            var waits = analysis.Waiting.Contains(key);
+            var waits = analysis.Waiting.Contains(key) || method is { Modifiers.IsAsync: true, Body: not null };
             var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
             var result = typeOf(signature.Result);

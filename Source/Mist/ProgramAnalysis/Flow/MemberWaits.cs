@@ -65,12 +65,17 @@ internal sealed partial class MemberWaits
 
     public bool Waits(WaitMember member)
     {
+        return CanWait(member) || (DeclaredAsync(member) && members.ContainsKey(member));
+    }
+
+    public bool CanWait(WaitMember member)
+    {
         return members.GetValueOrDefault(member)?.Waiting == true;
     }
 
     public bool Suspends(WaitMember member)
     {
-        return !DeclaredAsync(member) && Waits(member);
+        return !DeclaredAsync(member) && CanWait(member);
     }
 
     public bool Suspends(IMistType function)
@@ -111,11 +116,6 @@ internal sealed partial class MemberWaits
         {
             Release(member, node);
             return;
-        }
-
-        if(DeclaredAsync(member))
-        {
-            seeds.Enqueue(node);
         }
 
         if(member.Declaration is Constructor constructor)

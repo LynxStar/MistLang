@@ -28,7 +28,7 @@ internal sealed class WaitFacts : IWaitFacts
         }
 
         waits = MemberWaits.Analyze(flowGraphs, readings.Values);
-        Members = [.. readings.Where(pair => waits.Waits(pair.Value)).Select(pair => pair.Key)];
+        Members = [.. readings.Where(pair => waits.CanWait(pair.Value)).Select(pair => pair.Key)];
         Types = waits.WaitingTypes.ToImmutableHashSet(Defaultability.ClosingComparer);
     }
 

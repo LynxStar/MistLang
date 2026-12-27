@@ -283,6 +283,7 @@ public sealed class MemberWaitsTests
         var declared = WaitMember.Of(asyncMethod);
         var waits = MemberWaits.Analyze(new FlowGraphs(), [member, declared]);
         Assert.True(waits.Waits(declared));
+        Assert.False(waits.CanWait(declared));
         Assert.False(waits.Suspends(declared));
         Assert.True(waits.Waits(member, lambda, shape));
         Assert.False(waits.Suspends(shape));

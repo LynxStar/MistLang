@@ -27,7 +27,13 @@ namespace Mist.ProgramAnalysis.Flow;
 /// </summary>
 internal readonly record struct FlowStep(
     FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false,
-    SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null);
+    SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null)
+{
+    public StepContent Content(FlowContent body)
+    {
+        return body.At(this);
+    }
+}
 
 internal enum FlowStepKind
 {

@@ -498,4 +498,26 @@ public sealed class SlotSignatureDecisionTests
             _ => element,
         };
     }
+
+    [Fact]
+    public void AnAsyncAnswerCanShareTheBorrowedLocationOfAnAsyncSlot()
+    {
+        var value = HandBuiltModel.Struct("Value");
+        value.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var asyncMember = new MemberModifiers { IsAsync = true };
+        var slot = new Method("Use", Int, [LifetimeFragments.Owned("g", value, OwnershipKind.Borrowed)], asyncMember);
+        var answer = new Method("Use", Int, [LifetimeFragments.Owned("g", value, OwnershipKind.Borrowed)], asyncMember);
+
+        Assert.True(SlotSignatures.Answers(CloneDerivation.Empty, slot, answer, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Fact]
+    public void AnAsyncAnswerCannotDemandMutableAccessToAFrozenSlot()
+    {
+        var asyncMember = new MemberModifiers { IsAsync = true };
+        var slot = new Method("Use", Int, [new Parameter("item", thing, new ParameterModifier(false, false, OwnershipKind.Frozen))], asyncMember);
+        var answer = new Method("Use", Int, [new Parameter("item", thing, new ParameterModifier(false, false, OwnershipKind.Borrowed))], asyncMember);
+
+        Assert.False(SlotSignatures.Answers(CloneDerivation.Empty, slot, answer, TypeSubstitution.Empty, built.Interner));
+    }
 }

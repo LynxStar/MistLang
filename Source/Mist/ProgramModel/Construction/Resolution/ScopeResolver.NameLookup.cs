@@ -122,9 +122,14 @@ internal sealed partial class ScopeResolver
             or { Type: TypeParameter { IsDependent: true, IsPack: false } };
     }
 
+    internal static bool NonconstantAttributeSlot(TypeResult found, Scope scope)
+    {
+        return IsDependentValue(found) && found.Type is not (LiftedType or ErrorType) && !found.IsFailed && AttributeScope.Contains(scope);
+    }
+
     public bool RefuseOpenAttributeSlot(TypeResult found, Scope scope, Storm.Runtime.SyntaxNode node, string name)
     {
-        if(!IsDependentValue(found) || found.Type is LiftedType or ErrorType || found.IsFailed || !AttributeScope.Contains(scope))
+        if(!NonconstantAttributeSlot(found, scope))
         {
             return false;
         }

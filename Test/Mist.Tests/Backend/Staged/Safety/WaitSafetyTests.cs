@@ -170,4 +170,19 @@ public sealed class WaitSafetyTests
         Assert.Contains("wait in a constructor (Owner)", hosted.Message);
         Assert.Contains("a place lent to a member that waits (Borrow)", lending.Message);
     }
+
+    [Theory]
+    [InlineData(false, "field")]
+    [InlineData(true, "enum")]
+    public void AnInitializerCannotHostAPromotedWait(bool variant, string kind)
+    {
+        object origin = variant ? new EnumMember("Count", false, null) : count;
+        var initializer = new MemberBody(origin, "Initialize_Count", tally, new MemberModifiers { IsStatic = true }) { DeclaringType = box };
+        var key = MethodKey.Plain(initializer);
+        var body = new LoweredBody(origin, [], null, Block(), new BodyReferences([], [], []));
+
+        var refusal = Assert.Throws<UnsupportedConstructException>(() => Safety(key).Admit(key, body));
+
+        Assert.Contains($"{kind} initializer (Initialize_Count)", refusal.Message);
+    }
 }

@@ -264,8 +264,18 @@ internal sealed class CloseDeclarations(
         }
 
         if(ProgramModel.OptionalUnion.IsVoid(type) || TypeClasses.Declaration(type) is not MemberType declaration
-            || declaration.IsSupplied || !declaration.Assembly.HasMistSource)
+            || (declaration.IsSupplied && ProgramFacts.Backing(type) is null) || !declaration.Assembly.HasMistSource)
         {
+            return;
+        }
+
+        if(ProgramFacts.Backing(type) is { } backing)
+        {
+            var conversions = declaration.CastOperatorsList.Where(op => op.CopiesClone).Select(op => new MethodKey(op, type, []));
+            var wrapper = new MemberTable(type, null, [new ClosedField(backing, backing.Type, null)], [.. conversions], [], []);
+            declarations.Add(type, new ClosedType(type, declaration, wrapper, [], []));
+            census?.Reach(type, backing);
+            Reach(backing.Type);
             return;
         }
 

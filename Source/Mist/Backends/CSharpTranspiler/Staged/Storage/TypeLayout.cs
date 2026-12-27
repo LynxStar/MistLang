@@ -25,6 +25,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
 {
     public CsSignature? Copy { get; init; }
 
+    public string? Backing { get; init; }
+
     private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
         if(binding.Slot.Declaration.TypeParametersList.Count == 0)
@@ -71,6 +73,6 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsNamed> Contracts
             bases = bases.Prepend((CsNamed)represent(type.Table.Base?.Owner ?? parent));
         }
 
-        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable());
+        return new TypeLayout(kind, [.. bases], [.. forwards], conversions.ToImmutable()) { Backing = ProgramFacts.Backing(type.Type)?.Name };
     }
 }

@@ -13,7 +13,7 @@ internal sealed partial class BodyLowering
 {
     private Call ConversionCall(Expression origin, IMistType slot)
     {
-        if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } } plan)
+        if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
         {
             throw new UnsupportedConstructException("conversion without a declared body");
         }
@@ -38,6 +38,41 @@ internal sealed partial class BodyLowering
         var target = OperatorKey(plan);
         var arguments = LowerArguments(plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration));
         return new Call(origin, target, null, arguments, TypeOf(origin));
+    }
+
+    private void CopyStorage(CastOperator conversion, LoweredLocal source)
+    {
+        var input = new LocalValue(conversion, source);
+        if(ProgramFacts.Backing(source.Type) is { } backing)
+        {
+            Emit(new Return(conversion, Capture(new Read(conversion, new MemberPlace(conversion, input, backing, delivered)))));
+            return;
+        }
+
+        if(ProgramFacts.Backing(delivered) is not null)
+        {
+            var argument = new LoweredArgument(input, ArgumentPassing.Value, conversion.SourceParameter, source.Type);
+            Emit(new Return(conversion, Capture(new Construct(conversion, delivered, null, [argument]))));
+            return;
+        }
+
+        var fields = ProgramFacts.CopyFields(source.Type, delivered);
+        if(fields.Any(pair => pair.To.Modifiers.IsReadonly || Owned(pair.Type))
+            || ValueClosings.Fields(source.Type).Any() || ValueClosings.Fields(delivered).Any())
+        {
+            throw new UnsupportedConstructException("newtype conversion with readonly, owned or dependent storage");
+        }
+
+        var result = Capture(TypeClasses.Declaration(delivered) is ClassType
+            ? new Construct(conversion, delivered, null, []) { Uninitialized = true }
+            : new StorageDefault(conversion, delivered));
+        foreach(var (from, to, type) in fields)
+        {
+            var value = Capture(new Read(conversion, new MemberPlace(conversion, input, from, type)));
+            Emit(new Store(conversion, new MemberPlace(conversion, result, to, type), value));
+        }
+
+        Emit(new Return(conversion, result));
     }
 
     private Call Indexed(IndexExpression index, IMistType type)

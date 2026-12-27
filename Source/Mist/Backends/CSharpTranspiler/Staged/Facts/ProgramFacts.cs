@@ -36,6 +36,21 @@ internal sealed class ProgramFacts(Model model)
         return (new BodyContent(content), duties);
     }
 
+    public static Field? Backing(IMistType type)
+    {
+        return CloneConversions.Backing(type);
+    }
+
+    public static MethodKey? ToSource(IMistType from, IMistType to)
+    {
+        return CloneConversions.ToSource(from, to) is { } copy ? new MethodKey(copy, from, []) : null;
+    }
+
+    public static IReadOnlyList<(Field From, Field To, IMistType Type)> CopyFields(IMistType from, IMistType to)
+    {
+        return CloneConversions.Fields(from, to) ?? throw new UnsupportedConstructException("newtype conversion with non-field storage");
+    }
+
     public static LocalVariable? ExtensionReceiver(Method method)
     {
         return ExtensionReceivers.Input(method);

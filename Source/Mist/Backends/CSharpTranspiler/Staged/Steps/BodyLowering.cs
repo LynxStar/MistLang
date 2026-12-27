@@ -104,7 +104,11 @@ internal sealed partial class BodyLowering
                 lowering.LowerStatements(body.Statements);
             }
 
-            if(method is Constructor constructor)
+            if(method is CastOperator { CopiesClone: true } conversion)
+            {
+                lowering.CopyStorage(conversion, parameters[0]);
+            }
+            else if(method is Constructor constructor)
             {
                 request.Content.Of(constructor).Enter(
                     (chain, sibling) => lowering.Check(() => lowering.LowerChain(chain, sibling)), statements);

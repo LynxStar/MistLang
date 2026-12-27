@@ -12,6 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 internal sealed partial class TreeBuilder(Representation representation)
 {
     private readonly Dictionary<LoweredLocal, CsLocal> locals = [];
+    private readonly HashSet<Field> copiedFields = [.. representation.Analysis.Program.Declarations.SelectMany(type => type.Members)
+        .Where(member => member.Signature.Key.Declaration is CastOperator { CopiesClone: true }).SelectMany(member => member.Body.References.Fields)];
 
     public static CsProgram Build(WaitSafeProgram safe)
     {
@@ -27,7 +29,7 @@ internal sealed partial class TreeBuilder(Representation representation)
         var declared = type.Declaration;
         var modifiers = declared.Modifiers;
         var layout = representation.Layouts[type.Type];
-        var fields = type.Fields.Select(field => new CsField(field.Declaration.Modifiers.Accessibility,
+        var fields = type.Fields.Select(field => new CsField(FieldAccess(field.Declaration),
             field.Declaration.Modifiers.IsStatic, field.Declaration.Modifiers.IsReadonly, representation.Types[field.Type], field.Declaration.Name,
             field.Initializer is { } key ? new CsCall(Target(key, null), []) : null));
         var owner = (CsNamed)representation.Types[type.Type];
@@ -39,10 +41,21 @@ internal sealed partial class TreeBuilder(Representation representation)
             methods = methods.Append(CopyMethod(copy));
         }
 
+        if(layout.Backing is { } backing)
+        {
+            methods = methods.Append(WrapperConstructor(owner, backing, fields.Single().Type));
+        }
+
         var access = declared.DeclaringType is null || modifiers.Accessibility == Accessibility.Public ? modifiers.Accessibility : Accessibility.Internal;
         var declaration = new CsDeclaration(owner, access, layout.Kind, modifiers.IsStatic, modifiers.IsSealed,
             layout.Contracts, [.. fields], [.. methods]);
         return new CsFile(FacadeTypeSelection.OriginOf(declared.Assembly), declaration);
+    }
+
+    private Accessibility FieldAccess(Field field)
+    {
+        return copiedFields.Contains(field) && field.Modifiers.Accessibility == Accessibility.Private
+            ? Accessibility.Internal : field.Modifiers.Accessibility;
     }
 
     private CsMethod MethodOf(ClosedMember member)
@@ -116,6 +129,7 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCall(new CsMember(Value(clone.Value), method.Name), []),
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
+            Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),
@@ -143,6 +157,12 @@ internal sealed partial class TreeBuilder(Representation representation)
                 new CsCast(representation.Types[cast.Type], Value(cast.Value)),
             _ => throw new UnsupportedConstructException($"operation {operation.GetType().Name}"),
         };
+    }
+
+    private static CsExpression Uninitialized(CsType type)
+    {
+        var runtime = new CsTypeName(new CsNamed("System.Runtime.CompilerServices", "RuntimeHelpers"));
+        return new CsCast(type, new CsCall(new CsMember(runtime, "GetUninitializedObject"), [new CsTypeOf(type)]));
     }
 
     private CsExpression Binary(BinaryOperation operation)

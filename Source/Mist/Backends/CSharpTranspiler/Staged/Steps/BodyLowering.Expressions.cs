@@ -34,6 +34,11 @@ internal sealed partial class BodyLowering
             return new Convert(expression, ConvertKind.Number, Hold(operation), slot);
         }
 
+        if(ProgramFacts.ToSource(type, slot) is { } copy)
+        {
+            return CopyCall(copy, Hold(operation), slot, expression);
+        }
+
         if(ConversionFacts.Route(facts.Clones, type, slot) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(type)} to {Describe(slot)}");
@@ -49,12 +54,23 @@ internal sealed partial class BodyLowering
             return value;
         }
 
+        if(ProgramFacts.ToSource(from, to) is { } copy)
+        {
+            return Hold(CopyCall(copy, value, to, origin));
+        }
+
         if(ConversionFacts.Route(facts.Clones, from, to) is not { } route)
         {
             throw new UnsupportedConstructException($"conversion: {Describe(from)} to {Describe(to)}");
         }
 
         return Along(route, value, origin);
+    }
+
+    private static Call CopyCall(MethodKey key, Operand value, IMistType result, object? origin)
+    {
+        var argument = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
+        return new Call(origin, key, null, [argument], result);
     }
 
     private string Describe(IMistType type)
@@ -169,6 +185,8 @@ internal sealed partial class BodyLowering
                 Same(TypeOf(cast.Operand), type)
                     ? Lower(cast.Operand)
                     : new Convert(cast, ConvertKind.Number, Value(cast.Operand), type),
+            CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
+                when ProgramFacts.ToSource(TypeOf(cast.Operand), type) is { } copy => CopyCall(copy, Value(cast.Operand), type, cast),
             IsPatternExpression test => LowerIsPattern(test),
             SwitchExpression selection => LowerSwitch(selection),
             MemberAccessExpression access => throw new UnsupportedConstructException(DescribeAccess(access)),

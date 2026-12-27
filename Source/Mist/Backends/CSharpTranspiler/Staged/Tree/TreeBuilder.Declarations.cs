@@ -32,6 +32,14 @@ internal sealed partial class TreeBuilder
             Getter: forward.Getter, Implements: forward.Slot.Owner);
     }
 
+    private static CsMethod WrapperConstructor(CsNamed owner, string field, CsType type)
+    {
+        var signature = new CsSignature(owner, owner.Name, null, false, [type]);
+        var value = new CsLocal("value", type, false);
+        var body = new CsBlock([new CsAssign(new CsMember(new CsThis(), field), new CsVariable(value))]);
+        return new CsMethod(Accessibility.Private, signature, [value], null, body);
+    }
+
     private static CsMethod CopyMethod(CsSignature signature)
     {
         var copy = new CsCall(new CsMember(new CsThis(), "MemberwiseClone"), []);

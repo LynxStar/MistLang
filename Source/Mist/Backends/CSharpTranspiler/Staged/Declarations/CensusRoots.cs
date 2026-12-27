@@ -51,7 +51,7 @@ internal static class CensusRoots
             yield return "indexer";
         }
 
-        if(declaration.CastOperatorsList.Exists(op => op.Body is null || !op.Modifiers.IsStatic))
+        if(declaration.CastOperatorsList.Exists(op => (op.Body is null && !op.CopiesClone) || !op.Modifiers.IsStatic))
         {
             yield return "declared operator";
         }

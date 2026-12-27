@@ -203,6 +203,7 @@ internal sealed class SourcePrinter
             CsLambda lambda => Lambda(lambda),
             CsConditional conditional => $"({Expression(conditional.Condition)} ? {Expression(conditional.Then)} : {Expression(conditional.Else)})",
             CsChoose choice => $"({Expression(choice.Condition)} ? ref {Expression(choice.Then)} : ref {Expression(choice.Else)})",
+            CsTypeOf token => $"typeof({Type(token.Type)})",
             CsDefault missing => $"default({Type(missing.Type)})",
             CsIs test => $"({Expression(test.Value)} is {Type(test.Type)})",
             CsNotNull test => $"({Expression(test.Value)} is not null)",

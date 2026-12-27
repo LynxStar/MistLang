@@ -1,4 +1,3 @@
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -66,7 +65,7 @@ internal sealed partial class MemberWaits
 
     public bool Suspends(WaitMember member)
     {
-        return !ReturnsTask(member) && Waits(member);
+        return !DeclaredAsync(member) && Waits(member);
     }
 
     public bool Suspends(IMistType function)
@@ -79,7 +78,7 @@ internal sealed partial class MemberWaits
         return (type is not null && Suspends(type)) || Waits(owner with { Declaration = origin });
     }
 
-    private static bool ReturnsTask(WaitMember member)
+    private static bool DeclaredAsync(WaitMember member)
     {
         return member.Declaration is Method { Modifiers.IsAsync: true } or LambdaExpression { IsAsync: true };
     }
@@ -115,7 +114,7 @@ internal sealed partial class MemberWaits
             return;
         }
 
-        if(ReturnsTask(member))
+        if(DeclaredAsync(member))
         {
             seeds.Enqueue(node);
         }
@@ -201,7 +200,7 @@ internal sealed partial class MemberWaits
                 switch(step.Node)
                 {
                     case LambdaExpression lambda:
-                        Make(member, lambda);
+                        _ = Make(member, lambda);
                         break;
                     case AsyncExpression { IsLift: true } or AsyncBlockExpression:
                         _ = Require(member with { Declaration = step.Node });
@@ -222,7 +221,7 @@ internal sealed partial class MemberWaits
     {
         var body = owner with { Declaration = expression };
         var function = Require(body);
-        if(!ReturnsTask(body))
+        if(!DeclaredAsync(body))
         {
             Function(owner.Closing.Apply(expression.Type, null)).Needs(function);
         }
@@ -241,11 +240,9 @@ internal sealed partial class MemberWaits
             case RunKind.Caught:
                 var callable = (Expression)run.Receiver.Source!;
                 node.Needs(Function(owner.Closing.Apply(callable.Type, null)));
-                if(run.Site is InvocationExpression { CatchAdapter.Awaits: true })
-                {
-                    seeds.Enqueue(node);
-                }
-
+                return;
+            case RunKind.Drop when run.Receiver.Source is ForEachStatement { GetEnumerator: { } get }:
+                node.Needs(Require(WaitMember.Release(owner.Closing.Apply(get.ReturnType, null))));
                 return;
             case RunKind.Deferred:
                 node = Make(owner, (Expression)run.Site);
@@ -255,7 +252,7 @@ internal sealed partial class MemberWaits
         if(content.TargetOf(run, owner) is { } target)
         {
             var callee = Require(target);
-            if(!ReturnsTask(target))
+            if(!DeclaredAsync(target))
             {
                 node.Needs(callee);
             }

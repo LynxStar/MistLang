@@ -12,5 +12,5 @@ internal interface IWaitFacts
 
     bool Suspends(Operation operation);
 
-    bool Waits(LoweredFunction function, IMistType? type);
+    bool Waits(MethodKey owner, LoweredFunction function, IMistType? type);
 }

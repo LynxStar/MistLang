@@ -174,9 +174,10 @@ internal sealed class ProgramFacts(Model model)
         return Reads.Settle(operand, copy);
     }
 
-    public static IWaitFacts Waits(ClosedProgram program)
+    public IWaitFacts Waits(ClosedProgram program)
     {
-        return WaitGraph.Of(program);
+        using var scope = FlowGraphs.Enter(model);
+        return new WaitFacts(program);
     }
 
     public static object DeclarationOf(PropertySubpattern sub)

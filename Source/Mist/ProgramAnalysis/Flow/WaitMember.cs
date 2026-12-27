@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -5,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -18,7 +20,9 @@ internal sealed record WaitMember(object Declaration, IMistType? Receiver, TypeS
 
     public static WaitMember Of(Method method, TypeSubstitution? closing = null)
     {
-        return new WaitMember(method, method.DeclaringType, closing ?? TypeSubstitution.Empty);
+        var substitution = closing ?? TypeSubstitution.Empty;
+        var receiver = (IMistType?)substitution.EnclosingInstantiation(method.DeclaringType, null) ?? method.DeclaringType;
+        return new WaitMember(method, receiver, substitution);
     }
 
     public static WaitMember Release(IMistType type)
@@ -52,9 +56,32 @@ internal sealed partial class FlowContent
     public WaitMember? TargetOf(MemberRun run, WaitMember caller)
     {
         var self = run.Receiver.Kind == ReceiverKind.Self || run.Receiver.Source is ThisExpression;
+        var receiver = ReceiverOf(run, caller, self);
         var selected = run.Member;
         var member = self && selected is not null ? caller.Binding?.Invoke(selected) : null;
         member ??= run.Implementation ?? selected;
+        if(receiver is not null && PurityJudge.DefinitionOf(receiver) is ConcreteType concrete)
+        {
+            if(member is Property { DeclaringType: AbstractType contract } slot)
+            {
+                var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
+                foreach(var reached in QualifiedAnswers.Reached(receiver).Where(item => item.Abstract == contract))
+                {
+                    if(ConformanceAnswers.Property(slot, reached.Substitution, fillers, reached.Conformance, interner,
+                        concrete, reached.Closing, receiver)?.Member is { } answer)
+                    {
+                        member = answer;
+                        break;
+                    }
+                }
+            }
+            else if(member is Method { DeclaringType: AbstractType } method && run.Implementation is null)
+            {
+                member = SlotFillers.Answers(concrete, SlotFillers.IsDispatched)
+                    .FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler ?? method;
+            }
+        }
+
         var declaring = member switch
         {
             Method method => method.DeclaringType,
@@ -76,24 +103,6 @@ internal sealed partial class FlowContent
         }
 
         var substitution = run.Closing.CloseArguments(closing, interner);
-        var receiver = run.Receiver.Source switch
-        {
-            _ when self => caller.Receiver,
-            Expression source => Close(source.Type),
-            ForEachStatement { GetEnumerator: { } get } => Close(get.ReturnType),
-            _ => null,
-        };
-        if(run.Kind == RunKind.Delegate && run.Site is Constructor { DeclaringType: ConcreteType { BaseType: { } parent } } chain
-            && chain.ChainKind != ConstructorChainKind.This)
-        {
-            receiver = Close(parent);
-        }
-
-        if(receiver is not null)
-        {
-            receiver = ConversionRelation.Unrefined(OptionalUnion.InnerType(receiver) ?? receiver);
-        }
-
         if(declaring is not null)
         {
             var inherited = receiver is null ? null : Ancestry.SubstitutionTo(receiver, declaring, interner);
@@ -116,5 +125,30 @@ internal sealed partial class FlowContent
         }
 
         return new WaitMember(declaration, receiver, substitution);
+    }
+
+    private IMistType? ReceiverOf(MemberRun run, WaitMember caller, bool self)
+    {
+        var receiver = run.Receiver.Source switch
+        {
+            _ when self => caller.Receiver,
+            _ when owners.GetValueOrDefault(run.Site) is Pattern pattern => Close(pattern.NarrowedType),
+            _ when run.Site is ListPattern list => Close(list.NarrowedType),
+            Expression source => Close(source.Type),
+            ForEachStatement { GetEnumerator: { } get } => Close(get.ReturnType),
+            _ => null,
+        };
+        if(run.Kind == RunKind.Delegate && run.Site is Constructor { DeclaringType: ConcreteType { BaseType: { } parent } } chain
+            && chain.ChainKind != ConstructorChainKind.This)
+        {
+            receiver = Close(parent);
+        }
+
+        if(receiver is not null)
+        {
+            receiver = ConversionRelation.Unrefined(OptionalUnion.InnerType(receiver) ?? receiver);
+        }
+
+        return receiver;
     }
 }

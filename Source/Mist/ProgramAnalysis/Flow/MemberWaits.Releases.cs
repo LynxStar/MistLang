@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -75,12 +76,12 @@ internal sealed partial class MemberWaits
         }
 
         if(method is { Modifiers.IsStatic: false, DeclaringType: ConcreteType owner }
-            && method is Constructor or { Name: "Drop", ParametersList.Count: 0 })
+            and (Constructor or { Name: "Drop", ParametersList.Count: 0 }))
         {
             foreach(var slot in InstanceStorage.Of(owner))
             {
                 if(method is Constructor constructor
-                    ? constructor.ChainKind == ConstructorChainKind.This || slot.Initializer is not null || plan.ReplacementFields.Contains(slot.Member)
+                    ? constructor.ChainKind == ConstructorChainKind.This || slot.Initializer is not null
                     : !plan.Covers(slot.Member) || plan.ReleaseOf(slot.Member) != LifetimeRelease.None)
                 {
                     End(node, member.Closing.Apply(slot.Type, null));
@@ -129,10 +130,16 @@ internal sealed partial class MemberWaits
                     end(value.Type);
                 }
 
-                if(value is AssignmentExpression assignment && plan.Replaces(assignment, out _)
-                    && plan.ConstructionBefore(assignment) != ConstructionFact.Empty)
+                if(value is AssignmentExpression assignment)
                 {
-                    end(assignment.Target.Type);
+                    var built = member.Declaration is Constructor && assignment.Target is
+                        FieldReferenceExpression { Through: null, Field.Modifiers.IsStatic: false }
+                        or PropertyReferenceExpression { Through: null, Property.Modifiers.IsStatic: false }
+                        or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult or PropertyResult };
+                    if(built || (plan.Replaces(assignment, out _) && plan.ConstructionBefore(assignment) != ConstructionFact.Empty))
+                    {
+                        end(assignment.Target.Type);
+                    }
                 }
 
                 foreach(var fresh in FreshReceivers.At(value))

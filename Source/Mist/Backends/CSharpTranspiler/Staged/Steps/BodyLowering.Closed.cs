@@ -12,7 +12,6 @@ internal sealed partial class BodyLowering
     private readonly HashSet<IMistType> types = [];
     private readonly HashSet<MethodKey> calls = [];
     private readonly HashSet<Field> fields = [];
-    private bool suspends;
 
     private void CheckBody(LoweredBlock body)
     {
@@ -85,7 +84,6 @@ internal sealed partial class BodyLowering
                 break;
 
             case Suspend wait:
-                suspends = true;
                 CheckClosed(wait.Work);
                 CheckClosed(wait.Result?.Type);
                 break;
@@ -193,7 +191,6 @@ internal sealed partial class BodyLowering
                 break;
 
             case MakeFunction or Start when StepWalk.FunctionOf(operation) is { } function:
-                var enclosing = suspends;
                 CheckClosed(function.Result);
                 foreach(var parameter in function.Parameters)
                 {
@@ -201,7 +198,6 @@ internal sealed partial class BodyLowering
                 }
 
                 CheckClosed(function.Block);
-                suspends = enclosing;
                 break;
 
             case Test test:

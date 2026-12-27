@@ -42,6 +42,9 @@ operation even where the staged subset still refuses to represent it.
 | P15 | Which property paths are shared across alternatives at this tuple position? | `FlowContent.SharedPaths` | Only demanded paths enter the shared set. BodyContent projects the groups to ObservationPaths. |
 | P20 | Which argument supplies this captured read, through an implicit conversion too? | `FlowContent.Carrier and Schedule` | A dependent read names its supplying input through a conversion and follows its read. |
 | P33 | Which declared drop member runs? | `FlowContent.DropOf` | Given a release, select the declared parameterless instance drop. The duties still decide whether it is owed. |
+| P49 | Which members and function types wait transitively for these type arguments? | `MemberWaits.Analyze` | WaitFacts projects the fixed point over runs, nested bodies and release obligations onto member keys and function types. |
+| P50 | Must this function wait by its own steps or its function type? | `MemberWaits.Waits` | WaitAnalysis supplies the enclosing member, function origin and type when rewriting a nested body. |
+| P51 | Does this call suspend here or merely return a task? | `MemberWaits.Suspends` | WaitFacts maps a call or invocation to its target or function type. WaitAnalysis inserts a suspension for a positive answer. |
 | T03 | Which receiver and arguments run before transfer or a caught call? | `FlowContent.Schedule, MemberRun.Order` | CallPlan.Follow supplies receiver, capture, read and transfer order up to invocation. A caught invocation protects only the operation. |
 | T10 | Which pattern reads and guards actually execute? | `FlowContent.Reads, ListTests and SharedPaths` | The graph supplies arm and guard edges. Pattern reads sequence the projected tests, first-demand paths and length before demanded elements. Lowering stores the subject and cached observations. |
 
@@ -130,9 +133,6 @@ a language rule from absence.
 | P46 | Does this discarded result end at the statement? | 3, check · `BodyLowering.Statements.cs:152`, `BodyPaths.Index.cs:417` | `ReleaseDuties.cs:154–157` | Partial. LifetimePlan.EndsAtStatement and EndedValues.EndingAt, filtered by closed discipline. | 4 |
 | P47 | Does the overwritten value need release and who owns it? | 3, check · `BodyLowering.Releases.cs:198`, `BodyPaths.Index.cs:410` | `ReleaseDuties.cs:159–162` | Partial. LifetimePlan.Replaces plus the closed discipline. | 4 |
 | P48 | Does a temporary count as lent anywhere in the body? | check · `BodyPaths.Index.cs:420` | `ReleaseDuties.cs:174–177, 304–343` | Partial. LentValues.Within and FreshReceivers.Within. Root enumeration is local. | 44 |
-| P49 | Which closed members and function types wait transitively? | 4 · `WaitAnalysis.cs:14` | `WaitGraph.cs:19–30, 47–80, 82–124` | Partial. ReferenceReceivers.Suspends and Awaits, Refinements/ObjectMembers.Suspends and PatternSuspensions.AwaitingExits all cover narrower questions. | 89 |
-| P50 | Must this function wait by its own steps or its function type? | 4 · `WaitAnalysis.cs:67` | `WaitGraph.cs:32–35` | Partial. BlockingWaits.Within and ReferenceReceivers.Suspends. No closed function-type set found. | 4 |
-| P51 | Does this call suspend here or merely return a task? | 4 · `WaitAnalysis.cs:42` | `WaitGraph.cs:37–45` | Partial. ReferenceReceivers.Awaits, BlockingWaits.InMember and PatternSuspensions.Conflicts. | 9 |
 
 ## Facts tangled into step-building and checking
 

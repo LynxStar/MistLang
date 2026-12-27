@@ -244,6 +244,56 @@ public sealed class MemberWaitsTests
     }
 
     [Fact]
+    public void ReturningATaskDoesNotWaitButKeepingItUntilExitDoes()
+    {
+        var fetch = new Method("Fetch", task, [], new MemberModifiers { IsStatic = true, IsAsync = true })
+        {
+            DeclaringType = type,
+            Body = Block(),
+        };
+        var forward = new Method("Forward", task, [], default) { Body = Block(new ReturnStatement(Call(fetch), task)) };
+        var keep = Method("Keep");
+        keep.Body!.Statements = [new LocalDeclarationStatement(new LocalVariable("pending", task), Call(fetch))];
+        var waits = MemberWaits.Analyze([WaitMember.Of(keep), WaitMember.Of(forward)]);
+        Assert.True(waits.Waits(WaitMember.Of(fetch)));
+        Assert.False(waits.Waits(WaitMember.Of(forward)));
+        Assert.True(waits.Waits(WaitMember.Of(keep)));
+    }
+
+    [Fact]
+    public void CaughtFunctionRunsItsBodyWhileAnAsyncAdapterHandsBackATask()
+    {
+        var result = new ResultTypes(new ConstructedType(type, [type, type]), type, type);
+        var sync = new LambdaExpression(Node(), [], Wait(), null, false, new FunctionType([], type));
+        var deferred = new LambdaExpression(Node(), [], Wait(), null, false, new FunctionType([], task)) { IsAsync = true };
+        var caught = new InvocationExpression(Node(), Literal(type), [sync], type, null, null) { CatchAdapter = new ClrCatchAdapter(result, false) };
+        var adapted = new InvocationExpression(Node(), Literal(type), [deferred], task, null, null) { CatchAdapter = new ClrCatchAdapter(result, true) };
+        var forward = new Method("Forward", task, [], default) { Body = Block(new ReturnStatement(adapted, task)) };
+        Assert.True(Waits(caught));
+        Assert.False(MemberWaits.Analyze([WaitMember.Of(forward)]).Waits(WaitMember.Of(forward)));
+    }
+
+    [Fact]
+    public void SelectedGetterCanWaitThroughAConstrainedProperty()
+    {
+        var contract = new AbstractType("Read", "Probe", new Scope(null), null, null);
+        var slot = new Property("Value", type, default) { DeclaringType = contract, Getter = new() };
+        contract.PropertiesList.Add(slot);
+        type.BaseAbstractTypes.Add(contract);
+        type.PropertiesList.Add(new Property("Value", type, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = type,
+            Getter = new() { ExpressionBody = Wait() },
+        });
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var access = new MemberAccessExpression(Node(), Literal(parameter), "Value", type, member: new PropertyResult(slot, type, []));
+        var read = Method("Read", access);
+        read.TypeParametersList.Add(parameter);
+        var closed = WaitMember.Of(read, TypeSubstitution.ForMethod(read, [type]));
+        Assert.True(MemberWaits.Analyze([closed]).Waits(closed));
+    }
+
+    [Fact]
     public void AwaitingADropResultReachesCallersEvenWhenDropItselfReturnsImmediately()
     {
         var resource = Class("Resource");

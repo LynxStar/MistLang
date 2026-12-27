@@ -37,6 +37,7 @@ internal sealed partial class FlowContent
             case PropertyPattern property:
                 foreach(var sub in property.Subpatterns)
                 {
+                    owners[sub] = property;
                     subjects[sub] = subject;
                     Project(sub.Pattern, new SubjectPath(subject, DeclarationOf(sub)));
                 }

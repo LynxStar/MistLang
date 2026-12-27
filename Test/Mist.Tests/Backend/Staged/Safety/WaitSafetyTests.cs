@@ -143,8 +143,8 @@ public sealed class WaitSafetyTests
     {
         var self = Local("this", tally, LoweredLocalKind.Self);
         var method = MethodKey.Plain(new Method("Add", number, [], default) { DeclaringType = tally });
-        var writes = new LoweredBody("writes", [], self, Block(new Store("write", new MemberPlace("write", new LocalPlace("write", self), count, number), new Constant("write", 1, number))), new BodyReferences([], [], [], false));
-        var silent = new LoweredBody("silent", [], self, Block(Wait()), new BodyReferences([], [], [], true));
+        var writes = new LoweredBody("writes", [], self, Block(new Store("write", new MemberPlace("write", new LocalPlace("write", self), count, number), new Constant("write", 1, number))), new BodyReferences([], [], []));
+        var silent = new LoweredBody("silent", [], self, Block(Wait()), new BodyReferences([], [], []));
 
         var refused = Assert.Throws<UnsupportedConstructException>(() => Safety(method).Admit(method, writes));
         Safety().Admit(method, writes);
@@ -159,7 +159,7 @@ public sealed class WaitSafetyTests
         var owner = HandBuiltModel.Class("Owner");
         var constructor = new MethodKey(new Constructor("Owner", owner, [], default) { DeclaringType = owner }, owner, []);
         var callee = MethodKey.Plain(new Method("Borrow", number, [], default) { DeclaringType = owner });
-        var empty = new LoweredBody("empty", [], null, Block(), new BodyReferences([], [], [], false));
+        var empty = new LoweredBody("empty", [], null, Block(), new BodyReferences([], [], []));
         var lent = new LoweredArgument(new LocalPlace("lent", Local("lent", tally)), ArgumentPassing.Reference, null);
         var call = new Evaluate("call", new Call("call", callee, null, [lent], number));
 

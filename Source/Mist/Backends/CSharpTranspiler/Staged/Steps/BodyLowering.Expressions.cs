@@ -166,7 +166,8 @@ internal sealed partial class BodyLowering
                 new Copy(expression, new Constant(expression, null, type, ConstantKind.Unit)),
             VoidLiteralExpression { Reading: VoidReading.Absence } =>
                 throw new UnsupportedConstructException("absence: in a union wider than an optional"),
-            CloneExpression { CopiesOwnedFields: false, IsLifted: false } clone => CopyValue(clone, Snapshot(Value(clone.Source))),
+            CloneExpression { CopiesOwnedFields: false } clone when facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Conditional: false }] =>
+                CopyValue(clone, Snapshot(Value(clone.Source))),
             CoalesceExpression coalesce => LowerCoalesce(coalesce),
             MemberAccessExpression { Member: EnumMemberResult variant } => EnumRead(expression, type, variant.Member),
             DefaultExpression when TypeClasses.Unaliased(type) is EnumType => StorageInitial(expression, type),

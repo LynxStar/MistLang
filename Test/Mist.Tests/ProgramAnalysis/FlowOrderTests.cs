@@ -125,4 +125,38 @@ public sealed class FlowOrderTests
         var zero = new DefaultExpression(Node(), Struct("Cell"));
         Assert.Equal(ConstructionPhase.Zero, Assert.Single(view.Of(zero).Construction).Phase);
     }
+
+    [Fact]
+    public void BreakLeavesTheInnerRoundAndReturnLeavesTheWholeGraph()
+    {
+        var stop = new BreakStatement();
+        var leave = new ReturnStatement(null, null);
+        var inner = new WhileStatement(Literal(type), Block(stop));
+        var initial = new ExpressionStatement(Literal(type));
+        var iterator = Literal(type);
+        var outer = new ForStatement(initial, Literal(type), iterator, Block(inner, leave));
+        var graph = FlowGraphBuilder.Build(outer);
+        var view = new FlowContent(graph);
+        Assert.Same(inner, view.ExitOf(stop)!.Loop);
+        Assert.NotSame(graph.Exit, view.ExitOf(stop)!.Target);
+        Assert.Same(graph.Exit, view.ExitOf(leave)!.Target);
+        Assert.Equal([initial, outer.Condition, outer.Body, iterator], view.Of(outer).Round.Select(action => action.Site));
+        Assert.Equal([RoundPhase.Test, RoundPhase.Body], view.Of(inner).Round.Select(action => action.Phase));
+    }
+
+    [Fact]
+    public void CollectionIsObtainedOnceAndCurrentIsOnTheSuccessfulMoveEdge()
+    {
+        var item = new LocalVariable("item", type);
+        var each = new ForEachStatement(item, Literal(type), Block())
+        {
+            GetEnumerator = new Method("GetEnumerator", type, [], default),
+            MoveNext = new Method("MoveNext", type, [], default),
+            Current = new Property("Current", type, default) { Getter = new() },
+        };
+        var order = View(each).Of(each).Round;
+        Assert.Equal([RoundPhase.Collect, RoundPhase.Move, RoundPhase.Current, RoundPhase.Body], order.Select(action => action.Phase));
+        Assert.Equal([each.GetEnumerator, each.MoveNext, each.Current], order.Take(3).Select(action => action.Member!.Member));
+        Assert.Same(item, order[2].Site);
+    }
 }

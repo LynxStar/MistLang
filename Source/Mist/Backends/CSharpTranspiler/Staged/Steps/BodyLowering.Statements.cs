@@ -19,7 +19,7 @@ internal sealed partial class BodyLowering
             }
 
             LowerStatement(statement);
-            if(current.Count > 0 && current[^1] is Return or Break or Continue or Unreachable)
+            if(facts.Content.Leaves(statement) || current is [.., Unreachable])
             {
                 break;
             }
@@ -65,16 +65,12 @@ internal sealed partial class BodyLowering
                 LowerIf(branch);
                 break;
 
-            case WhileStatement loop:
-                LowerWhile(loop);
+            case WhileStatement or ForStatement:
+                LowerLoop(statement);
                 break;
 
             case ForEachStatement each:
                 LowerEach(each);
-                break;
-
-            case ForStatement loop:
-                LowerFor(loop);
                 break;
 
             case ReturnStatement returned:
@@ -165,11 +161,12 @@ internal sealed partial class BodyLowering
     {
         var contained = Scope(branch, () =>
         {
+            var edges = facts.Content.Branch(branch);
             var settled = closedTests;
-            var condition = Condition(branch.Condition, repeated: false);
+            var condition = Condition(edges.Test, repeated: false);
             var closed = closedTests > settled && condition is Constant { Value: bool };
-            var then = closed && Fails(condition) ? new LoweredBlock(branch.ThenBranch) : Scope(branch.ThenBranch, () => LowerStatements(branch.ThenBranch.Statements));
-            var otherwise = branch.ElseBranch switch
+            var then = closed && Fails(condition) ? new LoweredBlock(edges.Positive) : Scope(edges.Positive, () => LowerStatements(edges.Positive.Statements));
+            var otherwise = edges.Negative switch
             {
                 null => null,
                 _ when closed && Holds(condition) => null,
@@ -196,68 +193,73 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void LowerWhile(WhileStatement loop)
+    private void LowerLoop(Statement loop)
     {
-        var body = Scope(loop, () =>
+        var plan = facts.Content.Round(loop);
+        void lower()
         {
-            var condition = Condition(loop.Condition, repeated: true);
-            Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
-            Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
-        });
-
-        Emit(new Loop(loop, body));
-    }
-
-    private void LowerFor(ForStatement loop)
-    {
-        Emit(Scope(loop, () =>
-        {
-            if(loop.Initializer is not null)
+            if(plan.Initializer is { } initial)
             {
-                LowerStatement(loop.Initializer);
+                LowerStatement(initial);
             }
 
-            var body = Scope(loop, () =>
-            {
-                if(loop.Condition is not null)
-                {
-                    var condition = Condition(loop.Condition, repeated: true);
-                    Emit(new Branch(loop.Condition, condition, new LoweredBlock(loop.Condition), Leaving(loop.Condition)));
-                }
+            Emit(new Loop(loop, Scope(loop, () => plan.Follow(RepeatTest, RoundBody, Iterate))));
+        }
 
-                Emit(Scope(loop.Body, () => LowerStatements(loop.Body.Statements)));
-                if(loop.Iterator is not null)
-                {
-                    WithLoans(loop.Iterator, PrepareLoans(loop.Iterator, repeated: true), () => Discard(loop.Iterator));
-                }
-            });
+        if(loop is ForStatement)
+        {
+            Emit(Scope(loop, lower));
+        }
+        else
+        {
+            lower();
+        }
+    }
 
-            Emit(new Loop(loop, body));
-        }));
+    private void RepeatTest(Expression test)
+    {
+        var condition = Condition(test, repeated: true);
+        Emit(new Branch(test, condition, new LoweredBlock(test), Leaving(test)));
+    }
+
+    private void RoundBody(Block body)
+    {
+        Emit(Scope(body, () => LowerStatements(body.Statements)));
+    }
+
+    private void Iterate(Expression iterator)
+    {
+        WithLoans(iterator, PrepareLoans(iterator, repeated: true), () => Discard(iterator));
     }
 
     private void LowerEach(ForEachStatement each)
     {
-        if(TypeClasses.ArrayElement(TypeOf(each.Collection)) is not { } element || !Same(element, Close(each.Variable.Type))
-            || each.ElementConversion is not null || each.Captures.Count > 0 || each.GetEnumerator is not null)
+        var plan = facts.Content.Round(each);
+        var collection = plan.Collection!;
+        if(TypeClasses.ArrayElement(TypeOf(collection)) is not { } element || !Same(element, Close(each.Variable.Type))
+            || each.ElementConversion is not null || each.Captures.Count > 0 || plan.UsesMembers)
         {
             throw new UnsupportedConstructException("foreach over a non-array or converted element");
         }
 
         Emit(Scope(each, () =>
         {
-            var array = Capture(Lower(each.Collection));
+            var array = Capture(Lower(collection));
             var length = Hold(new ArrayLength(each, array, facts.Integer));
             var index = new LoweredLocal("index", facts.Integer, LoweredLocalKind.Counter, each);
             Emit(new Declare(each, index, new Copy(each, new Constant(each, 0, facts.Integer))));
             var position = new LocalValue(each, index);
             var body = Scope(each, () =>
             {
-                var test = Hold(new BinaryOperation(each, BinaryOperatorKind.LessThan, position, length, Truth));
-                Emit(new Branch(each, test, new LoweredBlock(each), Leaving(each)));
-                var place = new ElementPlace(each, array, position, element);
-                Emit(new Declare(each, LocalOf(each.Variable), new Read(each, place)));
-                Emit(Scope(each.Body, () => LowerStatements(each.Body.Statements)));
+                plan.Follow(RepeatTest, RoundBody, Iterate, () =>
+                {
+                    var test = Hold(new BinaryOperation(each, BinaryOperatorKind.LessThan, position, length, Truth));
+                    Emit(new Branch(each, test, new LoweredBlock(each), Leaving(each)));
+                }, variable =>
+                {
+                    var place = new ElementPlace(each, array, position, element);
+                    Emit(new Declare(each, LocalOf(variable), new Read(each, place)));
+                });
                 var next = Hold(new BinaryOperation(each, BinaryOperatorKind.Add, position, new Constant(each, 1, facts.Integer), facts.Integer));
                 Emit(new Store(each, new LocalPlace(each, index), next));
             });

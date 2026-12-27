@@ -74,6 +74,10 @@ internal sealed record StepContent(ImmutableArray<MemberRun> Runs)
 
     public ImmutableArray<ConstructionAction> Construction { get; init; } = [];
 
+    public ImmutableArray<RoundAction> Round { get; init; } = [];
+
+    public BranchEdges? Branch { get; init; }
+
     public GuardedValue? Choice { get; init; }
 
     public object? ProjectionPath { get; init; }
@@ -112,6 +116,7 @@ internal sealed partial class FlowContent
 
     private void Index(FlowGraph graph)
     {
+        IndexControl(graph);
         foreach(var step in graph.Blocks.SelectMany(block => block.Steps))
         {
             IndexTake(step);
@@ -156,6 +161,11 @@ internal sealed partial class FlowContent
         if(sites.TryGetValue(node, out var step))
         {
             return step.Content(this);
+        }
+
+        if(node is IfStatement or ForStatement or WhileStatement)
+        {
+            return At(new FlowStep(FlowStepKind.End, node));
         }
 
         if(node is LocalDeclarationStatement declaration)
@@ -228,6 +238,9 @@ internal sealed partial class FlowContent
 
         return step.Kind switch
         {
+            FlowStepKind.End when node is IfStatement branch => result with { Branch = new(branch.Condition, branch.ThenBranch, branch.ElseBranch) },
+            FlowStepKind.End when node is WhileStatement or ForStatement => result with { Round = Round((Statement)node, result) },
+            FlowStepKind.Run when node is ForEachStatement each => result with { Round = Round(each, result) },
             FlowStepKind.Run when node is WithBlockStatement scope => result with { Source = scope.Value, ContextKey = Close(scope.KeyType) },
             FlowStepKind.Run when node is IsPatternExpression or SwitchArm or Pattern or PropertySubpattern or ListPatternElement
                 => result with { Pattern = Reads(node) },

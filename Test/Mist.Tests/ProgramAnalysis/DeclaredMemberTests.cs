@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -8,6 +9,8 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class DeclaredMemberTests
 {
+    private static MemberModifiers Qualified => new() { Accessibility = Accessibility.Private };
+
     [Fact]
     public void ClassMemberKeepsTheBaseClosingThroughTwoLevels()
     {
@@ -35,13 +38,13 @@ public sealed class DeclaredMemberTests
         var tick = new Method("Tick", value, [], default) { DeclaringType = contract, Body = Block() };
         contract.MethodsList.Add(tick);
         owner.MethodsList.Add(new Method("Tick", value, [], default) { DeclaringType = owner });
-        var answer = new Method("Tick", value, [], default) { DeclaringType = owner, ImplementedClosing = contract };
+        var answer = new Method("Tick", value, [], Qualified) { DeclaringType = owner, ImplementedClosing = contract };
         owner.MethodsList.Add(answer);
         var count = new Property("Count", value, default) { DeclaringType = contract, Getter = new() };
         var label = new Property("Label", value, default) { DeclaringType = contract, Getter = new(), Setter = new() };
         contract.PropertiesList.AddRange([count, label]);
-        var getter = new Property("Count", value, default) { DeclaringType = owner, ImplementedClosing = contract, Getter = new() };
-        var pair = new Property("Label", value, default) { DeclaringType = owner, ImplementedClosing = contract, Getter = new(), Setter = new() };
+        var getter = new Property("Count", value, Qualified) { DeclaringType = owner, ImplementedClosing = contract, Getter = new() };
+        var pair = new Property("Label", value, Qualified) { DeclaringType = owner, ImplementedClosing = contract, Getter = new(), Setter = new() };
         owner.PropertiesList.AddRange([getter, pair]);
 
         var answers = MemberInheritance.Answers(owner, []).ToDictionary(item => item.Slot, item => item.Target);
@@ -61,7 +64,7 @@ public sealed class DeclaredMemberTests
         var right = new ConstructedType(contract, [Class("Right")]);
         owner.BaseAbstractTypes.AddRange([left, right]);
         var slot = new Method("Name", owner, [], default) { DeclaringType = contract, Body = Block() };
-        var answer = new Method("Name", owner, [], default) { DeclaringType = owner, ImplementedClosing = right };
+        var answer = new Method("Name", owner, [], Qualified) { DeclaringType = owner, ImplementedClosing = right };
         contract.MethodsList.Add(slot);
         owner.MethodsList.Add(answer);
 

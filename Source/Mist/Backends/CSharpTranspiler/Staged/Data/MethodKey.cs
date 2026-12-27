@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -11,6 +12,9 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 internal sealed record MethodKey(Method Declaration, IMistType Owner, ImmutableArray<IMistType> Arguments)
 {
     public ConstructedType? Contract { get; init; }
+
+    public bool NeedsAssociatedType => Declaration.ParametersList.Select(parameter => parameter.Type).Append(Declaration.ReturnType)
+        .Any(type => type is ConstructedType { Definition: TypeSlot } || TypeParameterOccurrences.In(type).Any(parameter => parameter is TypeSlot));
 
     private object Identity => Declaration is MemberBody body ? body.Origin : Declaration;
 

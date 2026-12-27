@@ -158,10 +158,11 @@ internal sealed record Representation(
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });
+        var defaults = DefaultConstructor.Uses(program);
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
-                var layout = TypeLayout.Choose(type, typeOf, signatures);
+                var layout = TypeLayout.Choose(type, typeOf, signatures) with { Default = DefaultConstructor.Choose(type, defaults[type.Type]) };
                 var owner = (CsNamed)typeOf(type.Type);
                 return TypeClasses.FlatCopy(type.Type)
                     ? layout with { Copy = new CsSignature(owner, unique("Copy"), owner, false, []) }

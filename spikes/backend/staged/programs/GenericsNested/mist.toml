@@ -1,0 +1,4 @@
+name = "GenericsNested"
+
+[global_usings]
+namespaces = ["Standard"]

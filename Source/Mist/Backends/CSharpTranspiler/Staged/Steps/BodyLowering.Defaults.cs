@@ -1,6 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -34,20 +34,37 @@ internal sealed partial class BodyLowering
             return instance;
         }
 
-        var result = Capture(instance);
+        var constructor = plan.Fills.Any(fill => fill.Member switch
+        {
+            Field field => field.Modifiers.IsReadonly || field.Modifiers.Accessibility is Accessibility.Private or Accessibility.Protected,
+            Property => true,
+            _ => false,
+        });
+        var result = constructor ? null : Capture(instance);
+        var arguments = new List<LoweredArgument>();
         foreach(var fill in plan.Fills)
         {
-            if(fill.Member is Field { Modifiers.IsReadonly: true } || Owned(fill.Type))
+            if(Owned(fill.Type))
             {
-                throw new UnsupportedConstructException($"default of readonly or owned storage on {type.Name}");
+                throw new UnsupportedConstructException($"default of owned storage on {type.Name}");
             }
 
             var input = fill.Entry is { Value: LiteralExpression literal } ? Hold(Entering(literal, fill.Type))
                 : fill.Value is { } child ? Converted(Hold(Default(origin, child)), child.Type, fill.Type, origin)
                 : throw new UnsupportedConstructException($"computed default entry on {type.Name}");
-            Emit(new Store(origin, new MemberPlace(origin, Reached(result), fill.Member, fill.Type) { Storage = true }, input));
+            if(result is null)
+            {
+                arguments.Add(new LoweredArgument(Snapshot(input), ArgumentPassing.Value, null, fill.Type));
+            }
+            else
+            {
+                Emit(new Store(origin, new MemberPlace(origin, Reached(result), fill.Member, fill.Type) { Storage = true }, input));
+            }
         }
 
-        return new Copy(origin, result);
+        return result is null ? new Construct(origin, type, null, arguments)
+        {
+            DefaultFields = [.. plan.Fills.Select(fill => fill.Member is Field field ? field.Name : ((Property)fill.Member).Name)],
+        } : new Copy(origin, result);
     }
 }

@@ -13,7 +13,7 @@ internal static class SuppliedTypes
         {
             var name = declared.Name.Split('<')[0];
             var arguments = type.TypeArguments.Select(represent).Select(Representation.Stored).ToImmutableArray();
-            if(type.Enclosing is { } parent && declared.Assembly.Kind == MistAssemblyKind.Ambient)
+            if(type.Enclosing is { } parent && declared is { Assembly.Kind: MistAssemblyKind.Ambient } or ConcreteType { IsTargetStored: true })
             {
                 return new CsNested(represent(parent), name, arguments);
             }

@@ -24,6 +24,8 @@ internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
     ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
 {
+    public DefaultConstructor? Default { get; init; }
+
     public EnumMember? EnumDefault { get; init; }
 
     public FlagLayout? Flags { get; init; }
@@ -34,6 +36,11 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
 
     private static IEnumerable<Forwarder> ForwardersFor(SlotBinding binding, IReadOnlyDictionary<MethodKey, CsSignature> signatures)
     {
+        if(binding.Slot.NeedsAssociatedType && !signatures.ContainsKey(binding.Slot))
+        {
+            yield break;
+        }
+
         if(binding.Slot.Declaration.TypeParametersList.Count == 0)
         {
             yield return new Forwarder(signatures[binding.Slot], signatures[binding.Target], binding.Slot.Declaration is MemberBody { Origin: Property });

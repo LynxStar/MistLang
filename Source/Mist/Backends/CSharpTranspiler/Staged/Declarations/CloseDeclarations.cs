@@ -412,7 +412,7 @@ internal sealed class CloseDeclarations(
     {
         if(declaration is AbstractType contract)
         {
-            var slots = CensusRoots.Slots(type, contract, census, unit);
+            var slots = CensusRoots.Slots(type, contract, census, unit).Where(key => !key.NeedsAssociatedType);
             return new MemberTable(type, null, [], [.. slots], [.. InheritedMembers.ContractsOf(type, census)], []);
         }
 

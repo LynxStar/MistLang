@@ -43,8 +43,13 @@ internal sealed partial class TreeBuilder(Representation representation)
         var methods = type.Members.Select(member => MethodOf(member) with { Override = type.Overrides.Contains(member.Signature.Key.Declaration) })
             .Concat(type.Signatures.Select(SignatureOf))
             .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
-        if(layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
-            && (field.Initializer is not null || EnumInitializer(field.Type) is not null)) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
+        if(layout.Default is { } initial)
+        {
+            methods = methods.Append(StorageConstructor(owner, initial, fields));
+        }
+
+        if((layout.Default is not null || (layout.Kind == CsKind.Struct && type.Fields.Any(field => !field.Declaration.Modifiers.IsStatic
+            && (field.Initializer is not null || EnumInitializer(field.Type) is not null)))) && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
                 new CsSignature(owner, owner.Name, null, false, []), [], null, new CsBlock([])));
@@ -160,6 +165,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Copy copy => Value(copy.Value),
             Read read => Value(read.Place),
             Construct { Uninitialized: true } copy => Uninitialized(representation.Types[copy.Type]),
+            Construct { DefaultFields.Count: > 0 } creation => DefaultInstance(creation),
             Construct creation => new CsNew(representation.Types[creation.Type], Arguments(creation.Arguments)),
             StorageDefault storage => new CsDefault(representation.Types[storage.Type]),
             MakeFunction made => Lambda(made.Function),

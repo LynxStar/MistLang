@@ -20,6 +20,32 @@ public sealed class ConversionRouteTests
     private readonly HandBuiltModel model = new();
 
     [Fact]
+    public void ALocalFunctionValueForwardsToItsOwnDeclarationInsideTheDelegate()
+    {
+        var integer = model.Type("Int32");
+        var parameter = new Parameter("n", integer);
+        var local = new Method("Read", integer, [parameter], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(new LocalReferenceExpression(HandBuiltModel.Node(),
+                new LocalVariable("n", integer) { Parameter = parameter }), integer)),
+        };
+        var type = new FunctionType([integer], integer);
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(), null, local, type);
+        var method = new Method("Make", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Holder") };
+        var body = HandBuiltModel.Block(new ReturnStatement(reference, type));
+        var request = TestRequests.Create(method, body, TypeSubstitution.Empty, LifetimePlan.Empty, new CloneDerivation([]),
+            model.Type("Boolean"), integer);
+
+        var steps = BodyLowering.Lower(request).Block.Statements;
+
+        var made = Assert.IsType<MakeFunction>(Assert.Single(steps.OfType<Declare>()).Initial);
+        Assert.Same(reference, made.Function.Origin);
+        var call = Assert.IsType<Invoke>(Assert.Single(made.Function.Block.Statements.OfType<Declare>()).Initial);
+        Assert.True(call.Function is Constant { Kind: ConstantKind.LocalFunction, Value: LoweredLocal name } && name.Origin == local);
+        Assert.Same(Assert.Single(made.Function.Parameters), Assert.IsType<LocalValue>(Assert.Single(call.Arguments).Value).Local);
+    }
+
+    [Fact]
     public void WideningAnOptionalReadsAndConvertsOnlyInThePresentArm()
     {
         var unit = model.Type("Void");

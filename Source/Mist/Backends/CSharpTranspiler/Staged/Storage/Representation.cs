@@ -21,6 +21,11 @@ internal sealed record Representation(
 {
     public ImmutableDictionary<IMistType, CarrierLayout> Carriers { get; init; } = ImmutableDictionary<IMistType, CarrierLayout>.Empty;
 
+    public FunctionStorage? Function(IMistType type)
+    {
+        return Functions.GetValueOrDefault(TypeClasses.Unaliased(type));
+    }
+
     public static CsType Stored(CsType type)
     {
         return type is CsVoid ? new CsNamed("System", "ValueTuple") : type;

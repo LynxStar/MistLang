@@ -41,7 +41,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
 
-        if(callee is { DeclaringType: null, DeclaringBlock: null, Body: not null })
+        if(IsLocalFunction(callee))
         {
             var localTarget = FunctionTarget(invocation, callee);
             return new Invoke(invocation, localTarget, Inputs(frame, plan, null), TypeOf(invocation));

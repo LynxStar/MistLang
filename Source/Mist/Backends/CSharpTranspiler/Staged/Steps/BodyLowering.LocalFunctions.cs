@@ -8,6 +8,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private static bool IsLocalFunction(Method method)
+    {
+        return method is { DeclaringType: null, DeclaringBlock: null, Body: not null };
+    }
+
     private LoweredLocal FunctionName(Method declaration)
     {
         if(locals.TryGetValue(declaration, out var local))

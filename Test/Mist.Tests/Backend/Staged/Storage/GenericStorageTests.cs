@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Storage;
+using Mist.Backends.CSharpTranspiler.Staged.Waits;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -12,6 +15,22 @@ namespace Mist.Tests.Backend.Staged.Storage;
 [Trait("Tier", "1")]
 public sealed class GenericStorageTests
 {
+    [Fact]
+    public void ACallbackAliasUsesTheCallingConventionOfItsStoredFunction()
+    {
+        var result = HandBuiltModel.Class("Item");
+        var function = new FunctionType([], result);
+        var alias = new TypeAlias("Read", "Test", null, null, new TypeAliasDeclarationNode()) { AliasedType = function };
+        var storage = new FunctionStorage(new CsNamed("Test", "Reader"), true);
+        var analysis = new AnalyzedProgram(new ClosedProgram(null, [], [], []), [], [function]);
+        var representation = new Representation(analysis, ImmutableDictionary<IMistType, CsType>.Empty,
+            ImmutableDictionary<IMistType, OptionalStorage>.Empty, ImmutableDictionary<MethodKey, CsSignature>.Empty,
+            ImmutableDictionary<IMistType, FunctionStorage>.Empty.Add(function, storage), ImmutableDictionary<IMistType, TypeLayout>.Empty);
+
+        Assert.Same(storage, representation.Function(alias));
+        Assert.Null(representation.Function(result));
+    }
+
     [Fact]
     public void IndependentlyClosedArraysOfNullableValuesCollideOnlyForTheSameElement()
     {

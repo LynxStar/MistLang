@@ -99,8 +99,8 @@ internal sealed partial class TreeBuilder
 
     private CsExpression Retype(Operand function, IMistType target)
     {
-        if(!representation.Functions.TryGetValue(function.Type, out var source)
-            || !representation.Functions.TryGetValue(target, out var destination) || source.Waits == destination.Waits)
+        if(representation.Function(function.Type) is not { } source
+            || representation.Function(target) is not { } destination || source.Waits == destination.Waits)
         {
             return Value(function);
         }

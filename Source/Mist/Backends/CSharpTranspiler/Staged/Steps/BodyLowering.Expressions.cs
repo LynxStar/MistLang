@@ -177,9 +177,8 @@ internal sealed partial class BodyLowering
             BinaryExpression binary => LowerBinary(frame, binary),
             ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(frame, expression),
             InvocationExpression invocation => LowerInvocation(frame, invocation),
-            FunctionReferenceExpression { Method: { DeclaringType: null, DeclaringBlock: null, Body: not null } } local =>
-                new Copy(local, FunctionTarget(local, local.Method)),
-            FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(frame, reference),
+            FunctionReferenceExpression reference when IsLocalFunction(reference.Method) || reference.Method.Modifiers.IsStatic =>
+                LowerReference(frame, reference),
             FunctionReferenceExpression group => LowerGroup(frame, group),
             StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
                 LowerAllocation(frame, stack, type, element),

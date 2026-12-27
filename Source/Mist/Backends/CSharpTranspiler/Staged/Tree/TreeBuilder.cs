@@ -351,7 +351,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             Attempt attempt => attempt.Function,
             _ => null,
         };
-        return function is not null && representation.Analysis.WaitingFunctions.Contains(function.Type)
+        return function is not null && representation.Function(function.Type) is { Waits: true }
             ? TaskStorage.Complete(value) : value;
     }
 

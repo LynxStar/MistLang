@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -45,13 +46,20 @@ internal sealed partial class BodyLowering
         var activation = facts.Content.Of(reference).Activation!;
         var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
-        var types = plan.TypeArguments.Select(Close).ToList();
-        if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null
+        if(reference.CatchAdapter is not null
             || ProgramFacts.Function(TypeOf(reference)) is not { } signature || signature.ParameterTypes.Count != plan.Inputs.Length)
         {
             throw new UnsupportedConstructException("function reference without a matching static signature");
         }
 
+        if(IsLocalFunction(method))
+        {
+            var name = FunctionTarget(reference, method);
+            var shape = ProgramFacts.Function(name.Type)!;
+            return Forward(shape.ParameterTypes, passed => new Invoke(reference, name, passed, shape.ReturnType));
+        }
+
+        var types = plan.TypeArguments.Select(Close).ToList();
         var owner = CheckCallee(method, types, reference.Receiver ?? reference)
             ?? throw new UnsupportedConstructException("function reference without a declaring type");
         var target = new MethodKey(method, owner, [.. types]);
@@ -66,42 +74,50 @@ internal sealed partial class BodyLowering
             }
         }
 
-        var pack = facts.Content.Pack(plan);
         if(closed.Parameters.Length != method.ParametersList.Count + extra.Count)
         {
             throw new UnsupportedConstructException("function reference requiring dependent argument adaptation");
         }
 
-        var parameters = new List<LoweredLocal>();
-        var passed = new List<LoweredArgument>();
-        foreach(var index in plan.Forwarded)
+        return Forward(closed.Parameters, passed =>
         {
-            var input = plan.Inputs[index];
-            var parameter = input.Formal!;
-            var type = signature.ParameterTypes[index];
-            if((!parameter.IsFlattened && !Same(type, closed.Parameters[input.Ordinal])) || ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
-            {
-                throw new UnsupportedConstructException("function reference requiring argument adaptation");
-            }
-
-            var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter);
-            parameters.Add(local);
-            passed.Add(new LoweredArgument(new LocalValue(reference, local), ArgumentPassing.Value, parameter, type));
-        }
-
-        var result = signature.ReturnType;
-        var function = Function(frame, reference, parameters, result, _ =>
-        {
-            if(pack is { Whole: false } && !method.IsSupplied)
-            {
-                CollectPack(plan, pack, passed);
-            }
-
             passed.AddRange(extra);
-            var call = new Call(reference, target, null, passed, closed.Result);
-            Emit(OptionalUnionIsUnit(result) ? new Evaluate(reference, call)
-                : new Return(reference, Converted(Hold(call), closed.Result, result, reference)));
+            return new Call(reference, target, null, passed, closed.Result);
         });
-        return new MakeFunction(reference, function, TypeOf(reference));
+
+        MakeFunction Forward(IReadOnlyList<IMistType> slots, Func<List<LoweredArgument>, Operation> invoke)
+        {
+            var pack = facts.Content.Pack(plan);
+            var parameters = new List<LoweredLocal>();
+            var passed = new List<LoweredArgument>();
+            foreach(var index in plan.Forwarded)
+            {
+                var input = plan.Inputs[index];
+                var parameter = input.Formal!;
+                var type = signature.ParameterTypes[index];
+                if((!parameter.IsFlattened && !Same(type, slots[input.Ordinal])) || ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
+                {
+                    throw new UnsupportedConstructException("function reference requiring argument adaptation");
+                }
+
+                var local = new LoweredLocal(parameter.Name, type, LoweredLocalKind.Parameter, parameter);
+                parameters.Add(local);
+                passed.Add(new LoweredArgument(new LocalValue(reference, local), ArgumentPassing.Value, parameter, type));
+            }
+
+            var result = signature.ReturnType;
+            var function = Function(frame, reference, parameters, result, _ =>
+            {
+                if(pack is { Whole: false } && !method.IsSupplied)
+                {
+                    CollectPack(plan, pack, passed);
+                }
+
+                var call = invoke(passed);
+                Emit(OptionalUnionIsUnit(result) ? new Evaluate(reference, call)
+                    : new Return(reference, Converted(Hold(call), call.Type, result, reference)));
+            });
+            return new MakeFunction(reference, function, TypeOf(reference));
+        }
     }
 }

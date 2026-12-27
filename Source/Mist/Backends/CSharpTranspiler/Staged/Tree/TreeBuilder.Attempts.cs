@@ -24,7 +24,7 @@ internal sealed partial class TreeBuilder
     {
         var type = attempt.Awaits ? TypeClasses.Awaited(attempt.Type)! : attempt.Type;
         var storage = representation.Types[type];
-        var waits = representation.Analysis.WaitingFunctions.Contains(attempt.Function.Type);
+        var waits = representation.Function(attempt.Function.Type) is { Waits: true };
         var error = new CsLocal("error", new CsNamed("System", "Exception"), false);
         CsBlock result(bool success, CsExpression value)
         {

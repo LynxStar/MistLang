@@ -32,7 +32,7 @@ internal sealed partial class TreeBuilder
         var parts = ProgramFacts.LentParts(argument.Parameter, argument.Slot);
         if(parts.Count == 0)
         {
-            yield return supplied && representation.Analysis.WaitingFunctions.Contains(source.Type)
+            yield return supplied && representation.Function(source.Type) is { Waits: true }
                 ? Callback(source) : Argument(Value(source), argument.Passing);
             yield break;
         }

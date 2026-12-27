@@ -111,7 +111,10 @@ internal sealed record Representation(
             {
                 if(!functions.TryGetValue(value, out var shape))
                 {
-                    shape = FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf).Select(Stored)], typeOf(function.ReturnType), analysis.WaitingFunctions.Contains(value));
+                    var waits = analysis.WaitingFunctions.Contains(value);
+                    shape = !waits && function.ClrDelegateType is { } nominal and not (ErrorType or NotProjectedType)
+                        ? new FunctionStorage(typeOf(nominal), false)
+                        : FunctionStorage.Choose([.. function.ParameterTypes.Select(typeOf).Select(Stored)], typeOf(function.ReturnType), waits);
                     functions.Add(value, shape);
                 }
 
@@ -140,6 +143,12 @@ internal sealed record Representation(
 
         foreach(var supplied in program.Supplied)
         {
+            if(supplied.Key.Declaration.DeclaringType is ConcreteType { IsTargetStored: true }
+                && supplied.Key.Declaration.ParametersList.Exists(parameter => ProgramFacts.Written(parameter) == ArgumentPassing.ReadonlyReference))
+            {
+                throw new UnsupportedConstructException("readonly reference parameter on a target-stored collection");
+            }
+
             if(!supplied.Key.Arguments.IsEmpty && supplied.Key.Declaration.ParametersList.Zip(supplied.Parameters)
                 .Any(pair => pair.First.Modifier.IsRef && TypeClasses.Payload(pair.Second) is not null && Holds(pair.Second) == Held.ByValue))
             {

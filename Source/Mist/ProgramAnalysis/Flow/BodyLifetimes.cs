@@ -57,7 +57,8 @@ internal sealed class BodyLifetimes(FlowGraphs flowGraphs,
         }
 
         var release = plan.ReleaseOf(parameter);
-        if(ValueEndings.IsRelevant(type) && (!plan.Covers(parameter) || plan.Follows(parameter)) && droppable?.Invoke(type) != false)
+        if(ValueEndings.IsRelevant(type) && parameter.Type is not TypeParameter { ProjectedOwnership: not null }
+            && (!plan.Covers(parameter) || plan.Follows(parameter)) && droppable?.Invoke(type) != false)
         {
             release = plan.Narrowed(parameter, LifetimeRelease.AtExit);
         }

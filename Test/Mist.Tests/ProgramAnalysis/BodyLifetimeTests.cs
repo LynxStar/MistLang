@@ -34,6 +34,17 @@ public sealed class BodyLifetimeTests
     }
 
     [Fact]
+    public void ProjectedParameterHandsOnARelevantClosingWithoutAnotherExitRelease()
+    {
+        var slot = new TypeParameter("T", 0, new(null), null) { ProjectedOwnership = OwnershipKind.Unrestricted };
+        var input = new Parameter("value", slot);
+        var method = f.Function("StoreAt", Block(), input);
+        var lifetimes = Read(method, Plan(), TypeSubstitution.Empty.With(slot, f.Shared));
+
+        Assert.Equal(LifetimeRelease.None, lifetimes.Of(input));
+    }
+
+    [Fact]
     public void OnlyTheOwningScopeReceivesTheMatchedBindingsRelease()
     {
         var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);

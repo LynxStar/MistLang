@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -208,7 +207,7 @@ internal static class RuntimeValues
         }
 
         var open = new ConstructedType(owner, owner.TypeParametersList);
-        return MemberInheritance.DeclaringReceiver(open, slot.DeclaringType as MemberType) is ConstructedType inherited
+        return MemberInheritance.StaticReceiver(open, slot.DeclaringType as MemberType) is ConstructedType inherited
             ? inherited.TypeArguments[slot.Ordinal] : slot;
     }
 

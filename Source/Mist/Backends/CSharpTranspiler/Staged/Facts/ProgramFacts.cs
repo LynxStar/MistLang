@@ -45,6 +45,11 @@ internal sealed class ProgramFacts(Model model, FlowGraphs flowGraphs, SlotRefin
         return (new BodyContent(content, flowGraphs.Compounds, refinements), duties);
     }
 
+    public static bool RequiresExpressionTree(InvocationExpression call)
+    {
+        return QueriedLambdas.Of(call).Any();
+    }
+
     public static bool SameContext(IMistType left, IMistType right)
     {
         return ContextKeys.Same(left, right);

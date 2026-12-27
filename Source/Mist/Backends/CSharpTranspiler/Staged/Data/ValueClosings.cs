@@ -111,7 +111,8 @@ internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = 
             var arguments = construction.TypeArguments.Select((argument, i) =>
             {
                 var parameter = parameters?.ElementAtOrDefault(i);
-                return keyed && argument is LiftedType && parameter is { IsDependent: true, IsPack: false }
+                return keyed && parameter is { IsDependent: true, IsPack: false }
+                    && (argument is LiftedType || ProgramFacts.RuntimeDomain(argument, parameter) is not null)
                     ? types.GetOrCreateUnknownValue(ProgramFacts.Domain(parameter)) : Canonical(argument, parameter);
             }).ToArray();
             var enclosing = construction.Enclosing is { } outer ? (ConstructedType)Canonical(outer) : null;

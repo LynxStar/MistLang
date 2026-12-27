@@ -33,7 +33,7 @@ internal sealed partial class BodyLowering
     {
         from = facts.Values.Canonical(from);
         to = facts.Values.Canonical(to);
-        if(Same(from, to))
+        if(Same(from, to) && !ConversionFacts.DifferentDelegates(from, to))
         {
             return operation;
         }

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -89,6 +90,12 @@ internal static class ValueConversions
         return null;
     }
 
+    public static bool DifferentDelegates(IMistType from, IMistType to)
+    {
+        return from is FunctionType source && to is FunctionType target
+            && !Defaultability.ClosingComparer.Equals(source.ClrDelegateType, target.ClrDelegateType);
+    }
+
     public static List<(ValueConversion Kind, IMistType To)>? Route(IMistType from, IMistType to,
         object? origin = null, bool explicitCast = false)
     {
@@ -126,7 +133,7 @@ internal static class ValueConversions
             return [(ValueConversion.Clone, field.Type), .. underlying];
         }
 
-        if((source is not FunctionType || target is not FunctionType)
+        if((source is not FunctionType || target is not FunctionType || DifferentDelegates(source, target))
             && !DelegateShape.UsesReferences(source) && !DelegateShape.UsesReferences(target)
             && DelegateShape.Of(source) is { } left && DelegateShape.Of(target) is { } right && DelegateShape.SameShape(left, right))
         {

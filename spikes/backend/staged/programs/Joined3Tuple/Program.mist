@@ -11,9 +11,9 @@ public class Program
     public static void Main()
     {
         (long number, unknown text) = Pair();
-        if ((number, text) is (> 5, string name))
+        if (((unknown)number, text) is (long matched, string name))
         {
-            Console.WriteLine($"{number} {name}");
+            Console.WriteLine($"{matched} {name}");
         }
     }
 }

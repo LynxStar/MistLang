@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -68,7 +69,7 @@ internal sealed partial class BodyLowering
                     {
                         var type = TypeOf(plan.Destination.Source);
                         _ = Supported(type, "replacement slot");
-                        incoming = Capture(plan.InstallsDefault ? StorageInitial(input, type) : Entering(frame, input, type));
+                        incoming = Capture(plan.InstallsDefault ? Default(frame, input, ProgramFacts.Default(type)) : Entering(frame, input, type));
                     }
                     else
                     {

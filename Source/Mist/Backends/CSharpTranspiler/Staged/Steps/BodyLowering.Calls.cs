@@ -123,6 +123,11 @@ internal sealed partial class BodyLowering
         var passed = LowerArguments(frame, plan, callee.ParametersList, invocation.ParameterTypes, Parameterized(callee), receive,
             () => ValueArguments(frame, invocation, plan.TypeArguments, callee, typeArguments, extra));
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
+        if(receiver is not null && callee.IsSupplied && ProgramFacts.Backing(owner) is not null)
+        {
+            throw new UnsupportedConstructException($"supplied member {callee.Name} on an intrinsic newtype");
+        }
+
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         if(selected.Declaration.DeclaringType is AbstractType contract)
         {
@@ -274,7 +279,7 @@ internal sealed partial class BodyLowering
             var value = Transfer(frame, inputs[i]);
             passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
-        if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false, DeclaringType.Assembly.Kind: not MistAssemblyKind.Ambient })
+        if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false } and not { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient })
         {
             CollectPack(plan, pack, passed);
         }

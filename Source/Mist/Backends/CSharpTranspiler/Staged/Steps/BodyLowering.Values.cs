@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -53,9 +52,15 @@ internal sealed partial class BodyLowering
     private Operation ReadSlot(object? origin, Operand carrier, TypeParameter slot)
     {
         var owner = TypeClasses.Unaliased(carrier.Type);
-        if(TypeClasses.Declaration(owner) is ConcreteType declaration && ProgramFacts.Argument(declaration, slot) is TypeParameter stored)
+        if(TypeClasses.Declaration(owner) is ConcreteType declaration)
         {
-            slot = stored;
+            var argument = ProgramFacts.Argument(declaration, slot);
+            if(argument is LiftedType fixedValue)
+            {
+                return new Copy(origin, new Constant(origin, fixedValue.Value, fixedValue.Type));
+            }
+
+            slot = argument as TypeParameter ?? slot;
         }
 
         var source = ProgramFacts.Carrier(owner, slot);

@@ -39,6 +39,7 @@ internal sealed class SourcePrinter
 
     private SourceFile PrintFile(CsFile file)
     {
+        Line("#nullable enable annotations");
         var declaration = file.Declaration;
         var type = declaration.Type;
         var references = declaration.Methods.SelectMany(method => TreeWalk.Expressions(method.Body)).OfType<CsTypeName>();

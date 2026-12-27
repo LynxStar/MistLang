@@ -130,7 +130,7 @@ internal sealed partial class BodyLowering
     {
         var receiver = Snapshot(Value(frame, index.Receiver));
         var range = Snapshot(Value(frame, index.Index));
-        Operand length = facts.Content.Getter(index) is { } count ? Hold(GetterCall(index, count, receiver, facts.Integer))
+        var length = facts.Content.Getter(index) is { } count ? Hold(GetterCall(index, count, receiver, facts.Integer))
             : new Constant(index, 0, facts.Integer);
         var start = Hold(new RangeOffset(index, range, length, true, facts.Integer));
         var end = Hold(new RangeOffset(index, range, length, false, facts.Integer));

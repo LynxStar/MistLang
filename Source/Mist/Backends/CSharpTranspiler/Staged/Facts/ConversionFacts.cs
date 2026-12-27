@@ -9,6 +9,11 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal static class ConversionFacts
 {
+    public static bool DifferentDelegates(IMistType from, IMistType to)
+    {
+        return ValueConversions.DifferentDelegates(from, to);
+    }
+
     public static List<(ValueConversion Kind, IMistType To)> Route(CloneDerivation clones, IMistType from, IMistType to,
         object? origin, bool explicitCast)
     {

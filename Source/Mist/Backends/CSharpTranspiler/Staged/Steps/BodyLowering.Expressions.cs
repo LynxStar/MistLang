@@ -102,6 +102,11 @@ internal sealed partial class BodyLowering
 
     private Operation LowerValue(Expression expression)
     {
+        if(expression is MemberAccessExpression access && facts.Content.PackLength(access) is { } length)
+        {
+            return new Copy(access, new Constant(access, length, facts.Integer));
+        }
+
         var type = TypeOf(expression);
         if(!OptionalUnionIsUnit(type))
         {
@@ -156,6 +161,8 @@ internal sealed partial class BodyLowering
             BinaryExpression binary => LowerBinary(binary),
             ReplaceExpression or AssignmentExpression or CompoundAssignmentExpression => LowerWrite(expression),
             InvocationExpression invocation => LowerInvocation(invocation),
+            FunctionReferenceExpression { Method: { DeclaringType: null, DeclaringBlock: null, Body: not null } } local =>
+                new Copy(local, FunctionTarget(local, local.Method)),
             FunctionReferenceExpression { Method.Modifiers.IsStatic: true } reference => LowerReference(reference),
             FunctionReferenceExpression group => LowerGroup(group),
             StackallocExpression stack when TypeClasses.SpanElement(type) is { } element =>
@@ -173,6 +180,8 @@ internal sealed partial class BodyLowering
             IndexExpression { Indexer: null, Slice: null, FromEnd: null } index
                 when facts.Content.Location(index) is { Slice: true } slice && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is not null =>
                 new Read(index, IndexedPlace(slice, type)),
+            IndexExpression { Indexer: null, Slice: null, FromEnd: null } index when TypeClasses.Is(TypeOf(index.Receiver), WellKnownTypes.String) =>
+                new Read(index, IndexedPlace(facts.Content.Location(index), type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
             IndexExpression { Slice: null, Captures.Count: 0 } index when facts.Content.Location(index) is { Member: Indexer } plan =>
                 AccessorRead(plan, type),

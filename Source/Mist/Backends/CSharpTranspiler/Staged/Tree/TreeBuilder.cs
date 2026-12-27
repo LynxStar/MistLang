@@ -241,7 +241,17 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private CsLambda Lambda(LoweredFunction function)
     {
-        return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits);
+        CsType? result = null;
+        if(function.Origin is Method)
+        {
+            result = representation.Types[function.Result];
+            if(function.Waits)
+            {
+                result = TaskStorage.Of(result).Type;
+            }
+        }
+
+        return new CsLambda([.. function.Parameters.Select(Local)], Block(function.Block), function.Waits, result);
     }
 
     private CsExpression Chosen(ChosenPlace chosen)
@@ -298,6 +308,7 @@ internal sealed partial class TreeBuilder(Representation representation)
     {
         return operand switch
         {
+            Constant { Kind: ConstantKind.LocalFunction, Value: LoweredLocal name } => Reference(name),
             Constant { Kind: ConstantKind.Unit } unit => new CsDefault(Representation.Stored(representation.Types[unit.Type])),
             Constant { Kind: ConstantKind.Absent } absent => Optional(absent).Absent,
             Constant { Value: { } value, Kind: ConstantKind.Value or ConstantKind.SourceText } literal =>

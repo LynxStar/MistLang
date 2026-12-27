@@ -69,6 +69,13 @@ internal sealed partial class BodyLowering
             return;
         }
 
+        if(OptionalUnionIsUnit(local.Type))
+        {
+            WithLoans(initial, PrepareLoans(initial), () => Discard(initial));
+            Emit(new Declare(declaration, local, new Copy(initial, new Constant(initial, null, local.Type, ConstantKind.Unit))));
+            return;
+        }
+
         var values = PrepareLoans(initial);
         if(values.Count == 0)
         {

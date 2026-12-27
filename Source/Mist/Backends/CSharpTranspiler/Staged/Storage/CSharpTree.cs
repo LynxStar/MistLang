@@ -105,7 +105,7 @@ internal sealed record CsThis : CsExpression;
 
 internal sealed record CsAwait(CsExpression Work) : CsExpression;
 
-internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async) : CsExpression;
+internal sealed record CsLambda(ImmutableArray<CsLocal> Parameters, CsBlock Body, bool Async, CsType? LocalResult = null) : CsExpression;
 
 internal sealed record CsConditional(CsExpression Condition, CsExpression Then, CsExpression Else) : CsExpression;
 

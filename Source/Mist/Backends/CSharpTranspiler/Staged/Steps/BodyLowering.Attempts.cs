@@ -28,14 +28,21 @@ internal sealed partial class BodyLowering
         var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
         if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null || reference.Captures.Count > 0
-            || reference.TypeArguments.Count > 0 || TypeOf(reference) is not FunctionType signature
-            || signature.ParameterTypes.Count != method.ParametersList.Count || !Same(signature.ReturnType, Close(method.ReturnType)))
+            || TypeOf(reference) is not FunctionType signature || signature.ParameterTypes.Count != method.ParametersList.Count)
         {
             throw new UnsupportedConstructException("function reference without a matching static signature");
         }
 
-        var owner = CheckCallee(method, [], reference) ?? throw new UnsupportedConstructException("function reference without a declaring type");
-        var target = new MethodKey(method, owner, []);
+        var arguments = plan.TypeArguments.Select(Close).ToList();
+        var owner = CheckCallee(method, arguments, reference.Receiver ?? reference)
+            ?? throw new UnsupportedConstructException("function reference without a declaring type");
+        var target = new MethodKey(method, owner, [.. arguments]);
+        var closed = target.Close(values: facts.Values);
+        if(!Same(closed.Result, signature.ReturnType) || closed.Parameters.Length != signature.ParameterTypes.Count)
+        {
+            throw new UnsupportedConstructException("function reference requiring result or dependent argument adaptation");
+        }
+
         var parameters = new List<LoweredLocal>();
         var passed = new List<LoweredArgument>();
         foreach(var index in plan.Forwarded)
@@ -43,7 +50,7 @@ internal sealed partial class BodyLowering
             var input = plan.Inputs[index];
             var parameter = input.Formal!;
             var type = signature.ParameterTypes[index];
-            if(!Same(type, Close(parameter.Type)) || ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value || parameter.IsFlattened)
+            if(!Same(type, closed.Parameters[index]) || ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value || parameter.IsFlattened)
             {
                 throw new UnsupportedConstructException("function reference requiring argument adaptation");
             }

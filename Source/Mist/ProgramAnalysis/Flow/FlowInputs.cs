@@ -35,6 +35,12 @@ internal sealed partial class FlowContent
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
 
+    internal int? PackLength(MemberAccessExpression access)
+    {
+        return access.MemberName == "Length" && Close(access.Receiver.Type) is LiftedType { Value: TypePackValue pack }
+            ? pack.Elements.Length : null;
+    }
+
     internal InputPack? Pack(MemberRun run)
     {
         if(run.Member is not Method method || ValuePack.FlattenedSlot(method.ParametersList) is not { } ordinal)

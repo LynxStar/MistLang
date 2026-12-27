@@ -164,6 +164,11 @@ internal sealed class SourcePrinter
                 case CsBlock nested:
                     Block(nested);
                     break;
+                case CsDeclarationStatement { Initial: CsLambda { LocalResult: { } resultType } function } named:
+                    var parameters = string.Join(", ", function.Parameters.Select(parameter => $"{Prefix(parameter.Passing)}{Type(parameter.Type)} {Name(parameter)}"));
+                    Line($"{(function.Async ? "async " : "")}{Type(resultType)} {Name(named.Local)}({parameters})");
+                    Block(function.Body);
+                    break;
                 case CsDeclarationStatement declaration:
                     var local = declaration.Local;
                     var prefix = local.Passing == ArgumentPassing.ReadonlyReference ? "ref readonly " : Prefix(local.Passing);

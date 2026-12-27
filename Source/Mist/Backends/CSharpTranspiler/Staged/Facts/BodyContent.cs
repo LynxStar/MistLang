@@ -34,6 +34,11 @@ internal sealed partial class BodyContent(FlowContent content)
             && Call(call).Inputs.Any(input => scopes.OutlivesInput(rebind, input)));
     }
 
+    public int? PackLength(MemberAccessExpression access)
+    {
+        return content.PackLength(access);
+    }
+
     public InputPack? Pack(MemberRun run)
     {
         return content.Pack(run);

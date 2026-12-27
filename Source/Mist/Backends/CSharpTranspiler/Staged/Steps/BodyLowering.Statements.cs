@@ -10,19 +10,31 @@ internal sealed partial class BodyLowering
 {
     private void LowerStatements(IReadOnlyList<Statement> statements)
     {
+        var left = false;
         foreach(var statement in statements)
         {
+            if(left && statement is not LocalFunctionStatement)
+            {
+                continue;
+            }
+
             if(refusals is not null)
             {
                 InspectStatement(statement);
                 continue;
             }
 
-            LowerStatement(statement);
-            if(facts.Content.Leaves(statement) || current is [.., Unreachable])
+            if(left)
             {
-                break;
+                var exit = current[^1];
+                current.RemoveAt(current.Count - 1);
+                LowerStatement(statement);
+                current.Add(exit);
+                continue;
             }
+
+            LowerStatement(statement);
+            left = facts.Content.Leaves(statement) || current is [.., Unreachable];
         }
     }
 
@@ -51,6 +63,10 @@ internal sealed partial class BodyLowering
         {
             case Block block:
                 Emit(Scope(block, () => LowerStatements(block.Statements)));
+                break;
+
+            case LocalFunctionStatement function:
+                DeclareFunction(function);
                 break;
 
             case RefRebindStatement rebind:

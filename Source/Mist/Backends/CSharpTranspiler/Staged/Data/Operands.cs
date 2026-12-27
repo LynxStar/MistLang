@@ -16,6 +16,8 @@ internal enum ConstantKind
 
     SourceText,
 
+    LocalFunction,
+
     Unit,
 
     Absent,

@@ -41,11 +41,13 @@ internal sealed partial class BodyLowering
         var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
         var block = method.IsSupplied || ProgramFacts.ExtensionReceiver(method) is null ? null : method.DeclaringBlock;
-        if(TypeOf(group) is not FunctionType type || activation.Receiver is not { } receiver || method.Modifiers.IsStatic
+        var receiver = activation.Receiver;
+        if(TypeOf(group) is not FunctionType type || method.Modifiers.IsStatic
+            || (receiver is null && (activation.Capture.Kind != ReceiverKind.Self || self is null || block is not null))
             || group.Captures.Count != 0 || group.CatchAdapter is not null || (group.TypeArguments.Count != 0 && block is null)
-            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
+            || ClassOf(receiver is null ? self!.Type : TypeOf(receiver)) is not (TypeClass.Reference or TypeClass.Value or TypeClass.Primitive) || method.ParametersList.Count != type.ParameterTypes.Count
             || plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
-            || method.Modifiers.IsRef || method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
+            || method.Modifiers.IsRef || group.ContextTypes.Count != 0)
         {
             throw new UnsupportedConstructException($"method group {method.Name}");
         }
@@ -56,12 +58,12 @@ internal sealed partial class BodyLowering
         {
             var carrier = facts.Values.Carriers.Close(block, plan.Closing);
             target = new MethodKey(method.SourceDeclaration ?? method, carrier, [.. plan.TypeArguments.Select(Close)]);
-            held = Capture(Entering(receiver, target.Close(values: facts.Values).Parameters[0]));
+            held = Capture(Entering(receiver!, target.Close(values: facts.Values).Parameters[0]));
         }
         else
         {
             _ = CheckCallee(method, [], group);
-            held = Capture(Lower(receiver));
+            held = Capture(receiver is null ? new Copy(group, new LocalValue(group, self!)) : Lower(receiver));
             target = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(held.Type), []), null);
         }
 
@@ -87,7 +89,7 @@ internal sealed partial class BodyLowering
 
     private Operation LowerLambda(LambdaExpression lambda)
     {
-        if(TypeOf(lambda) is not FunctionType type || lambda.IsAsync || lambda.UnionCarrierDelegateType is not null)
+        if(TypeOf(lambda) is not FunctionType type || lambda.UnionCarrierDelegateType is not null)
         {
             throw new UnsupportedConstructException("function value: declared async or carried as a union");
         }
@@ -108,6 +110,11 @@ internal sealed partial class BodyLowering
 
         var activation = facts.Content.Of(lambda).Activation!;
         var result = Close(type.ReturnType);
+        if(lambda.IsAsync)
+        {
+            result = TypeClasses.Awaited(result) ?? throw new UnsupportedConstructException("async function without a task result");
+        }
+
         var function = Function(lambda, parameters, result, () =>
         {
             if(activation.Body is Block body)
@@ -171,13 +178,13 @@ internal sealed partial class BodyLowering
 
     private Operation LowerValueCall(InvocationExpression invocation, MemberRun plan)
     {
-        if(TypeClasses.Unaliased(TypeOf(invocation.Receiver)) is not FunctionType function || invocation.Arguments.Count != function.ParameterTypes.Count)
+        if(TypeClasses.Unaliased(TypeOf(invocation.Receiver)) is not FunctionType function || plan.Forwarded.Count() != function.ParameterTypes.Count)
         {
             throw new UnsupportedConstructException("call: through a value that is not a function");
         }
 
-        if(invocation.Captures.Count > 0 || invocation.EmptySpreads.Count > 0 || invocation.CatchAdapter is not null
-            || invocation.WrittenRef.Any(written => written) || invocation.Arguments.Any(argument => argument is SpreadExpression))
+        if(invocation.Captures.Count > 0 || invocation.CatchAdapter is not null
+            || invocation.WrittenRef.Any(written => written))
         {
             throw new UnsupportedConstructException("call: closing, spread, reference or catch machinery through a function value");
         }

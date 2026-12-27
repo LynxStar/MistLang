@@ -36,11 +36,13 @@ internal sealed class WaitFacts : IWaitFacts
 
     public ImmutableHashSet<IMistType> Types { get; }
 
-    public bool Suspends(Operation operation)
+    public bool Suspends(MethodKey owner, Operation operation)
     {
         return operation switch
         {
             Call call => readings.TryGetValue(call.Target, out var target) && waits.Suspends(target),
+            Invoke { Function: Constant { Kind: ConstantKind.LocalFunction, Value: LoweredLocal { Origin: Method method } } } =>
+                waits.Suspends(readings[owner] with { Declaration = method }),
             Invoke invoke => waits.Suspends(invoke.Function.Type),
             _ => false,
         };
@@ -48,7 +50,7 @@ internal sealed class WaitFacts : IWaitFacts
 
     public bool Waits(MethodKey owner, LoweredFunction function, IMistType? type)
     {
-        return waits.Waits(readings[owner], function.Origin, type);
+        return waits.Waits(readings[owner], function.Origin, function.Origin is Method ? null : type);
     }
 
     private static object Declaration(Method method)

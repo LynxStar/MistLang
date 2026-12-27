@@ -36,6 +36,12 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
 
+        if(callee is { DeclaringType: null, DeclaringBlock: null, Body: not null })
+        {
+            var localTarget = FunctionTarget(invocation, callee);
+            return new Invoke(invocation, localTarget, Inputs(plan, null), TypeOf(invocation));
+        }
+
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
             && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
             && TypeClasses.SpanElement(TypeOf(invocation)) is not null)

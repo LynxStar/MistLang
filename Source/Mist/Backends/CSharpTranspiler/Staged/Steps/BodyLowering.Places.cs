@@ -50,7 +50,7 @@ internal sealed partial class BodyLowering
                     return whole;
                 }
 
-                return Opens(whole) is { } held && Same(held, TypeOf(source)) ? new PayloadPlace(source, whole, TypeOf(source)) : null;
+                throw new UnsupportedConstructException("a narrowed optional used by reference");
 
             case IndexExpression index when plan.Element
                 && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is { } element:

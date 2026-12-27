@@ -228,6 +228,11 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
+        if(expression is MemberAccessExpression access && facts.Content.PackLength(access) is not null)
+        {
+            return facts.Integer;
+        }
+
         if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
             && TypeClasses.SequenceElement(Close(length.Receiver.Type)) is not null)
         {
@@ -255,7 +260,7 @@ internal sealed partial class BodyLowering
         {
             Refuse($"{refusal} ({role})");
         }
-        else if(found == TypeClass.Unit && role is not ("result" or "parameter"))
+        else if(found == TypeClass.Unit && role is not ("result" or "parameter" or "local"))
         {
             Refuse($"type: unit value ({role})");
         }

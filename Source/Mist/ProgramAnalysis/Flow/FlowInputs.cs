@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -10,39 +11,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal enum InputMode
+internal sealed partial class FlowContent
 {
-    Value,
-    Readonly,
-    Writable,
-    Output,
-    Lent,
-    Clone,
-    Open,
-}
-
-internal enum InputRole
-{
-    Argument,
-    EmptySpread,
-    Default,
-    Generated,
-    SetterValue,
-    Forwarded,
-}
-
-internal sealed record BoundInput(
-    InputRole Role, int Index, Expression? Source, Parameter? Formal, int Ordinal,
-    int? PackIndex, IMistType? Target, bool? WrittenRef, InputMode Mode)
-{
-    public FlowPlace? Location { get; init; }
-
-    public CloneExpression? Copy => Mode == InputMode.Clone ? Source as CloneExpression : null;
-
-    public int? Projection { get; init; }
-
-    public object? GeneratedBy { get; init; }
-
     public static InputMode Declared(Parameter parameter)
     {
         return parameter.Modifier switch
@@ -64,22 +34,7 @@ internal sealed record BoundInput(
 
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
-}
 
-internal enum CallPhase
-{
-    Receiver,
-    Arguments,
-    Capture,
-    Read,
-    Transfer,
-    Invoke,
-}
-
-internal readonly record struct InputAction(CallPhase Phase, int Index = -1, SlotCapture? Capture = null);
-
-internal sealed partial class FlowContent
-{
     private readonly TypeInterner interner = new();
 
     private ImmutableArray<BoundInput> Bind(
@@ -126,7 +81,7 @@ internal sealed partial class FlowContent
                 {
                     (_, null) => InputMode.Open,
                     (null, _) => InputMode.Value,
-                    _ => BoundInput.Passing(formal, target),
+                    _ => FlowContent.Passing(formal, target),
                 };
                 if(mode == InputMode.Value && written == true)
                 {
@@ -149,7 +104,7 @@ internal sealed partial class FlowContent
             if(parameter.HasNativeDefault)
             {
                 result.Add(new BoundInput(InputRole.Default, ordinal, null, parameter, ordinal, null,
-                    types.ElementAtOrDefault(ordinal), null, BoundInput.Declared(parameter)));
+                    types.ElementAtOrDefault(ordinal), null, FlowContent.Declared(parameter)));
             }
         }
 
@@ -162,7 +117,7 @@ internal sealed partial class FlowContent
         return [.. parameters.Select((parameter, index) =>
         {
             var type = Close(targets?.ElementAtOrDefault(index) ?? parameter.Type);
-            return new BoundInput(role, index, null, parameter, index, null, type, null, BoundInput.Passing(parameter, type))
+            return new BoundInput(role, index, null, parameter, index, null, type, null, FlowContent.Passing(parameter, type))
             {
                 GeneratedBy = source,
             };

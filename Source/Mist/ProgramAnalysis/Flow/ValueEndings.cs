@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -7,17 +8,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal abstract record ValueEnding
-{
-    public sealed record Present(IMistType Payload) : ValueEnding;
-
-    public sealed record Await(IMistType Result, bool EndResult) : ValueEnding;
-
-    public sealed record Call(Method Drop, IMistType Result, bool EndResult, bool Recursive) : ValueEnding;
-
-    public sealed record Storage(ConcreteType Owner) : ValueEnding;
-}
 
 internal static class ValueEndings
 {

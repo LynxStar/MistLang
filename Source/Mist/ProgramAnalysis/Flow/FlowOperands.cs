@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,33 +7,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum OperandUse
-{
-    Read,
-    Format,
-    Text,
-    Allocate,
-    StoreElement,
-}
-
-// Each occurrence requires normal completion of the whole prefix, including its conversion or store.
-internal sealed record OperandAction(OperandUse Use, object Source, IMistType? Target = null, int? Position = null);
-
-internal enum GuardResult
-{
-    True,
-    False,
-    Read,
-    Payload,
-    Format,
-    AbsentText,
-    Access,
-    Absent,
-    Skip,
-}
-
-internal sealed record GuardedValue(Expression Guard, GuardResult Positive, GuardResult Negative, Expression? Alternative = null, bool AlwaysPresent = false);
 
 internal sealed partial class FlowContent
 {

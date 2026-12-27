@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -10,14 +11,6 @@ using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal readonly record struct EntryHold(object Owner, LifetimeRelease Release, Holding State);
-
-internal readonly record struct LocalHold(LifetimeRelease Release, bool BeforeInitializer, bool Acquired, bool UsedTask);
-
-internal readonly record struct StorageHold(InstanceStorage Slot, IMistType Type, LifetimeRelease Release);
-
-internal readonly record struct ReplacementDuty(object? Owner, ConstructionFact Before, bool TestPresence, bool InstallOnFailure);
 
 internal sealed class BodyLifetimes(
     Method method, Block body, TypeSubstitution closing, LifetimePlan plan, CloneDerivation clones,

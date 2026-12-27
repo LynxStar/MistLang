@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -5,17 +6,6 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum SubjectTest
-{
-    Whole,
-    Absent,
-    Present,
-    Constituent,
-    Type,
-}
-
-internal sealed record PatternSuccess(SubjectTest Test, IMistType Target, IMistType? Opens, FlowWrite? Binding, object? Path);
 
 internal sealed partial class FlowContent
 {

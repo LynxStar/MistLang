@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -7,71 +8,6 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum WriteKind
-{
-    Initialize,
-    Assign,
-    Coalescing,
-    Compound,
-    Swap,
-    Replace,
-    TakeSource,
-    TakeDestination,
-    RefBind,
-    RefRebind,
-    Expose,
-    Argument,
-}
-
-internal enum WriteCondition
-{
-    Reached,
-    Present,
-    Absent,
-    Match,
-    Iteration,
-    NormalReturn,
-    MayWrite,
-    ReadOnly,
-    Recovery,
-}
-
-internal enum WriteResult
-{
-    None,
-    Old,
-    New,
-    PresentOrNew,
-}
-
-internal enum WritePhase
-{
-    Acquire,
-    ReadOld,
-    Incoming,
-    Compute,
-    Store,
-    TransferState,
-}
-
-internal sealed record FlowWrite(object Site, WriteKind Kind, FlowPlace Destination, Expression? Incoming = null)
-{
-    public Expression? Operand => Site is CompoundAssignmentExpression compound && Kind == WriteKind.Compound ? compound.Value : Incoming;
-    public Expression? OldRead { get; init; }
-    public FlowPlace? Peer { get; init; }
-    public FlowPlace? Referent { get; init; }
-    public WriteResult Result { get; init; }
-    public WriteCondition Condition { get; init; }
-    public object? SourcePath { get; init; }
-    public ImplicitConversionExpression? Conversion { get; init; } = Incoming as ImplicitConversionExpression;
-    public BoundInput? Input { get; init; }
-    public bool ReadsPayload => Input is { Mode: not InputMode.Output } || OldRead is not null;
-    public bool InstallsDefault => Kind == WriteKind.TakeSource && Incoming is DefaultExpression;
-    public bool UsesBacking => Kind is WriteKind.Replace or WriteKind.TakeSource or WriteKind.Swap && Destination.Access == Acquisition.Backing;
-}
-
-internal readonly record struct WriteAction(WritePhase Phase, FlowWrite Write, WriteCondition Condition = WriteCondition.Reached);
 
 internal sealed partial class FlowContent
 {
@@ -209,7 +145,7 @@ internal sealed partial class FlowContent
 
             case FlowStepKind.Run when node is WithBlockStatement { Binding: null } scope:
                 var type = Close(scope.KeyType);
-                return [new(node, WriteKind.Initialize, new(node, new(RootKind.Context, scope, type), type, Acquisition.Direct), scope.Value)];
+                return [new(node, WriteKind.Initialize, PlaceConstruction.Create(node, new(RootKind.Context, scope, type), type, Acquisition.Direct), scope.Value)];
 
             case FlowStepKind.Introduce when node is WithBlockStatement scope:
                 return [new(node, WriteKind.Initialize, place!, scope.Value)];
@@ -283,7 +219,7 @@ internal sealed partial class FlowContent
                     _ => null,
                 };
                 var type = Close(entry.TargetType ?? entry.Value.Type);
-                var root = owners.GetValueOrDefault(entry) is not NewExpression receiver ? new FlowPlace(entry, new(RootKind.Fresh, entry, type), type, Acquisition.Copy) : PlaceOf(receiver);
+                var root = owners.GetValueOrDefault(entry) is not NewExpression receiver ? PlaceConstruction.Create(entry, new(RootKind.Fresh, entry, type), type, Acquisition.Copy) : PlaceOf(receiver);
                 var access = member is Property ? Acquisition.Accessor : Acquisition.Direct;
                 var hop = new PlaceHop(member is Property ? HopKind.Accessor : HopKind.Field, entry, type, member);
                 return [new(node, WriteKind.Initialize, root.Project(hop, access), entry.Value)];

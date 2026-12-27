@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -147,12 +148,12 @@ internal sealed class ProgramFacts(Model model)
 
     public static ArgumentPassing Written(Parameter parameter)
     {
-        return Transport(BoundInput.Declared(parameter));
+        return Transport(FlowContent.Declared(parameter));
     }
 
     public static ArgumentPassing Passing(Parameter parameter, IMistType closed)
     {
-        return Transport(BoundInput.Passing(parameter, closed));
+        return Transport(FlowContent.Passing(parameter, closed));
     }
 
     public static ArgumentPassing ReceiverPassing(IMistType type)

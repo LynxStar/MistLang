@@ -1,24 +1,8 @@
 using System.Collections.Immutable;
-using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum RoundPhase
-{
-    Initialize,
-    Collect,
-    Test,
-    Move,
-    Current,
-    Body,
-    Iterate,
-    End,
-}
-
-internal sealed record RoundAction(RoundPhase Phase, object Site, MemberRun? Member = null);
-
-internal sealed record BranchEdges(Expression Test, Block Positive, Statement? Negative);
 
 internal sealed record FlowExit(Statement? Loop, FlowBlock? Target);
 

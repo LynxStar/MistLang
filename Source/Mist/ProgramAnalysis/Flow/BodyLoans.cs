@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,8 +11,6 @@ internal sealed record LoanSources(
     Func<Expression, IEnumerable<Expression>> Lent,
     Func<Expression, IEnumerable<Expression>> Initializing,
     Func<Expression, IEnumerable<Expression>> InitializerReceivers);
-
-internal readonly record struct LoanScope(IReadOnlyList<Expression> Scope, IReadOnlyList<Expression> Evaluation);
 
 internal sealed class BodyLoans(Block body, TypeSubstitution closing, CloneDerivation clones, LoanSources? sources)
 {

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -223,8 +224,9 @@ public sealed class FlowOrderTests
         var value = Literal(type);
         var lambda = new LambdaExpression(Node(), [], value, null, false, new FunctionType([], type));
         var graph = FlowGraphBuilder.Build(lambda);
-        var activation = new FlowContent(graph).Of(lambda).Activation!;
-        Assert.Same(graph.Nested[lambda], activation.Nested);
+        var content = new FlowContent(graph);
+        var activation = content.Of(lambda).Activation!;
+        Assert.Same(graph.Nested[lambda], content.Nested(lambda));
         Assert.Same(value, activation.Body);
         var start = new AsyncExpression(Node(), value, type, true);
         var task = new AsyncExpression(Node(), value, type, false);

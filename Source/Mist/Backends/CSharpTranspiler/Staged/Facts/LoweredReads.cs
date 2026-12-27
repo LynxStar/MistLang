@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -23,10 +24,10 @@ internal static class LoweredReads
         {
             LoweredLocalKind.Temporary => local.Passing == ArgumentPassing.Value,
             LoweredLocalKind.Counter or LoweredLocalKind.OwnershipFlag => false,
-            LoweredLocalKind.Self => FlowPlace.FixedRoot(RootKind.Self, local.Passing != ArgumentPassing.Value),
-            LoweredLocalKind.ValueParameter => FlowPlace.FixedRoot(RootKind.TypeArgument),
-            LoweredLocalKind.Parameter => FlowPlace.FixedRoot(RootKind.Parameter),
-            LoweredLocalKind.Declared => FlowPlace.FixedRoot(RootKind.Local),
+            LoweredLocalKind.Self => PlaceConstruction.FixedRoot(RootKind.Self, local.Passing != ArgumentPassing.Value),
+            LoweredLocalKind.ValueParameter => PlaceConstruction.FixedRoot(RootKind.TypeArgument),
+            LoweredLocalKind.Parameter => PlaceConstruction.FixedRoot(RootKind.Parameter),
+            LoweredLocalKind.Declared => PlaceConstruction.FixedRoot(RootKind.Local),
             _ => throw new InvalidOperationException($"Unknown local kind {local.Kind}."),
         };
         return fixedValue ? ReadAnswer.Fixed : ReadAnswer.Copied;

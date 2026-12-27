@@ -1,24 +1,10 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal sealed record PatternReads
-{
-    public ImmutableArray<SwitchArm> Arms { get; init; } = [];
-    public ImmutableArray<object> Tests { get; init; } = [];
-    public IEnumerable<PropertySubpattern> Members => Tests.OfType<PropertySubpattern>();
-    public IEnumerable<ListPosition> Elements => Tests.OfType<ListPosition>();
-    public ImmutableArray<Pattern> Parts { get; init; } = [];
-    public bool Count => Tests is [ListPattern, ..];
-    public bool HasSlice { get; init; }
-}
-
-internal sealed record ListPosition(int Offset, ListPatternElement Element);
-
-internal sealed record SubjectPath(object Parent, object Part);
 
 internal sealed partial class FlowContent
 {

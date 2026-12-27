@@ -1,6 +1,6 @@
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -8,26 +8,6 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum ConstructionPhase
-{
-    Capture,
-    Forward,
-    Absent,
-    Zero,
-    Construct,
-    DefaultBlock,
-    Install,
-    Entry,
-    Base,
-    Sibling,
-    Initializer,
-    Body,
-}
-
-internal sealed record ConstructionAction(ConstructionPhase Phase, object Site, IMistType? Argument = null);
-
-internal sealed record DependentValue(TypeParameter Slot, LiftedType? Constant, bool OnReceiver);
 
 internal sealed partial class FlowContent
 {

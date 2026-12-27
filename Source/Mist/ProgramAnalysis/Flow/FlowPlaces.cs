@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -10,113 +11,6 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
-
-internal enum RootKind
-{
-    Local,
-    Parameter,
-    Self,
-    Static,
-    TypeArgument,
-    Evaluated,
-    Capture,
-    Fresh,
-    Returned,
-    Context,
-    Recovery,
-}
-
-internal enum Acquisition
-{
-    Direct,
-    Backing,
-    Accessor,
-    Returned,
-    Copy,
-    Selection,
-    Recovery,
-}
-
-internal enum HopKind
-{
-    Dereference,
-    Object,
-    Field,
-    Backing,
-    Tuple,
-    Pack,
-    Element,
-    Slice,
-    Payload,
-    Accessor,
-    Conversion,
-    Result,
-    Spread,
-}
-
-internal enum PartUse
-{
-    Value,
-    Storage,
-    Index,
-    Subject,
-}
-
-internal sealed record PlaceRoot(RootKind Kind, object Identity, IMistType Type, LocalVariable? Binding = null);
-
-internal sealed record PlacePart(Expression Source, PartUse Use);
-
-internal sealed record PlaceHop(HopKind Kind, object Site, IMistType Type, object? Member = null, int? Position = null)
-{
-    public ImmutableArray<PlacePart> Parts { get; init; } = [];
-    public bool Conditional { get; init; }
-    public bool FromEnd { get; init; }
-    public Int128? ConstantIndex { get; init; }
-}
-
-internal sealed record PlaceAlternative(FlowPlace Place, SwitchArm? Arm = null, bool? Present = null);
-
-internal sealed record FlowPlace(object Site, PlaceRoot Root, IMistType Type, Acquisition Access)
-{
-    public ImmutableArray<PlaceHop> Hops { get; init; } = [];
-    public ImmutableArray<PlaceAlternative> Alternatives { get; init; } = [];
-    public ImmutableArray<PlacePart> Parts { get; init; } = [];
-    public object? Member { get; init; }
-    public bool IsReadonlyReference { get; init; }
-    public bool FixedValue => Access == Acquisition.Copy || (Hops.IsEmpty && FixedRoot(Root.Kind, ReceiverByAddress));
-    public bool ReceiverByAddress => OwnedTypes.IsValueHolder(Type);
-    public bool OpensStorage => OptionalUnion.InnerType(Type) is { } payload && OwnedTypes.IsValueHolder(payload) && HasStorage;
-    public bool StaticMember => Root.Kind == RootKind.Static && Parts.IsEmpty && Member is not null;
-    public bool HasStorage => Access is Acquisition.Direct or Acquisition.Backing or Acquisition.Returned
-        || (Access == Acquisition.Selection && Alternatives.Length > 0 && Alternatives.All(candidate => candidate.Place.HasStorage));
-    public object? ReceiverSlot => Root.Kind == RootKind.Self && Hops is
-        [{ Kind: HopKind.Field or HopKind.Backing or HopKind.Accessor }]
-        or [{ Kind: HopKind.Object }, { Kind: HopKind.Field or HopKind.Backing or HopKind.Accessor }] ? Member : null;
-
-    public static bool FixedRoot(RootKind kind, bool byAddress = false)
-    {
-        return kind == RootKind.TypeArgument || (kind == RootKind.Self && !byAddress);
-    }
-
-    public FlowPlace Project(PlaceHop hop, Acquisition access)
-    {
-        return new FlowPlace(hop.Site, Root, hop.Type, access)
-        {
-            Hops = Hops.Add(hop),
-            Parts = hop.Parts,
-            Member = hop.Member,
-        };
-    }
-
-    public FlowPlace Dereference(bool readOnly)
-    {
-        return this with
-        {
-            Hops = Hops.Add(new PlaceHop(HopKind.Dereference, Site, Type, Member)),
-            IsReadonlyReference = readOnly,
-        };
-    }
-}
 
 internal sealed partial class FlowContent
 {
@@ -138,14 +32,14 @@ internal sealed partial class FlowContent
         switch(site)
         {
             case ErrorExpression or UnboundContextualExpression or UnboundLambdaExpression or UnresolvedExpression or MemberAccessExpression { IsFailed: true }:
-                return new(site, new(RootKind.Recovery, site, type), type, Acquisition.Recovery);
+                return PlaceConstruction.Create(site, new(RootKind.Recovery, site, type), type, Acquisition.Recovery);
 
             case LocalReferenceExpression local:
                 var variable = local.Local;
                 var storage = LocalSlot(local, variable);
-                if(variable.IsRef || (variable.Parameter is { } parameter && BoundInput.Declared(parameter) != InputMode.Value))
+                if(variable.IsRef || (variable.Parameter is { } parameter && FlowContent.Declared(parameter) != InputMode.Value))
                 {
-                    storage = storage.Dereference(variable.IsReadonly || (variable.Parameter is { } declared && BoundInput.Declared(declared) == InputMode.Readonly));
+                    storage = storage.Dereference(variable.IsReadonly || (variable.Parameter is { } declared && FlowContent.Declared(declared) == InputMode.Readonly));
                 }
 
                 return local.IsNarrowed ? storage.Project(new(HopKind.Payload, site, type) { Conditional = true }, Acquisition.Direct)
@@ -153,10 +47,10 @@ internal sealed partial class FlowContent
                 { IsReadonlyReference = storage.IsReadonlyReference } : storage;
 
             case TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } parameterType }:
-                return new(site, new(RootKind.TypeArgument, parameterType, type), type, Acquisition.Copy);
+                return PlaceConstruction.Create(site, new(RootKind.TypeArgument, parameterType, type), type, Acquisition.Copy);
 
             case ThisExpression:
-                return new(site, new(RootKind.Self, site, type), type, Acquisition.Direct);
+                return PlaceConstruction.Create(site, new(RootKind.Self, site, type), type, Acquisition.Direct);
 
             case BackingFieldReferenceExpression backing:
                 return MemberPlace(site, type, backing.Property, null, backing.Property.DeclaringType, backing: true);
@@ -180,14 +74,14 @@ internal sealed partial class FlowContent
                 return IndexPlace(index, type);
 
             case InvocationExpression { Signature: { Modifiers.IsRef: true } signature } call:
-                return new FlowPlace(site, new(RootKind.Returned, site, type), type, Acquisition.Returned)
+                return (PlaceConstruction.Create(site, new(RootKind.Returned, site, type), type, Acquisition.Returned) with
                 {
                     Member = signature,
                     Parts = [new(call, PartUse.Storage)],
-                }.Dereference(signature.Modifiers.ReturnsReadonlyRef);
+                }).Dereference(signature.Modifiers.ReturnsReadonlyRef);
 
             case SwitchExpression selection:
-                return new(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection)
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection) with
                 {
                     Parts = [new(selection.Scrutinee, PartUse.Subject)],
                     Alternatives = [.. selection.Arms.Select(arm => new PlaceAlternative(PlaceOf(arm.Result), arm))],
@@ -195,7 +89,7 @@ internal sealed partial class FlowContent
 
             case CoalesceExpression coalesce:
                 var present = PlaceOf(coalesce.Left);
-                return new(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection)
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Selection) with
                 {
                     Parts = [new(coalesce.Left, PartUse.Subject)],
                     Alternatives =
@@ -230,11 +124,11 @@ internal sealed partial class FlowContent
             case SpreadSourceExpression capture:
                 return View(site, type, capture.Operand, HopKind.Spread);
             case SpreadSourceReadExpression read:
-                return new(site, new(RootKind.Capture, read.Source, type), type, Acquisition.Copy);
+                return PlaceConstruction.Create(site, new(RootKind.Capture, read.Source, type), type, Acquisition.Copy);
             case ArrayLiteralExpression or ArrayCreationExpression or StackallocExpression or NewExpression or CloneExpression:
-                return new(site, new(RootKind.Fresh, site, type), type, Acquisition.Copy);
+                return PlaceConstruction.Create(site, new(RootKind.Fresh, site, type), type, Acquisition.Copy);
             default:
-                return new(site, new(RootKind.Evaluated, site, type), type, Acquisition.Copy);
+                return PlaceConstruction.Create(site, new(RootKind.Evaluated, site, type), type, Acquisition.Copy);
         }
     }
 
@@ -253,7 +147,7 @@ internal sealed partial class FlowContent
             { IsContextBound: true } => RootKind.Context,
             _ => RootKind.Local,
         };
-        return new(site, new(kind, (object?)variable.Parameter ?? variable, type, variable), type, Acquisition.Direct);
+        return PlaceConstruction.Create(site, new(kind, (object?)variable.Parameter ?? variable, type, variable), type, Acquisition.Direct);
     }
 
     private FlowPlace MemberPlace(Expression site, IMistType type, object member, Expression? receiver, IMistType? owner, bool backing = false)
@@ -274,7 +168,7 @@ internal sealed partial class FlowContent
             var rootType = declared is MemberType named && closing.EnclosingInstantiation(named, interner) is { } closed
                 ? closed : Close(declared);
             var kind = isStatic ? RootKind.Static : RootKind.Self;
-            holder = new(site, new(kind, isStatic ? member : rootType, rootType), rootType, Acquisition.Direct);
+            holder = PlaceConstruction.Create(site, new(kind, isStatic ? member : rootType, rootType), rootType, Acquisition.Direct);
         }
         else
         {
@@ -351,5 +245,43 @@ internal sealed partial class FlowContent
 
         var acquisition = accessor is not null ? Acquisition.Accessor : !slice && StorageLocations.HoldsElements(holder.Type) ? Acquisition.Direct : Acquisition.Copy;
         return holder.Project(hop, acquisition);
+    }
+}
+
+internal static class PlaceConstruction
+{
+    public static FlowPlace Create(object site, PlaceRoot root, IMistType type, Acquisition access)
+    {
+        var address = OwnedTypes.IsValueHolder(type);
+        return new FlowPlace(site, root, type, access)
+        {
+            ReceiverByAddress = address,
+            PayloadByAddress = OptionalUnion.InnerType(type) is { } payload && OwnedTypes.IsValueHolder(payload),
+            RootFixed = FixedRoot(root.Kind, address),
+        };
+    }
+
+    public static bool FixedRoot(RootKind kind, bool byAddress = false)
+    {
+        return kind == RootKind.TypeArgument || (kind == RootKind.Self && !byAddress);
+    }
+
+    public static FlowPlace Project(this FlowPlace place, PlaceHop hop, Acquisition access)
+    {
+        return Create(hop.Site, place.Root, hop.Type, access) with
+        {
+            Hops = place.Hops.Add(hop),
+            Parts = hop.Parts,
+            Member = hop.Member,
+        };
+    }
+
+    public static FlowPlace Dereference(this FlowPlace place, bool readOnly)
+    {
+        return place with
+        {
+            Hops = place.Hops.Add(new PlaceHop(HopKind.Dereference, place.Site, place.Type, place.Member)),
+            IsReadonlyReference = readOnly,
+        };
     }
 }

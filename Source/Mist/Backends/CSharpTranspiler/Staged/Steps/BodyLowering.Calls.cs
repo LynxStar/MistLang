@@ -35,7 +35,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
 
-        if(callee.DeclaringBlock is { Receiver: not null } extension)
+        if(invocation.CatchAdapter is null && !callee.IsSupplied && callee.DeclaringBlock is { Receiver: not null } extension)
         {
             return ExtensionCall(invocation, plan, callee.SourceDeclaration ?? callee, extension, opened, yields);
         }
@@ -92,8 +92,7 @@ internal sealed partial class BodyLowering
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         if(selected.Declaration.DeclaringType is AbstractType contract)
         {
-            var closing = invocation.DefaultClosing ?? callee.DefaultClosing ?? plan.Closing.EnclosingInstantiation(contract, null)
-                ?? facts.Closing.EnclosingInstantiation(contract, null);
+            var closing = ProgramFacts.SelectedClosing(contract, invocation, callee, plan, facts.Closing);
             selected = selected with { Contract = closing is null ? null : Close(closing) as ConstructedType };
         }
 

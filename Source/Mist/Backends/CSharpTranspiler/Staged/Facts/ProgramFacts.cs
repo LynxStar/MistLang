@@ -124,6 +124,11 @@ internal sealed class ProgramFacts(Model model)
         return MemberInheritance.DeclaringReceiver(TypeClasses.Unaliased(receiver), declaring);
     }
 
+    public static IMistType? SelectedClosing(AbstractType contract, InvocationExpression invocation, Method callee, MemberRun plan, TypeSubstitution caller)
+    {
+        return MemberInheritance.SelectedClosing(contract, invocation.DefaultClosing, callee, plan.Closing, caller);
+    }
+
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
         var contract = selected.Declaration.DeclaringType as AbstractType;

@@ -1,0 +1,46 @@
+public abstract Ticking
+{
+    int Tick();
+}
+
+public struct Clock : Ticking
+{
+    public int Value;
+    int Ticking.Tick() { Value = Value + 1; return Value; }
+}
+
+public abstract Counted
+{
+    int Count { get; }
+}
+
+public class Counter : Counted
+{
+    int Counted.Count => 77;
+}
+
+public abstract Sized<N:int>
+{
+    int Size() { return N * 10; }
+}
+
+public class Pair : Sized<2>, Sized<3>
+{
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Ticking ticking = new Clock();
+        Console.WriteLine(ticking.Tick());
+        Console.WriteLine(ticking.Tick());
+        Counted counted = new Counter();
+        Console.WriteLine(counted.Count);
+        var pair = new Pair();
+        Sized<2> two = pair;
+        Sized<3> three = pair;
+        Console.WriteLine(two.Size());
+        Console.WriteLine(three.Size());
+    }
+}

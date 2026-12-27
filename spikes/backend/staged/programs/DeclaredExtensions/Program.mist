@@ -33,5 +33,7 @@ public class Program
         var box = new Box<string>("item");
         Console.WriteLine(box.Read());
         Console.WriteLine(box.Echo(21));
+        func<int, int> echo = box.Echo;
+        Console.WriteLine(echo(22));
     }
 }

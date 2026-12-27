@@ -40,8 +40,9 @@ internal sealed partial class BodyLowering
         var activation = facts.Content.Of(group).Activation!;
         var plan = activation.Invocation!;
         var method = (Method)plan.Member!;
+        var block = method.IsSupplied || ProgramFacts.ExtensionReceiver(method) is null ? null : method.DeclaringBlock;
         if(TypeOf(group) is not FunctionType type || activation.Receiver is not { } receiver || method.Modifiers.IsStatic
-            || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
+            || group.Captures.Count != 0 || group.CatchAdapter is not null || (group.TypeArguments.Count != 0 && block is null)
             || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
             || plan.Inputs.Any(input => ProgramFacts.Transport(input.Mode) != ArgumentPassing.Value)
             || method.Modifiers.IsRef || method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
@@ -49,16 +50,29 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"method group {method.Name}");
         }
 
-        _ = CheckCallee(method, [], group);
-        var held = Capture(Lower(receiver));
-        var target = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(held.Type), []), null);
+        MethodKey target;
+        LocalValue held;
+        if(block is not null)
+        {
+            var carrier = facts.Values.Carriers.Close(block, plan.Closing);
+            target = new MethodKey(method.SourceDeclaration ?? method, carrier, [.. plan.TypeArguments.Select(Close)]);
+            held = Capture(Entering(receiver, target.Close(values: facts.Values).Parameters[0]));
+        }
+        else
+        {
+            _ = CheckCallee(method, [], group);
+            held = Capture(Lower(receiver));
+            target = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(held.Type), []), null);
+        }
+
         var parameters = type.ParameterTypes.Select((part, index) =>
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
         var function = Function(group, parameters, type.ReturnType, () =>
         {
             var arguments = plan.Forwarded.Select(index =>
                 new LoweredArgument(new LocalValue(group, parameters[index]), ArgumentPassing.Value, plan.Inputs[index].Formal, parameters[index].Type)).ToArray();
-            var call = new Call(group, target, held, arguments, type.ReturnType);
+            var call = block is null ? new Call(group, target, held, arguments, type.ReturnType)
+                : new Call(group, target, null, [new LoweredArgument(held, ArgumentPassing.Value, null), .. arguments], type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
                 Emit(new Evaluate(group, call));

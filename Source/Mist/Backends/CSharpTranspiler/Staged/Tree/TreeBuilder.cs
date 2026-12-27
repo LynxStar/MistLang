@@ -5,6 +5,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Storage;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Conversion = Mist.Backends.CSharpTranspiler.Staged.Data.Convert;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
@@ -54,8 +55,14 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private Accessibility FieldAccess(Field field)
     {
-        return copiedFields.Contains(field) && field.Modifiers.Accessibility == Accessibility.Private
-            ? Accessibility.Internal : field.Modifiers.Accessibility;
+        var access = field.Modifiers.Accessibility;
+        if((field.DeclaringType is StructType && access == Accessibility.Protected)
+            || (copiedFields.Contains(field) && access is Accessibility.Private or Accessibility.Protected))
+        {
+            return Accessibility.Internal;
+        }
+
+        return access;
     }
 
     private CsMethod MethodOf(ClosedMember member)

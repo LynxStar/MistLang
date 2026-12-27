@@ -40,6 +40,11 @@ internal static class MemberInheritance
         return current.Concat(inherited).DistinctBy(slot);
     }
 
+    public static IMistType? SelectedClosing(AbstractType contract, IMistType? selected, Method callee, TypeSubstitution call, TypeSubstitution caller)
+    {
+        return selected ?? callee.DefaultClosing ?? call.EnclosingInstantiation(contract, null) ?? caller.EnclosingInstantiation(contract, null);
+    }
+
     public static IMistType? ContractOf(IMistType receiver, AbstractType contract, IMistType? selected)
     {
         if(PurityJudge.DefinitionOf(receiver) == contract)

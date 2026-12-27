@@ -46,7 +46,7 @@ internal sealed partial class BodyLowering
         refusals.Add(reason);
     }
 
-    private T InspectNode<T>(object node, Func<T> lower)
+    private T InspectNode<T>(StepScope frame, object node, Func<T> lower)
     {
         _ = visited!.Add(node);
         try
@@ -56,16 +56,16 @@ internal sealed partial class BodyLowering
         catch(UnsupportedConstructException exception)
         {
             refusals!.Add(exception.Message);
-            ProbeChildren(node);
+            ProbeChildren(frame, node);
             throw;
         }
     }
 
-    private Operation InspectExpression(Expression expression)
+    private Operation InspectExpression(StepScope frame, Expression expression)
     {
         try
         {
-            return InspectNode(expression, () => LowerValue(expression));
+            return InspectNode(frame, expression, () => LowerValue(frame, expression));
         }
         catch(UnsupportedConstructException)
         {
@@ -80,16 +80,16 @@ internal sealed partial class BodyLowering
         return new LocalValue(origin, Temporary(type, origin));
     }
 
-    private void InspectStatement(Statement statement)
+    private void InspectStatement(StepScope frame, Statement statement)
     {
-        refusals!.Attempt(() => InspectNode(statement, () =>
+        refusals!.Attempt(() => InspectNode(frame, statement, () =>
         {
-            LowerStatement(statement);
+            LowerStatement(frame, statement);
             return true;
         }));
     }
 
-    private void ProbeChildren(object node)
+    private void ProbeChildren(StepScope frame, object node)
     {
         foreach(var child in ProgramFacts.Children(node))
         {
@@ -98,7 +98,7 @@ internal sealed partial class BodyLowering
             {
                 if(child is MemberAccessExpression access)
                 {
-                    ProbeChildren(access);
+                    ProbeChildren(frame, access);
                 }
 
                 continue;
@@ -111,24 +111,24 @@ internal sealed partial class BodyLowering
 
             if(child is Expression location && facts.Content.IsDestination(node, location))
             {
-                ProbeLocation(location);
+                ProbeLocation(frame, location);
                 continue;
             }
 
-            Probe(child);
+            Probe(frame, child);
         }
     }
 
-    private void ProbeLocation(Expression location)
+    private void ProbeLocation(StepScope frame, Expression location)
     {
         if(visited!.Add(location))
         {
-            refusals!.Attempt(() => _ = PlaceOf(location));
-            ProbeChildren(location);
+            refusals!.Attempt(() => _ = PlaceOf(frame, location));
+            ProbeChildren(frame, location);
         }
     }
 
-    private void Probe(object node)
+    private void Probe(StepScope frame, object node)
     {
         if(visited!.Contains(node))
         {
@@ -138,23 +138,23 @@ internal sealed partial class BodyLowering
         switch(node)
         {
             case SwapExpression swap:
-                refusals!.Attempt(() => InspectNode(swap, () =>
+                refusals!.Attempt(() => InspectNode(frame, swap, () =>
                 {
-                    LowerSwap(swap);
+                    LowerSwap(frame, swap);
                     return true;
                 }));
                 break;
 
             case Expression expression when !NamesType(expression) && expression is not NamespaceReferenceExpression:
-                _ = InspectExpression(expression);
+                _ = InspectExpression(frame, expression);
                 break;
 
             case Statement statement:
-                InspectStatement(statement);
+                InspectStatement(frame, statement);
                 break;
 
             default:
-                ProbeChildren(node);
+                ProbeChildren(frame, node);
                 break;
         }
     }

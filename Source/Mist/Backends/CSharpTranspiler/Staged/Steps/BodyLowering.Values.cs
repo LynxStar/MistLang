@@ -26,7 +26,7 @@ internal sealed partial class BodyLowering
             return new Copy(origin, new LocalValue(origin, local));
         }
 
-        if(self is not null && facts.Writer?.Fields.FirstOrDefault(field => field.Slot == slot) is { } field)
+        if(Self is not null && facts.Writer?.Fields.FirstOrDefault(field => field.Slot == slot) is { } field)
         {
             return new Read(origin, new MemberPlace(origin, SelfHolder(origin), field.Declaration, field.Type));
         }
@@ -56,7 +56,7 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException($"read of {slot.Name} on {owner.Name}");
     }
 
-    private Action<SlotCapture, Operand?>? ValueArguments(InvocationExpression call, IReadOnlyList<IMistType> written,
+    private Action<SlotCapture, Operand?>? ValueArguments(StepScope frame, InvocationExpression call, IReadOnlyList<IMistType> written,
         Method method, IReadOnlyList<IMistType> arguments, List<LoweredArgument> extra)
     {
         var reads = call.Captures.ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
@@ -87,7 +87,7 @@ internal sealed partial class BodyLowering
             {
                 var operation = operand switch
                 {
-                    null => Entering(capture.Initializer, local.Type),
+                    null => Entering(frame, capture.Initializer, local.Type),
                     _ when ProgramFacts.CarrierSlot(capture) is { } source => ReadSlot(call, operand, source),
                     _ => new Copy(call, Converted(operand, operand.Type, local.Type, call)),
                 };
@@ -97,23 +97,23 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private List<Operand> TupleInputs(TupleLiteralExpression tuple)
+    private List<Operand> TupleInputs(StepScope frame, TupleLiteralExpression tuple)
     {
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Of(tuple).Operands)
         {
-            elements.Add(Snapshot(Hold(Entering((Expression)input.Source, input.Target!))));
+            elements.Add(Snapshot(Hold(Entering(frame, (Expression)input.Source, input.Target!))));
         }
 
         return elements;
     }
 
-    private Operation LowerTuple(TupleLiteralExpression tuple, ITupleType shape)
+    private Operation LowerTuple(StepScope frame, TupleLiteralExpression tuple, ITupleType shape)
     {
-        return new Construct(tuple, shape, null, [.. TupleInputs(tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
+        return new Construct(tuple, shape, null, [.. TupleInputs(frame, tuple).Select(value => new LoweredArgument(value, ArgumentPassing.Value, null))]);
     }
 
-    private Operation LowerArray(ArrayLiteralExpression array, IMistType type, IMistType element)
+    private Operation LowerArray(StepScope frame, ArrayLiteralExpression array, IMistType type, IMistType element)
     {
         LocalValue? result = null;
         foreach(var action in facts.Content.Of(array).Operands)
@@ -126,7 +126,7 @@ internal sealed partial class BodyLowering
             }
 
             var place = new ElementPlace(array, result!, new Constant(array, action.Position!.Value, facts.Integer), element);
-            Emit(new Store(array, place, Hold(Entering((Expression)action.Source, element))));
+            Emit(new Store(array, place, Hold(Entering(frame, (Expression)action.Source, element))));
         }
 
         return new Copy(array, result!);
@@ -145,7 +145,7 @@ internal sealed partial class BodyLowering
         return arguments;
     }
 
-    private Operation InitializeSlots(Expression site, IMistType type)
+    private Operation InitializeSlots(StepScope frame, Expression site, IMistType type)
     {
         var content = facts.Content.Of(site);
         if(type is not ConstructedType { Definition: ConcreteType owner } || owner.DefaultBlock is not null)
@@ -156,19 +156,19 @@ internal sealed partial class BodyLowering
         foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
         {
             var source = (SlotCapture)action.Site;
-            locals[source] = Capture(Lower(source.Initializer)).Local;
+            locals[source] = Capture(Lower(frame, source.Initializer)).Local;
         }
 
         var creation = site as NewExpression;
         var target = creation?.Constructor ?? facts.Values.Implicit(owner);
         var slots = ClosingArguments(site, type, site.Type);
-        var arguments = creation is null ? [] : LowerArguments(facts.Content.Call(creation), target.ParametersList, creation.ParameterTypes, true);
-        return InitializeMembers(content, new Construct(site, type, target, [.. arguments, .. slots]));
+        var arguments = creation is null ? [] : LowerArguments(frame, facts.Content.Call(creation), target.ParametersList, creation.ParameterTypes, true);
+        return InitializeMembers(frame, content, new Construct(site, type, target, [.. arguments, .. slots]));
     }
 
     private void InstallFields(Constructor constructor)
     {
-        if(self is null || facts.Writer is not { } table || !ValueClosings.Fields(self.Type).Any())
+        if(Self is null || facts.Writer is not { } table || !ValueClosings.Fields(Self.Type).Any())
         {
             return;
         }

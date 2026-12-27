@@ -22,24 +22,24 @@ internal sealed partial class BodyLowering
         return EnumFacts.Default(type) is { } member ? EnumRead(origin, type, member) : new StorageDefault(origin, type);
     }
 
-    private Operation EnumConversion(CastExpression cast, IMistType type)
+    private Operation EnumConversion(StepScope frame, CastExpression cast, IMistType type)
     {
         var from = TypeOf(cast.Operand);
         return TypeClasses.IsNumber(type) && ConversionFacts.Route(facts.Clones, from, type) is null
-            ? new Convert(cast, ConvertKind.Number, Payload(cast, Value(cast.Operand)), type)
-            : Entering(cast.Operand, type);
+            ? new Convert(cast, ConvertKind.Number, Payload(cast, Value(frame, cast.Operand)), type)
+            : Entering(frame, cast.Operand, type);
     }
 
-    private Operation EnumCast(CastExpression cast, EnumType target, IMistType result)
+    private Operation EnumCast(StepScope frame, CastExpression cast, EnumType target, IMistType result)
     {
         if(cast.LookupParameterType is not { } parameter)
         {
-            return Same(TypeOf(cast.Operand), target) ? Lower(cast.Operand)
-                : new Convert(cast, ConvertKind.EnumBits, Value(cast.Operand), result);
+            return Same(TypeOf(cast.Operand), target) ? Lower(frame, cast.Operand)
+                : new Convert(cast, ConvertKind.EnumBits, Value(frame, cast.Operand), result);
         }
 
         var lookup = EnumFacts.Lookup(target, Close(parameter));
-        var input = Snapshot(Hold(Entering(cast.Operand, lookup.Parameter)));
+        var input = Snapshot(Hold(Entering(frame, cast.Operand, lookup.Parameter)));
         var found = Temporary(result, cast);
         var place = new LocalPlace(cast, found);
         Emit(new Declare(cast, found, null));
@@ -89,7 +89,7 @@ internal sealed partial class BodyLowering
         return new Copy(cast, new LocalValue(cast, found));
     }
 
-    private Operation? EnumBinary(BinaryExpression binary, IMistType result)
+    private Operation? EnumBinary(StepScope frame, BinaryExpression binary, IMistType result)
     {
         var left = TypeOf(binary.Left);
         var right = TypeOf(binary.Right);
@@ -97,7 +97,7 @@ internal sealed partial class BodyLowering
         if(kind is BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr
             && TypeClasses.Unaliased(result) is EnumType { IsFlags: true })
         {
-            return new BinaryOperation(binary, kind, Snapshot(Value(binary.Left)), Value(binary.Right), result);
+            return new BinaryOperation(binary, kind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), result);
         }
 
         if(EnumFacts.Compare(left, right, kind) is not { } mode)
@@ -105,7 +105,7 @@ internal sealed partial class BodyLowering
             return null;
         }
 
-        return EnumCompare(binary, mode, kind, Snapshot(Value(binary.Left)), Value(binary.Right), result);
+        return EnumCompare(binary, mode, kind, Snapshot(Value(frame, binary.Left)), Value(frame, binary.Right), result);
     }
 
     private Operation EnumCompare(object origin, EnumComparison mode, BinaryOperatorKind kind, Operand left, Operand right, IMistType? result = null)
@@ -138,9 +138,9 @@ internal sealed partial class BodyLowering
             ? Hold(new Convert(origin, ConvertKind.EnumValue, value, payload)) : value;
     }
 
-    private void LowerFlags(ForEachStatement each, StepContent plan, IReadOnlyList<EnumMember> flags)
+    private void LowerFlags(StepScope frame, ForEachStatement each, StepContent plan, IReadOnlyList<EnumMember> flags)
     {
-        var snapshot = Capture(Lower(plan.Collection!));
+        var snapshot = Capture(Lower(frame, plan.Collection!));
         var index = new LoweredLocal("index", facts.Integer, LoweredLocalKind.Counter, each);
         var position = new LocalValue(each, index);
         Emit(new Declare(each, index, new Copy(each, new Constant(each, 0, facts.Integer))));
@@ -149,7 +149,7 @@ internal sealed partial class BodyLowering
             var flag = Temporary(snapshot.Type, each);
             Emit(new Declare(each, flag, null));
             Operand? present = null;
-            plan.FollowRound(RepeatTest, block => Emit(new Branch(each, present!, Scope(block, () => RoundBody(block)), null)), Iterate, () =>
+            FollowRound(frame, plan, () =>
             {
                 var next = Leaving(each);
                 for(var i = flags.Count - 1; i >= 0; i--)
@@ -170,14 +170,14 @@ internal sealed partial class BodyLowering
                 var currentFlag = new LocalValue(each, flag);
                 present = Hold(EnumCompare(each, EnumComparison.Contains, BinaryOperatorKind.Equal, snapshot, currentFlag));
                 Emit(new Declare(each, LocalOf(variable), new Copy(each, currentFlag)));
-            });
+            }, block => Emit(new Branch(each, present!, Scope(block, () => RoundBody(frame, block)), null)));
         });
         Emit(new Loop(each, round));
     }
 
-    private Operation Complement(UnaryExpression unary, EnumType flags)
+    private Operation Complement(StepScope frame, UnaryExpression unary, EnumType flags)
     {
-        var operand = Value(unary.Operand);
+        var operand = Value(frame, unary.Operand);
         if(EnumFacts.Mask(flags) is not { } bits)
         {
             return new UnaryOperation(unary, unary.OperatorKind, operand, flags);

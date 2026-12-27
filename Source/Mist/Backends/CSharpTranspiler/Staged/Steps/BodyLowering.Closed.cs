@@ -15,7 +15,7 @@ internal sealed partial class BodyLowering
 
     private void CheckBody(LoweredBlock body)
     {
-        CheckClosed(self?.Type);
+        CheckClosed(Self?.Type);
         CheckClosed(Close(method.ReturnType));
         foreach(var local in locals.Values)
         {

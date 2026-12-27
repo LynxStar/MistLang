@@ -44,7 +44,7 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private Operation InitializeMembers(StepContent content, Operation construction)
+    private Operation InitializeMembers(StepScope frame, StepContent content, Operation construction)
     {
         if(!content.HasEntries)
         {
@@ -64,7 +64,7 @@ internal sealed partial class BodyLowering
                 }
 
                 var key = ProgramFacts.Resolve(new MethodKey(add, TypeClasses.Unaliased(receiver.Type), []), null);
-                Emit(new Evaluate(action.Site, new Call(action.Site, key, receiver, Inputs(run, null), key.Close(values: facts.Values).Result)));
+                Emit(new Evaluate(action.Site, new Call(action.Site, key, receiver, Inputs(frame, run, null), key.Close(values: facts.Values).Result)));
                 continue;
             }
 
@@ -73,7 +73,7 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("construction: initializer block");
             }
 
-            var value = Hold(Entering(input, facts.Values.Canonical(target.Type)));
+            var value = Hold(Entering(frame, input, facts.Values.Canonical(target.Type)));
             if(entry.Runs is [{ Kind: RunKind.Set, Member: Property property }])
             {
                 var setter = MemberBody.Setter(property, receiver.Type, facts.Unit!);
@@ -92,7 +92,7 @@ internal sealed partial class BodyLowering
         return new Copy(construction.Origin, instance);
     }
 
-    private WriteTarget? Destination(FlowWrite write)
+    private WriteTarget? Destination(StepScope frame, FlowWrite write)
     {
         var plan = write.Destination;
         if(plan.Access == Acquisition.Accessor && !plan.Conditional)
@@ -100,16 +100,16 @@ internal sealed partial class BodyLowering
             var use = facts.Content.Accessors(plan, write);
             if(use.Set is not null && (write.OldRead is null || use.Get is not null))
             {
-                return new WriteTarget(TypeOf(plan.Source), null, PrepareAccess(plan, use));
+                return new WriteTarget(TypeOf(plan.Source), null, PrepareAccess(frame, plan, use));
             }
 
             return null;
         }
 
-        return Acquire(plan, retain: true) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
+        return Acquire(frame, plan, retain: true) is { } storage ? new WriteTarget(storage.Type, storage, null) : null;
     }
 
-    private Operation AccessorRead(FlowPlace plan, IMistType type, Operand? opened = null)
+    private Operation AccessorRead(StepScope frame, FlowPlace plan, IMistType type, Operand? opened = null)
     {
         var use = facts.Content.Accessors(plan);
         if(use.Get is null)
@@ -117,10 +117,10 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("access without a getter");
         }
 
-        return PrepareAccess(plan, use, opened).Read(plan.Source, type);
+        return PrepareAccess(frame, plan, use, opened).Read(plan.Source, type);
     }
 
-    private AccessTarget PrepareAccess(FlowPlace plan, AccessorUse use, Operand? opened = null)
+    private AccessTarget PrepareAccess(StepScope frame, FlowPlace plan, AccessorUse use, Operand? opened = null)
     {
         var run = use.Get ?? use.Set!;
         var member = run.Member!;
@@ -133,12 +133,12 @@ internal sealed partial class BodyLowering
         LoweredArgument? index = null;
         void receive()
         {
-            if(opened is null && plan.Receiver is null && self is null)
+            if(opened is null && plan.Receiver is null && Self is null)
             {
                 throw new UnsupportedConstructException("call: instance member without a receiver");
             }
 
-            holder = opened ?? (plan.Receiver is { } receiver ? Holder(receiver, retain: true, plan.ReceiverStorage) : SelfHolder(plan.Site));
+            holder = opened ?? (plan.Receiver is { } receiver ? Holder(frame, receiver, retain: true, plan.ReceiverStorage) : SelfHolder(plan.Site));
         }
 
         void read(int _, BoundInput input)
@@ -150,7 +150,7 @@ internal sealed partial class BodyLowering
 
             if(use.Offset is { } offset)
             {
-                var position = offset.Compute(distance => Snapshot(Value(distance ?? throw new UnsupportedConstructException("indexer: computed Index"))),
+                var position = offset.Compute(distance => Snapshot(Value(frame, distance ?? throw new UnsupportedConstructException("indexer: computed Index"))),
                     count => Hold(GetterCall(plan.Site, count, holder!, facts.Integer)),
                     (kind, left, right) => Hold(new BinaryOperation(plan.Site, kind, left, right, facts.Integer)));
                 index = new LoweredArgument(position, ProgramFacts.Transport(input.Mode), input.Formal, facts.Integer);
@@ -162,11 +162,11 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("indexer: unbound, output or cloned index");
             }
 
-            var argument = ReadInput(input);
+            var argument = ReadInput(frame, input);
             index = new LoweredArgument(argument.Value, ProgramFacts.Transport(input.Mode), input.Formal, argument.Slot);
         }
 
-        ReadCaptures(facts.Content.Of(plan.Site));
+        ReadCaptures(frame, facts.Content.Of(plan.Site));
         run.Follow(receive, read, (_, _) => { });
         var owner = holder?.Type ?? StaticHolder(DeclaringOf(member), plan.Receiver, "access");
         member = ProgramFacts.Accessor(member, plan.Receiver, owner);

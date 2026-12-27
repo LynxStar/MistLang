@@ -12,39 +12,47 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    internal sealed record StepScope(IMistType Result, List<LoweredLocal> Bindings, bool Varying = false, Action? OnClosedTest = null)
+    {
+        public (Operand Value, bool Closed) Evaluate(Func<StepScope, Operand> test)
+        {
+            var closed = false;
+            var value = test(this with { OnClosedTest = OnClosedTest + (() => closed = true) });
+            return (value, closed);
+        }
+    }
+
     private readonly Method method;
 
     private readonly BodyRequest facts;
-
-    private int closedTests;
 
     private readonly Dictionary<object, LoweredLocal> locals = new(ReferenceEqualityComparer.Instance);
 
     private readonly ReleaseDuties duties;
 
-    private LoweredLocal? self;
+    private readonly LoweredLocal? receiverLocal;
 
-    private List<LoweredStatement> current = [];
+    private readonly Parameter? implicitReceiver;
+
+    private LoweredLocal? Self => implicitReceiver is null ? receiverLocal : locals[implicitReceiver];
+
+    private readonly StatementWriter output = new();
 
     private int temporaries;
 
     private BodyLowering(BodyRequest facts, BodyRefusals? refusals)
     {
         method = facts.Method;
+        implicitReceiver = ProgramFacts.ImplicitReceiver(method);
         duties = facts.Duties;
         this.facts = facts;
         this.refusals = refusals;
         visited = refusals is null ? null : new(ReferenceEqualityComparer.Instance);
-        delivered = Close(method.ReturnType);
-        if(method.Modifiers.IsAsync)
-        {
-            delivered = TypeClasses.Awaited(delivered) ?? delivered;
-        }
 
         if(method is { Modifiers.IsStatic: false, DeclaringType: { } owner, DeclaringBlock: null })
         {
             var receiver = facts.Receiver ?? Holder(owner);
-            self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
+            receiverLocal = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
             {
                 Passing = ProgramFacts.ReceiverPassing(receiver),
             };
@@ -61,6 +69,7 @@ internal sealed partial class BodyLowering
         var lowering = new BodyLowering(request, refusals);
         var method = request.Method;
         var body = request.Body;
+        var frame = new StepScope(lowering.Delivered(method), []);
         lowering.Check(lowering.CheckMember);
         var parameters = new List<LoweredLocal>();
         if(ProgramFacts.ExtensionReceiver(method) is { } receiver)
@@ -88,12 +97,6 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
-        var receiverLocal = lowering.self;
-        if(ProgramFacts.ImplicitReceiver(method) is { } implicitReceiver)
-        {
-            lowering.self = lowering.locals[implicitReceiver];
-        }
-
         if(method is MemberBody { Origin: PropertyAccessor { ValueParameter: { } value } })
         {
             lowering.locals[value] = parameters[^1];
@@ -108,7 +111,7 @@ internal sealed partial class BodyLowering
 
         var block = lowering.Scope(body, () =>
         {
-            lowering.Check(lowering.HoldParameters);
+            lowering.Check(() => lowering.HoldParameters(frame));
             void statements()
             {
                 if(method is Constructor initializing)
@@ -116,39 +119,45 @@ internal sealed partial class BodyLowering
                     lowering.Check(() => lowering.InstallFields(initializing));
                 }
 
-                lowering.Check(lowering.HoldStorage);
+                lowering.Check(() => lowering.HoldStorage(frame));
                 lowering.Check(lowering.BindContexts);
-                lowering.LowerStatements(body.Statements);
+                lowering.LowerStatements(frame, body.Statements);
             }
 
             if(method is CastOperator { CopiesClone: true } conversion)
             {
-                lowering.CopyStorage(conversion, parameters[0]);
+                lowering.CopyStorage(conversion, parameters[0], frame.Result);
             }
             else if(method is Constructor constructor)
             {
                 request.Content.Of(constructor).Enter(
-                    (chain, sibling) => lowering.Check(() => lowering.LowerChain(chain, sibling)), statements);
+                    (chain, sibling) => lowering.Check(() => lowering.LowerChain(frame, chain, sibling)), statements);
             }
             else
             {
                 statements();
             }
 
-            if(lowering.current is not [.., Return or Unreachable])
+            if(lowering.output.Current is not [.., Return or Unreachable])
             {
                 lowering.Deliver(body);
             }
 
             if(method is MemberBody { Origin: MemberType })
             {
-                lowering.EndSteps(method, lowering.SelfHolder(method), routine: true);
+                lowering.EndSteps(frame, method, lowering.SelfHolder(method), routine: true);
             }
         });
 
         lowering.CheckBody(block);
         var references = new BodyReferences([.. lowering.types], [.. lowering.calls], [.. lowering.fields]);
-        return new LoweredBody(body, parameters, receiverLocal, block, references);
+        return new LoweredBody(body, parameters, lowering.receiverLocal, block, references);
+    }
+
+    private IMistType Delivered(Method declaration)
+    {
+        var result = Close(declaration.ReturnType);
+        return declaration.Modifiers.IsAsync ? TypeClasses.Awaited(result) ?? result : result;
     }
 
     private void CheckMember()
@@ -182,9 +191,9 @@ internal sealed partial class BodyLowering
         {
             Refuse("member: declared in an open generic type");
         }
-        else if(self is not null)
+        else if(receiverLocal is not null)
         {
-            _ = Supported(self.Type, "receiver");
+            _ = Supported(receiverLocal.Type, "receiver");
         }
 
         if(method is not Constructor && !OptionalUnionIsUnit(Close(method.ReturnType)))
@@ -240,7 +249,7 @@ internal sealed partial class BodyLowering
             return facts.Integer;
         }
 
-        return expression is ThisExpression && self is not null ? self.Type : Close(expression.Type);
+        return expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
     }
 
     private bool IsSequenceLength(MemberAccessExpression access)
@@ -282,24 +291,45 @@ internal sealed partial class BodyLowering
 
     private void Emit(LoweredStatement statement)
     {
-        current.Add(statement);
+        output.Current.Add(statement);
     }
 
     private LoweredBlock Scope(object? origin, Action fill)
     {
-        var block = new LoweredBlock(origin);
-        var enclosing = current;
-        current = block.Statements;
-        try
+        return output.Scope(origin, fill);
+    }
+
+    internal sealed class StatementWriter
+    {
+        private readonly Stack<LoweredBlock> blocks = new();
+
+        public List<LoweredStatement> Current => blocks.Peek().Statements;
+
+        public LoweredBlock Scope(object? origin, Action fill)
         {
-            fill();
-        }
-        finally
-        {
-            current = enclosing;
+            var block = new LoweredBlock(origin);
+            var depth = blocks.Count;
+            blocks.Push(block);
+            try
+            {
+                fill();
+                return block;
+            }
+            finally
+            {
+                while(blocks.Count > depth)
+                {
+                    _ = blocks.Pop();
+                }
+            }
         }
 
-        return block;
+        public void Protect(object origin, LoweredBlock cleanup)
+        {
+            var during = new LoweredBlock(origin);
+            Current.Add(new OnExit(origin, during, cleanup));
+            blocks.Push(during);
+        }
     }
 
     private LoweredLocal Temporary(IMistType type, object? origin)

@@ -17,22 +17,17 @@ internal sealed partial class BodyLowering
 {
     private sealed record Subject(Operand? Whole, IReadOnlyList<Operand> Parts, bool Varies, Observations? Reads = null);
 
-    private List<LoweredLocal> bound = [];
-
-    private bool varying;
-
     private IMistType Truth => facts.Truth;
 
-    private Operation LowerIsPattern(IsPatternExpression test)
+    private Operation LowerIsPattern(StepScope frame, IsPatternExpression test)
     {
-        var subject = Subjected(test.Scrutinee);
-        varying = subject.Varies;
-        return new Copy(test, Matches(test.Pattern, subject));
+        var subject = Subjected(frame, test.Scrutinee);
+        return new Copy(test, Matches(frame with { Varying = subject.Varies }, test.Pattern, subject));
     }
 
-    private Operation LowerSwitch(SwitchExpression selection)
+    private Operation LowerSwitch(StepScope frame, SwitchExpression selection)
     {
-        var subject = Subjected(selection.Scrutinee);
+        var subject = Subjected(frame, selection.Scrutinee);
         var type = TypeOf(selection);
         LoweredLocal? result = null;
         if(!OptionalUnionIsUnit(type))
@@ -41,15 +36,15 @@ internal sealed partial class BodyLowering
             Emit(new Declare(selection, result, null));
         }
 
-        LowerArms(selection, subject, 0, arm =>
+        LowerArms(frame, selection, subject, 0, arm =>
         {
             if(result is null)
             {
-                Discard(arm.Result);
+                Discard(frame, arm.Result);
                 return;
             }
 
-            var value = Hold(Entering(arm.Result, result.Type));
+            var value = Hold(Entering(frame, arm.Result, result.Type));
             Emit(new Store(arm, new LocalPlace(arm, result), value));
         });
         return new Copy(selection, result is null
@@ -57,7 +52,7 @@ internal sealed partial class BodyLowering
             : new LocalValue(selection, result));
     }
 
-    private void LowerArms(SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take)
+    private void LowerArms(StepScope frame, SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take)
     {
         var arms = facts.Content.Of(selection).Pattern!.Arms;
         if(index == arms.Length)
@@ -72,44 +67,43 @@ internal sealed partial class BodyLowering
         }
 
         var arm = arms[index];
-        var steps = facts.Content.Of(arm).Pattern!.Tests.Select<object, Func<Operand>>(test =>
-            test is Pattern pattern ? () => Matches(pattern, subject) : () => Value((Expression)test)).ToList();
+        var steps = facts.Content.Of(arm).Pattern!.Tests.Select<object, Func<StepScope, Operand>>(test =>
+            test is Pattern pattern ? nested => Matches(nested, pattern, subject) : nested => Value(nested, (Expression)test)).ToList();
 
-        var settled = closedTests;
-        varying = subject.Varies;
-        var matched = All(arm, steps, null);
+        var matching = frame with { Varying = subject.Varies };
+        var (matched, closed) = matching.Evaluate(nested => All(nested, arm, steps, null));
         if(Holds(matched))
         {
             take(arm);
             return;
         }
 
-        if(Fails(matched) && closedTests > settled)
+        if(Fails(matched) && closed)
         {
-            LowerArms(selection, subject, index + 1, take);
+            LowerArms(frame, selection, subject, index + 1, take);
             return;
         }
 
-        Emit(new Branch(arm, matched, Scope(arm, () => take(arm)), Scope(arm, () => LowerArms(selection, subject, index + 1, take))));
+        Emit(new Branch(arm, matched, Scope(arm, () => take(arm)), Scope(arm, () => LowerArms(frame, selection, subject, index + 1, take))));
     }
 
-    private Subject Subjected(Expression scrutinee)
+    private Subject Subjected(StepScope frame, Expression scrutinee)
     {
         if(scrutinee is TupleLiteralExpression { UnionEntry: null } tuple && TypeClasses.Unaliased(TypeOf(tuple)) is ITupleType shape
             && shape.ElementTypes.Count == tuple.Elements.Count)
         {
-            var parts = TupleInputs(tuple);
+            var parts = TupleInputs(frame, tuple);
             return new Subject(null, parts, TypeParameterOccurrences.In(tuple.Type).Count > 0);
         }
 
-        return new Subject(Snapshot(Value(scrutinee)), [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0);
+        return new Subject(Snapshot(Value(frame, scrutinee)), [], TypeParameterOccurrences.In(scrutinee.Type).Count > 0);
     }
 
-    private Operand Matches(Pattern pattern, Subject subject)
+    private Operand Matches(StepScope frame, Pattern pattern, Subject subject)
     {
         if(subject.Whole is { } whole)
         {
-            return Matches(pattern, whole, subject.Reads);
+            return Matches(frame, pattern, whole, subject.Reads);
         }
 
         switch(pattern)
@@ -119,31 +113,31 @@ internal sealed partial class BodyLowering
 
             case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
                 when tuple.Elements.Count == subject.Parts.Count:
-                var steps = new List<Func<Operand>>();
+                var steps = new List<Func<StepScope, Operand>>();
                 foreach(var (i, element) in facts.Content.Of(tuple).Pattern!.Parts.Index())
                 {
                     var part = subject.Parts[i];
                     var reads = subject.Reads?.Part(i);
-                    steps.Add(() => Matches(element, part, reads));
+                    steps.Add(nested => Matches(nested, element, part, reads));
                 }
 
-                return All(pattern, steps, null);
+                return All(frame, pattern, steps, null);
 
             default:
                 throw new UnsupportedConstructException("pattern: one that needs a tuple written in place as a value");
         }
     }
 
-    private Operand Matches(Pattern pattern, Operand subject, Observations? reads = null)
+    private Operand Matches(StepScope frame, Pattern pattern, Operand subject, Observations? reads = null)
     {
         if(refusals is null)
         {
-            return MatchValue(pattern, subject, reads);
+            return MatchValue(frame, pattern, subject, reads);
         }
 
         try
         {
-            return InspectNode(pattern, () => MatchValue(pattern, subject, reads));
+            return InspectNode(frame, pattern, () => MatchValue(frame, pattern, subject, reads));
         }
         catch(UnsupportedConstructException)
         {
@@ -151,7 +145,7 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private Operand MatchValue(Pattern pattern, Operand subject, Observations? reads)
+    private Operand MatchValue(StepScope frame, Pattern pattern, Operand subject, Observations? reads)
     {
         if(pattern.IsFailed)
         {
@@ -163,47 +157,47 @@ internal sealed partial class BodyLowering
             case CatchAllPattern caught:
                 if(facts.Content.Match(caught, subject.Type).Local is { } binding)
                 {
-                    Bind(binding, subject, pattern);
+                    Bind(frame, binding, subject, pattern);
                 }
 
                 return Answer(pattern, true);
 
             case ComparisonPattern comparison when ClassOf(subject.Type) == TypeClass.Optional && facts.Content.Match(comparison, subject.Type).Opens is { } payload:
-                return WhenPresent(pattern, subject, payload, opened => Compared(comparison, opened));
+                return WhenPresent(frame, pattern, subject, payload, (nested, opened) => Compared(nested, comparison, opened));
 
             case ComparisonPattern comparison:
-                return Compared(comparison, subject);
+                return Compared(frame, comparison, subject);
 
             case TypeTestPattern typed when Plain(typed):
-                return Tested(typed, subject).Test;
+                return Tested(frame, typed, subject).Test;
 
             case NegatedPattern negated:
-                var inner = Matches(negated.Operand, subject, reads);
+                var inner = Matches(frame, negated.Operand, subject, reads);
                 return inner is Constant { Value: bool known }
                     ? Answer(pattern, !known)
                     : Hold(new UnaryOperation(pattern, UnaryOperatorKind.LogicalNot, inner, Truth));
 
             case ConjunctionPattern conjunction when conjunction.UnionInput is null || ClassOf(subject.Type) == TypeClass.Union:
-                return Conjoined(conjunction, subject, reads);
+                return Conjoined(frame, conjunction, subject, reads);
 
             case DisjunctionPattern disjunction:
-                return Any(pattern, [.. facts.Content.Of(disjunction).Pattern!.Parts.Select<Pattern, Func<Operand>>(operand => () => Matches(operand, subject, reads))]);
+                return Any(pattern, [.. facts.Content.Of(disjunction).Pattern!.Parts.Select<Pattern, Func<Operand>>(operand => () => Matches(frame, operand, subject, reads))]);
 
             case PropertyPattern property when property.TypeTest is null || Plain(property.TypeTest):
-                return Membered(property, subject, reads);
+                return Membered(frame, property, subject, reads);
 
             case ListPattern list:
-                return Listed(list, subject);
+                return Listed(frame, list, subject);
 
             case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
                 when TypeClasses.Unaliased(subject.Type) is ITupleType shape && tuple.Elements.Count == shape.ElementTypes.Count:
-                var tests = new List<Func<Operand>>();
+                var tests = new List<Func<StepScope, Operand>>();
                 foreach(var (index, part) in facts.Content.Of(tuple).Pattern!.Parts.Index())
                 {
-                    tests.Add(() => Matches(part, Hold(Projection(pattern, subject, index)), reads?.Part(index)));
+                    tests.Add(nested => Matches(nested, part, Hold(Projection(pattern, subject, index)), reads?.Part(index)));
                 }
 
-                return All(pattern, tests, null);
+                return All(frame, pattern, tests, null);
 
             case TuplePattern:
                 throw new UnsupportedConstructException("pattern: tuple over a tuple value");
@@ -239,7 +233,7 @@ internal sealed partial class BodyLowering
         return typed is { TupleSlotConstituents.Count: 0, MovesScrutinee: false };
     }
 
-    private void Bind(LocalVariable binding, Operand value, object origin)
+    private void Bind(StepScope frame, LocalVariable binding, Operand value, object origin)
     {
         if(binding.IsDiscard)
         {
@@ -252,16 +246,16 @@ internal sealed partial class BodyLowering
         }
 
         var local = LocalOf(binding);
-        if(!bound.Contains(local))
+        if(!frame.Bindings.Contains(local))
         {
-            bound.Add(local);
+            frame.Bindings.Add(local);
         }
 
         var place = new LocalPlace(origin, local);
         Emit(new Store(origin, place, Converted(value, value.Type, local.Type, origin)));
     }
 
-    private Operand Compared(ComparisonPattern comparison, Operand subject)
+    private Operand Compared(StepScope frame, ComparisonPattern comparison, Operand subject)
     {
         var limit = comparison.Bound;
         var kind = comparison.Kind switch
@@ -275,7 +269,7 @@ internal sealed partial class BodyLowering
 
         if(EnumFacts.Compare(subject.Type, TypeOf(limit), kind, comparison) is { } mode)
         {
-            return Hold(EnumCompare(comparison, mode, kind, subject, Value(limit)));
+            return Hold(EnumCompare(comparison, mode, kind, subject, Value(frame, limit)));
         }
 
         var ordered = TypeClasses.IsNumber(subject.Type) || TypeClasses.Is(subject.Type, WellKnownTypes.Char);
@@ -284,35 +278,35 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"pattern: comparison of {Describe(subject.Type)} with {Describe(TypeOf(limit))}");
         }
 
-        var against = Hold(Entering(limit, subject.Type));
+        var against = Hold(Entering(frame, limit, subject.Type));
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));
     }
 
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject)
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(StepScope frame, TypeTestPattern typed, Operand subject)
     {
         var match = facts.Content.Match(typed, subject.Type);
         if(typed.Refinement is { } predicate)
         {
-            var (guard, route) = TestedCore(typed, subject, match with { Binding = null }, opened: false);
+            var (guard, route) = TestedCore(frame, typed, subject, match with { Binding = null }, opened: false);
             var value = subject;
-            var test = All(typed, [() => guard, () =>
+            var test = All(frame, typed, [_ => guard, nested =>
             {
                 value = route is null ? subject : Along(route, subject, typed);
-                return Matches(predicate, value, null);
-            }], match.Local is { } binding ? () => Bind(binding, value, typed) : null);
+                return Matches(nested, predicate, value, null);
+            }], match.Local is { } binding ? () => Bind(frame, binding, value, typed) : null);
             return (test, route);
         }
 
-        return TestedCore(typed, subject, match, opened: false);
+        return TestedCore(frame, typed, subject, match, opened: false);
     }
 
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedCore(
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedCore(StepScope frame,
         TypeTestPattern typed, Operand subject, PatternSuccess match, bool opened)
     {
         if(facts.Content.SlotTests(subject.Type, match.Target) is { } tests)
         {
-            ReadCaptures(facts.Content.Of(typed));
-            return (TestSlots(typed, subject, tests, match.Local), null);
+            ReadCaptures(frame, facts.Content.Of(typed));
+            return (TestSlots(frame, typed, subject, tests, match.Local), null);
         }
 
         if(typed.Captures.Count > 0)
@@ -325,7 +319,7 @@ internal sealed partial class BodyLowering
         {
             case TypeClass.Optional:
             case TypeClass.Union:
-                return TestedComposite(typed, subject, target, match);
+                return TestedComposite(frame, typed, subject, target, match);
 
             case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
                 throw new UnsupportedConstructException($"pattern: unsupported {Describe(subject.Type)}");
@@ -334,46 +328,40 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"pattern: type test through an optional or a union the value is not, {Describe(subject.Type)}");
         }
 
-        var varies = varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
+        var varies = frame.Varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
         var known = ConversionFacts.KnownTest(subject.Type, target, varies);
         if(known == true && ConversionFacts.RequiredLength(target) is { } length)
         {
             var exact = LengthIs(typed, subject, length);
             if(match.Local is { IsDiscard: false } sized)
             {
-                Emit(new Branch(typed, exact, Scope(typed, () => Bind(sized, subject, typed)), null));
+                Emit(new Branch(typed, exact, Scope(typed, () => Bind(frame, sized, subject, typed)), null));
             }
 
             return (exact, null);
         }
 
-        if(known == true)
+        if(known is { } answer)
         {
-            if(match.Local is { } same)
+            if(answer && match.Local is { } same)
             {
-                Bind(same, subject, typed);
+                Bind(frame, same, subject, typed);
             }
 
-            if(varies)
+            if(!answer || varies)
             {
-                closedTests++;
+                frame.OnClosedTest?.Invoke();
             }
 
-            return (Answer(typed, true), null);
-        }
-
-        if(known == false)
-        {
-            closedTests++;
-            return (Answer(typed, false), null);
+            return (Answer(typed, answer), null);
         }
 
         if(TypeClasses.Unaliased(subject.Type) is UnknownType || EnumFacts.TestsBox(subject.Type, target))
         {
-            var holds = RuntimeTest(typed, subject, target);
+            var holds = RuntimeTest(frame, typed, subject, target);
             if(match.Local is { IsDiscard: false } found)
             {
-                Emit(new Branch(typed, holds, Scope(typed, () => Bind(found, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
+                Emit(new Branch(typed, holds, Scope(typed, () => Bind(frame, found, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
             }
 
             return (holds, [(ConvertKind.Take, target)]);
@@ -388,33 +376,33 @@ internal sealed partial class BodyLowering
         var test = Hold(new Test(typed, TestKind.IsType, subject, target, Truth));
         if(match.Local is { IsDiscard: false } binding)
         {
-            Emit(new Branch(typed, test, Scope(typed, () => Bind(binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
+            Emit(new Branch(typed, test, Scope(typed, () => Bind(frame, binding, Hold(new Convert(typed, ConvertKind.Narrow, subject, target)), typed)), null));
         }
 
         return (test, [(ConvertKind.Narrow, target)]);
     }
 
-    private Operand Conjoined(ConjunctionPattern conjunction, Operand subject, Observations? reads)
+    private Operand Conjoined(StepScope frame, ConjunctionPattern conjunction, Operand subject, Observations? reads)
     {
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
-        var steps = new List<Func<Operand>>();
+        var steps = new List<Func<StepScope, Operand>>();
         foreach(var operand in facts.Content.Of(conjunction).Pattern!.Parts)
         {
-            steps.Add(() =>
+            steps.Add(nested =>
             {
                 held = Narrowed(held, ref proved, operand);
                 if(operand is TypeTestPattern typed && Plain(typed))
                 {
-                    (var test, proved) = Tested(typed, held);
+                    (var test, proved) = Tested(nested, typed, held);
                     return test;
                 }
 
-                return Matches(operand, held, reads);
+                return Matches(nested, operand, held, reads);
             });
         }
 
-        return All(conjunction, steps, null);
+        return All(frame, conjunction, steps, null);
     }
 
     private Operand Narrowed(Operand held, ref List<(ConvertKind Kind, IMistType To)>? proved, object origin)
@@ -429,44 +417,44 @@ internal sealed partial class BodyLowering
         return narrowed;
     }
 
-    private Operand Membered(PropertyPattern property, Operand subject, Observations? reads)
+    private Operand Membered(StepScope frame, PropertyPattern property, Operand subject, Observations? reads)
     {
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
-        var steps = new List<Func<Operand>>();
+        var steps = new List<Func<StepScope, Operand>>();
         var match = facts.Content.Match(property, subject.Type);
         foreach(var action in facts.Content.Of(property).Pattern!.Tests)
         {
             switch(action)
             {
                 case TypeTestPattern typed:
-                    steps.Add(() =>
+                    steps.Add(nested =>
                     {
-                        (var test, proved) = Tested(typed, held);
+                        (var test, proved) = Tested(nested, typed, held);
                         return test;
                     });
                     break;
                 case PropertyPattern when ClassOf(subject.Type) == TypeClass.Optional && match.Opens is { } payload:
-                    steps.Add(() =>
+                    steps.Add(nested =>
                     {
                         proved = [(ConvertKind.Unwrap, payload)];
                         return Hold(new Test(property, TestKind.IsPresent, held, null, Truth));
                     });
                     break;
                 case PropertySubpattern sub:
-                    steps.Add(() =>
+                    steps.Add(nested =>
                     {
                         held = Narrowed(held, ref proved, sub);
                         var path = reads?.Member(sub);
                         var member = Observed(sub, held, path);
-                        return Matches(sub.Pattern, member, path?.Children);
+                        return Matches(nested, sub.Pattern, member, path?.Children);
                     });
                     break;
             }
         }
 
-        return All(property, steps, match.Local is { } binding
-            ? () => Bind(binding, Narrowed(held, ref proved, property), property)
+        return All(frame, property, steps, match.Local is { } binding
+            ? () => Bind(frame, binding, Narrowed(held, ref proved, property), property)
             : null);
     }
 
@@ -507,16 +495,15 @@ internal sealed partial class BodyLowering
         return facts.Content.Getter(sub) is { } property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
     }
 
-    private Operand All(object origin, List<Func<Operand>> steps, Action? matched)
+    private Operand All(StepScope frame, object origin, List<Func<StepScope, Operand>> steps, Action? matched)
     {
         var index = 0;
         Operand? test = null;
         while(index < steps.Count && test is null)
         {
-            var settled = closedTests;
-            var next = steps[index++]();
+            var (next, closed) = frame.Evaluate(steps[index++]);
             test = Holds(next) ? null : next;
-            if(Fails(next) && closedTests > settled)
+            if(Fails(next) && closed)
             {
                 return next;
             }
@@ -536,7 +523,7 @@ internal sealed partial class BodyLowering
         var result = Temporary(Truth, origin);
         Emit(new Declare(origin, result, null));
         var place = new LocalPlace(origin, result);
-        var held = Scope(origin, () => Emit(new Store(origin, place, All(origin, steps[index..], matched))));
+        var held = Scope(origin, () => Emit(new Store(origin, place, All(frame, origin, steps[index..], matched))));
         var failed = Scope(origin, () => Emit(new Store(origin, place, Answer(origin, false))));
         Emit(new Branch(origin, test, held, failed));
         return new LocalValue(origin, result);

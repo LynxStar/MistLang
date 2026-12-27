@@ -6,7 +6,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private void LowerSwap(SwapExpression swap)
+    private void LowerSwap(StepScope frame, SwapExpression swap)
     {
         var places = new Dictionary<Expression, WriteTarget>(ReferenceEqualityComparer.Instance);
         var reads = new Dictionary<Expression, Operand>(ReferenceEqualityComparer.Instance);
@@ -17,7 +17,7 @@ internal sealed partial class BodyLowering
             {
                 case WritePhase.Acquire:
                     _ = Supported(TypeOf(source), "swap slot");
-                    places[source] = Destination(side)
+                    places[source] = Destination(frame, side)
                         ?? throw new UnsupportedConstructException($"swap: locations {swap.Left.GetType().Name} and {swap.Right.GetType().Name}");
                     break;
 

@@ -31,7 +31,7 @@ internal sealed partial class BodyLowering
         return new Constant(site, name, name.Type, ConstantKind.LocalFunction);
     }
 
-    private void DeclareFunction(LocalFunctionStatement statement)
+    private void DeclareFunction(StepScope frame, LocalFunctionStatement statement)
     {
         var declaration = statement.Function;
         var name = FunctionName(declaration);
@@ -47,13 +47,7 @@ internal sealed partial class BodyLowering
         }
 
         var body = (Block)facts.Content.Of(statement).Activation!.Body!;
-        var result = Close(declaration.ReturnType);
-        if(declaration.Modifiers.IsAsync)
-        {
-            result = TypeClasses.Awaited(result) ?? result;
-        }
-
-        var function = Function(declaration, parameters, result, () => LowerStatements(body.Statements));
+        var function = Function(frame, declaration, parameters, Delivered(declaration), nested => LowerStatements(nested, body.Statements));
         Emit(new Declare(statement, name, new MakeFunction(statement, function, name.Type)));
     }
 }

@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation Default(object origin, DefaultValue plan)
+    private Operation Default(StepScope frame, object origin, DefaultValue plan)
     {
         var type = plan.Type;
         switch(plan.Kind)
@@ -49,8 +49,8 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException($"default of owned storage on {type.Name}");
             }
 
-            var input = fill.Entry is { Value: LiteralExpression literal } ? Hold(Entering(literal, fill.Type))
-                : fill.Value is { } child ? Converted(Hold(Default(origin, child)), child.Type, fill.Type, origin)
+            var input = fill.Entry is { Value: LiteralExpression literal } ? Hold(Entering(frame, literal, fill.Type))
+                : fill.Value is { } child ? Converted(Hold(Default(frame, origin, child)), child.Type, fill.Type, origin)
                 : throw new UnsupportedConstructException($"computed default entry on {type.Name}");
             if(result is null)
             {

@@ -6,16 +6,16 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private ChosenPlace ChosenPlaceOf(SwitchExpression selection, FlowPlace plan)
+    private ChosenPlace ChosenPlaceOf(StepScope frame, SwitchExpression selection, FlowPlace plan)
     {
-        var (block, start) = (current, current.Count);
+        var (block, start) = (output.Current, output.Current.Count);
         var slots = new List<LoweredLocal>();
         var places = new List<Place>();
         var choice = Temporary(facts.Integer, selection);
-        var subject = Subjected(plan.Parts.Single().Source);
-        LowerArms(selection, subject, 0, arm =>
+        var subject = Subjected(frame, plan.Parts.Single().Source);
+        LowerArms(frame, selection, subject, 0, arm =>
         {
-            var place = Acquire(plan.Candidate(arm)) ?? throw new UnsupportedConstructException("switch: an arm without a place beside arms that have one");
+            var place = Acquire(frame, plan.Candidate(arm)) ?? throw new UnsupportedConstructException("switch: an arm without a place beside arms that have one");
             Emit(new Store(arm, new LocalPlace(arm, choice), new Constant(arm, places.Count, facts.Integer)));
             places.Add(Slotted(place, slots));
         });

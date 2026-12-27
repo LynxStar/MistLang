@@ -38,16 +38,16 @@ internal sealed partial class BodyLowering
         return Hold(new Test(origin, kind, subject, tested, Truth));
     }
 
-    private Operand WhenPresent(object origin, Operand subject, IMistType payload, Func<Operand, Operand> then)
+    private Operand WhenPresent(StepScope frame, object origin, Operand subject, IMistType payload, Func<StepScope, Operand, Operand> then)
     {
-        return All(origin,
+        return All(frame, origin,
         [
-            () => Asked(origin, TestKind.IsPresent, subject),
-            () => then(Hold(new Convert(origin, ConvertKind.Unwrap, subject, payload))),
+            _ => Asked(origin, TestKind.IsPresent, subject),
+            nested => then(nested, Hold(new Convert(origin, ConvertKind.Unwrap, subject, payload))),
         ], null);
     }
 
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedComposite(
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedComposite(StepScope frame,
         TypeTestPattern typed, Operand subject, IMistType target, PatternSuccess match)
     {
         if(match.Test == SubjectTest.Absent)
@@ -59,7 +59,7 @@ internal sealed partial class BodyLowering
         {
             if(match.Local is { } whole)
             {
-                Bind(whole, subject, typed);
+                Bind(frame, whole, subject, typed);
             }
 
             return (Answer(typed, true), null);
@@ -71,7 +71,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"pattern: type test through a union for {Describe(written)}, which is no constituent of it");
         }
 
-        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : RuntimeTest(typed, subject, payload);
+        var holds = match.Test == SubjectTest.Present ? Asked(typed, TestKind.IsPresent, subject) : RuntimeTest(frame, typed, subject, payload);
         if(OptionalUnionIsUnit(payload))
         {
             if(match.Local is { IsDiscard: false })
@@ -88,18 +88,18 @@ internal sealed partial class BodyLowering
         {
             if(match.Local is { IsDiscard: false } binding)
             {
-                Emit(new Branch(typed, holds, Scope(typed, () => Bind(binding, Along(narrows, subject, typed), typed)), null));
+                Emit(new Branch(typed, holds, Scope(typed, () => Bind(frame, binding, Along(narrows, subject, typed), typed)), null));
             }
 
             return (holds, narrows);
         }
 
-        var test = All(typed,
+        var test = All(frame, typed,
         [
-            () => holds,
-            () =>
+            _ => holds,
+            nested =>
             {
-                var (inner, further) = TestedCore(typed, Hold(new Convert(typed, extraction, subject, payload)),
+                var (inner, further) = TestedCore(nested, typed, Hold(new Convert(typed, extraction, subject, payload)),
                     facts.Content.Match(typed, payload) with { Binding = match.Binding }, opened: true);
                 narrows.AddRange(further ?? []);
                 return inner;
@@ -143,17 +143,17 @@ internal sealed partial class BodyLowering
         return new LocalValue(origin, result);
     }
 
-    private Operation LowerCoalesce(CoalesceExpression coalesce)
+    private Operation LowerCoalesce(StepScope frame, CoalesceExpression coalesce)
     {
         var type = TypeOf(coalesce);
         var choice = facts.Content.Of(coalesce).Choice!;
         var left = TypeOf(choice.Guard);
         if(choice.AlwaysPresent)
         {
-            return Entering(choice.Guard, type);
+            return Entering(frame, choice.Guard, type);
         }
 
-        var subject = Value(choice.Guard);
+        var subject = Value(frame, choice.Guard);
         if(Opens(subject) is not { } payload)
         {
             throw new UnsupportedConstructException($"coalescing: over {Describe(left)}");
@@ -167,7 +167,7 @@ internal sealed partial class BodyLowering
         {
             var opened = Hold(new Convert(coalesce, ConvertKind.Unwrap, subject, payload));
             Emit(new Store(coalesce, place, Converted(opened, payload, type, coalesce)));
-        }), fallback => Scope(fallback, () => Emit(new Store(coalesce, place, Hold(Entering(fallback!, type))))));
+        }), fallback => Scope(fallback, () => Emit(new Store(coalesce, place, Hold(Entering(frame, fallback!, type))))));
         Emit(new Branch(coalesce, present, positive, negative));
         return new Copy(coalesce, new LocalValue(coalesce, result));
     }
@@ -182,24 +182,24 @@ internal sealed partial class BodyLowering
         return ClassOf(opened.Type) == TypeClass.Value && opened is LocalValue read ? new LocalPlace(read.Origin, read.Local) : opened;
     }
 
-    private Operation LowerConditionalRead(MemberAccessExpression access)
+    private Operation LowerConditionalRead(StepScope frame, MemberAccessExpression access)
     {
-        return WherePresent(access, TypeOf(access), opened =>
+        return WherePresent(frame, access, TypeOf(access), opened =>
         {
-            if(PlaceOf(access, opened) is { } place)
+            if(PlaceOf(frame, access, opened) is { } place)
             {
                 return new Read(access, place);
             }
 
             return Getter(access, conditional: true) is var (property, receiver)
-                ? LowerGetter(access, property, receiver, opened)
+                ? LowerGetter(frame, access, property, receiver, opened)
                 : throw new UnsupportedConstructException("access: conditional, of a member outside the supported places");
         });
     }
 
-    private Operation LowerConditionalCall(InvocationExpression call)
+    private Operation LowerConditionalCall(StepScope frame, InvocationExpression call)
     {
-        return WherePresent(call, TypeOf(call), opened =>
+        return WherePresent(frame, call, TypeOf(call), opened =>
         {
             var declared = call.Method?.ReturnType ?? call.Type;
             if(TypeClasses.Unaliased(opened.Type) is ConstructedType closed)
@@ -213,22 +213,22 @@ internal sealed partial class BodyLowering
                 throw new UnsupportedConstructException("call: conditional access to a member whose result the call's type arguments decide");
             }
 
-            return LowerInvocation(call, opened, yields);
+            return LowerInvocation(frame, call, opened, yields);
         });
     }
 
-    private Operation WherePresent(Expression origin, IMistType type, Func<Operand, Operation> present)
+    private Operation WherePresent(StepScope frame, Expression origin, IMistType type, Func<Operand, Operation> present)
     {
         var choice = facts.Content.Of(origin).Choice!;
         var receiver = choice.Guard;
         var plan = facts.Content.Location(receiver);
-        var stored = plan.OpensStorage ? Acquire(plan) : null;
+        var stored = plan.OpensStorage ? Acquire(frame, plan) : null;
         if(stored is not null)
         {
             _ = Supported(stored.Type, "receiver");
         }
 
-        var subject = stored is null ? Value(receiver) : Hold(new Read(receiver, stored));
+        var subject = stored is null ? Value(frame, receiver) : Hold(new Read(receiver, stored));
         if(Opens(subject) is not { } payload)
         {
             throw new UnsupportedConstructException($"access: conditional through {Describe(subject.Type)}");

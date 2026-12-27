@@ -59,14 +59,14 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
     }
 
-    private Call ConversionCall(Expression origin, IMistType slot)
+    private Call ConversionCall(StepScope frame, Expression origin, IMistType slot)
     {
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
         {
             throw new UnsupportedConstructException("conversion without a declared body");
         }
 
-        return DeclaredCall(origin, plan, [slot]);
+        return DeclaredCall(frame, origin, plan, [slot]);
     }
 
     private MethodKey OperatorKey(MemberRun plan)
@@ -86,14 +86,14 @@ internal sealed partial class BodyLowering
         return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
     }
 
-    private Call DeclaredCall(Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)
+    private Call DeclaredCall(StepScope frame, Expression origin, MemberRun plan, IReadOnlyList<IMistType>? slots)
     {
         var target = OperatorKey(plan);
-        var arguments = LowerArguments(plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration));
+        var arguments = LowerArguments(frame, plan, target.Declaration.ParametersList, slots, Parameterized(target.Declaration));
         return new Call(origin, target, null, arguments, TypeOf(origin));
     }
 
-    private void CopyStorage(CastOperator conversion, LoweredLocal source)
+    private void CopyStorage(CastOperator conversion, LoweredLocal source, IMistType delivered)
     {
         var input = new LocalValue(conversion, source);
         if(ProgramFacts.Backing(source.Type) is { } backing)
@@ -137,7 +137,7 @@ internal sealed partial class BodyLowering
         return new Call(origin, target, receiver, [argument], type);
     }
 
-    private Operand Listed(ListPattern list, Operand subject)
+    private Operand Listed(StepScope frame, ListPattern list, Operand subject)
     {
         var reads = facts.Content.Of(list).Pattern!;
         var array = TypeClasses.SequenceElement(subject.Type);
@@ -146,10 +146,10 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("list pattern with a slice or optional input");
         }
 
-        var tests = new List<Func<Operand>>();
+        var tests = new List<Func<StepScope, Operand>>();
         foreach(var read in reads.Tests)
         {
-            tests.Add(() =>
+            tests.Add(nested =>
             {
                 if(read is not ListPosition position)
                 {
@@ -171,7 +171,7 @@ internal sealed partial class BodyLowering
                     var range = Hold(new Construct(element, facts.Range!, null,
                         [new(first, ArgumentPassing.Value, null), new(last, ArgumentPassing.Value, null)]));
                     var slice = new ElementPlace(element, subject, range, Close(element.ScrutineeType!));
-                    return Matches(element.Subpattern!, Hold(new Read(element, slice)));
+                    return Matches(nested, element.Subpattern!, Hold(new Read(element, slice)));
                 }
 
                 if(position.Offset < 0)
@@ -182,10 +182,10 @@ internal sealed partial class BodyLowering
                 Operation item = facts.Content.Of(element).Runs.FirstOrDefault()?.Member is Indexer getter ? Indexed(element, getter, subject, index, Close(element.ScrutineeType!))
                     : array is not null ? new Read(element, new ElementPlace(element, subject, index, array))
                     : throw new UnsupportedConstructException("list pattern without an indexer");
-                return Matches(element.Subpattern!, Hold(item));
+                return Matches(nested, element.Subpattern!, Hold(item));
             });
         }
 
-        return All(list, tests, null);
+        return All(frame, list, tests, null);
     }
 }

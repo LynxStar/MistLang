@@ -22,7 +22,7 @@ internal sealed partial class BodyLowering
         };
     }
 
-    private Operand TestSlots(object site, Operand subject, IReadOnlyList<SlotTest> tests, LocalVariable? binding)
+    private Operand TestSlots(StepScope frame, object site, Operand subject, IReadOnlyList<SlotTest> tests, LocalVariable? binding)
     {
         Operand test(SlotTest test)
         {
@@ -40,34 +40,34 @@ internal sealed partial class BodyLowering
                     return compare(BinaryOperatorKind.Equal, single);
                 }
 
-                var checks = new List<Func<Operand>>();
+                var checks = new List<Func<StepScope, Operand>>();
                 if(range.Low is { } low)
                 {
-                    checks.Add(() => compare(BinaryOperatorKind.GreaterThanOrEqual, low));
+                    checks.Add(_ => compare(BinaryOperatorKind.GreaterThanOrEqual, low));
                 }
 
                 if(range.High is { } high)
                 {
-                    checks.Add(() => compare(BinaryOperatorKind.LessThanOrEqual, high));
+                    checks.Add(_ => compare(BinaryOperatorKind.LessThanOrEqual, high));
                 }
 
-                return All(site, checks, null);
+                return All(frame, site, checks, null);
             }
 
             return Any(site, [.. test.Intervals.Select<SlotInterval, Func<Operand>>(range => () => inside(range))]);
         }
 
-        return All(site, [.. tests.Select<SlotTest, Func<Operand>>(slot => () => test(slot))],
-            binding is null ? null : () => Bind(binding, subject, site));
+        return All(frame, site, [.. tests.Select<SlotTest, Func<StepScope, Operand>>(slot => _ => test(slot))],
+            binding is null ? null : () => Bind(frame, binding, subject, site));
     }
 
-    private Operation Relocate(InvocationExpression call, MemberRun run, IMistType length)
+    private Operation Relocate(StepScope frame, InvocationExpression call, MemberRun run, IMistType length)
     {
         var type = TypeOf(call);
         var element = TypeClasses.ArrayElement(type) ?? throw new UnsupportedConstructException("array relocation without an element");
         Operand? source = null;
-        run.Follow(() => { }, (_, input) => source = Snapshot(Value(input.Source!)), (_, _) => { }, (capture, index) =>
-            locals[capture] = Capture(index < 0 ? Lower(capture.Initializer) : new ArrayLength(call, source!, facts.Integer)).Local);
+        run.Follow(() => { }, (_, input) => source = Snapshot(Value(frame, input.Source!)), (_, _) => { }, (capture, index) =>
+            locals[capture] = Capture(index < 0 ? Lower(frame, capture.Initializer) : new ArrayLength(call, source!, facts.Integer)).Local);
         var result = Capture(new AllocateArray(call, element, SlotValue(call, length), type));
         IndexedLoop(call, Hold(new ArrayLength(call, source!, facts.Integer)), position =>
         {

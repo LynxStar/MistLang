@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Attempt LowerAttempt(InvocationExpression invocation, MemberRun plan)
+    private Attempt LowerAttempt(StepScope frame, InvocationExpression invocation, MemberRun plan)
     {
         if(plan.Kind != RunKind.Caught || plan.ReceiverExpression is not { } operation || TypeOf(operation) is not FunctionType type
             || type.ParameterTypes.Count != invocation.Arguments.Count - 1 || invocation.WrittenRef.Any(written => written))
@@ -18,11 +18,11 @@ internal sealed partial class BodyLowering
         }
 
         Operand? function = null;
-        var arguments = Inputs(plan, () => function = Snapshot(Value(plan.ReceiverExpression!)));
+        var arguments = Inputs(frame, plan, () => function = Snapshot(Value(frame, plan.ReceiverExpression!)));
         return new Attempt(invocation, function!, [.. arguments.Select(argument => argument.Value)], TypeOf(invocation));
     }
 
-    private MakeFunction LowerReference(FunctionReferenceExpression reference)
+    private MakeFunction LowerReference(StepScope frame, FunctionReferenceExpression reference)
     {
         var activation = facts.Content.Of(reference).Activation!;
         var plan = activation.Invocation!;
@@ -61,7 +61,7 @@ internal sealed partial class BodyLowering
         }
 
         var result = signature.ReturnType;
-        var function = Function(reference, parameters, result, () =>
+        var function = Function(frame, reference, parameters, result, _ =>
         {
             var call = new Call(reference, target, null, passed, result);
             Emit(OptionalUnionIsUnit(result) ? new Evaluate(reference, call) : new Return(reference, Hold(call)));

@@ -11,13 +11,13 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Place? PlaceOf(Expression expression, Operand? opened = null)
+    private Place? PlaceOf(StepScope frame, Expression expression, Operand? opened = null)
     {
         var plan = facts.Content.Location(expression);
-        return Acquire(plan, opened);
+        return Acquire(frame, plan, opened);
     }
 
-    private Place? Acquire(FlowPlace plan, Operand? opened = null, bool retain = false)
+    private Place? Acquire(StepScope frame, FlowPlace plan, Operand? opened = null, bool retain = false)
     {
         var source = plan.Source;
         if(!plan.HasStorage)
@@ -32,7 +32,7 @@ internal sealed partial class BodyLowering
                 {
                     Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
-                var read = source is InvocationExpression call ? LowerInvocation(call) : AccessorRead(plan, reference.Type, opened);
+                var read = source is InvocationExpression call ? LowerInvocation(frame, call) : AccessorRead(frame, plan, reference.Type, opened);
                 Emit(new Declare(source, reference, read));
                 return new LocalPlace(source, reference);
 
@@ -47,19 +47,19 @@ internal sealed partial class BodyLowering
 
             case IndexExpression index when plan.Element
                 && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is { } element:
-                return IndexedPlace(plan, element);
+                return IndexedPlace(frame, plan, element);
 
-            case ThisExpression when self is not null:
-                return new LocalPlace(source, self);
+            case ThisExpression when Self is not null:
+                return new LocalPlace(source, Self);
 
             case SwitchExpression selection when plan.Alternatives.Length >= 2:
-                return ChosenPlaceOf(selection, plan);
+                return ChosenPlaceOf(frame, selection, plan);
 
             default:
                 if(plan.Hops is [.., { Member: Field or Property } aggregate, { Kind: HopKind.Pack, Position: { } position }]
                     && !plan.StaticMember && plan.Conditional == (opened is not null) && SupportedAccess(plan.Site))
                 {
-                    var owner = opened ?? (plan.Receiver is { } target ? Holder(target, retain, plan.ReceiverStorage) : SelfHolder(source));
+                    var owner = opened ?? (plan.Receiver is { } target ? Holder(frame, target, retain, plan.ReceiverStorage) : SelfHolder(source));
                     var tuple = ProgramFacts.StorageType(owner.Type, aggregate.Member);
                     var stored = new MemberPlace(source, owner, aggregate.Member, tuple) { Storage = aggregate.Kind == HopKind.Backing };
                     return Projection(source, stored, position).Place;
@@ -71,7 +71,7 @@ internal sealed partial class BodyLowering
                     return null;
                 }
 
-                ReadCaptures(facts.Content.Of(source));
+                ReadCaptures(frame, facts.Content.Of(source));
                 var member = plan.Member!;
                 var receiver = plan.Receiver;
                 if(plan.StaticMember)
@@ -94,21 +94,21 @@ internal sealed partial class BodyLowering
                     return null;
                 }
 
-                if(!plan.Tuple && (receiver is null ? self is null || !Declares(self.Type, DeclaringOf(member))
+                if(!plan.Tuple && (receiver is null ? Self is null || !Declares(Self.Type, DeclaringOf(member))
                     : NamesType(receiver) || !Declares(opened?.Type ?? TypeOf(receiver), DeclaringOf(member))))
                 {
                     return null;
                 }
 
-                var holder = opened ?? (receiver is null ? SelfHolder(source) : Holder(receiver, retain, plan.ReceiverStorage));
+                var holder = opened ?? (receiver is null ? SelfHolder(source) : Holder(frame, receiver, retain, plan.ReceiverStorage));
                 var type = opened is null ? TypeOf(source) : Present((MemberAccessExpression)source);
                 return new MemberPlace(source, holder, member, type) { Storage = plan.Access == Acquisition.Backing };
         }
     }
 
-    private ElementPlace IndexedPlace(FlowPlace plan, IMistType type)
+    private ElementPlace IndexedPlace(StepScope frame, FlowPlace plan, IMistType type)
     {
-        var parts = plan.Parts.Select(part => Snapshot(Value(part.Source))).ToArray();
+        var parts = plan.Parts.Select(part => Snapshot(Value(frame, part.Source))).ToArray();
         return new ElementPlace(plan.Source, parts[0], parts[1], type);
     }
 
@@ -140,8 +140,8 @@ internal sealed partial class BodyLowering
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
     {
-        var holder = self is { Kind: LoweredLocalKind.Parameter } && TypeClasses.Declaration(self.Type) == declaring
-            ? self.Type : Holder(declaring);
+        var holder = Self is { Kind: LoweredLocalKind.Parameter } && TypeClasses.Declaration(Self.Type) == declaring
+            ? Self.Type : Holder(declaring);
         var written = WrittenOwner(named) is { } source ? Close(source) : null;
         if(written is not null && ReferenceEquals(TypeClasses.Declaration(written), declaring))
         {
@@ -167,9 +167,9 @@ internal sealed partial class BodyLowering
             && facts.Content.Getter(expression) == property && ProgramFacts.Runs(property) ? (property, plan.Receiver) : null;
     }
 
-    private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)
+    private Operation LowerGetter(StepScope frame, Expression read, Property property, Expression? receiver, Operand? opened = null)
     {
-        ReadCaptures(facts.Content.Of(read));
+        ReadCaptures(frame, facts.Content.Of(read));
         var type = opened is null ? TypeOf(read) : Present((MemberAccessExpression)read);
         if(property.Modifiers.IsStatic)
         {
@@ -179,19 +179,19 @@ internal sealed partial class BodyLowering
             return keys.Count == 0 ? new GetProperty(read, target, null, type) : new Call(read, target, null, keys, type);
         }
 
-        if(receiver is null && self is null)
+        if(receiver is null && Self is null)
         {
             throw new UnsupportedConstructException("call: instance member without a receiver");
         }
 
-        var ownerType = opened?.Type ?? (receiver is null ? self!.Type : TypeOf(receiver));
+        var ownerType = opened?.Type ?? (receiver is null ? Self!.Type : TypeOf(receiver));
         property = (Property)ProgramFacts.Accessor(property, receiver, ownerType);
         if(!Declares(ownerType, property.DeclaringType))
         {
             throw new UnsupportedConstructException("access: member of a generic type reached through a base");
         }
 
-        var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(receiver));
+        var holder = opened ?? (receiver is null ? SelfHolder(read) : Holder(frame, receiver));
         return GetterCall(read, property, holder, type);
     }
 
@@ -208,10 +208,10 @@ internal sealed partial class BodyLowering
 
     private Operand SelfHolder(object? origin)
     {
-        return ClassOf(self!.Type) == TypeClass.Value ? new LocalPlace(origin, self) : new LocalValue(origin, self);
+        return ClassOf(Self!.Type) == TypeClass.Value ? new LocalPlace(origin, Self) : new LocalValue(origin, Self);
     }
 
-    private Operand Holder(Expression receiver, bool retain = false, bool? address = null)
+    private Operand Holder(StepScope frame, Expression receiver, bool retain = false, bool? address = null)
     {
         var type = TypeOf(receiver);
         if(!OptionalUnionIsUnit(type))
@@ -222,18 +222,18 @@ internal sealed partial class BodyLowering
         var plan = facts.Content.Location(receiver);
         if(!(address ?? plan.ReceiverByAddress) || ClassOf(type) == TypeClass.Primitive)
         {
-            var value = Value(receiver);
+            var value = Value(frame, receiver);
             return retain ? Snapshot(value) : value;
         }
 
-        if(Acquire(plan, retain: retain) is { } place)
+        if(Acquire(frame, plan, retain: retain) is { } place)
         {
             MarkOwnership(receiver);
             return place;
         }
 
         var temporary = Temporary(type, receiver);
-        Emit(new Declare(receiver, temporary, Lower(receiver)));
+        Emit(new Declare(receiver, temporary, Lower(frame, receiver)));
         return new LocalPlace(receiver, temporary);
     }
 

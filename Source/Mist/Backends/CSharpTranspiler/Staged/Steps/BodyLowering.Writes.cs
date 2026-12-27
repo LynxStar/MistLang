@@ -10,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation LowerWrite(Expression site)
+    private Operation LowerWrite(StepScope frame, Expression site)
     {
         if(site is CompoundAssignmentExpression compound)
         {
@@ -41,7 +41,7 @@ internal sealed partial class BodyLowering
             switch(phase)
             {
                 case WritePhase.Acquire:
-                    target = Destination(plan)
+                    target = Destination(frame, plan)
                         ?? throw new UnsupportedConstructException(plan.Exchange ? $"replace: location {plan.Destination.Source.GetType().Name}"
                             : $"assignment: target {plan.Destination.Source.GetType().Name}");
                     if(site is AssignmentExpression)
@@ -68,11 +68,11 @@ internal sealed partial class BodyLowering
                     {
                         var type = TypeOf(plan.Destination.Source);
                         _ = Supported(type, "replacement slot");
-                        incoming = Capture(plan.InstallsDefault ? StorageInitial(input, type) : Entering(input, type));
+                        incoming = Capture(plan.InstallsDefault ? StorageInitial(input, type) : Entering(frame, input, type));
                     }
                     else
                     {
-                        incoming = plan.Kind == WriteKind.TakeDestination || site is CompoundAssignmentExpression ? Value(input) : Hold(Entering(input, target!.Type));
+                        incoming = plan.Kind == WriteKind.TakeDestination || site is CompoundAssignmentExpression ? Value(frame, input) : Hold(Entering(frame, input, target!.Type));
                     }
 
                     break;
@@ -89,7 +89,7 @@ internal sealed partial class BodyLowering
 
                     if(site is AssignmentExpression assignment && plan.Condition != WriteCondition.Absent && target!.Storage is { } storage)
                     {
-                        Assign(assignment, storage, incoming!);
+                        Assign(frame, assignment, storage, incoming!);
                     }
                     else
                     {

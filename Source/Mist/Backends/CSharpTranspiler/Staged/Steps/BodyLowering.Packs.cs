@@ -9,24 +9,24 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation SaveSpread(SpreadSourceExpression source)
+    private Operation SaveSpread(StepScope frame, SpreadSourceExpression source)
     {
-        var saved = Capture(Lower(source.Operand));
+        var saved = Capture(Lower(frame, source.Operand));
         locals[source] = saved.Local;
         return new Copy(source, saved);
     }
 
-    private void ReadArguments(MemberRun run, CallInput[] inputs, int index, BoundInput input)
+    private void ReadArguments(StepScope frame, MemberRun run, CallInput[] inputs, int index, BoundInput input)
     {
         if(input.Role == InputRole.EmptySpread)
         {
-            Discard(input.Source is SpreadExpression empty ? empty.Operand : input.Source!);
+            Discard(frame, input.Source is SpreadExpression empty ? empty.Operand : input.Source!);
             return;
         }
 
         if(input.Source is not SpreadExpression spread)
         {
-            inputs[index] = ReadInput(input);
+            inputs[index] = ReadInput(frame, input);
             return;
         }
 
@@ -35,7 +35,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: spread without a closed projection");
         }
 
-        var tuple = Snapshot(Value(spread.Operand));
+        var tuple = Snapshot(Value(frame, spread.Operand));
         for(var i = index; i < inputs.Length && run.Inputs[i] is { Projection: { } position } part && part.Index == input.Index; i++)
         {
             if(part.Mode != InputMode.Value || part.Target is null)
@@ -87,31 +87,19 @@ internal sealed partial class BodyLowering
         return new Read(origin, new MemberPlace(origin, value, tuple.PositionalFields[index], tuple.ElementTypes[index]));
     }
 
-    private void Deconstruct(TupleDeconstructionStatement tuple)
+    private void Deconstruct(StepScope frame, TupleDeconstructionStatement tuple)
     {
         if(tuple.Captures.Count > 0)
         {
             throw new UnsupportedConstructException("tuple deconstruction with dependent captures");
         }
 
-        var value = Snapshot(Value(tuple.Initializer));
+        var value = Snapshot(Value(frame, tuple.Initializer));
         foreach(var (index, target) in tuple.Targets.Index())
         {
             var write = facts.Content.Introduction(tuple, target);
             var part = Projection(tuple, value, index);
-            var local = LocalOf(target);
-            Operation initial;
-            if(write.Conversion is { Operand: ElementReadExpression read } conversion)
-            {
-                locals[read] = Capture(part).Local;
-                initial = Entering(conversion, local.Type);
-            }
-            else
-            {
-                initial = Same(part.Type, local.Type) ? part : new Copy(tuple, Converted(Hold(part), part.Type, local.Type, tuple));
-            }
-
-            Emit(new Declare(tuple, local, initial));
+            BindElement(frame, tuple, write, target, part);
         }
     }
 }

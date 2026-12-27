@@ -17,12 +17,12 @@ internal sealed partial class BodyLowering
             new(new Constant(site, fromEnd, Truth), ArgumentPassing.Value, null)]);
     }
 
-    private Operation LowerRange(RangeExpression range, IMistType type)
+    private Operation LowerRange(StepScope frame, RangeExpression range, IMistType type)
     {
         var bounds = new Operand?[2];
         foreach(var action in facts.Content.Of(range).Operands)
         {
-            var value = Snapshot(Value((Expression)action.Source));
+            var value = Snapshot(Value(frame, (Expression)action.Source));
             bounds[action.Position!.Value] = TypeClasses.Is(value.Type, WellKnownTypes.Index)
                 ? value : Hold(IndexValue(range, value, false, facts.Index!));
         }
@@ -35,16 +35,16 @@ internal sealed partial class BodyLowering
         return new Construct(range, type, null, [new(endpoint(0), ArgumentPassing.Value, null), new(endpoint(1), ArgumentPassing.Value, null)]);
     }
 
-    private void ReadCaptures(StepContent plan)
+    private void ReadCaptures(StepScope frame, StepContent plan)
     {
         foreach(var action in plan.Operands.Where(action => action.Use == OperandUse.Capture))
         {
             var capture = (SlotCapture)action.Source;
-            locals[capture] = Capture(Lower(capture.Initializer)).Local;
+            locals[capture] = Capture(Lower(frame, capture.Initializer)).Local;
         }
     }
 
-    private Operation LowerAllocation(Expression site, IMistType type, IMistType element)
+    private Operation LowerAllocation(StepScope frame, Expression site, IMistType type, IMistType element)
     {
         var captures = new Dictionary<SlotCapture, Operand>();
         var slots = new List<(ClosedField Field, Operand Value)>();
@@ -56,10 +56,10 @@ internal sealed partial class BodyLowering
             {
                 case OperandUse.Capture:
                     var capture = (SlotCapture)action.Source;
-                    captures.Add(capture, Snapshot(Value(capture.Initializer)));
+                    captures.Add(capture, Snapshot(Value(frame, capture.Initializer)));
                     break;
                 case OperandUse.Read:
-                    size = Value((Expression)action.Source);
+                    size = Value(frame, (Expression)action.Source);
                     break;
                 case OperandUse.Allocate:
                     allocation = new AllocateArray(site, element, size!, type) { OnStack = site is StackallocExpression };
@@ -108,7 +108,7 @@ internal sealed partial class BodyLowering
         return new Copy(site, Converted(result, result.Type, type, site));
     }
 
-    private Operation FilledArray(NewExpression creation, IMistType type, IMistType element)
+    private Operation FilledArray(StepScope frame, NewExpression creation, IMistType type, IMistType element)
     {
         var content = facts.Content.Of(creation);
         var fill = content.Construction.FirstOrDefault(step => step.Phase == ConstructionPhase.FillElements) ?? throw new UnsupportedConstructException("array constructor without a length and initializer");
@@ -116,7 +116,7 @@ internal sealed partial class BodyLowering
         foreach(var action in content.Construction.Where(step => step.Phase == ConstructionPhase.Capture))
         {
             var capture = (SlotCapture)action.Site;
-            captures.Add(capture, Capture(Lower(capture.Initializer)));
+            captures.Add(capture, Capture(Lower(frame, capture.Initializer)));
         }
 
         var length = fill.Argument switch
@@ -127,7 +127,7 @@ internal sealed partial class BodyLowering
             _ => throw new UnsupportedConstructException("array constructor without a length"),
         };
         var call = facts.Content.Call(creation);
-        var initializer = LowerArguments(call, creation.Constructor!.ParametersList, creation.ParameterTypes, true).Single().Value;
+        var initializer = LowerArguments(frame, call, creation.Constructor!.ParametersList, creation.ParameterTypes, true).Single().Value;
         var result = Capture(new AllocateArray(creation, element, length, type));
         IndexedLoop(creation, length, position =>
         {

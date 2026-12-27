@@ -6,17 +6,17 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Release Ending(object origin, Place place)
+    private Release Ending(StepScope frame, object origin, Place place)
     {
         return new Release(origin, place, Scope(origin, () =>
         {
             if(place is LocalPlace || ClassOf(place.Type) == TypeClass.Value)
             {
-                EndSteps(origin, place, routine: false);
+                EndSteps(frame, origin, place, routine: false);
             }
             else
             {
-                EndValue(origin, new Read(origin, place));
+                EndValue(frame, origin, new Read(origin, place));
             }
         }));
     }
@@ -25,7 +25,7 @@ internal sealed partial class BodyLowering
     /// A value yielded by ending another is ended in turn, with no limit on how far that goes. Where a type can come
     /// round to itself the steps cannot be written out, so that type's ending is one member that calls itself.
     /// </summary>
-    private void EndSteps(object origin, Operand held, bool routine)
+    private void EndSteps(StepScope frame, object origin, Operand held, bool routine)
     {
         var type = TypeClasses.Unaliased(held.Type);
         var ending = duties.Ending(type);
@@ -33,15 +33,15 @@ internal sealed partial class BodyLowering
         {
             case ValueEnding.Present present:
                 var test = Hold(new Test(origin, TestKind.IsPresent, held, null, Truth));
-                Emit(new Branch(origin, test, Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.Unwrap, held, present.Payload))), null));
+                Emit(new Branch(origin, test, Scope(origin, () => EndValue(frame, origin, new Convert(origin, ConvertKind.Unwrap, held, present.Payload))), null));
                 break;
 
             case ValueEnding.Alternatives alternatives:
                 void endAlternative(int index)
                 {
                     var payload = alternatives.Payloads[index];
-                    var matches = RuntimeTest(origin, held, payload);
-                    var found = Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.Take, held, payload)));
+                    var matches = RuntimeTest(frame, origin, held, payload);
+                    var found = Scope(origin, () => EndValue(frame, origin, new Convert(origin, ConvertKind.Take, held, payload)));
                     var rest = index + 1 < alternatives.Payloads.Count ? Scope(origin, () => endAlternative(index + 1)) : null;
                     Emit(new Branch(origin, matches, found, rest));
                 }
@@ -59,11 +59,11 @@ internal sealed partial class BodyLowering
                 {
                     if(outcome.Success is { } value)
                     {
-                        EndValue(origin, new Convert(origin, ConvertKind.ResultValue, held, value));
+                        EndValue(frame, origin, new Convert(origin, ConvertKind.ResultValue, held, value));
                     }
                 });
                 var failure = outcome.Failure is { } error
-                    ? Scope(origin, () => EndValue(origin, new Convert(origin, ConvertKind.ResultValue, held, error))) : null;
+                    ? Scope(origin, () => EndValue(frame, origin, new Convert(origin, ConvertKind.ResultValue, held, error))) : null;
                 Emit(new Branch(origin, tag, success, failure));
                 break;
 
@@ -72,7 +72,7 @@ internal sealed partial class BodyLowering
                 Emit(new Suspend(origin, new Copy(origin, held), result));
                 if(result is not null)
                 {
-                    Emit(Ending(origin, new LocalPlace(origin, result)));
+                    Emit(Ending(frame, origin, new LocalPlace(origin, result)));
                 }
 
                 break;
@@ -88,7 +88,7 @@ internal sealed partial class BodyLowering
                 var call = new Call(origin, new MethodKey(action.Drop, type, []), held, [], action.Result);
                 if(action.EndResult)
                 {
-                    EndValue(origin, call);
+                    EndValue(frame, origin, call);
                 }
                 else
                 {
@@ -99,8 +99,8 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void EndValue(object origin, Operation value)
+    private void EndValue(StepScope frame, object origin, Operation value)
     {
-        Emit(Ending(origin, new LocalPlace(origin, Capture(value).Local)));
+        Emit(Ending(frame, origin, new LocalPlace(origin, Capture(value).Local)));
     }
 }

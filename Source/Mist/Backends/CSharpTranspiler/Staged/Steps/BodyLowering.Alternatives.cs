@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation LowerAction(Expression site, IMistType type)
+    private Operation LowerAction(StepScope frame, Expression site, IMistType type)
     {
         switch(facts.Content.Of(site).Value)
         {
@@ -17,37 +17,37 @@ internal sealed partial class BodyLowering
                 return new Copy(site, new Constant(site, Close(literal.Referent), type, ConstantKind.TypeObject));
 
             case ValueAction.Identity identity:
-                return new Copy(site, Value(identity.Source));
+                return new Copy(site, Value(frame, identity.Source));
 
             case ValueAction.Wrap wrap:
                 var slot = facts.Values.Canonical(wrap.Payload);
                 Operand payload;
                 if(wrap.Absent)
                 {
-                    _ = Value(wrap.Source);
+                    _ = Value(frame, wrap.Source);
                     payload = new Constant(site, null, slot, ConstantKind.Absent);
                 }
                 else
                 {
-                    payload = Hold(Entering(wrap.Source, slot));
+                    payload = Hold(Entering(frame, wrap.Source, slot));
                 }
 
                 return new Convert(site, wrap.Success ? ConvertKind.Success : ConvertKind.Failure, payload, type);
 
             case ValueAction.Propagate propagation:
-                var result = Snapshot(Value(propagation.Source));
+                var result = Snapshot(Value(frame, propagation.Source));
                 var success = Hold(new Convert(site, ConvertKind.ResultTag, result, Truth));
                 Emit(new Branch(site, success, new LoweredBlock(site), Scope(site, () =>
                 {
                     locals[propagation.Error] = Capture(new Convert(site, ConvertKind.ResultValue, result, TypeOf(propagation.Error))).Local;
-                    LowerReturn(propagation.Failure);
+                    LowerReturn(frame, propagation.Failure);
                 })));
                 return OptionalUnionIsUnit(type)
                     ? new Copy(site, new Constant(site, null, type, ConstantKind.Unit))
                     : new Convert(site, ConvertKind.ResultValue, result, type);
 
             case ValueAction.View view when site is AsExpression { Captures.Count: 0 }:
-                return view.Checked ? CheckedView(site, type, view) : Entering(view.Source, type);
+                return view.Checked ? CheckedView(frame, site, type, view) : Entering(frame, view.Source, type);
 
             default:
                 throw new UnsupportedConstructException($"expression: {site.GetType().Name}");
@@ -73,14 +73,14 @@ internal sealed partial class BodyLowering
         return new LocalValue(origin, result);
     }
 
-    private Operation CheckedView(Expression site, IMistType type, ValueAction.View view)
+    private Operation CheckedView(StepScope frame, Expression site, IMistType type, ValueAction.View view)
     {
-        var subject = Snapshot(Value(view.Source));
+        var subject = Snapshot(Value(frame, view.Source));
         var target = facts.Values.Canonical(view.Target);
         var result = Temporary(type, site);
         var place = new LocalPlace(site, result);
         Emit(new Declare(site, result, new Copy(site, new Constant(site, null, type, ConstantKind.Absent))));
-        var test = RuntimeTest(site, subject, target);
+        var test = RuntimeTest(frame, site, subject, target);
         Emit(new Branch(site, test, Scope(site, () =>
         {
             var narrowed = Hold(new Convert(site, ConvertKind.Take, subject, target));
@@ -91,7 +91,7 @@ internal sealed partial class BodyLowering
 
             if(view.Refinement is { } predicate)
             {
-                Emit(new Branch(site, Matches(predicate, narrowed, null), Scope(site, store), null));
+                Emit(new Branch(site, Matches(frame, predicate, narrowed, null), Scope(site, store), null));
             }
             else
             {
@@ -101,13 +101,13 @@ internal sealed partial class BodyLowering
         return new Copy(site, new LocalValue(site, result));
     }
 
-    private Operand RuntimeTest(object site, Operand subject, IMistType target)
+    private Operand RuntimeTest(StepScope frame, object site, Operand subject, IMistType target)
     {
         _ = Supported(target, "tested type");
-        return Any(site, [.. ConversionFacts.Probes(subject.Type, target).Select<ValueProbe, Func<Operand>>(probe => () => ProbeHeld(site, subject, probe))]);
+        return Any(site, [.. ConversionFacts.Probes(subject.Type, target).Select<ValueProbe, Func<Operand>>(probe => () => ProbeHeld(frame, site, subject, probe))]);
     }
 
-    private Operand ProbeHeld(object site, Operand subject, ValueProbe probe)
+    private Operand ProbeHeld(StepScope frame, object site, Operand subject, ValueProbe probe)
     {
         if(probe.Absent)
         {
@@ -121,7 +121,7 @@ internal sealed partial class BodyLowering
             return test;
         }
 
-        return All(site, [() => test, () => LengthIs(site, Hold(new Convert(site, ConvertKind.Take, subject, target)), length)], null);
+        return All(frame, site, [_ => test, _ => LengthIs(site, Hold(new Convert(site, ConvertKind.Take, subject, target)), length)], null);
     }
 
     private Operand LengthIs(object site, Operand value, int length)

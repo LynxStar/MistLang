@@ -15,11 +15,11 @@ internal sealed partial class BodyLowering
 
     private readonly List<LoweredLocal> filled = [];
 
-    private void HoldParameters()
+    private void HoldParameters(StepScope frame)
     {
         foreach(var (owner, release, state) in duties.Entry())
         {
-            var local = ReferenceEquals(owner, facts.OwnedReceiver) ? self : locals[owner];
+            var local = ReferenceEquals(owner, facts.OwnedReceiver) ? Self : locals[owner];
             if(local is null)
             {
                 continue;
@@ -32,14 +32,14 @@ internal sealed partial class BodyLowering
 
             if(release.IsOwed)
             {
-                HoldUntilExit(owner, owner, new LocalPlace(owner, local), release.IsGuarded, state.IsOwned);
+                HoldUntilExit(frame, owner, owner, new LocalPlace(owner, local), release.IsGuarded, state.IsOwned);
             }
         }
     }
 
-    private void HoldStorage()
+    private void HoldStorage(StepScope frame)
     {
-        var storage = self is null ? [] : duties.Storage.Reverse().ToList();
+        var storage = Self is null ? [] : duties.Storage.Reverse().ToList();
         foreach(var field in duties.ReplacedFields.Where(field => !storage.Exists(slot => ReferenceEquals(slot.Slot.Member, field))))
         {
             _ = Flag(field, duties.FieldHeldOnEntry(field) == true);
@@ -55,7 +55,7 @@ internal sealed partial class BodyLowering
 
             _ = Supported(closed, "released storage");
             var place = new MemberPlace(slot.Member, SelfHolder(slot.Member), slot.Member, closed) { Storage = true };
-            HoldUntilExit(slot.Member, slot.Member, place, release.IsGuarded, duties.FieldHeldOnEntry(slot.Member) ?? true);
+            HoldUntilExit(frame, slot.Member, slot.Member, place, release.IsGuarded, duties.FieldHeldOnEntry(slot.Member) ?? true);
             if(duties.Builds(slot.Member) && flags.TryGetValue(slot.Member, out var built))
             {
                 filled.Add(built);
@@ -84,18 +84,16 @@ internal sealed partial class BodyLowering
         return flag;
     }
 
-    private void HoldUntilExit(object origin, object owner, Place place, bool guarded, bool acquired)
+    private void HoldUntilExit(StepScope frame, object origin, object owner, Place place, bool guarded, bool acquired)
     {
         var guard = guarded ? Flag(owner, acquired) : null;
-        var during = new LoweredBlock(origin);
-        var cleanup = Scope(origin, () => End(origin, place, guard));
-        Emit(new OnExit(origin, during, cleanup));
-        current = during.Statements;
+        var cleanup = Scope(origin, () => End(frame, origin, place, guard));
+        output.Protect(origin, cleanup);
     }
 
-    private void End(object origin, Place place, LoweredLocal? guard)
+    private void End(StepScope frame, object origin, Place place, LoweredLocal? guard)
     {
-        var end = Ending(origin, place);
+        var end = Ending(frame, origin, place);
         if(guard is null)
         {
             Emit(end);
@@ -112,7 +110,7 @@ internal sealed partial class BodyLowering
         return new LocalValue(operation.Origin, local);
     }
 
-    private Operation AfterEvaluation(Expression expression, Operation operation)
+    private Operation AfterEvaluation(StepScope frame, Expression expression, Operation operation)
     {
         if(loans.TryGetValue(expression, out var loan))
         {
@@ -133,7 +131,7 @@ internal sealed partial class BodyLowering
             var value = Capture(operation);
             if(held.IsOwed)
             {
-                HoldUntilExit(expression, expression, new LocalPlace(expression, value.Local), held.IsGuarded, true);
+                HoldUntilExit(frame, expression, expression, new LocalPlace(expression, value.Local), held.IsGuarded, true);
             }
 
             operation = new Copy(expression, value);
@@ -220,7 +218,7 @@ internal sealed partial class BodyLowering
     /// ends nothing, constructed ends the old value, and where the answer depends on the path the flag of the place is
     /// tested before the old value is read, because a place that was never stored has no value to read.
     /// </summary>
-    private void Assign(AssignmentExpression assignment, Place target, Operand value)
+    private void Assign(StepScope frame, AssignmentExpression assignment, Place target, Operand value)
     {
         var flag = Filling(assignment);
         void install(Operand incoming)
@@ -250,11 +248,11 @@ internal sealed partial class BodyLowering
         {
             if(guard is null)
             {
-                EndOld(assignment, target, replacement.TestPresence);
+                EndOld(frame, assignment, target, replacement.TestPresence);
             }
             else
             {
-                Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(assignment, target, replacement.TestPresence)), null));
+                Emit(new Branch(assignment, new LocalValue(assignment, guard), Scope(assignment, () => EndOld(frame, assignment, target, replacement.TestPresence)), null));
             }
         });
         var installation = Scope(assignment, () => install(incoming));
@@ -270,18 +268,18 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void EndOld(AssignmentExpression assignment, Place target, bool testPresence)
+    private void EndOld(StepScope frame, AssignmentExpression assignment, Place target, bool testPresence)
     {
         var old = Capture(new Read(assignment, target));
         var place = new LocalPlace(assignment, old.Local);
         if(testPresence)
         {
             var present = Hold(new Test(assignment, TestKind.IsPresent, old, null, Truth));
-            Emit(new Branch(assignment, present, Scope(assignment, () => Emit(Ending(assignment, place))), null));
+            Emit(new Branch(assignment, present, Scope(assignment, () => Emit(Ending(frame, assignment, place))), null));
         }
         else
         {
-            Emit(Ending(assignment, place));
+            Emit(Ending(frame, assignment, place));
         }
     }
 

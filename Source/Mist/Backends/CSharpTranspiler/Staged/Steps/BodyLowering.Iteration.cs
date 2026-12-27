@@ -11,53 +11,53 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private void LowerEach(ForEachStatement each)
+    private void LowerEach(StepScope frame, ForEachStatement each)
     {
         var plan = facts.Content.Of(each);
         var collection = plan.Collection!;
         if(!plan.UsesMembers && each.ElementConversion is null && each.Captures.Count == 0 && Same(TypeOf(collection), Close(each.Variable.Type))
             && EnumFacts.Round(TypeOf(collection)) is { } flags)
         {
-            Emit(Scope(each, () => LowerFlags(each, plan, flags)));
+            Emit(Scope(each, () => LowerFlags(frame, each, plan, flags)));
             return;
         }
 
         var read = plan.Round.Single(action => action.Phase == RoundPhase.Current);
         Emit(Scope(each, () =>
         {
-            ReadCaptures(plan);
+            ReadCaptures(frame, plan);
             if(plan.UsesMembers)
             {
-                Enumerate(each, plan, read);
+                Enumerate(frame, each, plan, read);
                 return;
             }
 
             var type = TypeOf(collection);
             var element = (TypeClasses.SequenceElement(type) ?? (TypeClasses.Is(type, WellKnownTypes.String) ? facts.Character : null)) ?? throw new UnsupportedConstructException("foreach over a non-array or converted element");
-            var sequence = Capture(Lower(collection));
+            var sequence = Capture(Lower(frame, collection));
             var length = Hold(new ArrayLength(each, sequence, facts.Integer));
-            IndexedLoop(each, length, position => plan.FollowRound(RepeatTest, RoundBody, Iterate, () => { }, variable =>
-                BindElement(each, read, variable, new Read(each, new ElementPlace(each, sequence, position, element)))));
+            IndexedLoop(each, length, position => FollowRound(frame, plan, () => { }, variable =>
+                BindElement(frame, each, read.Binding, variable, new Read(each, new ElementPlace(each, sequence, position, element)))));
         }));
     }
 
-    private void BindElement(ForEachStatement each, RoundAction read, LocalVariable variable, Operation currentItem)
+    private void BindElement(StepScope frame, object origin, FlowWrite? binding, LocalVariable variable, Operation currentItem)
     {
         var local = LocalOf(variable);
-        if(read.Binding?.Conversion is { Operand: ElementReadExpression source } conversion)
+        if(binding?.Conversion is { Operand: ElementReadExpression source } conversion)
         {
             locals[source] = Capture(currentItem).Local;
-            currentItem = Entering(conversion, local.Type);
+            currentItem = Entering(frame, conversion, local.Type);
         }
         else if(!Same(currentItem.Type, local.Type))
         {
-            currentItem = new Copy(each, Converted(Hold(currentItem), currentItem.Type, local.Type, each));
+            currentItem = new Copy(origin, Converted(Hold(currentItem), currentItem.Type, local.Type, origin));
         }
 
-        Emit(new Declare(each, local, currentItem));
+        Emit(new Declare(origin, local, currentItem));
     }
 
-    private void Enumerate(ForEachStatement each, StepContent plan, RoundAction read)
+    private void Enumerate(StepScope frame, ForEachStatement each, StepContent plan, RoundAction read)
     {
         if(plan.Round is not [{ Member.Member: Method get }, { Member.Member: Method advance }, _, _, ..]
             || read.Member?.Member is not Property currentItem)
@@ -71,16 +71,16 @@ internal sealed partial class BodyLowering
             return new Call(each, key, receiver, [], key.Close(values: facts.Values).Result);
         }
 
-        var enumerator = Capture(call(get, Holder(plan.Collection!)));
+        var enumerator = Capture(call(get, Holder(frame, plan.Collection!)));
         Operand cursor = ClassOf(enumerator.Type) == TypeClass.Value ? new LocalPlace(each, enumerator.Local) : enumerator;
-        var body = Scope(each, () => plan.FollowRound(RepeatTest, RoundBody, Iterate, () =>
+        var body = Scope(each, () => FollowRound(frame, plan, () =>
         {
             var more = Hold(call(advance, cursor));
             Emit(new Branch(each, more, new LoweredBlock(each), Leaving(each)));
         }, variable =>
         {
             var key = MemberBody.Getter(currentItem, enumerator.Type);
-            BindElement(each, read, variable, new GetProperty(each, key, cursor, key.Close(values: facts.Values).Result));
+            BindElement(frame, each, read.Binding, variable, new GetProperty(each, key, cursor, key.Close(values: facts.Values).Result));
         }));
 
         var loop = new Loop(each, body);

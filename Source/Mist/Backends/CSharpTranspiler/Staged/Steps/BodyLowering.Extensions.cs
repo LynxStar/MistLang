@@ -10,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Call SuppliedExtension(InvocationExpression invocation, MemberRun plan, Method method, ExtensionBlock block,
+    private Call SuppliedExtension(StepScope frame, InvocationExpression invocation, MemberRun plan, Method method, ExtensionBlock block,
         Operand? opened, IMistType? yields)
     {
         if(invocation.EmptySpreads.Count != 0 || plan.ReceiverExpression is not { } source)
@@ -22,26 +22,26 @@ internal sealed partial class BodyLowering
         LoweredArgument? receiver = null;
         void receive()
         {
-            var value = Snapshot(opened ?? Value(source));
+            var value = Snapshot(opened ?? Value(frame, source));
             receiver = new LoweredArgument(value, ArgumentPassing.Value, key.Declaration.ParametersList[0], value.Type);
         }
 
-        var inputs = LowerArguments(plan, method.ParametersList, invocation.ParameterTypes, true, receive);
+        var inputs = LowerArguments(frame, plan, method.ParametersList, invocation.ParameterTypes, true, receive);
         return new Call(invocation, key, null, [receiver!, .. inputs], yields ?? TypeOf(invocation));
     }
 
-    private Call ExtensionGetter(ExtensionPropertyAccessExpression access, IMistType type)
+    private Call ExtensionGetter(StepScope frame, ExtensionPropertyAccessExpression access, IMistType type)
     {
         var plan = facts.Content.Call(access);
         var block = access.Block ?? access.Property.DeclaringBlock ?? throw new UnsupportedConstructException("extension getter without a block");
         var owner = facts.Values.Carriers.Close(block, plan.Closing);
         var key = MemberBody.Getter(access.Property, owner);
         var arguments = new List<LoweredArgument>();
-        plan.Follow(() => ExtensionReceiver(key, plan, null, arguments), (_, _) => { }, (_, _) => { });
+        plan.Follow(() => ExtensionReceiver(frame, key, plan, null, arguments), (_, _) => { }, (_, _) => { });
         return new Call(access, key, null, arguments, type);
     }
 
-    private Call ExtensionCall(InvocationExpression invocation, MemberRun plan, Method declaration, ExtensionBlock block,
+    private Call ExtensionCall(StepScope frame, InvocationExpression invocation, MemberRun plan, Method declaration, ExtensionBlock block,
         Operand? opened, IMistType? yields)
     {
         if(invocation.CatchAdapter is not null)
@@ -54,13 +54,13 @@ internal sealed partial class BodyLowering
         var key = new MethodKey(declaration, owner, [.. types]);
         var arguments = new List<LoweredArgument>();
         var extra = new List<LoweredArgument>();
-        var inputs = LowerArguments(plan, declaration.ParametersList, invocation.ParameterTypes, Parameterized(declaration),
-            () => ExtensionReceiver(key, plan, opened, arguments),
-            () => ValueArguments(invocation, plan.TypeArguments, declaration, types, extra));
+        var inputs = LowerArguments(frame, plan, declaration.ParametersList, invocation.ParameterTypes, Parameterized(declaration),
+            () => ExtensionReceiver(frame, key, plan, opened, arguments),
+            () => ValueArguments(frame, invocation, plan.TypeArguments, declaration, types, extra));
         return new Call(invocation, key, null, [.. arguments, .. inputs, .. extra], yields ?? TypeOf(invocation));
     }
 
-    private void ExtensionReceiver(MethodKey key, MemberRun plan, Operand? opened, List<LoweredArgument> arguments)
+    private void ExtensionReceiver(StepScope frame, MethodKey key, MemberRun plan, Operand? opened, List<LoweredArgument> arguments)
     {
         if(ProgramFacts.ExtensionReceiver(key.Declaration) is null)
         {
@@ -68,7 +68,7 @@ internal sealed partial class BodyLowering
         }
 
         var slot = key.Close(values: facts.Values).Parameters[0];
-        var receiver = opened ?? (plan.ReceiverExpression is { } source ? Hold(Entering(source, slot))
+        var receiver = opened ?? (plan.ReceiverExpression is { } source ? Hold(Entering(frame, source, slot))
             : throw new UnsupportedConstructException("extension without a receiver"));
         arguments.Add(new LoweredArgument(Snapshot(receiver), ArgumentPassing.Value, null, slot));
     }

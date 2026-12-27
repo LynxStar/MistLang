@@ -13,27 +13,27 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
+    private Operation LowerInvocation(StepScope frame, InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
         var plan = facts.Content.Call(invocation);
         if(plan.RelocationLength is { } length)
         {
-            return Relocate(invocation, plan, length);
+            return Relocate(frame, invocation, plan, length);
         }
 
         if(plan.Kind == RunKind.Wait)
         {
-            return LowerWait(invocation, plan.ReceiverExpression!);
+            return LowerWait(frame, invocation, plan.ReceiverExpression!);
         }
 
         if(invocation.CatchAdapter is { Awaits: false })
         {
-            return LowerAttempt(invocation, plan);
+            return LowerAttempt(frame, invocation, plan);
         }
 
         if(plan.Kind == RunKind.Indirect)
         {
-            return LowerValueCall(invocation, plan);
+            return LowerValueCall(frame, invocation, plan);
         }
 
         if((plan.Member ?? invocation.Method) is not Method callee)
@@ -44,30 +44,30 @@ internal sealed partial class BodyLowering
         if(callee is { DeclaringType: null, DeclaringBlock: null, Body: not null })
         {
             var localTarget = FunctionTarget(invocation, callee);
-            return new Invoke(invocation, localTarget, Inputs(plan, null), TypeOf(invocation));
+            return new Invoke(invocation, localTarget, Inputs(frame, plan, null), TypeOf(invocation));
         }
 
         if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.FlatCopy(TypeOf(original)))
         {
-            return new Clone(invocation, Snapshot(Value(original)));
+            return new Clone(invocation, Snapshot(Value(frame, original)));
         }
 
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
             && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
             && TypeClasses.SpanElement(TypeOf(invocation)) is not null)
         {
-            return new Convert(invocation, ConvertKind.AsSpan, Value(source), TypeOf(invocation));
+            return new Convert(invocation, ConvertKind.AsSpan, Value(frame, source), TypeOf(invocation));
         }
 
         if(invocation.CatchAdapter is null && callee is { ClrReceiver.IsRef: false, ReceiverBlock: { } projected }
             && (projected.TypeParametersList.Count > 0 || callee.TypeParametersList.Count > 0))
         {
-            return SuppliedExtension(invocation, plan, callee.SourceDeclaration ?? callee, projected, opened, yields);
+            return SuppliedExtension(frame, invocation, plan, callee.SourceDeclaration ?? callee, projected, opened, yields);
         }
 
         if(invocation.CatchAdapter is null && !callee.IsSupplied && callee.DeclaringBlock is { Receiver: not null } extension)
         {
-            return ExtensionCall(invocation, plan, callee.SourceDeclaration ?? callee, extension, opened, yields);
+            return ExtensionCall(frame, invocation, plan, callee.SourceDeclaration ?? callee, extension, opened, yields);
         }
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
@@ -101,7 +101,7 @@ internal sealed partial class BodyLowering
             if(plan.Receiver.Kind == ReceiverKind.Self)
             {
                 MarkOwnership(invocation.Receiver);
-                if(self is null)
+                if(Self is null)
                 {
                     throw new UnsupportedConstructException("call: instance member without a receiver");
                 }
@@ -110,14 +110,14 @@ internal sealed partial class BodyLowering
             }
             else
             {
-                receiver = opened is null ? Holder(plan.ReceiverExpression!, retain: true) : Snapshot(opened);
+                receiver = opened is null ? Holder(frame, plan.ReceiverExpression!, retain: true) : Snapshot(opened);
             }
         }
 
         var result = yields ?? TypeOf(invocation);
         var extra = new List<LoweredArgument>();
-        var passed = LowerArguments(plan, callee.ParametersList, invocation.ParameterTypes, Parameterized(callee), receive,
-            () => ValueArguments(invocation, plan.TypeArguments, callee, typeArguments, extra));
+        var passed = LowerArguments(frame, plan, callee.ParametersList, invocation.ParameterTypes, Parameterized(callee), receive,
+            () => ValueArguments(frame, invocation, plan.TypeArguments, callee, typeArguments, extra));
         var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
         var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
         if(selected.Declaration.DeclaringType is AbstractType contract)
@@ -140,8 +140,8 @@ internal sealed partial class BodyLowering
 
     private bool OnSelf(Operand? receiver)
     {
-        return self is { Kind: LoweredLocalKind.Self }
-            && ((receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self));
+        return Self is { Kind: LoweredLocalKind.Self }
+            && ((receiver is LocalPlace place && place.Local == Self) || (receiver is LocalValue value && value.Local == Self));
     }
 
     private static bool Parameterized(Method callee)
@@ -186,7 +186,7 @@ internal sealed partial class BodyLowering
         return holder;
     }
 
-    private void LowerChain(Constructor chain, bool sibling)
+    private void LowerChain(StepScope frame, Constructor chain, bool sibling)
     {
         var plan = facts.Content.Call(chain);
         if(plan.Member is not Constructor target)
@@ -199,10 +199,10 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("release: a parameter handed on by a constructor chain that also computes an argument");
         }
 
-        var arguments = LowerArguments(plan, target.ParametersList, chain.ChainParameterTypes, false);
+        var arguments = LowerArguments(frame, plan, target.ParametersList, chain.ChainParameterTypes, false);
         if(sibling)
         {
-            Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
+            Emit(new DelegateConstruction(new MethodKey(target, Self!.Type, []), arguments));
             return;
         }
 
@@ -221,7 +221,7 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private List<LoweredArgument> LowerArguments(MemberRun plan, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound,
+    private List<LoweredArgument> LowerArguments(StepScope frame, MemberRun plan, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound,
         bool parameterized, Action? receive = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
         void validate()
@@ -237,10 +237,10 @@ internal sealed partial class BodyLowering
             }
         }
 
-        return Inputs(plan, receive, validate, values);
+        return Inputs(frame, plan, receive, validate, values);
     }
 
-    private List<LoweredArgument> Inputs(MemberRun plan, Action? receive, Action? validate = null, Func<Action<SlotCapture, Operand?>?>? values = null)
+    private List<LoweredArgument> Inputs(StepScope frame, MemberRun plan, Action? receive, Action? validate = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
         var inputs = new CallInput[plan.Inputs.Length];
         var passed = new List<LoweredArgument>();
@@ -252,14 +252,14 @@ internal sealed partial class BodyLowering
             validate?.Invoke();
         }
 
-        plan.Follow(() => receive?.Invoke(), (i, input) => ReadArguments(plan, inputs, i, input), (i, input) =>
+        plan.Follow(() => receive?.Invoke(), (i, input) => ReadArguments(frame, plan, inputs, i, input), (i, input) =>
         {
             if(input.Role == InputRole.Default)
             {
                 return;
             }
 
-            var value = Transfer(inputs[i]);
+            var value = Transfer(frame, inputs[i]);
             passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
         if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false, DeclaringType.Assembly.Kind: not MistAssemblyKind.Ambient })
@@ -272,7 +272,7 @@ internal sealed partial class BodyLowering
 
     private readonly record struct CallInput(Operand Value, CloneExpression? Copy, IMistType Slot);
 
-    private CallInput ReadInput(BoundInput input)
+    private CallInput ReadInput(StepScope frame, BoundInput input)
     {
         var argument = input.Source!;
         var slot = input.Target is { } target ? facts.Values.Canonical(target) : TypeOf(argument);
@@ -284,13 +284,13 @@ internal sealed partial class BodyLowering
 
         if(input.Location is { } locationPlan && (!lent || locationPlan.HasStorage))
         {
-            var location = Acquire(locationPlan, retain: true) ?? throw new UnsupportedConstructException("reference argument without a place");
+            var location = Acquire(frame, locationPlan, retain: true) ?? throw new UnsupportedConstructException("reference argument without a place");
             MarkOwnership(argument, atArgument: true);
             return new CallInput(location, null, slot);
         }
 
         var copy = input.Copy;
-        var operation = Entering(copy?.Source ?? argument, slot);
+        var operation = Entering(frame, copy?.Source ?? argument, slot);
         var value = lent && copy is null ? new LocalPlace(argument, Capture(operation).Local) : Snapshot(Hold(operation));
         if(copy is null)
         {
@@ -300,7 +300,7 @@ internal sealed partial class BodyLowering
         return new CallInput(value, copy, slot);
     }
 
-    private Operand Transfer(CallInput input)
+    private Operand Transfer(StepScope frame, CallInput input)
     {
         if(input.Copy is not { } copy)
         {
@@ -312,7 +312,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
         }
 
-        var value = Hold(AfterEvaluation(copy, CopyValue(copy, input.Value)));
+        var value = Hold(AfterEvaluation(frame, copy, CopyValue(copy, input.Value)));
         MarkOwnership(copy, atArgument: true);
         return value;
     }
@@ -324,7 +324,7 @@ internal sealed partial class BodyLowering
             : throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
     }
 
-    private Operation LowerNew(NewExpression creation)
+    private Operation LowerNew(StepScope frame, NewExpression creation)
     {
         if(TypeOf(creation) is ConstructedType { Definition: ClassType } closed && closed.TypeArguments.Any(argument => argument is UnknownType))
         {
@@ -335,18 +335,18 @@ internal sealed partial class BodyLowering
         var type = TypeOf(creation);
         if(TypeClasses.ArrayElement(type) is { } element)
         {
-            return FilledArray(creation, type, element);
+            return FilledArray(frame, creation, type, element);
         }
 
         if(TypeClasses.SpanElement(type) is null && ValueClosings.Fields(type).Any())
         {
-            return InitializeSlots(creation, type);
+            return InitializeSlots(frame, creation, type);
         }
 
         foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
         {
             var capture = (SlotCapture)action.Site;
-            locals[capture] = Capture(Lower(capture.Initializer)).Local;
+            locals[capture] = Capture(Lower(frame, capture.Initializer)).Local;
         }
 
         if(TypeClasses.Declaration(type) is not (ClassType or StructType))
@@ -361,10 +361,10 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("construction: unresolved constructor of a closed type parameter");
         }
 
-        var arguments = LowerArguments(plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
+        var arguments = LowerArguments(frame, plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
         var instance = ProgramFacts.ImplicitDefault(plan, type) is { } initial
-            ? Default(creation, initial)
+            ? Default(frame, creation, initial)
             : new Construct(creation, type, constructor, arguments);
-        return InitializeMembers(content, instance);
+        return InitializeMembers(frame, content, instance);
     }
 }

@@ -35,6 +35,11 @@ internal sealed partial class FlowContent
         return type is TypeParameter ? InputMode.Open : LendingConvention.Located(type) ? InputMode.Lent : InputMode.Value;
     }
 
+    internal LiftedType? TypePack(Expression site)
+    {
+        return site is TypeReferenceExpression && Close(site.Type) is LiftedType { Value: TypePackValue } pack ? pack : null;
+    }
+
     internal int? PackLength(MemberAccessExpression access)
     {
         return access.MemberName == "Length" && Close(access.Receiver.Type) is LiftedType { Value: TypePackValue pack }

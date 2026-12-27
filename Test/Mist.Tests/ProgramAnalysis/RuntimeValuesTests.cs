@@ -49,6 +49,23 @@ public sealed class RuntimeValuesTests
     }
 
     [Fact]
+    public void ALiteralAgainstStoredDataRequiresAnExactSlotCheck()
+    {
+        var slot = new TypeParameter("N", 0, new(null), holder) { IsDependent = true, Domain = number };
+        holder.TypeParametersList.Add(slot);
+        var input = new ConstructedType(holder, [new UnknownValueType(number)]);
+        var target = new ConstructedType(holder, [new LiftedType(number, 5L)]);
+
+        var test = Assert.Single(RuntimeValues.Tests(input, target, null)!);
+
+        Assert.Same(slot, test.Slot);
+        var interval = Assert.Single(test.Intervals);
+        Assert.Equal(5, interval.Low);
+        Assert.Equal(interval.Low, interval.High);
+        Assert.Null(RuntimeValues.Tests(target, target, null));
+    }
+
+    [Fact]
     public void TransportFollowsTheMethodDeclarationAndTheSuppliedArguments()
     {
         var method = new Method("Size", number, [], default);

@@ -1,0 +1,26 @@
+type Small = int > 1 and < 5;
+
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Read() { return N; }
+}
+
+public class Program
+{
+    public static void Inspect(Small n, ZeroOrPositiveInt length)
+    {
+        unknown data = new int[length];
+        var captured = data is int[n];
+        var range = data switch { int[Small] found => found.Length, _ => -1 };
+        Span<int> span = stackalloc int[length];
+        var size = span switch { Span<int, n> found => found.Length, _ => -1 };
+        var cell = new Cell<length>();
+        Console.WriteLine($"{captured} {range} {size} {cell is Cell<3>} {cell is Cell<n>}");
+    }
+
+    public static void Main()
+    {
+        Inspect(2, 3);
+        Inspect(3, 6);
+    }
+}

@@ -127,6 +127,9 @@ internal sealed partial class BodyLowering
         {
             ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or TypeLiteralExpression or AsExpression =>
                 LowerAction(frame, expression, type),
+            TypeReferenceExpression when facts.Content.TypePack(expression)?.Value is TypePackValue pack && TypeClasses.ArrayElement(type) is { } element =>
+                new Copy(expression, PackArray(expression, type, element, [.. pack.Elements.Select(item =>
+                    new Constant(expression, Close(item), element, ConstantKind.TypeObject))])),
             RegexLiteralExpression regex => new Construct(regex, type, null,
                 [new(new Constant(regex, regex.Pattern, facts.Text!, ConstantKind.SourceText), ArgumentPassing.Value, null)]),
             LiteralExpression { Value: not null } literal => new Copy(literal, new Constant(literal, literal.Value, type)),

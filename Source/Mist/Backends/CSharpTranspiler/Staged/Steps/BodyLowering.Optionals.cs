@@ -84,7 +84,7 @@ internal sealed partial class BodyLowering
 
         var extraction = match.Test == SubjectTest.Present ? ConvertKind.Unwrap : ConvertKind.Take;
         List<(ConvertKind Kind, IMistType To)> narrows = [(extraction, payload)];
-        if(ConversionFacts.Preserves(payload, target) && (Same(payload, target) || ConversionFacts.RequiredLength(target) is null))
+        if(facts.Content.SlotTests(payload, match.Target) is null && ConversionFacts.Preserves(payload, target) && (Same(payload, target) || ConversionFacts.RequiredLength(target) is null))
         {
             if(match.Local is { IsDiscard: false } binding)
             {
@@ -100,7 +100,7 @@ internal sealed partial class BodyLowering
             nested =>
             {
                 var (inner, further) = TestedCore(nested, typed, Hold(new Convert(typed, extraction, subject, payload)),
-                    facts.Content.Match(typed, payload) with { Binding = match.Binding }, opened: true);
+                    facts.Content.Match(typed, payload) with { Binding = match.Binding });
                 narrows.AddRange(further ?? []);
                 return inner;
             },

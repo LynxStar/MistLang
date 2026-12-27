@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -28,7 +29,7 @@ internal static class RuntimeValues
     {
         if(Requirement.Unrefined(subject) is not ConstructedType input || target is not ConstructedType { Definition: ConcreteType declared } tested
             || input.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count
-            || tested.TypeArguments.Count != declared.TypeParametersList.Count || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument))
+            || tested.TypeArguments.Count != declared.TypeParametersList.Count || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument or LiftedType))
         {
             return null;
         }
@@ -47,13 +48,29 @@ internal static class RuntimeValues
 
                 tests.Add(new(slot, [.. values.Intervals.Select(range => new SlotInterval(range.Low, range.High))]));
             }
+            else if(slot.IsDependent && argument is LiftedType literal && !TypeIdentity.Same(supplied, argument))
+            {
+                var bound = literal.Value switch
+                {
+                    bool flag => flag ? 1 : 0,
+                    char character => character,
+                    _ => IntegralConstant.Of(literal.Value),
+                };
+                if(bound is not { } number)
+                {
+                    return null;
+                }
+
+                var exact = (System.Numerics.BigInteger)number;
+                tests.Add(new(slot, [new(exact, exact)]));
+            }
             else if(!TypeIdentity.Same(supplied, argument))
             {
                 return null;
             }
         }
 
-        return tests;
+        return tests.Count > 0 ? tests : null;
     }
 
     public static IMistType? RuntimeDomain(IMistType argument, TypeParameter? slot = null)

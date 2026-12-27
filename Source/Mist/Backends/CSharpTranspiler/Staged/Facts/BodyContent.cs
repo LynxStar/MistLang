@@ -49,6 +49,11 @@ internal sealed partial class BodyContent(FlowContent content, SlotRefinements? 
             && Call(call).Inputs.Any(input => reading.OutlivesInput(rebind, input)));
     }
 
+    public LiftedType? TypePack(Expression site)
+    {
+        return content.TypePack(site);
+    }
+
     public int? PackLength(MemberAccessExpression access)
     {
         return content.PackLength(access);

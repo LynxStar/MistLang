@@ -1,0 +1,20 @@
+public class Program
+{
+    public static string Shape<params T>(params T args)
+    {
+        if (T is Type[2] pair)
+        {
+            if (args is (var first, var second))
+            {
+                pair[0] head = first;
+                return "two " + head + second;
+            }
+        }
+        return "other";
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine($"{Shape(1, "x")} {Shape(1)} {Shape()}");
+    }
+}

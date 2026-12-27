@@ -249,6 +249,11 @@ internal sealed partial class BodyLowering
             return facts.Integer;
         }
 
+        if(facts.Content.TypePack(expression) is { } pack)
+        {
+            return Close(pack.Type);
+        }
+
         return expression is ThisExpression && Self is not null ? Self.Type : Close(expression.Type);
     }
 

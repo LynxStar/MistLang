@@ -177,7 +177,7 @@ internal sealed partial class BodyLowering
             case ComparisonPattern comparison:
                 return Compared(frame, comparison, subject);
 
-            case TypeTestPattern typed when Plain(typed):
+            case TypeTestPattern typed:
                 return Tested(frame, typed, subject).Test;
 
             case NegatedPattern negated:
@@ -192,7 +192,7 @@ internal sealed partial class BodyLowering
             case DisjunctionPattern disjunction:
                 return Any(pattern, [.. facts.Content.Of(disjunction).Pattern!.Parts.Select<Pattern, Func<Operand>>(operand => () => Matches(frame, operand, subject, reads))]);
 
-            case PropertyPattern property when property.TypeTest is null || Plain(property.TypeTest):
+            case PropertyPattern property:
                 return Membered(frame, property, subject, reads);
 
             case ListPattern list:
@@ -200,9 +200,6 @@ internal sealed partial class BodyLowering
 
             case TuplePattern tuple:
                 return TupleMatch(frame, tuple, subject, reads);
-
-            case TypeTestPattern:
-                throw new UnsupportedConstructException("pattern: type test through a union, a refinement or dependent captures");
 
             default:
                 throw new UnsupportedConstructException($"pattern: {pattern.GetType().Name}");
@@ -222,11 +219,6 @@ internal sealed partial class BodyLowering
     private static bool Fails(Operand test)
     {
         return test is Constant { Value: false };
-    }
-
-    private static bool Plain(TypeTestPattern typed)
-    {
-        return typed.TupleSlotConstituents.Count == 0;
     }
 
     private LocalPlace BindingPlace(StepScope frame, LocalVariable binding, object origin)
@@ -284,10 +276,11 @@ internal sealed partial class BodyLowering
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(StepScope frame, TypeTestPattern typed, Operand subject)
     {
+        ReadCaptures(frame, facts.Content.Of(typed));
         var match = facts.Content.Match(typed, subject.Type);
         if(typed.Refinement is { } predicate)
         {
-            var (guard, route) = TestedCore(frame, typed, subject, match with { Binding = null }, opened: false);
+            var (guard, route) = TestedCore(frame, typed, subject, match with { Binding = null });
             var value = subject;
             var test = All(frame, typed, [_ => guard, nested =>
             {
@@ -297,33 +290,27 @@ internal sealed partial class BodyLowering
             return (test, route);
         }
 
-        return TestedCore(frame, typed, subject, match, opened: false);
+        return TestedCore(frame, typed, subject, match);
     }
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedCore(StepScope frame,
-        TypeTestPattern typed, Operand subject, PatternSuccess match, bool opened)
+        TypeTestPattern typed, Operand subject, PatternSuccess match)
     {
+        var target = facts.Values.Canonical(match.Target);
+        if(match.Test != SubjectTest.Type)
+        {
+            return TestedComposite(frame, typed, subject, target, match);
+        }
+
         if(facts.Content.SlotTests(subject.Type, match.Target) is { } tests)
         {
-            ReadCaptures(frame, facts.Content.Of(typed));
             return (TestSlots(frame, typed, subject, tests, match.Local), null);
         }
 
-        if(typed.Captures.Count > 0 && !opened && match.Test == SubjectTest.Type)
+        var after = facts.Content.SlotTests(target, match.Target);
+        if(typed.Captures.Count > 0 && after is null)
         {
             throw new UnsupportedConstructException("pattern: missing evidence for dependent slots");
-        }
-
-        var target = facts.Values.Canonical(match.Target);
-        switch(ClassOf(subject.Type))
-        {
-            case TypeClass.Optional:
-            case TypeClass.Union:
-                return TestedComposite(frame, typed, subject, target, match);
-
-            case TypeClass.Unsupported when TypeClasses.Constituents(subject.Type).Count > 0:
-                throw new UnsupportedConstructException($"pattern: unsupported {Describe(subject.Type)}");
-
         }
 
         var varies = frame.Varying || TypeParameterOccurrences.In(typed.NarrowedType).Count > 0;
@@ -355,7 +342,12 @@ internal sealed partial class BodyLowering
         }
 
         var test = RuntimeTest(frame, typed, subject, target);
-        if(match.Local is { IsDiscard: false } binding)
+        if(after is not null)
+        {
+            test = All(frame, typed, [_ => test, nested =>
+                TestSlots(nested, typed, Hold(new Convert(typed, ConvertKind.Take, subject, target)), after, match.Local)], null);
+        }
+        else if(match.Local is { IsDiscard: false } binding)
         {
             Emit(new Branch(typed, test, Scope(typed, () => Bind(frame, binding, Hold(new Convert(typed, ConvertKind.Take, subject, target)), typed)), null));
         }
@@ -373,7 +365,7 @@ internal sealed partial class BodyLowering
             steps.Add(nested =>
             {
                 held = Narrowed(held, ref proved, operand);
-                if(operand is TypeTestPattern typed && Plain(typed))
+                if(operand is TypeTestPattern typed)
                 {
                     (var test, proved) = Tested(nested, typed, held);
                     return test;

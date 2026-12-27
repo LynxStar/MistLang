@@ -57,13 +57,7 @@ internal sealed partial class BodyLowering
         Operand value;
         if(TypeClasses.ArrayElement(type) is { } element)
         {
-            var size = new Constant(run.Site, count, facts.Integer);
-            value = Capture(new AllocateArray(run.Site, element, size, type));
-            foreach(var (index, argument) in elements.Index())
-            {
-                var target = new ElementPlace(run.Site, value, new Constant(run.Site, index, facts.Integer), element);
-                Emit(new Store(run.Site, target, argument.Value));
-            }
+            value = PackArray(run.Site, type, element, elements.Select(argument => argument.Value).ToArray());
         }
         else
         {
@@ -74,6 +68,19 @@ internal sealed partial class BodyLowering
 
         passed.RemoveRange(pack.Ordinal, count);
         passed.Insert(pack.Ordinal, new LoweredArgument(value, ArgumentPassing.Value, pack.Formal, type));
+    }
+
+    private LocalValue PackArray(object site, IMistType type, IMistType element, IReadOnlyList<Operand> elements)
+    {
+        var size = new Constant(site, elements.Count, facts.Integer);
+        var value = Capture(new AllocateArray(site, element, size, type));
+        foreach(var (index, item) in elements.Index())
+        {
+            var target = new ElementPlace(site, value, new Constant(site, index, facts.Integer), element);
+            Emit(new Store(site, target, item));
+        }
+
+        return value;
     }
 
     private static Read Projection(object origin, Operand value, int index)

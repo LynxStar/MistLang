@@ -1,0 +1,88 @@
+using Standard;
+
+namespace ReadStructSelf;
+
+public struct Tally
+{
+    public int Count;
+    public int Seen;
+
+    public Tally(int count)
+    {
+        this.Count = count;
+        this.Seen = Program.Join(this, Bump());
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+
+    public int Reset(Tally other)
+    {
+        this = other;
+        return Count;
+    }
+
+    public int Argument()
+    {
+        return Program.Join(this, Bump());
+    }
+
+    public int Element()
+    {
+        var pair = (this, Bump());
+        return pair.Item1.Count * 10 + pair.Item2;
+    }
+
+    public int Twice()
+    {
+        return Program.Three(this, Bump(), this);
+    }
+
+    public int Receiver()
+    {
+        return Program.Same(this).Bump() * 10 + Count;
+    }
+
+    public int Replaced(Tally other)
+    {
+        return Program.Join(this, Reset(other));
+    }
+
+    public string Written()
+    {
+        return $"{this.Count} {Bump()} {this.Count}";
+    }
+}
+
+public class Program
+{
+    public static int Join(Tally before, int after)
+    {
+        return before.Count * 10 + after;
+    }
+
+    public static int Three(Tally before, int middle, Tally after)
+    {
+        return before.Count * 100 + middle * 10 + after.Count;
+    }
+
+    public static Tally Same(Tally value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        var made = new Tally(4);
+        Console.WriteLine($"constructor: {made.Seen} {made.Count}");
+        Console.WriteLine($"argument: {new Tally(4).Argument()}");
+        Console.WriteLine($"element: {new Tally(4).Element()}");
+        Console.WriteLine($"twice: {new Tally(4).Twice()}");
+        Console.WriteLine($"receiver: {new Tally(4).Receiver()}");
+        Console.WriteLine($"replaced: {new Tally(4).Replaced(new Tally(7))}");
+        Console.WriteLine($"written: {new Tally(4).Written()}");
+    }
+}

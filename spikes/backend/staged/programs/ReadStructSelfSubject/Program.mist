@@ -1,0 +1,59 @@
+using Standard;
+
+namespace ReadStructSelfSubject;
+
+public struct Pair
+{
+    public int Left;
+    public int Right;
+
+    public Pair(int left, int right)
+    {
+        this.Left = left;
+        this.Right = right;
+    }
+
+    public int Shift()
+    {
+        Right = Right + 1;
+        return Right;
+    }
+
+    public string Subject()
+    {
+        return this switch
+        {
+            { Left: 4 } when Shift() > 100 => "guard held",
+            { Right: 5 } => "right read before the guard",
+            { Right: 6 } => "right read after the guard",
+            _ => "other",
+        };
+    }
+
+    public bool Tested()
+    {
+        return this is { Left: 4, Right: 5 };
+    }
+}
+
+public class Program
+{
+    public static string Local(Pair pair)
+    {
+        return pair switch
+        {
+            { Left: 4 } when pair.Shift() > 100 => "guard held",
+            { Right: 5 } => "right read before the guard",
+            { Right: 6 } => "right read after the guard",
+            _ => "other",
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        var a = new Pair(4, 5);
+        Console.WriteLine($"subject this: {a.Subject()}");
+        Console.WriteLine($"subject local: {Local(new Pair(4, 5))}");
+        Console.WriteLine($"tested: {new Pair(4, 5).Tested()}");
+    }
+}

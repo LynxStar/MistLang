@@ -10,7 +10,7 @@ driver turns the first refusal into one **MIST0736** that names the construct.
 Sources stay in memory until every file has printed. There is no partial
 emission and no retry through the standard emitter.
 
-This document states each contract once, as it stands after MIST-4591.
+This document states each contract once, as it stands after MIST-4592.
 `NOTES.md` holds the report of each task and the reason for each change.
 
 ## The hand-offs
@@ -110,7 +110,9 @@ declares slots. A concrete type binds them from the conformance answers,
 unfilled. A type that inherits a body keeps the writer's table for it, even
 where its own binding for a slot differs. A class with a supplied base keeps
 that base, and a call through a supplied declaration keeps that declaration
-as its owner.
+as its owner. A slot of an abstract whose parameter is passed by reference,
+or lent as its lender's storage, is refused by name: a slot has a signature
+and no body, and a signature does not say how a parameter is passed.
 
 **Values known only at run time.** Stage 2 gives one `ValueClosings` to
 every request of one program. It interns a type for an unknown value of each
@@ -139,10 +141,14 @@ remain outside the emitted subset.
 
 A body carries parameters, an optional receiver, an ordered block and its
 references. A local's identity is the object and its name is a hint. Local
-kinds are receiver, parameter, declared, counter, temporary and ownership
-flag. A temporary gets one value per path through its declaration.
-`LoweredLocal.Passing` says whether a local is a value or a reference to
-storage.
+kinds are receiver, parameter, value parameter, declared, counter, temporary
+and ownership flag. A value parameter carries a run-time value that stands
+for a type argument. A temporary gets one value per path through its
+declaration. `LoweredLocal.Passing` says whether a local is a value or a
+reference to storage. The receiver of a class is a value. The receiver of
+anything else is a reference to the storage the member was called on. A
+parameter that borrows an owned struct, or a tuple or array that holds one,
+is a reference to the lender's storage.
 
 | Layer | Kinds | Meaning |
 | --- | --- | --- |
@@ -156,15 +162,37 @@ storage.
 
 What the lowering guarantees about these steps:
 
-* **Order.** A read is final when it happens. `Snapshot` copies a named
-  local (a parameter, a declared local or a counter) into a temporary at the
-  moment a sequence of operands reads it, including a local that identifies
-  a place: the holder of a member, the optional under a payload, the array
-  and the index of an element. A place stays a place. A constant, the
-  receiver and a temporary are already fixed and get no further copy. No
-  input looks at what follows it to decide whether to save a read, and there
-  is no record of writes. Short-circuit logic branches before the right
-  operand.
+* **Order.** A read is final when it happens. `Snapshot` settles an input at
+  the moment a sequence of operands reads it, and `Reads` holds the one
+  answer per kind, in the table below. The answer comes from the kind of the
+  operand, the kind of the local and the local's `Passing`, and from nothing
+  else. No input looks at what follows it, at the construct that reads it or
+  at a record of writes. A kind that is not in the table stops the lowering
+  with an internal error instead of being read as fixed. Short-circuit logic
+  branches before the right operand.
+
+  | Read | Answer | Why |
+  | --- | --- | --- |
+  | `Constant` | Fixed | It names no storage. |
+  | `LocalValue` of the receiver of a class | Fixed | The local holds the reference. Mist refuses an assignment to `this` in a class (MIST0210), and the check finds any step that stores to it. |
+  | `LocalValue` of the receiver of a struct, or of any receiver that is not a class | Copied | The local is the caller's storage. A later input can call a member that changes it, or assign `this`. A constructor reads the fields as they stand at the copy. |
+  | `LocalValue` of a parameter | Copied | A later input can assign it, pass it by reference or change it through a function value. A parameter that is a reference to storage changes with its lender as well. |
+  | `LocalValue` of a value parameter | Fixed | It stands for a type argument. Mist has no assignment to it, and the check finds any step that stores to it. |
+  | `LocalValue` of a declared local | Copied | As a parameter. A pattern-bound local and a captured local are declared locals. |
+  | `LocalValue` of a counter | Copied | The loop stores to it on every round. |
+  | `LocalValue` of an ownership flag | Copied | A move or a swap in a later input stores to it. |
+  | `LocalValue` of a temporary held by value | Fixed | Only the steps that make it store to it, and they are complete before the operand exists. No source expression names it. |
+  | `LocalValue` of a temporary that is a reference | Copied | It is another name for storage a later input can change. |
+  | `LocalPlace`, `StaticPlace` | Place | It names storage, not a value. Nothing in it can be read too late. The value is read by the step that uses the place. |
+  | `ChosenPlace` | Place | Its candidates are locals, and the choice is a value position the check requires to be settled. |
+  | `MemberPlace` | Place, holder settled | A class holder is a reference and is settled by this table, so a later change of the holder cannot move the place. A struct holder is itself a place, settled the same way. `Storage` is kept. |
+  | `PayloadPlace` | Place, optional settled | As a member's holder. |
+  | `ElementPlace` | Place, array then index settled | Both are values, read in that order. |
+
+  A place keeps its identity because the construct that asked for it writes
+  to it or lends it. Where a construct wants the value in a place, it binds a
+  `Read` of the settled place to a temporary, and that temporary is fixed.
+  Both places of a swap are settled before either is read.
 * **Calls.** A call reads the receiver, then each written input with its
   conversion, in source order. It then transfers the inputs to the parameter
   slots in order and calls. A `CallInput` keeps the settled operand and any
@@ -173,7 +201,12 @@ What the lowering guarantees about these steps:
   constructor chain, a declared operator, a declared conversion, a call
   through a function value and a caught call all read their inputs this way.
   An argument passed by reference is a place: its parts are snapshotted and
-  it is handed on as a place.
+  it is handed on as a place. An argument lent to a parameter that is a
+  reference to storage is a place too, when the argument names storage of
+  the parameter's type. A lent value that names no storage is bound to a
+  temporary first and the temporary is lent. An optional or a union of an
+  owned struct lent this way is refused by name, and so is a method group or
+  a function reference to a method with such a parameter.
 * **Copies at calls.** A compiler-inserted copy is admitted for one shape:
   an owned class with no base, a derived clone, only primitive instance
   fields and no release duty. Every other copy into an owned parameter is
@@ -284,7 +317,7 @@ MIST0736.
 | Rule | Holds when |
 | --- | --- |
 | 1. Defined before use | On every path a local is declared and has a value before a step reads it. Making or starting a function reads its captures. A `Suspend` reads its work and defines its result. A `PayloadPlace` is named only on a path where a presence test of that optional, or of a copy read from it, was true. |
-| 2. Settled operands | Every position holds what it may. A *value* position takes a constant or a local. A *place* position takes a place. A *holder* position takes a local, or a place only when the holder is a struct. An element's array and index, a wait's operands, a chosen place's choice, an invoked function value, the function and arguments of an `Attempt`, an allocation's size and a measured array are value positions. An optional under a payload place and a chosen place's candidates are holders. An argument passed by reference and the operand of a `Return.ByReference` are places. Every other return takes a value. |
+| 2. Settled operands | Every position holds what it may. A *value* position takes a constant or a local. A *place* position takes a place. A *holder* position takes a local, or a place only when the holder is a struct. An element's array and index, a wait's operands, a chosen place's choice, an invoked function value, the function and arguments of an `Attempt`, an allocation's size and a measured array are value positions. An optional under a payload place and a chosen place's candidates are holders. An argument passed by reference and the operand of a `Return.ByReference` are places. Every other return takes a value. No `Store` and no argument passed by reference or as an output names a local, other than a temporary, whose reads the table of stage 3 takes as fixed. |
 | 3. Released exactly once | Every `Release` matches a duty through its origin and sits under the ownership flag exactly when the duty is `Guarded`. A value is released once on every way out of its scope: the end of the block, `Return`, `Break`, `Continue` and every step that can throw. A value a release action yields is ended inside that action. A value acquired before its flag is declared counts as owed. A slot a constructor fills is owed from the store that fills it, must be released where a step fails, and must not be released on any path that returns. |
 | 4. No open type | No local, operand, operation, key owner, key argument, argument slot or function signature mentions a type parameter or a generic definition without arguments. A key is the one `MemberTable.Resolve` returns for it, through the writer's table when the receiver is `this`. |
 | 5. Structured exits | No `Break` or `Continue` outside a loop, and no step after an exit in its block. A cleanup block and a release action cannot leave by `Return`, `Break` or `Continue`. A function starts its own loop depth. |
@@ -356,7 +389,11 @@ gets its `Waits` answer. From here on every wait is a `Suspend` step.
   a boxed payload.
 * A supplied signature that mentions a waiting function type is refused.
 * `Representation.Holds` answers how a type is held: `ByValue`,
-  `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#.
+  `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. A newtype
+  and an enum have no answer and are refused by name. Stage 3 refuses both
+  earlier, so the refusal is a guard: without it either would be answered as
+  held by reference, and stage 8 would fold away the copy of a receiver that
+  is a struct underneath.
 
 ## Stage 6. Wait safety
 
@@ -393,7 +430,10 @@ constructor, a getter or a field initializer.
   carries reference prefixes, reference returns, stack allocation and the
   casts C# needs after it promotes small integer arithmetic. A reference
   temporary keeps its binding. Each local carries the storage classification
-  from stage 5 so a copy of a struct can keep its own mutable receiver.
+  from stage 5 so a copy of a struct can keep its own mutable receiver. A
+  member of a struct whose function value captures the receiver is refused
+  by name: the receiver is the caller's storage, and C# has no function
+  value that holds it.
 * **Stage 8** decides folding in `TemporaryFolding`. In one block an
   initialized single-use value temporary can become an eager input if its
   initializer can cross every intervening step and every earlier input of
@@ -403,6 +443,8 @@ constructor, a getter or a field initializer.
   A plain local read can cross a simple store to a different by-value local.
   Reference bindings, stack-only storage and receivers needing a value
   copy retain their storage. Unknown cases retain the declaration.
+  A copy of `this` moves like a plain read of a local: past other reads,
+  never past a call, a store to a field of `this` or a wait.
   Two arms consisting only of stores to the same boolean, integer
   (`Int32`) or string temporary can supply a single conditional value.
   Only the chosen arm runs. Adjacent branches on the same single-assignment

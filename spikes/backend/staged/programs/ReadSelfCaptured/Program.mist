@@ -1,0 +1,35 @@
+using Standard;
+
+namespace ReadSelfCaptured;
+
+public struct Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = count;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+
+    public int Later()
+    {
+        func<int> read = () => this.Count;
+        Bump();
+        return read() * 10 + Count;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = new Tally(4);
+        Console.WriteLine($"captured: {a.Later()}");
+    }
+}

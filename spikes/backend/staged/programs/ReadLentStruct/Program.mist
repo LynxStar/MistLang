@@ -1,0 +1,104 @@
+using Standard;
+
+namespace ReadLentStruct;
+
+public owned struct Gauge
+{
+    public int Rpm;
+
+    public Gauge(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int Bump()
+    {
+        this.Rpm = this.Rpm + 10;
+        return this.Rpm;
+    }
+
+    public int Lend()
+    {
+        return Program.Join(this, Bump());
+    }
+
+    public int Spun()
+    {
+        return Program.Spin(this) * 100 + this.Rpm;
+    }
+}
+
+public owned class Box
+{
+    public int N;
+
+    public Box(int n)
+    {
+        this.N = n;
+    }
+}
+
+public class Dash
+{
+    public Gauge Main;
+
+    public Dash()
+    {
+        this.Main = new Gauge(1);
+    }
+}
+
+public class Program
+{
+    public static int Join(borrowed Gauge before, int after)
+    {
+        return before.Rpm * 100 + after;
+    }
+
+    public static int Spin(borrowed Gauge gauge)
+    {
+        return gauge.Bump();
+    }
+
+    static int Outer(borrowed Gauge gauge)
+    {
+        return Spin(gauge) + Spin(gauge);
+    }
+
+    static Gauge Make()
+    {
+        return new Gauge(5);
+    }
+
+    static int Peek<T>(borrowed T value, int after) where T : owned
+    {
+        return after;
+    }
+
+    public static void Main(string[] args)
+    {
+        var a = new Gauge(1);
+        Console.WriteLine($"lent self: {a.Lend()}");
+        var b = new Gauge(1);
+        Console.WriteLine($"spun self: {b.Spun()}");
+        var c = new Gauge(1);
+        Console.WriteLine($"lent local: {Join(c, c.Bump())}");
+        var d = new Gauge(1);
+        Console.WriteLine($"spun local: {Spin(d)} {d.Rpm}");
+        var dash = new Dash();
+        Console.WriteLine($"field: {Spin(dash.Main)} {dash.Main.Rpm}");
+        Console.WriteLine($"made: {Spin(Make())}");
+        Console.WriteLine($"fresh: {Spin(new Gauge(7))}");
+        var e = new Gauge(1);
+        Console.WriteLine($"handed on: {Outer(e)} {e.Rpm}");
+        var first = new Dash();
+        var second = new Dash();
+        var held = first;
+        func<int> move = () => { held = second; return 3; };
+        Console.WriteLine($"holder moved: {Join(held.Main, move())} {Spin(held.Main)} {first.Main.Rpm} {second.Main.Rpm}");
+        var box = new Box(3);
+        Console.WriteLine($"open class: {Peek<Box>(box, 1)}");
+        var f = new Gauge(1);
+        Console.WriteLine($"open struct: {Peek<Gauge>(f, f.Bump())} {f.Rpm}");
+    }
+}

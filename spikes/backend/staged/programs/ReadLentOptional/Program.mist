@@ -1,0 +1,42 @@
+using Standard;
+
+namespace ReadLentOptional;
+
+public owned struct Gauge
+{
+    public int Rpm;
+
+    public Gauge(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int Bump()
+    {
+        this.Rpm = this.Rpm + 10;
+        return this.Rpm;
+    }
+}
+
+public class Program
+{
+    private static int Spin(borrowed Gauge? o)
+    {
+        if (o is Gauge g)
+        {
+            return g.Bump();
+        }
+
+        return 0;
+    }
+
+    public static void Main(string[] args)
+    {
+        Gauge? held = new Gauge(1);
+        Console.WriteLine($"spun: {Spin(held)}");
+        if (held is Gauge g)
+        {
+            Console.WriteLine($"after: {g.Rpm}");
+        }
+    }
+}

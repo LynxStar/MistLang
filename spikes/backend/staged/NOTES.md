@@ -2343,3 +2343,295 @@ before and after and the previously reported difference on standard.
 | L05 | Both switches `one, reads 1`, both tuple reads before | The abstract tuple reads after. |
 | L06 | Both reads before | The list pattern reads after. |
 | ConstructorThatThrows | The first handle drops on failure | The last drop line is missing. |
+
+## MIST-4592 — Deciding for every kind of read whether it is fixed when it happens
+
+`FoldStructSelfArgument` now prints `direct: 45` and `saved: 56` under
+`--pipeline staged`, the same as standard. The decision is total: `Reads`
+holds one answer per kind of operand and local, `Snapshot` asks it, and a
+kind that is not listed stops the lowering. Four reads were wrong at
+`4ced0b56f` and are fixed. Four constructs that gave wrong output or C#
+that did not compile are now refused by name. Every other program and
+sample prints what it printed before. No stopping result occurred.
+
+### The table
+
+The table is in [`STAGES.md`](STAGES.md) under stage 3, and
+[`Reads.cs`](../../../Source/Mist/Lowering/Reads.cs) is its only home in
+the code. The answer comes from the kind of the operand, the kind of the
+local and the local's `Passing`.
+
+| Read | Answer | At `4ced0b56f` |
+| --- | --- | --- |
+| `Constant` | Fixed | Same. |
+| Receiver of a class | Fixed | Same. |
+| Receiver of a struct | Copied | **Taken as fixed.** |
+| Parameter | Copied | Same. |
+| Value parameter (a run-time value for a type argument) | Fixed | Copied, as a parameter. It had no kind of its own. |
+| Declared local, counter | Copied | Same. |
+| Ownership flag | Copied | Taken as fixed by fall-through. The one read, in a swap, made its own copy. |
+| Temporary held by value | Fixed | Same. |
+| Temporary that is a reference | Copied | Taken as fixed by fall-through. I found no lowering that reads one as a value. |
+| `LocalPlace`, `StaticPlace`, `ChosenPlace` | Place | Same. |
+| `MemberPlace`, `PayloadPlace` | Place, holder settled | Same. |
+| `ElementPlace` | Place, array then index settled | Unchanged by `Snapshot`. Every maker settled both parts itself. |
+
+The old `Snapshot` ended in `_ => value`, so the receiver, an ownership
+flag, an element place and any kind added later were all "fixed" without
+anyone saying so. That arm is gone. `Reads.Of` and `Reads.Settle` throw
+for an operand, a local kind or a place they do not list.
+
+Two answers rest on a rule that nothing stores to the local. The check now
+holds it: under rule 2 a `Store`, or an argument passed by reference or as
+an output, that names a local whose reads are fixed is a finding. The
+check exempts temporaries, because the steps that make a joined temporary
+store to it. So the temporary row rests on reading the lowering, not on the
+check.
+
+### What the table showed to be wrong
+
+Base is the compiler at `4ced0b56f`. Each program is under `programs/`.
+
+| Read | Program | Base staged | Now |
+| --- | --- | --- | --- |
+| A struct's `this` as an argument, a tuple element, twice in one call, in a constructor, and ahead of `this = other` | `ReadStructSelf`, `FoldStructSelfArgument` | `55 5`, `66`, `66`, `666`, `88`: every read saw the later change | Same as standard: `45 5`, `56`, `56`, `566`, `58` |
+| A struct's `this` as a switch subject whose guard changes a field | `ReadStructSelfSubject` | `right read after the guard` | `right read before the guard`, as standard |
+| The holder of a swapped field, changed by the other side's index | `ReadSwapHolder` | `1 7 2`: the swap wrote to the new holder | `7 2 1`, as standard |
+| An owned struct lent to a `borrowed` parameter | `ReadLentStruct` | C# error for `borrowed T`. Without that line, the callee changed a copy: `spun self: 1101`, `lent local: 111`, `spun local: 11 1` | Same as standard on all eleven lines |
+
+* **A struct's `this`.** The receiver local of a class has `Passing`
+  value. The receiver of anything else is a reference to the caller's
+  storage, and `Reads` copies it like any other named storage. Of the
+  cases the brief lists: a class is fixed, because Mist refuses an
+  assignment to `this` in a class (MIST0210). A struct is copied. A
+  constructor copies the fields as they stand, including before any is
+  stored: a probe that reads `this` in the first statement of a
+  constructor sees the default fields on both pipelines. An owned
+  struct lent by reference is a place, below. A struct member that waits
+  is still refused by stage 6, with the same message as before.
+* **Swap.** `LowerSwap` took both places and then read them. The second
+  place can run a call that changes the holder of the first. Both places
+  are now settled before either read.
+* **Lending.** A `borrowed` parameter of a mutable owned struct means the
+  lender's storage. Stage 3 copied the struct into the call, so the callee
+  changed a copy, and a later input that changed the lender was not seen.
+  The parameter local is now a reference, and the argument is a place
+  where it names storage of the parameter's type. A value that names no
+  storage is bound to a temporary and the temporary is lent. `Passings.Of`
+  is the one place that turns a parameter and its closed type into a
+  passing. A `borrowed T` closed over a class is now an ordinary value
+  parameter. Before, it was a reference parameter fed from a private copy.
+  `ReleaseTests` held that answer and now holds the new one.
+* **Value parameters.** Nothing was wrong. They were parameters by kind
+  and so were copied. They have their own kind now, so the answer is
+  stated: nothing can store to one.
+
+Four constructs are refused by name, one MIST0736 each:
+
+| Program | Base staged | Refusal |
+| --- | --- | --- |
+| `ReadSelfCaptured` | C# error: a lambda in a struct cannot use `this` | `a struct's own storage captured by a function value (Later)` |
+| `ReadLentOptional` | Wrong output: `after: 1`, standard prints 11 | `parameter: an optional or a union of an owned struct lent as its lender's storage` |
+| `ReadLentSlot` | Wrong output: `slot: 1101`, standard prints 1111 | `a parameter passed by reference on a slot of an abstract (Spin)` |
+| `ReadReferenceSlot` | C# error: `ref` on one side of the slot only | `a parameter passed by reference on a slot of an abstract (Change)` |
+
+The last was wrong before this task and has nothing to do with lending: a
+slot has a signature and no body, and a signature does not carry how a
+parameter is passed. I refused it in stage 2 because lending made the same
+hole reachable from correct-looking code.
+
+### Reads that never reach `Snapshot`
+
+I read every use of an operand in `BodyLowering*.cs` that does not go
+through `Snapshot`. `ReadOtherKinds` runs the five reads the brief names
+that are not covered by an earlier program.
+
+| Read | Finding |
+| --- | --- |
+| A struct value out of a field or an element | Fixed. The place is settled, then a `Read` binds the value to a temporary before the next input runs. `FoldStructFieldHolder`, `FoldStructElementIndex`. |
+| A captured local | Copied. Inside the function it is a declared local like any other. `ReadOtherKinds` prints `captured: 4556`. |
+| A loop variable and a `foreach` counter | Copied. A `for` variable is a declared local. The counter is read by the element read that directly follows, and by nothing a source expression can reach. `counter: 1`. |
+| A pattern-bound local | Copied. It is a declared local. `bound: 45`. |
+| A value parameter | Fixed, by its own row. `sized: 63`. |
+| The one input of an operation, a `Return`, a `Branch` condition, the value of a `Store`, the last input of a compound assignment or an indexer | Not settled, and need not be: the step that uses it is the next step, so nothing runs between. |
+| A struct's `this` | **Was not fixed.** Fixed above. |
+| The two places of a swap | **Were not fixed.** Fixed above. |
+| An owned struct lent to a parameter | **Was copied where its identity was needed.** Fixed above. |
+| A struct's `this` inside a function value | Cannot be read at all. Refused above. |
+
+### A newtype over a struct in stage 5
+
+By reading: `Representation.Holds` asks `TypeClasses.Declaration`, which
+answers a newtype with the `Newtype` itself, not the struct underneath.
+The last arm would then answer `ByReference`, and the `Receiver` rule of
+stage 8 would fold away the copy of a receiver. The same holds for an
+enum.
+
+By program: I could not make one reach stage 5. Six programs, with a
+newtype over a struct as a local, a result, a list element, a tuple
+element and a receiver, were all refused in stage 2 with
+`declared operator on Score`, because a newtype's conversions have no
+body. Stage 3 also refuses `type: newtype`. So the hazard is real in the
+code and not reachable today. `Holds` now refuses a newtype and an enum by
+name instead of answering, and a Tier 1 test holds that. Whoever admits
+newtypes in stage 3 has to give stage 5 the answer first.
+
+### Cost
+
+Counted as in the MIST-4591 table: physical lines of all staged `.cs`
+files, and declarations named `tN` or `refN`. My count of temporaries
+differs from that table on four rows (for example `L05` 31 against 19),
+so I ran base and new through the same script and report the difference.
+Standard is the program's own files.
+
+Of the 47 programs and samples that existed, 46 emit the same C# file
+sizes as before. The totals went from 4,974 lines and 606 temporaries to
+4,973 and 605.
+
+| Program | Standard own lines | Before lines | Before temps | After lines | After temps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `FoldStructSelfArgument` | 66 | 42 | 2 | 41 | 1 |
+| The other 42 that run | | 4,932 | 604 | 4,932 | 604 |
+| `ReadStructSelf` | 111 | 97 | 19 | 92 | 14 |
+| `ReadStructSelfSubject` | 70 | 101 | 23 | 103 | 25 |
+| `ReadSwapHolder` | 47 | 46 | 9 | 47 | 10 |
+| `ReadLentStruct` | 131 | 121 | 16 | 128 | 23 |
+| `ReadOtherKinds` | 101 | 85 | 6 | 85 | 6 |
+| `ReadSelfCaptured` | 59 | 36 | 1 | 0 | 0 |
+| `ReadLentOptional` | 68 | 51 | 5 | 0 | 0 |
+| `ReadLentSlot` | 76 | 48 | 1 | 0 | 0 |
+| `ReadReferenceSlot` | 49 | 34 | 0 | 0 | 0 |
+
+The copy of `this` costs nothing where the read is used once. Stage 8
+could not nest `this` at all, so `Join(this, Bump())` was emitted as
+`int t1 = this.Bump(); return Join(this, t1);`, which is the defect. With
+`this` allowed to nest like a plain read, stage 8 moves the copy back into
+the argument and then the call after it:
+`return Join(this, this.Bump());`. C# copies a struct argument when it
+evaluates it, so the order is the lowered one. That is why
+`ReadStructSelf` got shorter.
+
+Copies stage 8 does not fold:
+
+* **A copy of `this` used more than once**, such as a switch subject. It
+  is needed when a guard runs between the reads. In
+  `this is { Left: 4, Right: 5 }` nothing runs between and the copy is
+  one extra line. Stage 3 may not look ahead to see that, and stage 8
+  folds single uses only.
+* **The holder of a swapped field.** It is read and then stored through.
+* **A call after a lent place.** `Join(ref c, c.Bump())` stays as
+  `int t7 = c.Bump();` before the call. The earlier input is a place, not
+  a fixed input, and stage 8 does not move a call past one. Here the
+  result would be the same.
+* **A fresh value that is lent.** `Spin(ref t26)` needs storage to refer
+  to.
+* **The holder of a lent field.** `ref t18.Main` keeps the copy of
+  `dash`, because a value cannot stand in for the holder of a place.
+
+I did not weaken any copy to save a line.
+
+### Stopping results
+
+1. **A read that cannot be decided when it happens — no.** Every row uses
+   the operand kind, the local kind and `Passing`. The switch subject is
+   the case that looks like it needs to see ahead. It does not: the copy
+   is made at the read and is right whether or not a guard follows.
+2. **A list of kinds that is not closed — no.** The receiver was the
+   candidate, since `this` in a class and in a struct are one source
+   construct with two answers. `Passing` on the local tells them apart.
+   A lent parameter is the same: the parameter and its closed type give
+   the passing, and the read asks only the local.
+3. **Copying wrong and not copying also wrong — no, with one near case.**
+   For an owned struct lent to a parameter a copy is wrong and a late
+   value read is wrong, and the third answer, a place, is right. Where
+   the place cannot be expressed (an optional of an owned struct, a slot
+   of an abstract, `this` in a function value) the construct is refused.
+
+### What got worse
+
+* **Five bodies of `AllFeaturesV2` that lowered are now refused**, all in
+  `LendableComposites`: `Nudge`, `Pick`, `Read`, `Spin` and `Twice`, 13
+  statements, each lending an optional or a union of an owned struct.
+  The census went from 1,491 lowered and 657 refused to 1,486 and 662.
+  `ReadLentOptional` shows the code they lowered to was wrong.
+* **`ReadLentSlot` compiled and ran before**, with wrong output, and is
+  refused now. So is any slot of an abstract with a reference parameter.
+* **More temporaries where a copy is used more than once.** Two in
+  `ReadStructSelfSubject` and one in `ReadSwapHolder`. `ReadLentStruct`
+  has seven more than the C# that did not compile.
+
+### Size by stage
+
+`git diff --numstat 4ced0b56f` for production source.
+
+| Stage | Added | Deleted |
+| --- | ---: | ---: |
+| 1. Analysis hand-off | 0 | 0 |
+| 2. Closed declarations | 5 | 0 |
+| 3. Body steps | 125 | 22 |
+| The check | 13 | 0 |
+| 4. Wait propagation | 0 | 0 |
+| 5. Representation | 1 | 0 |
+| 6. Wait safety | 0 | 0 |
+| 7. Tree, builder and walk | 15 | 0 |
+| 8. Tree cleanup and folding | 1 | 1 |
+| 9. Names and printing | 0 | 0 |
+| **Total** | **160** | **23** |
+
+Stage 3 includes `Reads.cs` (77 lines) and `Passings` (14).
+
+### Verification
+
+macOS arm64, SDK `10.0.113`, `taskpolicy -a` for builds, tests and runs,
+with `DOTNET_ROLL_FORWARD=Major` and `DOTNET_USE_POLLING_FILE_WATCHER=1`.
+
+* `FoldStructSelfArgument` prints `direct: 45` and `saved: 56` on both
+  selectors.
+* I ran the other 41 programs that existed and the five samples on both
+  selectors with the base compiler and the new one, and compared stdout,
+  stderr and exit status: 282 files, one difference, which is the line
+  above. The four refusals name the same constructs. `L00` to `L06` and
+  `ConstructorThatThrows` differ from standard exactly as they did.
+* The five new programs that run print the same as standard. The four
+  refused ones give the single MIST0736 in the table.
+* The check runs on every body through `BodyCheck.Lower`, unchanged. The
+  census over the 51 programs and five samples counted 446 lowered bodies,
+  three refused bodies and two refused slots, none rejected and none
+  crashed. Over `AllFeaturesV2` it
+  counted 1,486 lowered and 662 refused, none rejected and none crashed.
+* Standard `AllFeaturesV2` exited 0 with empty stderr and matched
+  `samples/__baselines__/AllFeaturesV2.out` byte for byte.
+* Tier 1 tests on hand-built input: `ReadsTests` holds the answer for
+  every row of the table and the three refusals to guess. `FixedReadTests`
+  holds the receiver, the swap and the lending through the lowering.
+  `BodyCheckStepKindTests` holds the new part of rule 2,
+  `ClosedProgramTests` the slot refusal, `HeldStorageTests` the stage 5
+  guard and the captured receiver, `TemporaryFoldingTests` the nesting of
+  `this`, and `RuntimeValueTests` the value parameter. None compiles a
+  program.
+* Searches of `Source/Mist/Lowering`, the staged backend and the staged
+  driver files found neither old backend namespace and no `ThreadStatic`.
+  Lowering has no match for `Mist.Backends`, `CSharp` or `C#`. No mutable
+  static state was added.
+* `dotnet build Mist.slnx` gave zero warnings and zero errors,
+  `dotnet format Mist.slnx --verify-no-changes` exited 0 and
+  `dotnet test Mist.slnx` passed all 39,568 cases across the four
+  assemblies (38,254, 935, 333 and 46).
+
+No new defect of the standard emitter appeared.
+
+### What I did not get to
+
+* An optional or a union of an owned struct lent to a parameter. It needs
+  a way to change the payload of an optional in place, which the storage
+  stage 5 chose for an optional of a struct does not give.
+* A slot of an abstract that takes a reference. `SignatureOnly` would
+  have to carry the passing of each parameter.
+* A function value in a struct member that reads `this`. Standard prints
+  `captured: 55`, the value after the later change. I did not work out
+  which copy that is.
+* A rule in the check for temporaries. Today nothing proves that no step
+  stores to a temporary after an operand has been handed out.
+* The extra line where a copy of `this` is read several times and
+  nothing runs between the reads.
+* Compile time. I did not measure it.

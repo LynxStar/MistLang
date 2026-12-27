@@ -1,0 +1,46 @@
+using Standard;
+
+namespace ReadLentSlot;
+
+public owned struct Gauge
+{
+    public int Rpm;
+
+    public Gauge(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int Bump()
+    {
+        this.Rpm = this.Rpm + 10;
+        return this.Rpm;
+    }
+}
+
+public abstract Spinner
+{
+    int Spin(borrowed Gauge gauge);
+}
+
+public class Fast : Spinner
+{
+    public int Spin(borrowed Gauge gauge)
+    {
+        return gauge.Bump();
+    }
+}
+
+public class Program
+{
+    static int Run(Spinner spinner)
+    {
+        var g = new Gauge(1);
+        return spinner.Spin(g) * 100 + g.Rpm;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"slot: {Run(new Fast())}");
+    }
+}

@@ -1,0 +1,79 @@
+using Standard;
+
+namespace ReadOtherKinds;
+
+public struct Tally
+{
+    public int Count;
+
+    public Tally(int count)
+    {
+        this.Count = count;
+    }
+
+    public int Bump()
+    {
+        Count = Count + 1;
+        return Count;
+    }
+}
+
+public class Program
+{
+    static int Join(Tally before, int after)
+    {
+        return before.Count * 10 + after;
+    }
+
+    static int Pair(int before, int after)
+    {
+        return before * 10 + after;
+    }
+
+    static int Step(ref int at)
+    {
+        at = at + 1;
+        return at;
+    }
+
+    static int Captured()
+    {
+        var tally = new Tally(4);
+        func<int> inner = () => Join(tally, tally.Bump());
+        return inner() * 100 + Join(tally, tally.Bump());
+    }
+
+    static int Counter()
+    {
+        var total = 0;
+        for (int i = 0; i < 2; i = i + 1)
+        {
+            total = total * 100 + Pair(i, Step(ref i));
+        }
+
+        return total;
+    }
+
+    static int Bound(Tally? held)
+    {
+        if (held is Tally found)
+        {
+            return Join(found, found.Bump());
+        }
+
+        return 0;
+    }
+
+    static int Sized<N:ZeroOrPositiveInt>(int[N] data, int after)
+    {
+        return Pair(N, after) + Pair(N, Step(ref after));
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"captured: {Captured()}");
+        Console.WriteLine($"counter: {Counter()}");
+        Console.WriteLine($"bound: {Bound(new Tally(4))}");
+        Console.WriteLine($"sized: {Sized(new int[3], 1)}");
+    }
+}

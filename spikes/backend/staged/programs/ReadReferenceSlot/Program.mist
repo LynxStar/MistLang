@@ -1,0 +1,31 @@
+using Standard;
+
+namespace ReadReferenceSlot;
+
+public abstract Changer
+{
+    int Change(ref int target);
+}
+
+public class Fast : Changer
+{
+    public int Change(ref int target)
+    {
+        target = target + 10;
+        return target;
+    }
+}
+
+public class Program
+{
+    static int Run(Changer changer)
+    {
+        var n = 1;
+        return changer.Change(ref n) * 100 + n;
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"slot: {Run(new Fast())}");
+    }
+}

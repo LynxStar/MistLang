@@ -1,0 +1,4 @@
+name = "Joined2ResultList"
+
+[global_usings]
+namespaces = ["Standard"]

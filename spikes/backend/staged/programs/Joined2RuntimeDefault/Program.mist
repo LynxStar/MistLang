@@ -1,0 +1,25 @@
+public class Label<T, N:ZeroOrPositiveInt>
+{
+    public T Item;
+    public Label(T item) { Item = item; }
+    public string Encode()
+    {
+        var encoded = System.Text.Json.JsonEncodedText.Encode($"{Item}-{N}");
+        return encoded.ToString() ?? "none";
+    }
+}
+
+public class Program
+{
+    static void Show(ZeroOrPositiveInt n)
+    {
+        var label = new Label<string, n>("id");
+        Console.WriteLine(label.Encode());
+    }
+
+    public static void Main()
+    {
+        Show(3);
+        Show(8);
+    }
+}

@@ -1,0 +1,18 @@
+public class Program
+{
+    static int Add(int x) with int offset { return x + offset; }
+
+    public static void Main()
+    {
+        with 3;
+        var n = 5;
+        int Read() { return Add(n); }
+        Console.WriteLine(Read());
+        with (10)
+        {
+            n = 6;
+            Console.WriteLine(Read());
+        }
+        Console.WriteLine(Read());
+    }
+}

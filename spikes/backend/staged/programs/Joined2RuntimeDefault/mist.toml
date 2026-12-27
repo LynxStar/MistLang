@@ -1,0 +1,4 @@
+name = "Joined2RuntimeDefault"
+
+[global_usings]
+namespaces = ["Standard"]

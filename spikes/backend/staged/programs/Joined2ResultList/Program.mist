@@ -1,0 +1,33 @@
+public class Program
+{
+    static Result<List<int>, string> Load(bool fail)
+    {
+        if (fail) { return "empty"; }
+        var items = new List<int>();
+        items.Add(17);
+        return items;
+    }
+
+    static Result<int, string> First(bool fail)
+    {
+        var items = Load(fail)!;
+        foreach (var item in items) { return item; }
+        return "missing";
+    }
+
+    static void Show(Result<int, string> value)
+    {
+        string line = value switch
+        {
+            int n => $"first {n}",
+            string error => $"failure {error}"
+        };
+        Console.WriteLine(line!);
+    }
+
+    public static void Main()
+    {
+        Show(First(false));
+        Show(First(true));
+    }
+}

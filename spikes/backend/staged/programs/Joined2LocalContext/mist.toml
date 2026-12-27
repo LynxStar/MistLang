@@ -1,0 +1,4 @@
+name = "Joined2LocalContext"
+
+[global_usings]
+namespaces = ["Standard"]

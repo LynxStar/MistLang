@@ -1,0 +1,17 @@
+public class Program
+{
+    static (int | string, int | string) Pair()
+    {
+        Console.WriteLine("pair");
+        int | string left = 7;
+        int | string right = "seven";
+        return (left, right);
+    }
+
+    static void Show(int | string x, int | string y)
+    {
+        if (x is int n && y is string text) { Console.WriteLine($"{n} {text}"); }
+    }
+
+    public static void Main() { Show(Pair()...); }
+}

@@ -32,7 +32,7 @@ internal static class TreeWalk
 
         var children = expression switch
         {
-            CsLiteral or CsDefault or CsTypeOf or CsVariable or CsThis or CsTypeName => [],
+            CsLiteral or CsDefault or CsTypeOf or CsVariable or CsThis or CsTypeName or CsOperator => [],
             CsIs check => Visit(check.Value),
             CsNotNull test => Visit(test.Value),
             CsAwait wait => Visit(wait.Work),

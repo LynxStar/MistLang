@@ -16,6 +16,13 @@ internal sealed partial class TreeBuilder
     private CsExpression InvokeMember(Call call)
     {
         var method = representation.Signatures[call.Target];
+        if(method.Form == MemberForm.Operator)
+        {
+            var op = representation.Layouts[call.Target.Owner].Operators[call.Target];
+            var inputs = Arguments(call.Arguments);
+            return op.Symbol is { } symbol ? new CsCall(new CsOperator(symbol), inputs) : new CsCast(method.Result!, inputs.Single());
+        }
+
         if(method.Static && call.Receiver is { } receiver)
         {
             return new CsCall(Target(call.Target, null), [Value(receiver), .. Arguments(call.Arguments)]);

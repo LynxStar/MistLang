@@ -130,18 +130,22 @@ internal sealed partial class TreeBuilder(Representation representation)
             Attributes = CsAttribute.Project(field.Declaration.DeclaredAttributesList, source => representation.Types[source]),
         });
         var owner = (CsNamed)InstanceType(type.Type);
-        var methods = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true })
+        var bodies = type.Members.Where(member => member.Signature.Key.Declaration is not Constructor { Modifiers.IsStatic: true }
+                && representation.Signatures[member.Signature.Key].SharedReader is null)
             .Select(member => (member.Signature.Key, Method: MethodOf(member, type.Overrides)))
             .Concat(type.Bodyless.Select(item => (item.Signature.Key, Method: SignatureOf(item))))
-            .OrderBy(item => item.Key.DeclarationOrder).SelectMany(item => Surface(layout, item.Key, item.Method))
+            .OrderBy(item => item.Key.DeclarationOrder).ToArray();
+        var setters = bodies.Where(item => item.Key.Declaration is MemberBody { SetterFor: not null }).ToDictionary(item => item.Key, item => item.Method);
+        var methods = bodies.SelectMany(item => Surface(layout, item.Key, item.Method,
+                item.Method.Signature.Accessor?.SetterKey is { } setter ? setters.GetValueOrDefault(setter) : null))
             .Concat(fields.Where(field => field.Property is { Automatic: true, Storage: { } name } && name != field.Name)
                 .Select(field => StoredProperty(owner, field, field.Property!, field.Property!.Storage!)))
             .Concat(type.Fields.Where(field => representation.Transfers.ContainsKey(field.Declaration))
                 .Select(field => TransferProperty(owner, field)))
-            .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion)));
+            .Concat(layout.Forwarders.SelectMany(Forwarders)).Concat(layout.Conversions.Select(conversion => ConvertToBase(owner, conversion, layout)));
         var storage = fields.ToImmutableArray();
         var initialized = storage.Any(field => !field.Static && field.Initial is not null);
-        if((!layout.Constructors.IsEmpty || (layout.Kind == CsKind.Struct && initialized))
+        if(((layout.Kind == CsKind.Class && !layout.Constructors.IsEmpty) || (layout.Kind == CsKind.Struct && initialized))
             && !type.Members.Any(member => member.Signature.Key.Declaration is Constructor { Modifiers.IsStatic: false }))
         {
             methods = methods.Append(new CsMethod(Accessibility.Public,
@@ -502,7 +506,9 @@ internal sealed partial class TreeBuilder(Representation representation)
 
     private bool DirectAccess(Call call)
     {
-        return representation.Signatures[call.Target] is { External: true } or { Contract: not null };
+        var signature = representation.Signatures[call.Target];
+        return signature.External || (signature.Accessor is { } shape
+            && (call.Target.Declaration is not MemberBody { SetterFor: not null } || !shape.SetterHelper));
     }
 
     private CsExpression AccessorTarget(Call call, object member)
@@ -512,7 +518,9 @@ internal sealed partial class TreeBuilder(Representation representation)
             return new CsElement(Target(call.Target, call.Receiver).Receiver, Value(call.Arguments[0].Value));
         }
 
-        return Target(call.Target, call.Receiver) with { Name = ((Property)member).Name };
+        var property = representation.Signatures[call.Target].Accessor;
+        var name = property?.WriteName ?? ((Property)member).Name;
+        return Target(call.Target, call.Receiver) with { Name = name };
     }
 
     private CsMember Target(MethodKey key, Operand? receiver)

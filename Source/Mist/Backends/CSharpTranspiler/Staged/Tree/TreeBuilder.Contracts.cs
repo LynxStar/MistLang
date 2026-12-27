@@ -7,9 +7,14 @@ internal sealed partial class TreeBuilder
 {
     private static IEnumerable<CsMethod> Forwarders(Forwarder forward)
     {
+        if(forward.Implicit && forward.Slot.Owner is not CsConstructed { Definition.Namespace: "System.Collections.Generic" })
+        {
+            yield break;
+        }
+
         var slot = forward.Slot with { Attributes = [] };
         var method = Forward(forward with { Slot = slot });
-        if(slot.Contract is { } contractSlot)
+        if(slot.Accessor is { } contractSlot)
         {
             yield return PropertyMethod(method, contractSlot with
             {
@@ -30,22 +35,38 @@ internal sealed partial class TreeBuilder
         switch(contract.Definition.Name, slot.Name)
         {
             case ("IEnumerable", "GetEnumerator"):
-                yield return method;
+                if(!forward.Implicit)
+                {
+                    yield return method;
+                }
+
                 yield return method with { Implements = new CsNamed("System.Collections", "IEnumerable"), Signature = slot with { Result = cursor } };
                 break;
             case ("IEnumerator", "Current"):
-                yield return method;
+                if(!forward.Implicit)
+                {
+                    yield return method;
+                }
+
                 yield return method with { Implements = cursor, Signature = slot with { Result = ObjectType } };
                 break;
             case ("IEnumerator", "MoveNext"):
-                yield return method with { Implements = cursor };
+                if(!forward.Implicit)
+                {
+                    yield return method with { Implements = cursor };
+                }
+
                 yield return new CsMethod(Accessibility.Public, slot with { Name = "Reset", Result = new CsVoid() }, [], null,
                     new CsBlock([new CsThrow(new CsNamed("System", "NotSupportedException"))]), Implements: cursor);
                 yield return new CsMethod(Accessibility.Public, slot with { Name = "Dispose", Result = new CsVoid() }, [], null,
                     new CsBlock([]), Implements: new CsNamed("System", "IDisposable"));
                 break;
             default:
-                yield return method;
+                if(!forward.Implicit)
+                {
+                    yield return method;
+                }
+
                 break;
         }
     }

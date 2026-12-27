@@ -22,17 +22,17 @@ internal sealed record Forwarder(CsSignature Slot, CsSignature Target, bool Gett
 {
     public CsSignature? Setter { get; init; }
 
+    public bool Implicit { get; init; }
+
     public (int Position, int Width)? Input { get; init; }
 
     public (int Position, int Width)? Output { get; init; }
 }
 
-internal sealed record BaseConversion(CsNamed Destination, ImmutableArray<string> Fields);
-
 internal sealed record FieldLayout(Accessibility Access, bool Readonly, CsType Type);
 
 internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
-    ImmutableArray<Forwarder> Forwarders, ImmutableArray<BaseConversion> Conversions)
+    ImmutableArray<Forwarder> Forwarders, ImmutableArray<StorageConstructor> Conversions)
 {
     public ImmutableDictionary<Field, FieldLayout> Fields { get; init; } = ImmutableDictionary<Field, FieldLayout>.Empty;
 
@@ -136,13 +136,13 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         var all = methods.ToArray();
         foreach(var method in all)
         {
-            if(method.Slot.Contract is not { Setter: { } setter, WriteOnly: false } contract)
+            if(method.Slot.Accessor is not { Setter: { } setter, WriteOnly: false } contract)
             {
                 yield return method;
             }
             else if(method.Slot.Name != setter.Name)
             {
-                var write = all.Single(item => ReferenceEquals(item.Slot.Contract, contract) && item.Slot.Name == setter.Name);
+                var write = all.Single(item => ReferenceEquals(item.Slot.Accessor, contract) && item.Slot.Name == setter.Name);
                 yield return method with { Setter = write.Target };
             }
         }
@@ -179,18 +179,6 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
             };
         }
 
-        var conversions = ImmutableArray.CreateBuilder<BaseConversion>();
-        for(var ancestor = type.Declaration is StructType ? type.Table.Base : null; ancestor is not null; ancestor = ancestor.Base)
-        {
-            var fields = ancestor.Fields.Where(InheritedMembers.Inherited).ToArray();
-            if(fields.Any(field => field.Declaration.Modifiers is { IsReadonly: true } or { Accessibility: Accessibility.Private }))
-            {
-                throw new UnsupportedConstructException($"conversion with inaccessible or readonly storage on {ancestor.Owner.Name}");
-            }
-
-            conversions.Add(new BaseConversion((CsNamed)represent(ancestor.Owner), [.. fields.Select(field => field.Declaration.Name)]));
-        }
-
         var forwards = type.Table.Bindings.SelectMany(binding => ForwardersFor(binding, signatures, slots));
         forwards = forwards.Concat(ViewForwarders(type, signatures, slots));
         var bases = type.Table.Contracts.Concat(type.Views.Select(view => view.Type)).Select(represent);
@@ -217,7 +205,8 @@ internal sealed record TypeLayout(CsKind Kind, ImmutableArray<CsType> Contracts,
         }
 
         var member = (MemberType)type.Declaration;
-        return new TypeLayout(kind, [.. bases], [.. CombineAccessors(forwards)], conversions.ToImmutable())
+        var bridges = CombineAccessors(forwards).Select(forward => forward with { Implicit = MemberSurface.Implicit(forward) });
+        return new TypeLayout(kind, [.. bases], [.. bridges], [])
         {
             Regions = regions,
             Packed = packed,

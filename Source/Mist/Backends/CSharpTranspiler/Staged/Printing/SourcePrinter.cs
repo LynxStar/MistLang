@@ -226,7 +226,17 @@ internal sealed class SourcePrinter
         }
 
         var signature = method.Signature;
+        if(!method.SetterParameters.IsEmpty)
+        {
+            _ = used.Add("value");
+        }
+
         var parameters = Parameters(method.Parameters, method);
+        foreach(var (index, input) in method.SetterParameters.Index())
+        {
+            names[input] = index < method.Parameters.Length ? Name(method.Parameters[index]) : "value";
+        }
+
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
         var resultPrefix = ResultPrefix(signature.RefResult, signature.ReadonlyResult);
@@ -328,7 +338,7 @@ internal sealed class SourcePrinter
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
                     break;
                 case CsEvaluate evaluate:
-                    Line($"{(evaluate.Value is CsCall or CsNew or CsAwait ? "" : "_ = ")}{Top(evaluate.Value)};");
+                    Line($"{(evaluate.Value is CsCall { Target: not CsOperator } or CsNew or CsAwait ? "" : "_ = ")}{Top(evaluate.Value)};");
                     break;
                 case CsCatch attempt:
                     Line("try");
@@ -420,11 +430,14 @@ internal sealed class SourcePrinter
             CsNew { Type: CsAnonymous shape } creation =>
                 "new { " + string.Join(", ", shape.Names.Zip(creation.Arguments, (name, value) => $"{Identifier(name)} = {Expression(value)}")) + " }",
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
+            CsCall { Target: CsOperator unary, Arguments: [var value] } => $"({unary.Symbol}({Expression(value)}))",
+            CsCall { Target: CsOperator binary, Arguments: [var left, var right] } => $"({Expression(left)} {binary.Symbol} {Expression(right)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast { Checked: true } narrow => $"checked(({Type(narrow.Type)}){Expression(narrow.Value)})",
             CsCast { Wrap: true } small when TemporaryFolding.Constant(small) => $"unchecked(({Type(small.Type)}){Expression(small.Value)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
+            CsUnary { Kind: CsUnaryKind.Not, Value: CsNotNull test } => $"({Expression(test.Value)} is null)",
             CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",
             CsUnary { Kind: CsUnaryKind.Negate, Value: CsLiteral literal } => $"unchecked(-({Expression(literal)}))",
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",

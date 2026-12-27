@@ -86,7 +86,8 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        CsExpression value = forward.Getter ? target : new CsCall(target, [.. arguments]);
+        CsExpression value = forward.Target.Accessor is { Indexed: true, WriteOnly: false }
+            ? new CsElement(new CsThis(), arguments[0]) : forward.Getter ? target : new CsCall(target, [.. arguments]);
         if(forward.Target.Async && !forward.Slot.Async)
         {
             value = TaskStorage.Complete(value);
@@ -147,7 +148,7 @@ internal sealed partial class TreeBuilder
         return companion || ProgramFacts.ExtensionReceiver(method) is not null ? [[], .. attributes] : [.. attributes];
     }
 
-    internal static IEnumerable<CsMethod> Surface(TypeLayout layout, MethodKey key, CsMethod method)
+    internal static IEnumerable<CsMethod> Surface(TypeLayout layout, MethodKey key, CsMethod method, CsMethod? setter = null)
     {
         if(layout.Operators.TryGetValue(key, out var op))
         {
@@ -159,11 +160,24 @@ internal sealed partial class TreeBuilder
             if(op.NullableCopy is { } copy)
             {
                 var input = method.Parameters.Single();
-                result = new CsConditional(new CsNotNull(new CsVariable(input)), call, new CsDefault(signature.Result!));
+                var present = new CsNotNull(new CsVariable(input));
+                var absent = new CsDefault(signature.Result!);
+                result = new CsConditional(present, call, absent);
                 var attribute = new CsAttribute(new CsNamed("System.Diagnostics.CodeAnalysis", "NotNullIfNotNull"),
                     [(null, new CsParameterName(input))])
                 { Return = true };
                 surface = copy with { Attributes = copy.Attributes.Add(attribute) };
+                if(signature.Form == MemberForm.Operator)
+                {
+                    var guard = new CsIf(new CsUnary(CsUnaryKind.Not, present), new CsBlock([new CsReturn(absent)]), null);
+                    method = method with { Body = new CsBlock([guard, .. method.Body.Statements]) };
+                }
+            }
+
+            if(signature.Form == MemberForm.Operator)
+            {
+                yield return method with { Operator = op, Signature = surface };
+                yield break;
             }
 
             yield return method with { Operator = op, Signature = surface, Body = new CsBlock([new CsReturn(result)]) };
@@ -171,18 +185,14 @@ internal sealed partial class TreeBuilder
             yield break;
         }
 
-        if(key.Declaration is MemberBody body && layout.Accessors.TryGetValue(body.SetterFor ?? body.Origin, out var shape))
+        if(method.Signature.Accessor is { } shape)
         {
-            if((body.SetterFor is not null) == shape.WriteOnly && !shape.Automatic && key.Retained.IsEmpty && !key.Qualified)
+            if(method.Signature.Form == MemberForm.Property)
             {
-                yield return PropertyMethod(method, shape);
-                if(!shape.WriteOnly && !shape.Indexed && method.Signature.Name == shape.Name)
-                {
-                    yield break;
-                }
+                yield return PropertyMethod(method, shape, setter);
             }
 
-            if(!method.Bodyless)
+            if(shape.SetterHelper && key == shape.SetterKey)
             {
                 yield return method with { Access = Accessibility.Internal, Override = false, Sealed = false, ParameterAttributes = [] };
             }
@@ -193,14 +203,14 @@ internal sealed partial class TreeBuilder
         yield return method;
     }
 
-    private static CsMethod ConvertToBase(CsNamed owner, BaseConversion conversion)
+    private static CsMethod ConvertToBase(CsNamed owner, StorageConstructor shape, TypeLayout layout)
     {
-        var signature = new CsSignature(owner, "op_Implicit", conversion.Destination, true, [owner]);
+        var destination = shape.Signature.Owner;
+        var signature = new CsSignature(owner, "op_Implicit", destination, true, [owner]);
         var source = new CsLocal("value", owner, false);
-        var result = new CsLocal("result", conversion.Destination, false);
-        var copies = conversion.Fields.Select(name =>
-            new CsAssign(new CsMember(new CsVariable(result), name), new CsMember(new CsVariable(source), name)));
-        var body = new CsBlock([new CsDeclarationStatement(result, new CsDefault(conversion.Destination)), .. copies, new CsReturn(new CsVariable(result))]);
-        return new CsMethod(Accessibility.Public, signature, [source], null, body, Conversion: true);
+        var storage = layout.Fields.Keys.ToDictionary(field => field.Name, field => layout.Stored(field)?.Storage ?? field.Name);
+        var values = shape.Fields.Select(name => new CsMember(new CsVariable(source), storage[name]));
+        var copy = new CsNew(destination, StorageArguments(shape, values));
+        return new CsMethod(Accessibility.Public, signature, [source], null, new CsBlock([new CsReturn(copy)]), Conversion: true);
     }
 }

@@ -85,7 +85,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
     {
         return expression switch
         {
-            CsLiteral or CsDefault or CsTypeName or CsLambda { Quoted: true } => Access.Fixed,
+            CsLiteral or CsDefault or CsTypeName or CsOperator or CsLambda { Quoted: true } => Access.Fixed,
             CsVariable { Local: { Temporary: true, Passing: ArgumentPassing.Value } local } when uses.GetValueOrDefault(local) == 1 => Access.Fixed,
             CsVariable or CsThis => Access.Read,
             _ => Access.Ordered,

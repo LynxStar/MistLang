@@ -33,7 +33,13 @@ internal sealed class TreeCleanup(CsMethod method)
             }
         }
 
-        return ConstructorDelegation.Place(method with { Body = body });
+        var setter = method.Setter is null ? null : Clean(method with
+        {
+            Body = method.Setter,
+            Parameters = method.SetterParameters,
+            Setter = null,
+        }).Body;
+        return ConstructorDelegation.Place(method with { Body = body, Setter = setter });
     }
 
     private static IEnumerable<CsLocal> ReadInCleanup(CsStatement? statement)

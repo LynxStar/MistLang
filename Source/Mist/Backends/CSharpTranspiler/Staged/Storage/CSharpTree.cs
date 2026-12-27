@@ -72,7 +72,11 @@ internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bo
 
     public bool Readonly { get; init; }
 
-    public AccessorLayout? Contract { get; init; }
+    public AccessorLayout? Accessor { get; init; }
+
+    public MemberForm Form { get; init; }
+
+    public MethodKey? SharedReader { get; init; }
 
     public bool Extension { get; init; }
 
@@ -112,6 +116,8 @@ internal sealed record CsMethod(
     public AccessorLayout? Accessors { get; init; }
 
     public CsBlock? Setter { get; init; }
+
+    public ImmutableArray<CsLocal> SetterParameters { get; init; } = [];
 
     public bool JsonConstructor { get; init; }
 }
@@ -200,6 +206,8 @@ internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExp
 internal sealed record CsNewArray(CsType Element, CsExpression Size, bool OnStack = false) : CsExpression;
 
 internal sealed record CsNew(CsType Type, ImmutableArray<CsExpression> Arguments) : CsExpression;
+
+internal sealed record CsOperator(string Symbol) : CsExpression;
 
 internal sealed record CsCall(CsExpression Target, ImmutableArray<CsExpression> Arguments) : CsExpression;
 

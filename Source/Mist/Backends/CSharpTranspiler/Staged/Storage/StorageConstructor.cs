@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -11,7 +12,8 @@ internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<
 {
     public int Tags => Signature.Parameters.Length - Fields.Length;
 
-    public static ILookup<IMistType, StorageConstructor> Choose(ClosedProgram program, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
+    public static (ILookup<IMistType, StorageConstructor> Constructors, ILookup<IMistType, StorageConstructor> Conversions) Choose(
+        ClosedProgram program, IReadOnlyDictionary<MethodKey, CsSignature> signatures,
         Func<IMistType, CsType> represent)
     {
         var declarations = program.Declarations.ToDictionary(type => type.Type, Defaultability.ClosingComparer);
@@ -41,7 +43,18 @@ internal sealed record StorageConstructor(CsSignature Signature, ImmutableArray<
             _ = include(declarations[use.Type], [.. use.StorageFields!]);
         }
 
-        return selected.ToLookup(item => item.Owner, item => item.Shape, Defaultability.ClosingComparer);
+        var conversions = new List<(IMistType Owner, StorageConstructor Shape)>();
+        foreach(var type in program.Declarations.Where(item => item.Declaration is StructType))
+        {
+            for(var ancestor = type.Table.Base; ancestor is not null; ancestor = ancestor.Base)
+            {
+                var fields = ancestor.Fields.Where(InheritedMembers.Inherited).Select(field => field.Declaration.Name);
+                conversions.Add((type.Type, include(declarations[ancestor.Owner], [.. fields])));
+            }
+        }
+
+        return (selected.ToLookup(item => item.Owner, item => item.Shape, Defaultability.ClosingComparer),
+            conversions.ToLookup(item => item.Owner, item => item.Shape, Defaultability.ClosingComparer));
     }
 
     private CsType Parameter(string name)

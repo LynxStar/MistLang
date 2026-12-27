@@ -224,6 +224,96 @@ public sealed class DeclarationShapeTests
         Assert.Equal(result.Types[other], result.Signatures[key].Result);
     }
 
+    [Fact]
+    public void AStoredPublicGetterBindsBothTheDirectReadAndTheInterfaceSlot()
+    {
+        var contract = new AbstractType("IError", "Probe", null, null, null);
+        var owner = HandBuiltModel.Struct("Error");
+        var property = new Property("Message", owner, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        owner.PropertiesList.Add(property);
+        var slot = new Property("Message", owner, default) { DeclaringType = contract, Getter = new PropertyAccessor() };
+        var read = Member(contract, MemberBody.Getter(slot, contract).Declaration).Signature;
+        var get = Member(owner, MemberBody.Getter(property, owner).Declaration).Signature;
+        var field = new Field("Message", owner, default, property.Modifiers) { DeclaringType = owner };
+        var type = Type(owner, [new ClosedField(field, owner, null)]);
+        type = type with
+        {
+            Signatures = [new SignatureOnly(get, null)],
+            Table = type.Table with { Bindings = [new SlotBinding(read.Key, get.Key)] },
+        };
+
+        var result = Choose(Type(contract) with { Signatures = [new SignatureOnly(read, null)] }, type);
+
+        var layout = result.Layouts[owner];
+        Assert.Same(layout.Stored(field), result.Signatures[get.Key].Accessor);
+        Assert.Equal("Message", result.Signatures[get.Key].Name);
+        Assert.True(Assert.Single(layout.Forwarders).Implicit);
+    }
+
+    [Fact]
+    public void AClosingKeepsItsNameUnlessTheSameOwnerEmitsACollidingSignature()
+    {
+        var owner = HandBuiltModel.Class("Box");
+        var unrelated = HandBuiltModel.Class("Other");
+        var plain = Member(owner, new Method("Read", owner, [], default) { DeclaringType = owner });
+        var generic = new Method("Read", owner, [], default) { DeclaringType = owner };
+        var closed = Member(owner, generic);
+        var key = closed.Signature.Key with { Arguments = [owner] };
+        closed = closed with { Signature = closed.Signature with { Key = key } };
+        var other = Member(unrelated, new Method("Read__1", unrelated, [], default) { DeclaringType = unrelated });
+        var together = Type(owner, members: [closed, plain]);
+
+        Assert.Equal("Read", Choose(Type(owner, members: [closed])).Signatures[key].Name);
+        Assert.Equal("Read__1", Choose(together).Signatures[key].Name);
+        var composed = Choose(Type(unrelated, members: [other]), together);
+        Assert.Equal("Read__1", composed.Signatures[key].Name);
+        Assert.Equal("Read", composed.Signatures[plain.Signature.Key].Name);
+    }
+
+    [Fact]
+    public void OnlyReadersOfTheSameStoredValueShareAnImplementation()
+    {
+        var owner = HandBuiltModel.Class("Source");
+        var first = new Field("first", owner, default, default) { DeclaringType = owner };
+        var second = new Field("second", owner, default, default) { DeclaringType = owner };
+        ClosedMember reader(Field field)
+        {
+            var slot = new TypeParameter("N", 0, new Scope(null), owner) { Domain = owner };
+            var member = Member(owner, MemberBody.ValueSlot(slot, owner).Declaration);
+            return member with { Body = new LoweredBody(slot, [], null, new LoweredBlock(slot), new BodyReferences([], [], [field])) };
+        }
+
+        var read = reader(first);
+        var alias = reader(first);
+        var other = reader(second);
+        var result = Choose(Type(owner, [new ClosedField(first, owner, null), new ClosedField(second, owner, null)], [read, alias, other]));
+
+        Assert.Equal(read.Signature.Key, result.Signatures[alias.Signature.Key].SharedReader);
+        Assert.Equal(result.Signatures[read.Signature.Key].Name, result.Signatures[alias.Signature.Key].Name);
+        Assert.NotEqual(result.Signatures[read.Signature.Key].Name, result.Signatures[other.Signature.Key].Name);
+    }
+
+    [Fact]
+    public void AnOperatorNeedsANamedTargetOnlyWhenBothEndpointsSupplyTheSameConversion()
+    {
+        var owner = HandBuiltModel.Struct("Distance");
+        var other = HandBuiltModel.Struct("Length");
+        var left = Member(owner, HandBuiltModel.Conversion(owner, owner, other, isImplicit: false));
+        var right = Member(other, HandBuiltModel.Conversion(other, owner, other, isImplicit: false));
+        var type = Type(owner, members: [left]);
+
+        var single = Choose(type, Type(other));
+        var both = Choose(type, Type(other, members: [right]));
+
+        Assert.Equal(MemberForm.Operator, single.Signatures[left.Signature.Key].Form);
+        Assert.Equal(MemberForm.Method, both.Signatures[left.Signature.Key].Form);
+        Assert.Equal(MemberForm.Method, both.Signatures[right.Signature.Key].Form);
+    }
+
     private static ClosedMember Clone(ClassType owner)
     {
         owner.DerivedClone = new Method("Clone", owner, [], default) { DeclaringType = owner, IsDerivedClone = true };

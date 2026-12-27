@@ -25,10 +25,17 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
 
     public CsSignature? Setter { get; init; }
 
+    public MethodKey? SetterKey { get; init; }
+
+    public bool SetterHelper { get; init; }
+
+    public string WriteName => Automatic && Storage is not null && (Init || Access is Accessibility.Private or Accessibility.Protected
+        || Set is Accessibility.Private or Accessibility.Protected) ? Storage : Name;
+
     public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 
     public static ImmutableDictionary<object, AccessorLayout> Choose(ClosedType type,
-        IReadOnlyDictionary<MethodKey, CsSignature> signatures, Func<IMistType, CsType> represent)
+        IReadOnlyDictionary<MethodKey, CsSignature> signatures, Func<IMistType, CsType> represent, IReadOnlySet<MethodKey> outsideConstructors)
     {
         if(type.Declaration is not MemberType declaration || type.Companion || (type.IsView && !type.InstantiatedView))
         {
@@ -40,7 +47,7 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
             .Where(key => !key.Qualified && key.Retained.IsEmpty && key.Declaration is MemberBody { DeclaringBlock: null, External: false })
             .Distinct().ToArray();
         var setters = members.Where(key => key.Declaration is MemberBody { SetterFor: not null } && signatures.ContainsKey(key))
-            .ToDictionary(key => ((MemberBody)key.Declaration).SetterFor!, key => signatures[key]);
+            .ToDictionary(key => ((MemberBody)key.Declaration).SetterFor!);
         var result = ImmutableDictionary.CreateBuilder<object, AccessorLayout>();
         var fields = type.Fields.ToLookup(field => (field.Declaration.DeclaringType, field.Declaration.Name));
         var taken = type.Fields.Select(field => field.Declaration.Name).Concat(declaration.PropertiesList.Select(property => property.Name))
@@ -71,7 +78,8 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
             }
 
             var getter = writeOnly ? null : signatures.GetValueOrDefault(key);
-            var setter = setters.GetValueOrDefault(member);
+            var setterKey = setters.GetValueOrDefault(member);
+            var setter = setterKey is null ? null : signatures[setterKey];
             var automatic = declaration is ConcreteType && property is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }
                 && !MemberBody.ReplacesStorage(property, type.Type);
             if((!automatic && (getter ?? setter) is null) || getter is { Async: true } || setter is { Async: true })
@@ -128,6 +136,8 @@ internal sealed record AccessorLayout(string Name, Accessibility Access, Accessi
                 Indexed = indexer is not null,
                 IndexerName = indexer is not null && indexName != "Item" ? indexName : null,
                 Setter = setter,
+                SetterKey = setterKey,
+                SetterHelper = init && !automatic && setterKey is not null && outsideConstructors.Contains(setterKey),
                 Attributes = CsAttribute.Project(property?.DeclaredAttributesList ?? indexer!.DeclaredAttributesList, represent),
             };
         }

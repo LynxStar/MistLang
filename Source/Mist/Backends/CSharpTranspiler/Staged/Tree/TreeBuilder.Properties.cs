@@ -31,7 +31,7 @@ internal sealed partial class TreeBuilder
         };
     }
 
-    private static CsMethod PropertyMethod(CsMethod getter, AccessorLayout shape)
+    private static CsMethod PropertyMethod(CsMethod getter, AccessorLayout shape, CsMethod? implementation = null)
     {
         var signature = getter.Signature;
         if(shape.WriteOnly)
@@ -43,29 +43,23 @@ internal sealed partial class TreeBuilder
         CsExpression receiver = signature.Static ? new CsTypeName(signature.Owner) : new CsThis();
         ImmutableArray<CsExpression> arguments = [.. getter.Parameters.SelectMany(parameter => parameter.Expanded)
             .Select(parameter => Argument(new CsVariable(parameter), parameter.Passing))];
-        var body = getter.Body;
-        if(!getter.Bodyless && getter.Implements is null && !shape.WriteOnly && (shape.Indexed || signature.Name != shape.Name))
-        {
-            CsExpression read = new CsMember(receiver, signature.Name);
-            if(shape.Indexed)
-            {
-                read = new CsCall(read, arguments);
-            }
-
-            if(signature.RefResult)
-            {
-                read = new CsReference(read, ArgumentPassing.Reference);
-            }
-
-            body = new CsBlock([new CsReturn(read)]);
-        }
-
         CsBlock? setter = null;
+        ImmutableArray<CsLocal> inputs = [];
         if(!getter.Bodyless && shape.Setter is { } target)
         {
-            var value = new CsVariable(new CsLocal("value", signature.Result!, false));
-            var call = new CsCall(new CsMember(receiver, target.Name), [.. arguments, value]);
-            setter = new CsBlock([new CsEvaluate(call)]);
+            if(implementation is not null && !shape.SetterHelper)
+            {
+                setter = implementation.Body;
+                inputs = implementation.Parameters;
+            }
+            else
+            {
+                var value = new CsVariable(new CsLocal("value", signature.Result!, false));
+                CsStatement write = target.Accessor is { SetterHelper: false } property
+                    ? new CsAssign(property.Indexed ? new CsElement(receiver, arguments[0]) : new CsMember(receiver, property.Name), value)
+                    : new CsEvaluate(new CsCall(new CsMember(receiver, implementation?.Signature.Name ?? target.Name), [.. arguments, value]));
+                setter = new CsBlock([write]);
+            }
         }
 
         return getter with
@@ -73,7 +67,7 @@ internal sealed partial class TreeBuilder
             Access = shape.Access,
             Signature = signature with { Name = shape.Name, Attributes = shape.Attributes },
             Getter = true,
-            Body = body,
+            SetterParameters = inputs,
             Setter = setter,
             Accessors = shape,
         };

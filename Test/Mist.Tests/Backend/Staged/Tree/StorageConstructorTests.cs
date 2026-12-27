@@ -26,7 +26,7 @@ public sealed class StorageConstructorTests
         Assert.Equal(Accessibility.Internal, method.Access);
         var chain = Assert.IsType<CsDelegation>(method.Initializer);
         Assert.Same(inherited.Signature, chain.Target);
-        Assert.Equal([new CsDefault(tag), new CsVariable(method.Parameters[1])], chain.Arguments);
+        Assert.Equal([new CsDefault(tag), new CsVariable(method.Parameters[1])], chain.Arguments.AsEnumerable());
         var write = Assert.IsType<CsAssign>(Assert.Single(method.Body.Statements));
         Assert.Equal(new CsMember(new CsThis(), "__storage_Title"), write.Target);
         Assert.Equal(new CsVariable(method.Parameters[2]), write.Value);

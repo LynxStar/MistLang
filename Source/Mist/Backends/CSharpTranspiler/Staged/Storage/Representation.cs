@@ -73,22 +73,7 @@ internal sealed record Representation(
         var closingNames = new ClosingNames(program);
         var ordered = program.Declarations.OrderBy(item => ClosingNames.Describe(item.Type), StringComparer.Ordinal)
             .ThenBy(item => item.Type.FullyQualifiedName, StringComparer.Ordinal).ToArray();
-        var reserved = new HashSet<string>(StringComparer.Ordinal);
         var hosts = new Dictionary<IMistType, CsNamed>(Defaultability.ClosingComparer);
-        var serial = 0;
-        string unique(string name)
-        {
-            var stem = name.Split('<')[0];
-            string candidate;
-            do
-            {
-                candidate = $"{stem}__{++serial}";
-            }
-            while(!reserved.Add(candidate));
-
-            return candidate;
-        }
-
         var declarations = ordered.ToDictionary(item => item.Type, Defaultability.ClosingComparer);
         CsNamed declare(ClosedType item)
         {
@@ -105,25 +90,14 @@ internal sealed record Representation(
 
         foreach(var item in ordered)
         {
-            var declaration = item.Declaration;
-            var name = item.Companion ? closingNames.Declaration(item, program.Entry) : declare(item);
-            _ = reserved.Add(name.Name);
             if(item.Companion)
             {
-                hosts.Add(item.Type, name);
-                continue;
+                hosts.Add(item.Type, closingNames.Declaration(item, program.Entry));
             }
-
-            if(declaration is EnumType enumeration)
+            else
             {
-                reserved.UnionWith(enumeration.MembersList.Select(member => member.Name));
-                continue;
+                _ = declare(item);
             }
-
-            var memberType = (MemberType)declaration;
-            reserved.UnionWith(memberType.MethodsList.Select(method => method.Name));
-            reserved.UnionWith(item.Fields.Select(field => field.Declaration.Name));
-            reserved.UnionWith(memberType.PropertiesList.Select(property => property.Name));
         }
 
         FunctionStorage functionOf(FunctionType function, Func<IMistType, CsType> represent)
@@ -156,7 +130,6 @@ internal sealed record Representation(
 
             if(ReferenceEquals(type, value) && CarrierLayout.Choose(type, closingNames) is { } carrier)
             {
-                _ = reserved.Add(carrier.Type.Name);
                 carriers.Add(type, carrier);
                 types.Add(type, carrier.Type);
                 return carrier.Type;
@@ -232,7 +205,6 @@ internal sealed record Representation(
         CsNamed? exchanges = null;
         var instances = ordered.Where(item => item.InstantiatedView).ToDictionary(item => item.Type,
             item => closingNames.Claim(item.Declaration.NamespaceName, ClosingNames.Describe(item.Type) + "__Instance"), Defaultability.ClosingComparer);
-        reserved.UnionWith(instances.Values.Select(instance => instance.Name));
         var stores = ordered.Where(item => item.Fields.Any(field => field.Declaration.Modifiers.IsStatic) && ValueClosings.Fields(item.Type).Any())
             .Select(item => (CsNamed)types[item.Type])
             .ToImmutableDictionary(owner => owner, owner => closingNames.Claim(owner.Namespace, owner.Name + "__Storage") with { Parent = owner.Parent });
@@ -244,13 +216,9 @@ internal sealed record Representation(
         {
             var key = signature.Key;
             var method = key.Declaration;
-            var copy = method.DeclaringType != TypeClasses.Declaration(key.Owner);
             var external = TypeClasses.NativeContract(key.Owner) || method.IsSupplied || method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method is MemberBody { External: true };
             var extension = !external && method is not MemberBody && ProgramFacts.ExtensionReceiver(method) is not null && key.Retained.IsEmpty;
-            var name = external ? method.Name
-                : copy || key.Qualified || !key.Retained.IsEmpty || !key.Arguments.IsEmpty || method is Operator or CastOperator
-                or MemberBody { Origin: Field or TypeParameter or DefaultValueEntry or PropertyAccessor or MemberType or Indexer or Property { HasBackingStorage: true, DeclaringType: ConcreteType, IsSupplied: false } }
-                ? unique(method.Name) : method.Name;
+            var name = external || extension ? method.Name : method.Name.Split('<')[0];
             var waits = analysis.Waiting.Contains(key) || method is { Modifiers.IsAsync: true, Body: not null };
             var blocks = waits && CompletesSynchronously(key);
             waits &= !blocks;
@@ -269,11 +237,11 @@ internal sealed record Representation(
             if(exchange)
             {
                 owner = exchanges ??= closingNames.Claim("", "Exchanges");
-                name = unique(name);
             }
 
             var instance = companion is not null && !method.Modifiers.IsStatic;
-            var emitted = new CsSignature(owner, extension ? method.Name : name,
+            var projected = TypeClasses.Declaration(key.Owner) is AbstractType || !external;
+            return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 companion is not null || method.Modifiers.IsStatic || method.DeclaringBlock is not null,
                 [.. instance ? new[] { typeOf(key.Owner) } : [], .. signature.Parameters.Select(parameter)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
@@ -285,55 +253,27 @@ internal sealed record Representation(
                 External = external,
                 ExchangeBridge = exchange,
                 Blocks = blocks,
-                LentParts = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
+                LentParts = projected ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.LentParts(parameter, signature.Parameters[index]).Select(typeOf).ToImmutableArray())] : [],
-                Passing = TypeClasses.Declaration(key.Owner) is AbstractType ? [.. method.ParametersList.Select((parameter, index) =>
+                Passing = projected ? [.. method.ParametersList.Select((parameter, index) =>
                     ProgramFacts.Passing(parameter, signature.Parameters[index]))] : [],
                 Attributes = external ? [] : CsAttribute.Project(method.DeclaredAttributesList, typeOf),
                 TypeArguments = external && !exchange ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
-            return external ? emitted : PackedValueLayout.ReserveOverrides(key, emitted, unique);
         });
 
-        var names = signatures.ToBuilder();
-        foreach(var type in program.Declarations)
-        {
-            var keys = type.Members.Select(member => member.Signature.Key).Concat(type.Bodyless.Select(item => item.Signature.Key));
-            foreach(var group in keys.Where(key => key.Declaration is not Constructor && !signatures[key].External)
-                .GroupBy(key => signatures[key].Name))
-            {
-                var seen = new List<MethodKey>();
-                foreach(var key in group)
-                {
-                    var signature = signatures[key];
-                    if(seen.Any(other => SameParameters(signatures[other].Parameters, signature.Parameters)
-                        && other.Declaration.ParametersList.Select(p => p.Modifier.IsRef).SequenceEqual(key.Declaration.ParametersList.Select(p => p.Modifier.IsRef))))
-                    {
-                        names[key] = signature with { Name = unique(signature.Name) };
-                    }
-
-                    seen.Add(key);
-                }
-            }
-        }
-
-        signatures = names.ToImmutable();
-        var accessors = program.Declarations.ToDictionary(type => type.Type, type => AccessorLayout.Choose(type, signatures, typeOf), Defaultability.ClosingComparer);
-        foreach(var type in program.Declarations.Where(type => type.Declaration is AbstractType))
-        {
-            foreach(var key in type.Bodyless.Select(item => item.Signature.Key))
-            {
-                if(key.Declaration is MemberBody body && accessors[type.Type].TryGetValue(body.SetterFor ?? body.Origin, out var contract))
-                {
-                    names[key] = signatures[key] with { Contract = contract };
-                }
-            }
-        }
-
-        signatures = names.ToImmutable();
+        var operators = program.Declarations.ToDictionary(type => type.Type,
+            type => OperatorLayout.Choose(type, signatures), Defaultability.ClosingComparer);
+        var outsideConstructors = program.Declarations.SelectMany(type => type.Members)
+            .Where(member => member.Signature.Key.Declaration is not Constructor)
+            .SelectMany(member => member.Body.References.Calls).ToHashSet();
+        var accessors = program.Declarations.ToDictionary(type => type.Type,
+            type => AccessorLayout.Choose(type, signatures, typeOf, outsideConstructors), Defaultability.ClosingComparer);
+        signatures = MemberSurface.Bind(program, signatures, accessors, operators);
+        signatures = MemberNames.Assign(program, signatures, operators);
         var slots = program.Declarations.SelectMany(type => type.Signatures).Select(item => item.Signature.Key)
             .OrderBy(key => key.DeclarationOrder).ToLookup(key => key.Owner, Defaultability.ClosingComparer);
-        var constructors = StorageConstructor.Choose(program, signatures, signatureType);
+        var (constructors, conversions) = StorageConstructor.Choose(program, signatures, signatureType);
         var layouts = program.Declarations.ToImmutableDictionary(type => type.Type,
             type =>
             {
@@ -343,9 +283,10 @@ internal sealed record Representation(
                         ? Accessibility.Public : DeclarationAccess.Type(type),
                     Readonly = TypeLayout.ReadonlyType(type.Declaration),
                     Accessors = accessors[type.Type],
-                    Operators = OperatorLayout.Choose(type, signatures),
+                    Operators = operators[type.Type],
                     Fields = type.Fields.ToImmutableDictionary(field => field.Declaration, field => access.Storage(type, field, Stored(signatureType(field.Type)))),
                     Constructors = [.. constructors[type.Type]],
+                    Conversions = [.. conversions[type.Type]],
                     Instance = instances.GetValueOrDefault(type.Type),
                 };
                 return typeOf(type.Type) is CsNamed && type.Declaration is ClassType declaration

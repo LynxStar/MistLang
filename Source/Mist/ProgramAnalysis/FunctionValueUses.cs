@@ -37,8 +37,7 @@ internal sealed partial class FunctionValueUses(FlowGraphs flowGraphs,
         public IEnumerable<Expression>? Of(Expression read)
         {
             var origins = reads.Value.GetValueOrDefault(read);
-            return origins is { Count: > 0 } && origins.All(origin => origin.Expression is not null)
-                ? origins.Select(origin => origin.Expression!) : null;
+            return origins is { Count: > 0 } ? origins.Select(origin => origin.Expression ?? read) : null;
         }
     }
 

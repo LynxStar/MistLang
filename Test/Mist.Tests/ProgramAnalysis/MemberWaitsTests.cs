@@ -230,7 +230,11 @@ public sealed class MemberWaitsTests
         var value = new LocalVariable("callback", shape);
         var slow = new LambdaExpression(Node(), [], Wait(), null, false, shape);
         var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
-        LocalReferenceExpression read() => new(Node(), value);
+        LocalReferenceExpression read()
+        {
+            return new LocalReferenceExpression(Node(), value);
+        }
+
         var first = new InvocationExpression(Node(), read(), [], type, null, []);
         var second = new InvocationExpression(Node(), read(), [], type, null, []);
         var method = Method("Use");
@@ -246,9 +250,10 @@ public sealed class MemberWaitsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AForwardedParameterOnlyDependsOnTheValuesPassedToIt(bool passSlow)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AParameterCallFollowsTheInputAndReachableReplacements(bool passSlow, bool mayReplace)
     {
         var shape = new FunctionType([], type);
         var parameter = new Parameter("f", shape);
@@ -263,11 +268,18 @@ public sealed class MemberWaitsTests
         var fast = new LambdaExpression(Node(), [], Literal(type), null, false, shape);
         var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), use, []), [passSlow ? slow : fast], type, use, []);
         var caller = WaitMember.Of(Method("Caller", slow, call));
+        if(mayReplace)
+        {
+            var replacement = new LambdaExpression(Node(), [], Wait(), null, false, shape);
+            var assignment = new AssignmentExpression(Node(), new LocalReferenceExpression(Node(), local), replacement, shape);
+            var branch = new IfStatement(new LifetimeFragments().Condition(), Block(new ExpressionStatement(assignment)), null);
+            use.Body.Statements = [branch, new ReturnStatement(invoke, type)];
+        }
 
         var waits = MemberWaits.Analyze(new FlowGraphs(), [caller]);
 
-        Assert.Equal(passSlow, waits.Waits(caller));
-        Assert.Equal(passSlow, waits.Waits(WaitMember.Of(use)));
+        Assert.Equal(passSlow || mayReplace, waits.Waits(caller));
+        Assert.Equal(passSlow || mayReplace, waits.Waits(WaitMember.Of(use)));
     }
 
     [Fact]

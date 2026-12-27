@@ -44,7 +44,7 @@ in the `BodyPaths` table. A slash identifies a folder.
 | BodyLowering | `output` | base | base, Chosen, Statements, Releases | base, Chosen, Statements, Releases via StatementWriter |
 | StatementWriter | `blocks` | BodyLowering | BodyLowering | BodyLowering |
 | StepScope | `Bindings` | BodyLowering | Patterns, Statements | Patterns, fresh list in BodyLowering and Statements |
-| BodyLowering | `locals` (ordered) | base | base, Captures, Closed, Expressions, LocalFunctions, Patterns, Releases, Values | base, Alternatives, Arrays, Captures, Contexts, Deferred, Iteration, LocalFunctions, Packs, Patterns, Values |
+| BodyLowering | `locals` (ordered) | base | base, Captures, Closed, Expressions, LocalFunctions, Releases, Values | base, Alternatives, Arrays, Captures, Contexts, Deferred, Iteration, LocalFunctions, Packs, Patterns, Values |
 | BodyLowering | `contexts` | Contexts | base | Contexts |
 | BodyLowering | `loans` | Temporaries | Temporaries, Releases | Temporaries |
 | BodyLowering | `flags` | Releases | Releases | Releases |
@@ -54,7 +54,7 @@ in the `BodyPaths` table. A slash identifies a folder.
 | BodyLowering | `visited` | Census | Census | Census |
 | BodyLowering | `refusals` | Census | Census, Expressions, Patterns, Statements | Census via BodyRefusals |
 | AccessTarget | `Keys` | Accessors | Accessors | Build in Accessors |
-| Observations | `Members`, `Parts` | Observations | Observations | Build in Observations |
+| Observations | `Members`, `Parts` | Observations | Observations, Operators | Build in Observations |
 
 The only reassignable field in `BodyLowering` is the name counter. The
 `flags` in enum iteration and `filled` in coalescing are local variables.
@@ -100,8 +100,8 @@ a declaration with a duty. It has no access to the builder's flag map.
 | CensusRow | `Details` | Data/StagedCensus | Driver/StagedCensusReport | Build in Data/StagedCensus |
 | BodyRefusals | `reasons` | Data/StagedCensus | Data/StagedCensus | Data/StagedCensus |
 | LoweredBlock | `Statements` | Data/Statements | BodyLowering, BodyLowering.Statements, BodyLowering.Chosen, BodyLowering.Closed, BodyPaths, BodyPaths.Index, BodyShape, StepWalk, WaitAnalysis, WaitSafety, TreeBuilder | BodyLowering, BodyLowering.Statements, BodyLowering.Chosen, WaitAnalysis on copies |
-| CloseDeclarations | `types`, `methods`, `pending`, `supplied`, `members` | Declarations/CloseDeclarations | base | base |
-| CloseDeclarations | `declarations` | base | base, Views | base |
+| CloseDeclarations | `types` (reach order), `methods`, `pending`, `supplied`, `members` | Declarations/CloseDeclarations | base | base |
+| CloseDeclarations | `declarations` (ordered) | base | base, Views | base |
 | CloseDeclarations | `signatures` | base | base | base, Views |
 | CloseDeclarations | `values` | base | base | Data/ValueClosings |
 | CloseDeclarations | `census` | base | base | Data/StagedCensus |
@@ -110,7 +110,7 @@ a declaration with a duty. It has no access to the builder's flag map.
 | WaitSafety | `waits` | Safety/WaitSafety | base | base |
 | TreeBuilder | `locals` | Tree/TreeBuilder | base | base |
 | TreeBuilder | `sharedCalls` | base | base | Build in base |
-| TreeBuilder | `patterns` | Regex | Regex, base | Regex on first reach |
+| TreeBuilder | `patterns` (ordered) | Regex | Regex, base | Regex on first reach |
 | TreeBuilder | `contexts` | Contexts | Contexts, base | Contexts |
 | TreeBuilder | `stores` | StaticStorage | base | base |
 | TreeCleanup | `uses` | Cleanup/TreeCleanup | base, TemporaryFolding | Build in base, then TemporaryFolding |
@@ -176,9 +176,8 @@ byte-identical. Standard AllFeaturesV2 matched the 112,314-byte baseline
 and wrote nothing to stderr.
 
 The first two full captures differed in the order of forwarders in two
-files. In `Storage/TypeLayout.cs`, `ForwardersFor` and `ViewForwarders`
-enumerate the signature dictionary. `TreeBuilder.FileOf` emits the
-forwarders in that order. The first repeat of each revision reproduced
+files. In those captures `ForwardersFor` and `ViewForwarders` enumerated
+the signature dictionary and `TreeBuilder.FileOf` emitted that order. The first repeat of each revision reproduced
 the other revision's original files exactly. Further runs produced the
 same set of byte-identical output trees on both revisions.
 
@@ -187,5 +186,7 @@ same set of byte-identical output trees on both revisions.
 | StructuredContext, `StructuredContext.OpenKeyReader.g.cs` | 15 | 15 | 2 permutations of two forwarders |
 | UnknownType, `UnknownType.MyList__1.g.cs` | 20 | 35 | 6 permutations of three forwarders |
 
-No comparison sorted the generated text. Choosing a fixed order would
-change the emitter's output policy and is outside this scope change.
+No comparison sorted the generated text. The current `Representation`
+builds an ordered slot lookup by declaration position, preserving reach
+order for ties. Both forwarder paths use it. See [wave three](wave-3.md)
+for the five consecutive comparisons of each sample.

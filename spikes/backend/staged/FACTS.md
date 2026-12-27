@@ -81,6 +81,12 @@ check or builds the corresponding steps.
 
 ## Other analysis and shared model answers
 
+`ProgramFacts.Read` supplies `FlowGraphs` explicitly to body and lifetime
+queries. Its `CompoundAssignments` instance keeps the identities used by
+proofs across expansions. Declaration queries without inferred ownership
+use the local graph in `ProgramFacts`. `WaitFacts` receives the bound
+program graph. The [state inventory](notes/state.md) describes their lifetimes.
+
 The door adapts producers in `Source/Mist/ProgramAnalysis/`, plus the
 shared model helpers identified below. `ProgramFacts` and its projections
 give stages the selected members, types, routes and duties in emitter
@@ -109,7 +115,7 @@ vocabulary.
 | A19 | Which owner is rearmed by replacement? | check · `BodyPaths.Index.cs` | `BodyLifetimes.Replacement` via `LifetimePlan.Replaces` | The checker matches the owner by identity. |
 | A20 | Did delegation hand a parameter on? | 3 · `BodyLowering.Calls.cs` | `BodyLifetimes.ChainHandsOn` via `ChainLifetimes.Of` and `AtBody` | ChainLifetimes.Hands also gives an argument view. |
 | A21 | Does storage itself require a drop? | 1, check · `AnalysisHandoff.cs`, `BodyPaths.Index.cs` | ProgramFacts.Read passes the program clone derivation to ProgramModel/Construction/DropSynthesis.Droppable (`ProgramModel/Construction/DropSynthesis.cs`) | FlowGraphs.SynthesizesDrop and SlotFillers.HasSynthesizedDrop concern synthesis. |
-| A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
+| A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs` | FlowGraphs.SynthesizesDrop via ProgramFacts.Read (`Flow/FlowGraphs.cs`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
 | A23 | Does the supplied query operator require a lambda expression tree? | 3 · `BodyLowering.Extensions.cs` | `QueriedLambdas.Of` via `ProgramFacts.RequiresExpressionTree` | The emitter refuses the required expression tree before substituting a delegate call. |
 | P01 | Which instance members carry over to the derived owner? | 2 · `MemberTable.cs` | `MemberInheritance.Inherited` | Selects fields and methods, excluding constructors. MemberInheritance.DeclaringReceiver locates the closed class that holds the member. StaticReceiver also follows a clone source. Struct copies change the owner of the key. |
 | P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs` | `MemberInheritance.Preferred` | Current answers precede inherited answers by slot declaration and closed contract. |

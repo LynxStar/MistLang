@@ -536,10 +536,11 @@ program carries these suspensions and both waiting sets into storage.
   conversion to each ancestor. An abstract becomes an interface, and each
   slot binding supplies a pair of signatures for explicit forwarding. A
   class whose copies stage 3 admits gets a typed memberwise copy method.
-* A signature records owner, name, result, staticness and parameter types,
-  and its external, asynchronous or blocking convention. Implicit waits in
-  getters and struct members can complete synchronously. Inherited and default copies, operators,
-  initializer bodies and release members receive distinct names. A run-time
+* A signature records owner, name, result, staticness, parameter types
+  and the external, asynchronous or blocking convention. Implicit waits in
+  getters and struct members can complete synchronously. Inherited and
+  default copies, operators, initializer bodies and release members
+  receive distinct names. A run-time
   value is an ordinary field or parameter of its domain's type.
 * Stored unit and the empty tuple use `System.ValueTuple`. Tuples through
   seven elements use constructed value tuples. `TupleStorage` nests the
@@ -636,8 +637,8 @@ Blocking can deadlock if completion requires the blocked thread.
   `try`, `catch` and `finally`, lambdas, `await`, type tests, a supplied
   base, overrides, named local functions, reference rebindings and
   conditionals over references in tree order. Generated files enable
-  nullable annotations so CLR consumers can read reference metadata. Stage 7 supplies additional
-  trees for union and Result carriers, typed `AsyncLocal` context cells
+  nullable annotations so CLR consumers can read reference metadata.
+  Stage 7 supplies additional trees for union and Result carriers, typed `AsyncLocal` context cells
   and lazy static storage keyed by a tuple of run-time arguments.
 
 None of stages 5 to 9 selects the source of a run-time value or decides the

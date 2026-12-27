@@ -138,28 +138,31 @@ attach lifetime marks to the right owner.
 signatures. A `ClosedType` pairs a declaration with its concrete type, its
 `MemberTable`, substituted fields and closed members. Each executable member
 has a `ClosedSignature` and one body. Supplied calls, abstract slots and
-automatic getters have a signature only.
+automatic accessors have a signature only. Stage 7 generates the automatic
+reads and writes against backing fields.
 
 1. Start from the entry and the project's non-generic declarations, including
-   uncalled methods, constructors and getters. Generic definitions are reached
+   uncalled methods, constructors and accessors. Generic definitions are reached
    only through concrete uses.
 2. A `MethodKey` is the original declaration, the closed owner and the ordered
-   method arguments, compared with the model's structural closing comparer.
-   The queue, call edges, wait set and signature table all use this key.
+   method arguments, plus the closed contract for an abstract default.
+   The queue, call edges, wait set and signature table compare closings
+   structurally and declarations by identity.
 3. Mark a key seen before requesting its body. A getter is keyed by its
-   property and a standalone, single-parameter indexer getter by its indexer.
-   A declared cast has an ordinary method key. An explicit field initializer
-   is a separate static body keyed by its field. All end in ordinary return
-   steps.
-4. Follow closed owners and types in steps, calls, getters and constructor
-   delegation, an array's element and a union's constituents, until the queue
+   property or indexer and a setter by its accessor. A declared operator
+   or conversion has a method key. A field or computed enum initializer
+   gets a separate static body keyed by its field or enum member.
+4. Follow closed owners and types in steps, calls, accessors and constructor
+   delegation, each array or span element type and a union's constituents, until the queue
    empties. A closed Standard `Result` reaches both constituents.
 
 **Member tables.** A table holds its closed base, fields, method keys,
-abstract contracts and slot bindings. Instance fields and methods flow from
-base to derived. Constructors and static members stay on their own type. An
-inherited key keeps its declaration and takes the derived owner. An abstract
-declares slots. The door binds concrete slots from conformance answers,
+abstract contracts and slot bindings. A class keeps its closed base and
+uses the declaring class for inherited members. A struct flattens instance
+fields and copies inherited methods onto the derived owner. Constructors
+and static members stay on their own type. Each closed abstract has its own
+slots. A generic method slot reaches implementations on existing and future
+conformers as each method closing enters the queue. The door binds concrete slots from conformance answers,
 `with` mappings included, and a default supplies the body of a slot left
 unfilled. A type that inherits a body keeps the writer's table for it, even
 where its own binding for a slot differs. A class with a supplied base keeps
@@ -187,9 +190,12 @@ different arrays therefore reach the same member.
   not implement a test against a refinement.
 
 Each reached Mist construction and generic method gets a concrete copy. Owned
-classes and structs are ordinary declarations. Nested declarations, Mist
-class inheritance, top-level statements and ordinary supplied generic methods
-remain outside the emitted subset.
+classes and structs are ordinary declarations. Nested types use distinct
+top-level C# names. A nested class in a generic owner closes on demand.
+Enums with generic parameters or generic owners remain limited.
+An extension block has one carrier per program, with separate block and
+method substitutions. Top-level statements and ordinary supplied generic
+methods remain outside the emitted subset.
 
 ## Stage 3. The step vocabulary
 
@@ -293,9 +299,19 @@ What the lowering guarantees about these steps:
   `ProgramFacts.Resolve`. A call on the current receiver uses the writer's
   binding for the slot and the closed receiver for the copy. A call on an
   abstract receiver names the slot's declaring abstract.
-* **Base chains.** A constructor builds its selected base once, then stores
-  the instance fields in ancestor order before its own statements. A
-  conversion to an ancestor is an `Upcast`.
+* **Base chains.** A class constructor delegates to its selected closed
+  base or a sibling. A struct stores inherited fields in ancestor order.
+  A conversion to an ancestor is an `Upcast`.
+* **Accessors.** A write obtains the holder and index once. A compound
+  write reads the old value before the incoming value and runs the selected
+  operator before the store. A returned reference supplies a place. A setter
+  uses a call. Initializer entries reuse the constructed holder in order.
+* **Extensions.** An instance operation passes its receiver first. A method
+  group holds it from formation. Static operations omit it. A supplied
+  length-preserving `AsSpan()` uses a view conversion.
+* **Enums.** Member reads use static places. Equality, lookup order, masks
+  and flag iteration follow the [enum answers](FACTS.md#enum-answers).
+  Flag iteration saves the original set before the first test.
 * **Functions.** A capture names a local of the enclosing body by identity
   and shares its storage. Reads of a captured local follow the same snapshot
   rule as other locals. A static method used as a value becomes a function
@@ -313,7 +329,13 @@ What the lowering guarantees about these steps:
 * **Units, tuples and arrays.** A unit call used as a value runs as an
   `Evaluate` and supplies a unit constant. A tuple literal snapshots each
   element as it reads it and is one `Construct`. An array literal is an
-  allocation and one element `Store` per element, in order.
+  allocation and one element `Store` per element, in order. A sized
+  allocation evaluates its size once. A dependent stamp or a designated
+  enum default fills each slot, using a writable span before a readonly
+  view. An initializer function runs once per index in ascending order.
+  Slices copy arrays and alias spans. Counted loops cover sequences and
+  strings. Member iteration follows the selected enumerator operations
+  and cleanup. A binding conversion consumes one saved current read.
 * **References.** A reference-returning call binds a reference local, whose
   place is then available to another call or to a `Return.ByReference`.
 * **Releases.** `Release.Action` holds the steps that end the value: a
@@ -359,8 +381,8 @@ body without entering nested functions. `Functions` lists those.
 
 `StagedProgram.Build` obtains every body through `BodyCheck.Lower`, which
 lowers and then checks. That one call covers methods, constructors, operators,
-conversions, field initializers, getters, indexer getters and release
-members made by stage 3. Each nested function is checked as a body of its
+conversions, field and enum initializers, explicit property and indexer
+accessors, extension members and release members made by stage 3. Each nested function is checked as a body of its
 own, with its captures defined on entry. A finding is a defect of the
 lowering, never of the program: `BodyCheckException` reaches the host as
 internal error MIST0423 with the body and every finding. It is never a
@@ -441,11 +463,14 @@ program carries these suspensions and both waiting sets into storage.
   a boxed payload.
 * A supplied signature that mentions a waiting function type is refused.
 * `Representation.Holds` answers how a type is held: `ByValue`,
-  `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. A newtype
-  and an enum have no answer and are refused by name. Stage 3 refuses both
-  earlier, so the refusal is a guard: without it either would be answered as
-  held by reference, and stage 8 would fold away the copy of a receiver that
-  is a struct underneath.
+  `ByReference` or `OnStackOnly`. Stage 6 asks nothing else of C#. Spans and
+  ref structs are stack-only. An unresolved newtype has no storage answer.
+  Supported clone conversions copy the selected fields or wrap a primitive.
+* Enums travel by value. Where all numbers are known and analysis permits
+  native storage, stage 5 selects a C# enum. Other layouts use a value
+  type with member positions and stored payloads or a packed flag layout
+  with explicit size and byte offsets. Optionals keep absence distinct
+  from a zero member.
 
 ## Stage 6. Wait safety
 
@@ -463,24 +488,26 @@ It refuses, each with one MIST0736: a local held `OnStackOnly` or a
 reference local that is alive across a wait; a member that waits and uses
 its own receiver held by value; a member that waits and has a reference
 parameter or result; a place lent to a member that waits; a wait in a
-constructor, a getter or a field initializer.
+constructor, a getter, a field initializer or an enum initializer.
 
 ## Stages 7–9. Tree, cleanup and printing
 
 * **Tree.** Types are `CsNamed`, `CsConstructed`, `CsArray` or `CsVoid`. A
-  file holds a class, struct or interface with fields, methods, getters,
+  file holds a class, struct, ref struct, enum or interface with fields, methods, getters,
   explicit implementations and conversions. Statements and expressions are
   nodes. No node stores a line of C#.
 * **Stage 7** maps one step to one node. `OnExit` becomes `CsTry`. `Release`
   becomes the block of its action. `Suspend` becomes the wait from
   `TaskStorage`. `MakeFunction` becomes a `CsLambda`. A `ChosenPlace` becomes
-  nested `CsChoose` nodes. A conversion to an ancestor starts from the
+  nested `CsChoose` nodes. A struct conversion to an ancestor starts from the
   destination's default and assigns the listed fields, so no constructor
   runs again. A presence test of a value held by reference compares the
   reference, whether or not its type was written as optional. An `Attempt`
   becomes a function with a `CsCatch`, and a payload test a `CsIs`. The tree
   carries reference prefixes, reference returns, stack allocation and the
-  casts C# needs after it promotes small integer arithmetic. A reference
+  casts C# needs after it promotes small integer arithmetic. Integer
+  addition, subtraction and multiplication use `unchecked` so constants
+  wrap too. Wide stack sizes use a checked conversion to `int`. A reference
   temporary keeps its binding. Each local carries the storage classification
   from stage 5 so a copy of a struct can keep its own mutable receiver. A
   member of a struct whose function value captures the receiver is refused

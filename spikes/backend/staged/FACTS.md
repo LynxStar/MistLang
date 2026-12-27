@@ -6,10 +6,10 @@ types, substitutions and written modifiers are inputs. Queue keys, closed
 copies, generated names, layouts, C# wait safety and folding are emitter
 choices. See [the stage contracts](STAGES.md) for those.
 
-The 91 rows count questions, grouping overloads or a checker’s inverse
+The 95 rows count questions, grouping overloads or a checker’s inverse
 lookup with the original question. By primary source, **53** use analysis
-flow, lifetime or wait content, **35** use other analysis answers or shared
-model helpers, **2** use provisional answers behind the door, and **1**
+flow, lifetime or wait content, **39** use other analysis answers or shared
+model helpers (including the four enum answers), **2** use provisional answers behind the door, and **1**
 is still decided by the emitter. The IDs keep their original groups.
 Stage numbers are local to the staged emitter. Reader paths refer to
 `Source/Mist/Backends/CSharpTranspiler/Staged/` unless indicated otherwise.
@@ -112,7 +112,7 @@ vocabulary.
 | A22 | Would analysis supply a drop member for this type? | 1 · `AnalysisHandoff.cs` | FlowGraphs.SynthesizesDrop via ProgramFacts.Synthesizes (`Flow/FlowGraphs.cs`) | SlotFillers.HasSynthesizedDrop also queries synthesis. |
 | P01 | Which instance members carry over to the derived owner? | 2 · `MemberTable.cs` | `MemberInheritance.Inherited` | Selects fields and methods, excluding constructors. MemberInheritance.DeclaringReceiver locates the closed class that holds the member. Struct copies change the owner of the key. |
 | P02 | Which binding wins when the parent also has an answer? | 2 · `MemberTable.cs` | `MemberInheritance.Preferred` | Current answers precede inherited answers by slot declaration and closed contract. |
-| P03 | Which method, property or indexer fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs` | `MemberInheritance.Answers` | Traverses substituted contracts with mappings. ConformanceAnswers receives the exact closing for qualified methods and properties. InheritedMembers projects the method or each required getter and setter to keys. |
+| P03 | Which method, property or indexer fills a contract slot, including defaults and mappings? | 2 · `CloseDeclarations.cs` | `MemberInheritance.Answers` | Traverses substituted contracts with mappings. ConformanceAnswers receives the exact closing for qualified methods and properties and its substitution for indexers. InheritedMembers projects the method or each required getter and setter to keys. |
 | P04 | Which writer supplies the slot bindings of an inherited body? | 2 · `CloseDeclarations.cs` | `MemberInheritance.Writer` | Uses the declaring receiver or the first concrete receiver that took a default. The door retrieves its table. |
 | P16 | Which captured or unknown arguments use a run-time domain? | 2, 3 · `ValueClosings.cs` | `RuntimeValues.RuntimeDomain` | Reads the domain of captures, parameters and unknowns. ValueClosings interns the key argument. |
 | P17 | Which dependent method slots travel as parameters? | 2, 3 · `MethodKey.cs`, `BodyLowering.cs`, `BodyLowering.Values.cs` | `RuntimeValues.Parameters` | The method substitution selects dependent values in declaration order. |
@@ -130,7 +130,7 @@ vocabulary.
 | --- | --- | --- | --- | --- |
 | E01 | Which members have constant numbers, which default is designated and what does equality mean? | 2, 5, 7 · `CloseDeclarations`, `TypeLayout`, `TreeBuilder` | `EnumSemantics.Definition` through `EnumFacts` | The model supplies the ambient constraint answer. Initializers that need evaluation enter the ordinary checked queue. Storage chooses a native enum or a value type. |
 | E02 | Do these operands compare as members, boxed values, payloads, numbers or flag sets? | 3 · `BodyLowering.Enums`, `BodyLowering.Patterns` | `EnumSemantics.Compare` and `TestsBox` through `EnumFacts` | A comparison pattern and an operator share the decision. A flag pattern can ask for containment. |
-| E03 | How does a value enter or leave an enum? | 3 · `BodyLowering.Enums`, `ConversionFacts` | `ValueConversions.Route`, `EnumSemantics.Lookup` and `Default` | Projection, widening, boxing, ordered lookup, packed copies and the masks for accepted and retained bits. |
+| E03 | How does a value enter or leave an enum? | 3 · `BodyLowering.Enums`, `BodyLowering.Arrays`, `ConversionFacts` | `ValueConversions.Route`, `EnumSemantics.Lookup` and `Default` | Projection, widening, boxing, ordered lookup, packed copies and masks. Array and stack fills read the same designated member as an explicit default. |
 | E04 | Which flags turn over, which are visited and how is a set named? | 3, 7 · `BodyLowering.Enums`, `TreeBuilder.Flags` | `EnumSemantics.Mask`, `Round` and `Definition` through `EnumFacts` | Complement uses owned bits. Iteration reads the original set once and visits named single bits in increasing order. Formatting consumes named sets in decreasing order. |
 
 ## Provisional answers

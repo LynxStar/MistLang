@@ -24,7 +24,7 @@ internal sealed partial class BodyLowering
 
     private Observations Observe(IEnumerable<Pattern> patterns)
     {
-        var paths = ProgramFacts.SharedPaths(patterns);
+        var paths = facts.Content.SharedPaths(patterns);
         var members = new List<Observation>();
         foreach(var path in paths.Members)
         {

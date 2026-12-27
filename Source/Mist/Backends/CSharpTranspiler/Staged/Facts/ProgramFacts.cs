@@ -118,27 +118,46 @@ internal sealed class ProgramFacts(Model model)
 
     public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
     {
-        return Dispatch.Resolve(selected, writer);
+        Method? binding()
+        {
+            var slot = selected with { Owner = selected.Declaration.DeclaringType! };
+            return writer!.Bindings.FirstOrDefault(item => item.Slot == slot)?.Target.Declaration;
+        }
+
+        var (method, owner) = FlowContent.Select(selected.Declaration, selected.Owner, writer is null ? null : binding)
+            ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
+        return new MethodKey(method, owner, selected.Arguments);
+    }
+
+    public BodyContent Content(Block body, TypeSubstitution closing)
+    {
+        using var scope = FlowGraphs.Enter(model);
+        return new BodyContent(new FlowContent(FlowGraphs.Shared.GraphOf(body), closing));
+    }
+
+    public static ArgumentPassing Transport(InputMode mode)
+    {
+        return mode switch
+        {
+            InputMode.Readonly => ArgumentPassing.ReadonlyReference,
+            InputMode.Writable or InputMode.Lent or InputMode.Output => ArgumentPassing.Reference,
+            _ => ArgumentPassing.Value,
+        };
     }
 
     public static ArgumentPassing Written(Parameter parameter)
     {
-        return Passings.Written(parameter);
+        return Transport(BoundInput.Declared(parameter));
     }
 
     public static ArgumentPassing Passing(Parameter parameter, IMistType closed)
     {
-        return Passings.Of(parameter, closed);
+        return Transport(BoundInput.Passing(parameter, closed));
     }
 
-    public static ArgumentPassing Passed(Parameter parameter, Operand operand)
+    public static ArgumentPassing ReceiverPassing(IMistType type)
     {
-        return Passings.Passed(parameter, operand);
-    }
-
-    public static ArgumentPassing ReceiverPassing(TypeClass kind)
-    {
-        return Passings.Receiver(kind);
+        return FlowContent.ReceiverByValue(type) ? ArgumentPassing.Value : ArgumentPassing.Reference;
     }
 
     public static ReadAnswer Read(Operand operand)
@@ -163,12 +182,7 @@ internal sealed class ProgramFacts(Model model)
 
     public static object DeclarationOf(PropertySubpattern sub)
     {
-        return SwitchReads.DeclarationOf(sub);
-    }
-
-    public static ObservationPaths SharedPaths(IEnumerable<Pattern> patterns)
-    {
-        return SwitchReads.SharedPaths(patterns);
+        return FlowContent.DeclarationOf(sub);
     }
 
     public static IMistType? RuntimeDomain(IMistType type)
@@ -196,11 +210,6 @@ internal sealed class ProgramFacts(Model model)
         return RuntimeValues.StoredSlots(declaration, construction);
     }
 
-    public static int? CarrierIndex(InvocationExpression call, Expression receiver)
-    {
-        return RuntimeValues.CarrierIndex(call, receiver);
-    }
-
     public static bool Releases(IMistType type)
     {
         return Endings.Releases(type);
@@ -223,7 +232,7 @@ internal sealed class ProgramFacts(Model model)
 
     public static Method? DropOf(IMistType type)
     {
-        return Endings.DropOf(type);
+        return FlowContent.DropOf(TypeClasses.Unaliased(type));
     }
 
     public static bool IsOwned(IMistType type, CloneDerivation clones)
@@ -248,12 +257,12 @@ internal sealed class ProgramFacts(Model model)
 
     public static bool Stored(object member)
     {
-        return MemberReads.Stored(member);
+        return FlowContent.Stored(member);
     }
 
     public static bool Runs(Property property)
     {
-        return MemberReads.Runs(property);
+        return FlowContent.HasGetter(property);
     }
 
     public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
@@ -287,8 +296,5 @@ internal sealed class ProgramFacts(Model model)
         return new Conversions(clones).KnownTest(source, target, varies);
     }
 
-    public static Expression? DroppedTask(InvocationExpression call)
-    {
-        return TaskResult.Dropped(call);
-    }
+
 }

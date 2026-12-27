@@ -102,31 +102,4 @@ internal static class Dispatch
         return table;
     }
 
-    public static MethodKey Resolve(MethodKey selected, MemberTable? writer)
-    {
-        if(selected.Declaration.DeclaringType is { Assembly.Kind: MistAssemblyKind.Ambient, TypeParametersList.Count: 0 } supplied)
-        {
-            return selected with { Owner = supplied };
-        }
-
-        if(selected.Declaration.DeclaringType is not AbstractType contract)
-        {
-            return selected;
-        }
-
-        var slot = selected with { Owner = contract };
-        if(TypeClasses.Declaration(selected.Owner) is AbstractType)
-        {
-            return slot;
-        }
-
-        if(writer is null)
-        {
-            return selected;
-        }
-
-        var binding = writer.Bindings.FirstOrDefault(item => item.Slot == slot)
-            ?? throw new UnsupportedConstructException($"unresolved slot {selected.Declaration.Name}");
-        return binding.Target with { Owner = selected.Owner };
-    }
 }

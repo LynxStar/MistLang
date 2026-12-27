@@ -1,12 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
-    private Attempt LowerAttempt(InvocationExpression invocation)
+    private Attempt LowerAttempt(InvocationExpression invocation, CallPlan plan)
     {
         if(invocation.Arguments is not [var operation, ..] || TypeOf(operation) is not FunctionType type
             || type.ParameterTypes.Count != invocation.Arguments.Count - 1 || invocation.WrittenRef.Any(written => written))
@@ -14,14 +16,14 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("catch without a fixed function signature");
         }
 
-        var function = Snapshot(Value(operation));
-        var arguments = FunctionInputs(invocation.Arguments.Skip(1), type);
-        return new Attempt(invocation, function, arguments, TypeOf(invocation));
+        Operand? function = null;
+        var arguments = Inputs(plan, () => function = Snapshot(Value(plan.Receiver!)));
+        return new Attempt(invocation, function!, [.. arguments.Select(argument => argument.Value)], TypeOf(invocation));
     }
 
     private MakeFunction LowerReference(FunctionReferenceExpression reference)
     {
-        var method = reference.Method;
+        var method = (Method)facts.Content.Call(reference).Member!;
         if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null || reference.Captures.Count > 0
             || reference.TypeArguments.Count > 0 || TypeOf(reference) is not FunctionType signature
             || signature.ParameterTypes.Count != method.ParametersList.Count || !Same(signature.ReturnType, Close(method.ReturnType)))

@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -52,22 +53,22 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException($"read of {slot.Name} on {owner.Name}");
     }
 
-    private Action<int, Operand>? ValueArguments(InvocationExpression call, IReadOnlyList<IMistType> written,
-        MethodKey target, List<LoweredArgument> extra)
+    private Action<SlotCapture, Operand?>? ValueArguments(InvocationExpression call, IReadOnlyList<IMistType> written,
+        Method method, IReadOnlyList<IMistType> arguments, List<LoweredArgument> extra)
     {
         if(call.Captures.Any(capture => !written.Contains(capture.Value)))
         {
-            throw new UnsupportedConstructException($"call: additional captures on {target.Declaration.Name}");
+            throw new UnsupportedConstructException($"call: additional captures on {method.Name}");
         }
 
-        if(target.Arguments.IsEmpty)
+        if(arguments.Count == 0)
         {
             return null;
         }
 
-        var reads = new List<(int Index, TypeParameter Slot, LoweredLocal Result)>();
-        var closing = TypeSubstitution.ForMethod(target.Declaration, target.Arguments);
-        foreach(var slot in ProgramFacts.Parameters(target.Declaration, closing))
+        var reads = new Dictionary<SlotCapture, LoweredLocal>();
+        var closing = TypeSubstitution.ForMethod(method, arguments);
+        foreach(var slot in ProgramFacts.Parameters(method, closing))
         {
             var argument = written[slot.Ordinal];
             var domain = ProgramFacts.Domain(slot);
@@ -75,36 +76,33 @@ internal sealed partial class BodyLowering
             if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
-                if(initial is MemberAccessExpression { Member: TypeResult { Type: TypeParameter source } } read
-                    && ProgramFacts.CarrierIndex(call, read.Receiver) is { } index)
+                if(!reads.TryGetValue(captured.Capture, out var local))
                 {
-                    var local = Temporary(domain, initial);
-                    reads.Add((index, source, local));
-                    value = new LocalValue(initial, local);
+                    local = Temporary(domain, initial);
+                    reads.Add(captured.Capture, local);
                 }
-                else
-                {
-                    value = Capture(Entering(initial, domain));
-                }
+
+                value = new LocalValue(initial, local);
+            }
+            else if(argument is TypeParameter parameter)
+            {
+                value = Hold(ReadParameter(call, parameter));
             }
             else
             {
-                value = argument is TypeParameter parameter
-                    ? Hold(ReadParameter(call, parameter))
-                    : throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
+                throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
             }
 
             extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));
         }
 
-        return reads.Count == 0 ? null : (index, operand) =>
+        return (capture, operand) =>
         {
-            foreach(var read in reads)
+            if(reads.TryGetValue(capture, out var local))
             {
-                if(read.Index == index)
-                {
-                    Emit(new Declare(call, read.Result, ReadSlot(call, operand, read.Slot)));
-                }
+                var operation = operand is not null && capture.Initializer is MemberAccessExpression { Member: TypeResult { Type: TypeParameter source } }
+                    ? ReadSlot(call, operand, source) : Entering(capture.Initializer, local.Type);
+                Emit(new Declare(call, local, operation));
             }
         };
     }

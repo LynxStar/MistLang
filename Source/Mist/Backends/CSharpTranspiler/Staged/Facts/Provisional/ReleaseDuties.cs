@@ -96,7 +96,7 @@ internal sealed class ReleaseDuties(
 
     public bool EndsStorage(IMistType type)
     {
-        return TypeClasses.Declaration(type) is ConcreteType declared && Endings.DropOf(declared) is null && synthesizes?.Invoke(declared) == true;
+        return TypeClasses.Declaration(type) is ConcreteType declared && ProgramFacts.DropOf(declared) is null && synthesizes?.Invoke(declared) == true;
     }
 
     public IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> OfStorage()
@@ -251,7 +251,7 @@ internal sealed class ReleaseDuties(
     /// </summary>
     private IEnumerable<(InstanceStorage Slot, IMistType Type, ReleaseWhen Release)> Built(ConcreteType built)
     {
-        if(droppable is null || !ProgramFacts.OwesRelease(built) || !(Endings.DropOf(built) is not null || synthesizes?.Invoke(built) == true))
+        if(droppable is null || !ProgramFacts.OwesRelease(built) || !(ProgramFacts.DropOf(built) is not null || synthesizes?.Invoke(built) == true))
         {
             yield break;
         }

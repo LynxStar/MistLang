@@ -51,7 +51,7 @@ internal sealed partial class BodyLowering
         var function = Function(group, parameters, type.ReturnType, () =>
         {
             var arguments = parameters.Select((local, index) =>
-                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, group.Method.ParametersList[index], local.Type)).ToArray();
+                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, facts.Content.Call(group).Inputs[index].Parameter, local.Type)).ToArray();
             var call = new Call(group, target, held, arguments, type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {
@@ -146,7 +146,7 @@ internal sealed partial class BodyLowering
         return new Copy(wait, new LocalValue(wait, result));
     }
 
-    private Operation LowerValueCall(InvocationExpression invocation)
+    private Operation LowerValueCall(InvocationExpression invocation, CallPlan plan)
     {
         if(TypeClasses.Unaliased(TypeOf(invocation.Receiver)) is not FunctionType function || invocation.Arguments.Count != function.ParameterTypes.Count)
         {
@@ -159,9 +159,8 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread, reference or catch machinery through a function value");
         }
 
-        var receiver = Snapshot(Value(invocation.Receiver));
-        var inputs = FunctionInputs(invocation.Arguments, function);
-        var passed = inputs.Select((operand, index) => new LoweredArgument(operand, ArgumentPassing.Value, null, Close(function.ParameterTypes[index])));
-        return new Invoke(invocation, receiver, [.. passed], TypeOf(invocation));
+        Operand? receiver = null;
+        var passed = Inputs(plan, () => receiver = Snapshot(Value(plan.Receiver!)));
+        return new Invoke(invocation, receiver!, passed, TypeOf(invocation));
     }
 }

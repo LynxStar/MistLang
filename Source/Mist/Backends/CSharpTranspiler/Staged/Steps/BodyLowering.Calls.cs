@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -13,99 +14,84 @@ internal sealed partial class BodyLowering
 {
     private Operation LowerInvocation(InvocationExpression invocation, Operand? opened = null, IMistType? yields = null)
     {
-        if(ProgramFacts.DroppedTask(invocation) is { } task)
+        var plan = facts.Content.Call(invocation);
+        if(plan.Wait)
         {
-            return LowerWait(invocation, task);
+            return LowerWait(invocation, plan.Receiver!);
         }
 
         if(invocation.CatchAdapter is { Awaits: false })
         {
-            return LowerAttempt(invocation);
+            return LowerAttempt(invocation, plan);
         }
 
-        if(invocation.Method is not { } callee)
+        if(plan.Indirect)
         {
-            return LowerValueCall(invocation);
+            return LowerValueCall(invocation, plan);
         }
 
-        var written = invocation.Receiver switch
+        if((plan.Member ?? invocation.Method) is not Method callee)
         {
-            MethodReferenceExpression reference => reference.TypeArguments,
-            MemberAccessExpression named => named.TypeArguments,
-            _ => [],
-        };
-        var typeArguments = written.Select(Close).ToList();
+            throw new UnsupportedConstructException("call: closing, spread or catch machinery");
+        }
+
+        var typeArguments = plan.TypeArguments.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
         if(invocation.EmptySpreads.Count > 0 || invocation.DefaultClosing is ConstructedType || invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
 
-        var evaluated = new List<Operand>();
-        var hasReceiver = false;
-        switch(invocation.Receiver)
+        if(invocation.Receiver is MemberAccessExpression access)
         {
-            case MethodReferenceExpression:
-                if(!callee.Modifiers.IsStatic)
-                {
-                    MarkOwnership(invocation.Receiver);
-                    if(self is null)
-                    {
-                        throw new UnsupportedConstructException("call: instance member without a receiver");
-                    }
-                    else
-                    {
-                        evaluated.Add(Snapshot(SelfHolder(invocation.Receiver)));
-                        hasReceiver = true;
-                    }
-                }
+            if(access.Captures.Count > 0 || access.IsConditional != (opened is not null))
+            {
+                throw new UnsupportedConstructException(access.IsConditional ? "call: conditional access" : "call: callee MemberAccessExpression");
+            }
 
-                break;
-
-            case MemberAccessExpression { Captures.Count: 0 } access when access.IsConditional == opened is not null:
-                if(NamesType(access.Receiver))
-                {
-                    if(!callee.Modifiers.IsStatic)
-                    {
-                        throw new UnsupportedConstructException("call: instance member named through a type");
-                    }
-                }
-                else if(callee.Modifiers.IsStatic)
-                {
-                    throw new UnsupportedConstructException("call: static member named through a value");
-                }
-                else
-                {
-                    evaluated.Add(Snapshot(opened ?? Holder(access.Receiver)));
-                    hasReceiver = true;
-                }
-
-                break;
-
-            case MemberAccessExpression { IsConditional: true }:
-                throw new UnsupportedConstructException("call: conditional access");
-
-            default:
-                throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
+            if(NamesType(access.Receiver) != callee.Modifiers.IsStatic)
+            {
+                throw new UnsupportedConstructException(callee.Modifiers.IsStatic
+                    ? "call: static member named through a value" : "call: instance member named through a type");
+            }
+        }
+        else if(invocation.Receiver is not MethodReferenceExpression)
+        {
+            throw new UnsupportedConstructException($"call: callee {invocation.Receiver.GetType().Name}");
         }
 
-        var writer = hasReceiver && OnSelf(evaluated[0]) ? facts.Writer : null;
-        var result = yields ?? TypeOf(invocation);
-        var owner = TypeClasses.Unaliased(holder ?? evaluated[0].Type);
-        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
-        var target = ProgramFacts.Resolve(selected, writer);
-        var extra = new List<LoweredArgument>();
-        var read = ValueArguments(invocation, written, target, extra);
-        LowerArguments(invocation.Arguments, callee.ParametersList, invocation.ParameterTypes, invocation.WrittenRef, evaluated, Parameterized(callee), read);
+        Operand? receiver = null;
+        void receive()
+        {
+            if(plan.OnSelf)
+            {
+                MarkOwnership(invocation.Receiver);
+                if(self is null)
+                {
+                    throw new UnsupportedConstructException("call: instance member without a receiver");
+                }
 
-        var receiver = hasReceiver ? evaluated[0] : null;
+                receiver = Snapshot(SelfHolder(invocation.Receiver));
+            }
+            else
+            {
+                receiver = Snapshot(opened ?? Holder(plan.Receiver!));
+            }
+        }
+
+        var result = yields ?? TypeOf(invocation);
+        var extra = new List<LoweredArgument>();
+        var passed = LowerArguments(plan, callee.ParametersList, invocation.ParameterTypes, Parameterized(callee), receive,
+            () => ValueArguments(invocation, plan.TypeArguments, callee, typeArguments, extra));
+        var owner = TypeClasses.Unaliased(holder ?? receiver!.Type);
+        var selected = new MethodKey(callee.DefaultDeclaration ?? callee, owner, [.. typeArguments.Select(TypeClasses.Unaliased)]);
+        var target = ProgramFacts.Resolve(selected, OnSelf(receiver) ? facts.Writer : null);
         if(receiver is not null && gated.Remove(invocation, out var updates))
         {
             var present = Hold(new Test(invocation, TestKind.IsPresent, receiver, null, Truth));
             Emit(new Branch(invocation, present, Scope(invocation, () => updates.ForEach(Emit)), null));
         }
 
-        var passed = Passed(evaluated, hasReceiver ? 1 : 0, callee.ParametersList, invocation.ParameterTypes);
         passed.AddRange(extra);
         return new Call(invocation, target, receiver, passed, result);
     }
@@ -183,7 +169,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(chain.ChainedConstructor is not { } target)
+        if(facts.Content.Call(chain).Member is not Constructor target)
         {
             throw new UnsupportedConstructException("unresolved constructor delegation");
         }
@@ -193,9 +179,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("release: a parameter handed on by a constructor chain that also computes an argument");
         }
 
-        var evaluated = new List<Operand>();
-        LowerArguments(chain.ChainArgumentsList, target.ParametersList, chain.ChainParameterTypes, chain.ChainWrittenRef, evaluated, false);
-        var arguments = Passed(evaluated, 0, target.ParametersList, chain.ChainParameterTypes);
+        var arguments = LowerArguments(facts.Content.Call(chain), target.ParametersList, chain.ChainParameterTypes, false);
         if(chain.ChainKind == ConstructorChainKind.This)
         {
             Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));
@@ -211,56 +195,74 @@ internal sealed partial class BodyLowering
         }
     }
 
-    private void LowerArguments(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound, IReadOnlyList<bool> writtenRef,
-        List<Operand> evaluated, bool parameterized, Action<int, Operand>? read = null)
+    private List<LoweredArgument> LowerArguments(CallPlan plan, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound,
+        bool parameterized, Action? receive = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
-        if(arguments.Count != parameters.Count || arguments.Any(argument => argument is SpreadExpression) || parameters.Any(parameter => parameter.IsFlattened))
+        void validate()
         {
-            throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
+            if(plan.Inputs.Count != parameters.Count || plan.Inputs.Any(input => input.Source is null or SpreadExpression)
+                || parameters.Any(parameter => parameter.IsFlattened))
+            {
+                throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
+            }
+
+            if(parameters.Any(parameter => parameter.Modifier.Direction == ByRefDirection.Out))
+            {
+                Refuse("call: output argument");
+            }
+
+            if(parameterized && plan.Inputs.Count > 0 && bound?.Count != plan.Inputs.Count)
+            {
+                throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
+            }
         }
 
-        if(parameters.Any(parameter => parameter.Modifier.Direction == ByRefDirection.Out))
-        {
-            Refuse("call: output argument");
-        }
-
-        if(parameterized && arguments.Count > 0 && bound?.Count != arguments.Count)
-        {
-            throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
-        }
-
-        var inputs = new List<CallInput>(arguments.Count);
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            var slot = Close(bound?.ElementAtOrDefault(i) ?? parameters[i].Type);
-            var byReference = ProgramFacts.Written(parameters[i]) != ArgumentPassing.Value || writtenRef.ElementAtOrDefault(i);
-            inputs.Add(ReadInput(arguments[i], slot, byReference, !byReference && Passing(parameters[i], slot) != ArgumentPassing.Value));
-            read?.Invoke(i, inputs[^1].Value);
-        }
-
-        foreach(var input in inputs)
-        {
-            evaluated.Add(Transfer(input));
-        }
+        return Inputs(plan, receive, validate, values);
     }
 
-    private readonly record struct CallInput(Operand Value, CloneExpression? Copy);
-
-    private CallInput ReadInput(Expression argument, IMistType slot, bool byReference = false, bool lent = false)
+    private List<LoweredArgument> Inputs(CallPlan plan, Action? receive, Action? validate = null, Func<Action<SlotCapture, Operand?>?>? values = null)
     {
-        if(byReference)
+        var inputs = new CallInput[plan.Inputs.Count];
+        var passed = new List<LoweredArgument>();
+        Action<SlotCapture, Operand?>? capture = null;
+        void prepare()
+        {
+            capture = values?.Invoke();
+            validate?.Invoke();
+        }
+
+        plan.Follow(() => receive?.Invoke(), (i, input) => inputs[i] = ReadInput(input), (i, input) =>
+        {
+            var value = Transfer(inputs[i]);
+            passed.Add(new LoweredArgument(value, input.Passing, input.Parameter, inputs[i].Slot));
+        }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
+        return passed;
+    }
+
+    private readonly record struct CallInput(Operand Value, CloneExpression? Copy, IMistType Slot);
+
+    private CallInput ReadInput(ArgumentInput input)
+    {
+        var argument = input.Source!;
+        var slot = input.Target is { } target ? facts.Values.Canonical(target) : TypeOf(argument);
+        var lent = input.Lent;
+        if(lent && ClassOf(slot) != TypeClass.Value)
+        {
+            throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
+        }
+
+        if(!lent && input.Passing != ArgumentPassing.Value)
         {
             var location = PlaceOf(argument) ?? throw new UnsupportedConstructException("reference argument without a place");
             MarkOwnership(argument, atArgument: true);
-            return new CallInput(Snapshot(location), null);
+            return new CallInput(Snapshot(location), null, slot);
         }
 
-        var copy = argument as CloneExpression;
+        var copy = input.Copy;
         if(lent && copy is null && Same(TypeOf(argument), slot) && PlaceOf(argument) is { } storage)
         {
             MarkOwnership(argument, atArgument: true);
-            return new CallInput(Snapshot(storage), null);
+            return new CallInput(Snapshot(storage), null, slot);
         }
 
         var operation = Entering(copy?.Source ?? argument, slot);
@@ -270,7 +272,7 @@ internal sealed partial class BodyLowering
             MarkOwnership(argument, atArgument: true);
         }
 
-        return new CallInput(value, copy);
+        return new CallInput(value, copy, slot);
     }
 
     private Operand Transfer(CallInput input)
@@ -290,30 +292,11 @@ internal sealed partial class BodyLowering
         return value;
     }
 
-    private List<Operand> FunctionInputs(IEnumerable<Expression> arguments, FunctionType function)
-    {
-        var inputs = arguments.Select((argument, index) => ReadInput(argument, Close(function.ParameterTypes[index]))).ToList();
-        return [.. inputs.Select(Transfer)];
-    }
-
     private ArgumentPassing Passing(Parameter parameter, IMistType closed)
     {
         var passing = ProgramFacts.Passing(parameter, closed);
         return passing == ProgramFacts.Written(parameter) || ClassOf(closed) == TypeClass.Value ? passing
             : throw new UnsupportedConstructException("parameter: an optional or a union of an owned struct lent as its lender's storage");
-    }
-
-    private List<LoweredArgument> Passed(List<Operand> operands, int from, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? bound)
-    {
-        var slots = (bound ?? []).Select(Close).ToList();
-        var passed = new List<LoweredArgument>();
-        for(var i = from; i < operands.Count; i++)
-        {
-            var parameter = parameters[i - from];
-            passed.Add(new LoweredArgument(operands[i], ProgramFacts.Passed(parameter, operands[i]), parameter, slots.ElementAtOrDefault(i - from)));
-        }
-
-        return passed;
     }
 
     private Operation LowerNew(NewExpression creation)
@@ -348,10 +331,9 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("construction: not a class or struct");
         }
 
-        var evaluated = new List<Operand>();
-        var parameters = creation.Constructor?.ParametersList ?? [];
-        LowerArguments(creation.Arguments, parameters, creation.ParameterTypes, creation.WrittenRef, evaluated, TypeClasses.Unaliased(type) is ConstructedType);
-
-        return new Construct(creation, type, creation.Constructor, Passed(evaluated, 0, parameters, creation.ParameterTypes));
+        var plan = facts.Content.Call(creation);
+        var constructor = plan.Member as Constructor;
+        var arguments = LowerArguments(plan, constructor?.ParametersList ?? [], creation.ParameterTypes, TypeClasses.Unaliased(type) is ConstructedType);
+        return new Construct(creation, type, constructor, arguments);
     }
 }

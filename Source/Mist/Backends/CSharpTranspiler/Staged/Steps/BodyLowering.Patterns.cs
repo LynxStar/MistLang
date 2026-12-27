@@ -59,7 +59,8 @@ internal sealed partial class BodyLowering
 
     private void LowerArms(SwitchExpression selection, Subject subject, int index, Action<SwitchArm> take)
     {
-        if(index == selection.Arms.Count)
+        var arms = facts.Content.Arms(selection);
+        if(index == arms.Count)
         {
             Emit(new Unreachable(selection));
             return;
@@ -67,15 +68,12 @@ internal sealed partial class BodyLowering
 
         if(index == 0)
         {
-            subject = subject with { Reads = Observe(selection.Arms.Select(arm => arm.Pattern)) };
+            subject = subject with { Reads = Observe(arms.Select(arm => arm.Pattern)) };
         }
 
-        var arm = selection.Arms[index];
-        var steps = new List<Func<Operand>> { () => Matches(arm.Pattern, subject) };
-        if(arm.Guard is { } guard)
-        {
-            steps.Add(() => Value(guard));
-        }
+        var arm = arms[index];
+        var steps = facts.Content.Tests(arm).Select<object, Func<Operand>>(test =>
+            test is Pattern pattern ? () => Matches(pattern, subject) : () => Value((Expression)test)).ToList();
 
         var settled = closedTests;
         varying = subject.Varies;
@@ -127,9 +125,9 @@ internal sealed partial class BodyLowering
             case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
                 when tuple.Elements.Count == subject.Parts.Count:
                 var steps = new List<Func<Operand>>();
-                for(var i = 0; i < tuple.Elements.Count; i++)
+                foreach(var (i, element) in facts.Content.Parts(tuple).Index())
                 {
-                    var (element, part) = (tuple.Elements[i], subject.Parts[i]);
+                    var part = subject.Parts[i];
                     var reads = subject.Reads?.Part(i);
                     steps.Add(() => Matches(element, part, reads));
                 }
@@ -194,7 +192,7 @@ internal sealed partial class BodyLowering
                 return Conjoined(conjunction, subject, reads);
 
             case DisjunctionPattern disjunction:
-                return Any(pattern, [.. disjunction.Operands.Select<Pattern, Func<Operand>>(operand => () => Matches(operand, subject, reads))]);
+                return Any(pattern, [.. facts.Content.Parts(disjunction).Select<Pattern, Func<Operand>>(operand => () => Matches(operand, subject, reads))]);
 
             case PropertyPattern property when property.TypeTest is null || Plain(property.TypeTest):
                 return Membered(property, subject, reads);
@@ -338,7 +336,7 @@ internal sealed partial class BodyLowering
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
-        foreach(var operand in conjunction.Operands)
+        foreach(var operand in facts.Content.Parts(conjunction))
         {
             steps.Add(() =>
             {
@@ -373,32 +371,34 @@ internal sealed partial class BodyLowering
         var held = subject;
         List<(ConvertKind Kind, IMistType To)>? proved = null;
         var steps = new List<Func<Operand>>();
-        if(property.TypeTest is { } typed)
+        foreach(var action in facts.Content.Tests(property))
         {
-            steps.Add(() =>
+            switch(action)
             {
-                (var test, proved) = Tested(typed, held);
-                return test;
-            });
-        }
-        else if(Opens(subject) is { } payload)
-        {
-            steps.Add(() =>
-            {
-                proved = [(ConvertKind.Unwrap, payload)];
-                return Hold(new Test(property, TestKind.IsPresent, held, null, Truth));
-            });
-        }
-
-        foreach(var sub in property.Subpatterns)
-        {
-            steps.Add(() =>
-            {
-                held = Narrowed(held, ref proved, sub);
-                var path = reads?.Member(sub);
-                var member = Observed(sub, held, path);
-                return Matches(sub.Pattern, member, path?.Children);
-            });
+                case TypeTestPattern typed:
+                    steps.Add(() =>
+                    {
+                        (var test, proved) = Tested(typed, held);
+                        return test;
+                    });
+                    break;
+                case PropertyPattern when Opens(subject) is { } payload:
+                    steps.Add(() =>
+                    {
+                        proved = [(ConvertKind.Unwrap, payload)];
+                        return Hold(new Test(property, TestKind.IsPresent, held, null, Truth));
+                    });
+                    break;
+                case PropertySubpattern sub:
+                    steps.Add(() =>
+                    {
+                        held = Narrowed(held, ref proved, sub);
+                        var path = reads?.Member(sub);
+                        var member = Observed(sub, held, path);
+                        return Matches(sub.Pattern, member, path?.Children);
+                    });
+                    break;
+            }
         }
 
         return All(property, steps, property.Binding is { } binding
@@ -435,7 +435,7 @@ internal sealed partial class BodyLowering
             return Hold(new Read(sub, new MemberPlace(sub, holder, member, type)));
         }
 
-        return !copied && member is Property property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
+        return !copied && facts.Content.Getter(sub) is { } property && ProgramFacts.Runs(property) ? Hold(GetterCall(sub, property, holder, type)) : null;
     }
 
     private Operand All(object origin, List<Func<Operand>> steps, Action? matched)

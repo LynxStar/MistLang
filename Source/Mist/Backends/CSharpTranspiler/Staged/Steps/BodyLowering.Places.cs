@@ -129,7 +129,7 @@ internal sealed partial class BodyLowering
         return holder;
     }
 
-    private static (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
+    private (Property Property, Expression? Receiver)? Getter(Expression expression, bool conditional = false)
     {
         var (property, receiver) = expression switch
         {
@@ -141,7 +141,7 @@ internal sealed partial class BodyLowering
             _ => (null, null),
         };
 
-        return property is not null && ProgramFacts.Runs(property) ? (property, receiver) : null;
+        return property is not null && facts.Content.Getter(expression) == property && ProgramFacts.Runs(property) ? (property, receiver) : null;
     }
 
     private Operation LowerGetter(Expression read, Property property, Expression? receiver, Operand? opened = null)

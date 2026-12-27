@@ -158,6 +158,11 @@ internal sealed record Representation(
             return new CsVoid();
         }
 
+        if(type is UnknownType)
+        {
+            return new CsNamed("System", "Object");
+        }
+
         if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
         {
             return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent)]);

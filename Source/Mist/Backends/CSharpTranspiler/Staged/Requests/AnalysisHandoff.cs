@@ -14,6 +14,7 @@ internal sealed record BodyRequest(
     Method Method,
     Block Body,
     TypeSubstitution Closing,
+    BodyContent Content,
     IReleaseDuties Duties,
     CloneDerivation Clones,
     IMistType Truth,
@@ -36,7 +37,7 @@ internal sealed class AnalysisHandoff(Model model)
         var body = method.Body ?? throw new UnsupportedConstructException($"bodyless member {method.Name}");
         var owner = ProgramFacts.Receiver(method);
         var temporaries = Facts.Temporaries();
-        return new BodyRequest(method, body, closing, Facts.Duties(method, body, closing, owner, temporaries), model.Clones,
+        return new BodyRequest(method, body, closing, Facts.Content(body, closing), Facts.Duties(method, body, closing, owner, temporaries), model.Clones,
             Required(WellKnownTypes.Boolean), Required(WellKnownTypes.Int32), owner, temporaries, Required(WellKnownTypes.Void));
     }
 

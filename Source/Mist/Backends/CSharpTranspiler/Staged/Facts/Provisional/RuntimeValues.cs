@@ -42,20 +42,6 @@ internal static class RuntimeValues
             && construction.TypeArguments.ElementAtOrDefault(slot.Ordinal) is UnknownValueType);
     }
 
-    public static int? CarrierIndex(InvocationExpression call, Expression receiver)
-    {
-        for(var i = 0; i < call.Arguments.Count; i++)
-        {
-            var argument = call.Arguments[i];
-            if(ReferenceEquals(argument, receiver) || (argument is ImplicitConversionExpression conversion && ReferenceEquals(conversion.Operand, receiver)))
-            {
-                return i;
-            }
-        }
-
-        return null;
-    }
-
     public static bool IsLength(IMistType owner, TypeParameter slot)
     {
         return (TypeClasses.ArrayElement(owner) ?? TypeClasses.SpanElement(owner)) is not null && slot.Ordinal == 1;

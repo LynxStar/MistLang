@@ -37,17 +37,10 @@ internal static class Endings
         return TypeClasses.Payload(type) is { } payload ? Releases(payload) : TypeClasses.Awaited(type) is not null || OwesRelease(type);
     }
 
-    public static Method? DropOf(IMistType type)
-    {
-        return TypeClasses.Declaration(type) is ConcreteType declared
-            ? declared.MethodsList.FirstOrDefault(method => method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false })
-            : null;
-    }
-
     private static IMistType? Yielded(IMistType type)
     {
         var next = TypeClasses.Payload(type) ?? TypeClasses.Awaited(type)
-            ?? (DropOf(type) is { } drop ? new MethodKey(drop, type, []).Close().Result : null);
+            ?? (ProgramFacts.DropOf(type) is { } drop ? new MethodKey(drop, type, []).Close().Result : null);
         return next is not null && Releases(next) ? TypeClasses.Unaliased(next) : null;
     }
 

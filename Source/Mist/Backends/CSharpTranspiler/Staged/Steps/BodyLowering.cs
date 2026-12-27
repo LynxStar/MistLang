@@ -46,7 +46,7 @@ internal sealed partial class BodyLowering
             var receiver = facts.Receiver ?? Holder(owner);
             self = new LoweredLocal("this", receiver, LoweredLocalKind.Self, owner)
             {
-                Passing = ProgramFacts.ReceiverPassing(ClassOf(receiver)),
+                Passing = ProgramFacts.ReceiverPassing(receiver),
             };
         }
     }

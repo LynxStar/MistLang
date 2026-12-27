@@ -149,17 +149,17 @@ internal sealed partial class BodyLowering
             DefaultExpression initial when type is ConstructedType { Definition: StructType } && ValueClosings.Fields(type).Any() =>
                 InitializeSlots(initial, new StorageDefault(initial, type)),
             IndexExpression index when PlaceOf(index) is { } elementPlace => new Read(index, elementPlace),
-            IndexExpression { Indexer: { } getter, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
-                Indexed(index, getter, Snapshot(Value(index.Receiver)), Value(index.Index), type),
+            IndexExpression { Indexer: not null, FromEnd: null, Slice: null, Captures.Count: 0 } index =>
+                Indexed(index, type),
             DefaultExpression { Captures.Count: 0 } initial when ClassOf(type) == TypeClass.Reference
                 && TypeClasses.Declaration(type) is ClassType { IsSupplied: false } declared
                 && !declared.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) => new Construct(initial, type, null, []),
             NewExpression creation => LowerNew(creation),
             InterpolatedStringExpression interpolated => LowerInterpolation(interpolated),
-            CastExpression { Operator: { } op, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
-                ConversionCall(cast, cast.Operand, op, slot, cast.OperatorClosing),
-            ImplicitConversionExpression { Operator: { } op, ParameterType: { } slot } conversion =>
-                ConversionCall(conversion, conversion.Operand, op, slot, conversion.OperatorClosing),
+            CastExpression { Operator: not null, ParameterType: { } slot, IsConditional: false, Captures.Count: 0 } cast =>
+                ConversionCall(cast, slot),
+            ImplicitConversionExpression { Operator: not null, ParameterType: { } slot } conversion =>
+                ConversionCall(conversion, slot),
             ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } widened => Entering(widened.Operand, type),
             CastExpression { Operator: null, IsConditional: false, Captures.Count: 0, AmbiguousOperators.Count: 0 } cast
                 when TypeClasses.IsNumber(TypeOf(cast.Operand)) && TypeClasses.IsNumber(type) && Same(type, Close(cast.TargetType)) =>
@@ -213,9 +213,8 @@ internal sealed partial class BodyLowering
         {
             var holder = binary.OperatorClosing.EnclosingInstantiation(owner, interner: null);
             var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
-            var arguments = new List<Operand>();
-            LowerArguments([binary.Left, binary.Right], op.ParametersList, binary.ParameterTypes, [], arguments, Parameterized(op));
-            return new Call(binary, key, null, Passed(arguments, 0, op.ParametersList, binary.ParameterTypes), type);
+            var arguments = LowerArguments(facts.Content.Call(binary), op.ParametersList, binary.ParameterTypes, Parameterized(op));
+            return new Call(binary, key, null, arguments, type);
         }
 
         if(!BuiltIn(binary.Operator) || binary.AmbiguousOperators.Count > 0)

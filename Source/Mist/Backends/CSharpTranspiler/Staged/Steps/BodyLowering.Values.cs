@@ -102,7 +102,7 @@ internal sealed partial class BodyLowering
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Of(tuple).Operands)
         {
-            elements.Add(Snapshot(Hold(Entering(frame, (Expression)input.Source, input.Target!))));
+            elements.Add(Snapshot(Hold(Entering(frame, (Expression)input.Source, facts.Values.Canonical(input.Target!)))));
         }
 
         return elements;

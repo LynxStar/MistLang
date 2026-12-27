@@ -1,0 +1,33 @@
+public class Cell<T, N:ZeroOrPositiveInt>
+{
+    public T Item;
+    public Cell(T item) { Item = item; }
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    static void Write(Cell<int, unknown> cell)
+    {
+        cell.Item = cell.Item + cell.Size();
+    }
+
+    static void Show(ZeroOrPositiveInt n)
+    {
+        var literal = new Cell<int, 5>(1);
+        Cell<int, unknown> alias = literal;
+        Write(alias);
+        Console.WriteLine(literal.Item);
+        literal.Item = 42;
+        Console.WriteLine(alias.Item);
+        var dynamicCell = new Cell<int, n>(2);
+        Write(dynamicCell);
+        Console.WriteLine(dynamicCell.Item);
+    }
+
+    public static void Main()
+    {
+        Show(5);
+        Show(8);
+    }
+}

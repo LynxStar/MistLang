@@ -1,0 +1,4 @@
+name = "TakeSameIndex"
+
+[global_usings]
+namespaces = ["Standard"]

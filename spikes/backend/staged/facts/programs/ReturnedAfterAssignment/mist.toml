@@ -1,0 +1,4 @@
+name = "ReturnedAfterAssignment"
+
+[global_usings]
+namespaces = ["Standard"]

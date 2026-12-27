@@ -1,0 +1,12 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var values = [1, 2];
+        ref int slot = values[^1];
+        slot = 9;
+        Console.WriteLine(values[1]);
+    }
+}

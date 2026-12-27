@@ -1,0 +1,11 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var values = [9, 2];
+        values[0] := values[0];
+        Console.WriteLine(values[0]);
+    }
+}

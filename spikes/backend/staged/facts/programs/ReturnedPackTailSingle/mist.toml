@@ -1,0 +1,4 @@
+name = "ReturnedPackTailSingle"
+
+[global_usings]
+namespaces = ["Standard"]

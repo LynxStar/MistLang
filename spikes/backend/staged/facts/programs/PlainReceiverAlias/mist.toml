@@ -1,0 +1,4 @@
+name = "PlainReceiverAlias"
+
+[global_usings]
+namespaces = ["Standard"]

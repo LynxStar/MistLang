@@ -1,0 +1,12 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int original = 9;
+        ref int alias = original;
+        original := alias;
+        Console.WriteLine(original);
+    }
+}

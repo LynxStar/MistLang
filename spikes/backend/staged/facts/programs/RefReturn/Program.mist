@@ -1,0 +1,27 @@
+using Standard;
+
+public class Cell
+{
+    public int Value;
+
+    public Cell(int value)
+    {
+        Value = value;
+    }
+
+    public ref int Slot()
+    {
+        return ref Value;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var cell = new Cell(1);
+        ref int slot = cell.Slot();
+        slot = 9;
+        Console.WriteLine(cell.Value);
+    }
+}

@@ -1,0 +1,4 @@
+name = "PackRefTailSingle"
+
+[global_usings]
+namespaces = ["Standard"]

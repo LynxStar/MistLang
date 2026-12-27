@@ -1,0 +1,14 @@
+using Standard;
+using System.Collections.Generic;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var values = new Dictionary<string, int>();
+        values["one"] = 9;
+        int value = 0;
+        values.TryGetValue("one", ref value);
+        Console.WriteLine(value);
+    }
+}

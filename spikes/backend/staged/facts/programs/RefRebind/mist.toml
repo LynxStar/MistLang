@@ -1,0 +1,4 @@
+name = "RefRebind"
+
+[global_usings]
+namespaces = ["Standard"]

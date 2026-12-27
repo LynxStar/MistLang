@@ -40,6 +40,8 @@ internal sealed record CsField(Accessibility Access, bool Static, bool Readonly,
 internal sealed record CsSignature(CsType Owner, string Name, CsType? Result, bool Static, ImmutableArray<CsType> Parameters, bool Async = false, bool RefResult = false)
 {
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
+
+    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 }
 
 internal sealed record CsMethod(
@@ -121,6 +123,8 @@ internal sealed record CsTypeName(CsType Type) : CsExpression;
 internal sealed record CsMember(CsExpression Receiver, string Name) : CsExpression
 {
     public ImmutableArray<CsType> TypeArguments { get; init; } = [];
+
+    public ImmutableArray<CsAttribute> Attributes { get; init; } = [];
 }
 
 internal sealed record CsElement(CsExpression Array, CsExpression Index) : CsExpression;

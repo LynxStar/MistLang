@@ -155,6 +155,7 @@ internal sealed record Representation(
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
                 method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef)
             {
+                Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
             };
         });

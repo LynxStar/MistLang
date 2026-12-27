@@ -106,6 +106,11 @@ internal sealed class SourcePrinter
         names.Clear();
         used.Clear();
         used.UnionWith(imports.Select(type => type.Name));
+        foreach(var attribute in method.Signature.Attributes)
+        {
+            Line($"[{Type(attribute.Type)}({Arguments(attribute.Arguments)})]");
+        }
+
         if(method.JsonConstructor)
         {
             Line("[global::System.Text.Json.Serialization.JsonConstructor]");

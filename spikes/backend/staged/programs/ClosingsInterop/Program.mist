@@ -1,0 +1,22 @@
+public sealed class Bucket : System.Collections.Generic.List<int>
+{
+    public Bucket(int size) : base(size) { }
+}
+
+public class Program
+{
+    private static int Position()
+    {
+        Console.WriteLine("index");
+        return 0;
+    }
+
+    public static void Main()
+    {
+        var bucket = new Bucket(3);
+        bucket.Add(7);
+        int[] numbers = [8];
+        _ = numbers[Position()];
+        Console.WriteLine(bucket.Count);
+    }
+}

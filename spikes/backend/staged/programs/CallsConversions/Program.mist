@@ -1,0 +1,28 @@
+public readonly class Money
+{
+    public int Amount { get; }
+    public Money(int value) { this.Amount = value; }
+}
+
+public class Lion : IClonable<Lion>
+{
+    private int count;
+    public Lion(int n) { this.count = n; }
+    public Lion Clone() { return new Lion(count + 1); }
+    public int Get() { return count; }
+}
+
+public type Cash = new Money;
+public type Puma = new Lion;
+
+public class Program
+{
+    public static void Main()
+    {
+        Cash c = (Cash)new Money(7);
+        Money m = c;
+        Puma p = (Puma)new Lion(3);
+        Lion copy = (Lion)p;
+        Console.WriteLine($"{m.Amount} {p.Get()} {copy.Get()}");
+    }
+}

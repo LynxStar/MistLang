@@ -22,7 +22,7 @@ internal sealed partial class BodyLowering
 
     private readonly ReleaseDuties duties;
 
-    private readonly LoweredLocal? self;
+    private LoweredLocal? self;
 
     private List<LoweredStatement> current = [];
 
@@ -88,6 +88,12 @@ internal sealed partial class BodyLowering
             parameters.Add(local);
         }
 
+        var receiverLocal = lowering.self;
+        if(ProgramFacts.ImplicitReceiver(method) is { } implicitReceiver)
+        {
+            lowering.self = lowering.locals[implicitReceiver];
+        }
+
         if(method is MemberBody { Origin: PropertyAccessor { ValueParameter: { } value } })
         {
             lowering.locals[value] = parameters[^1];
@@ -142,7 +148,7 @@ internal sealed partial class BodyLowering
 
         lowering.CheckBody(block);
         var references = new BodyReferences([.. lowering.types], [.. lowering.calls], [.. lowering.fields]);
-        return new LoweredBody(body, parameters, lowering.self, block, references);
+        return new LoweredBody(body, parameters, receiverLocal, block, references);
     }
 
     private void CheckMember()
@@ -185,11 +191,6 @@ internal sealed partial class BodyLowering
         {
             _ = Supported(Close(method.ReturnType), "result");
         }
-
-        if(method.Modifiers.ReturnsReadonlyRef)
-        {
-            Refuse("member: returns a readonly reference");
-        }
     }
 
     private void CheckParameter(Parameter parameter)
@@ -197,11 +198,6 @@ internal sealed partial class BodyLowering
         if(parameter.Modifier.Direction == ByRefDirection.Out)
         {
             Refuse("parameter: output reference");
-        }
-
-        if(parameter.IsFlattened)
-        {
-            Refuse("parameter: variadic");
         }
 
         _ = Supported(Close(parameter.Type), "parameter");
@@ -239,6 +235,11 @@ internal sealed partial class BodyLowering
 
     private IMistType TypeOf(Expression expression)
     {
+        if(expression is MemberAccessExpression access && facts.Content.PackLength(access) is not null)
+        {
+            return facts.Integer;
+        }
+
         if(expression is MemberAccessExpression { MemberName: "Length", IsConditional: false } length
             && TypeClasses.SequenceElement(Close(length.Receiver.Type)) is not null)
         {
@@ -348,7 +349,13 @@ internal sealed partial class BodyLowering
             _ = Supported(type, "local");
             found = new LoweredLocal(local.Name, type, LoweredLocalKind.Declared, local)
             {
-                Passing = local.IsRef ? ArgumentPassing.Reference : ArgumentPassing.Value,
+                Passing = local switch
+                {
+                    { IsRef: false } => ArgumentPassing.Value,
+                    { IsReadonly: true } => ArgumentPassing.ReadonlyReference,
+                    _ => ArgumentPassing.Reference,
+                },
+                Scoped = local.IsRef && facts.Content.Scoped(facts.Body, local),
             };
             locals[local] = found;
         }

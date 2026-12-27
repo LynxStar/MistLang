@@ -24,7 +24,7 @@ public sealed class WaitAnalysisTests
         public ImmutableHashSet<MethodKey> Members => members;
         public ImmutableHashSet<IMistType> Types => types;
 
-        public bool Suspends(Operation operation)
+        public bool Suspends(MethodKey owner, Operation operation)
         {
             return suspends(operation);
         }

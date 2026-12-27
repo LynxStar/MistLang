@@ -1,0 +1,26 @@
+public class Counter
+{
+    public int Offset;
+    public int Add(int x) { return x + Offset; }
+    public func<int, int> Get() { return Add; }
+}
+
+public class Program
+{
+    static T Same<T>(T x) { return x; }
+    static int Apply(int x, func<int, int> f) { return f(x); }
+    static int Twice(int x) { return 2 * x; }
+
+    public static void Main()
+    {
+        var c = new Counter() { Offset = 4 };
+        func<int, int> f = c.Add;
+        var g = c.Get();
+        c.Offset = 7;
+        c = new Counter();
+        func<int, int> twice = Twice;
+        int Again(int i) { if (i == 0) { return 0; } return 1 + Again(i - 1); }
+        func<int, Task<int>> work = async x => x + 1;
+        Console.WriteLine($"{f(1)} {g(2)} {twice(3)} {Again(4)} {work(10)} {Apply(5, Same)}");
+    }
+}

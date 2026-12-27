@@ -33,7 +33,7 @@ internal sealed partial class TreeBuilder
             var parameters = Parameters(signature);
             var keys = parameters.Skip(body.SetterFor is null ? 0 : 1);
             var storage = signature.Static && keys.Any()
-                ? Stored(signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
+                ? Stored((CsNamed)signature.Owner, property.Name, keys.Select(key => new CsVariable(key)))
                 : new CsMember(receiver, property.Name);
             CsStatement action = body.SetterFor is null ? new CsReturn(storage) : new CsAssign(storage, new CsVariable(parameters[0]));
             return new CsMethod(body.Modifiers.Accessibility, signature, parameters, null, new CsBlock([action]), Getter: body.SetterFor is null && parameters.IsEmpty);

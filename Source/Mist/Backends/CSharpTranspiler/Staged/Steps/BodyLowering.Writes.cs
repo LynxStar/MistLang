@@ -145,7 +145,8 @@ internal sealed partial class BodyLowering
         }
 
         if(!TypeClasses.IsPrimitive(target) || !TypeClasses.IsPrimitive(TypeOf(compound.Value)) || !Same(Close(compound.ResultType), target)
-            || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo))
+            || compound.OperatorKind is not (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.Modulo
+                or BinaryOperatorKind.BitwiseAnd or BinaryOperatorKind.BitwiseOr or BinaryOperatorKind.ExclusiveOr or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift))
         {
             throw new UnsupportedConstructException($"compound assignment: {compound.OperatorKind} over {Describe(target)}");
         }

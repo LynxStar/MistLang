@@ -10,19 +10,31 @@ internal sealed partial class BodyLowering
 {
     private void LowerStatements(IReadOnlyList<Statement> statements)
     {
+        var left = false;
         foreach(var statement in statements)
         {
+            if(left && statement is not LocalFunctionStatement)
+            {
+                continue;
+            }
+
             if(refusals is not null)
             {
                 InspectStatement(statement);
                 continue;
             }
 
-            LowerStatement(statement);
-            if(facts.Content.Leaves(statement) || current is [.., Unreachable])
+            if(left)
             {
-                break;
+                var exit = current[^1];
+                current.RemoveAt(current.Count - 1);
+                LowerStatement(statement);
+                current.Add(exit);
+                continue;
             }
+
+            LowerStatement(statement);
+            left = facts.Content.Leaves(statement) || current is [.., Unreachable];
         }
     }
 
@@ -55,6 +67,24 @@ internal sealed partial class BodyLowering
 
             case WithBlockStatement scope:
                 Emit(Scope(scope, () => Install(scope)));
+                break;
+
+            case LocalFunctionStatement function:
+                DeclareFunction(function);
+                break;
+
+            case RefRebindStatement rebind:
+                if(facts.Content.Of(rebind).Writes is not [{ Kind: WriteKind.RefRebind, Destination.Root.Binding: { } binding, Referent: { } source }]
+                    || facts.Content.Escapes(facts.Body, rebind) || Acquire(source) is not { } place)
+                {
+                    throw new UnsupportedConstructException("reference rebind without a surviving place");
+                }
+
+                Emit(new Store(rebind, new LocalPlace(rebind, LocalOf(binding)), place) { Rebind = true });
+                break;
+
+            case TupleDeconstructionStatement tuple:
+                Deconstruct(tuple);
                 break;
 
             case LocalDeclarationStatement declaration:
@@ -109,7 +139,13 @@ internal sealed partial class BodyLowering
         var local = LocalOf(declaration.Local);
         if(declaration.Local.IsRef)
         {
-            if(declaration.Local.IsReadonly || referent is null || Acquire(referent) is not { } location)
+            if(referent is null)
+            {
+                Emit(new Declare(declaration, local, null));
+                return;
+            }
+
+            if(Acquire(referent) is not { } location)
             {
                 throw new UnsupportedConstructException("readonly or unbound reference local");
             }

@@ -95,6 +95,7 @@ internal sealed class SourcePrinter
         return passing switch
         {
             ArgumentPassing.Value => "",
+            ArgumentPassing.Output => "out ",
             ArgumentPassing.Reference => "ref ",
             ArgumentPassing.ReadonlyReference => "in ",
             _ => throw new UnsupportedConstructException($"argument passed by {passing}"),
@@ -120,7 +121,8 @@ internal sealed class SourcePrinter
         var parameters = string.Join(", ", method.Parameters.Select(local => $"{Prefix(local.Passing)}{Type(local.Type)} {Name(local)}"));
         var qualifier = method.Implements is { } contract ? Type(contract) + "." : "";
         var access = method.Implements is null ? Access(method.Access) + " " : "";
-        var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{(signature.RefResult ? "ref " : "")}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
+        var resultPrefix = signature.ReadonlyResult ? "ref readonly " : signature.RefResult ? "ref " : "";
+        var head = signature.Result is null ? Identifier(((CsNamed)signature.Owner).Name) : $"{resultPrefix}{Type(signature.Result)} {qualifier}{Identifier(signature.Name)}";
         if(method.BinaryOperator is { } binary)
         {
             head = $"{Type(signature.Result!)} operator {Operator(binary)}";
@@ -167,10 +169,21 @@ internal sealed class SourcePrinter
                 case CsBlock nested:
                     Block(nested);
                     break;
+                case CsDeclarationStatement { Initial: CsLambda { LocalResult: { } resultType } function } named:
+                    var parameters = string.Join(", ", function.Parameters.Select(parameter => $"{Prefix(parameter.Passing)}{Type(parameter.Type)} {Name(parameter)}"));
+                    Line($"{(function.Async ? "async " : "")}{Type(resultType)} {Name(named.Local)}({parameters})");
+                    Block(function.Body);
+                    break;
                 case CsDeclarationStatement declaration:
-                    var prefix = Prefix(declaration.Local.Passing);
-                    var initial = declaration.Initial is null ? "" : $" = {prefix}{Top(declaration.Initial)}";
-                    Line($"{prefix}{Type(declaration.Local.Type)} {Name(declaration.Local)}{initial};");
+                    var local = declaration.Local;
+                    var prefix = local.Passing == ArgumentPassing.ReadonlyReference ? "ref readonly " : Prefix(local.Passing);
+                    var initial = declaration.Initial is null ? "" : $" = {(prefix.Length == 0 ? "" : "ref ")}{Top(declaration.Initial)}";
+                    if(prefix.Length != 0 && declaration.Initial is null)
+                    {
+                        initial = $" = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{Type(local.Type)}>()";
+                    }
+
+                    Line($"{(local.Scoped ? "scoped " : "")}{prefix}{Type(local.Type)} {Name(local)}{initial};");
                     break;
                 case CsAssign write:
                     Line($"{Expression(write.Target)} = {Expression(write.Value)};");
@@ -237,6 +250,11 @@ internal sealed class SourcePrinter
         return $"{(lambda.Async ? "async " : "")}({parameters}) =>{Environment.NewLine}{body}";
     }
 
+    internal static bool NeedsUnchecked(CsBinary binary)
+    {
+        return binary.Wrap && TemporaryFolding.Constant(binary);
+    }
+
     private string Expression(CsExpression expression)
     {
         return expression switch
@@ -259,11 +277,13 @@ internal sealed class SourcePrinter
             CsNew creation => $"new {Type(creation.Type)}({Arguments(creation.Arguments)})",
             CsCall call => $"{Expression(call.Target)}({Arguments(call.Arguments)})",
             CsCast { Checked: true } narrow => $"checked(({Type(narrow.Type)}){Expression(narrow.Value)})",
+            CsCast { Type: CsNamed { Namespace: "System", Name: "Byte" or "SByte" or "Int16" or "UInt16" } } small
+                when TemporaryFolding.Constant(small) => $"unchecked(({Type(small.Type)}){Expression(small.Value)})",
             CsCast cast => $"(({Type(cast.Type)}){Expression(cast.Value)})",
             CsReference reference => Prefix(reference.Passing) + Expression(reference.Value),
             CsUnary { Kind: CsUnaryKind.Complement } unary => $"(~{Expression(unary.Value)})",
             CsUnary unary => $"({(unary.Kind == CsUnaryKind.Not ? "!" : "-")}{Expression(unary.Value)})",
-            CsBinary binary => $"{(binary.Wrap ? "unchecked" : "")}({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
+            CsBinary binary => $"{(NeedsUnchecked(binary) ? "unchecked" : "")}({Expression(binary.Left)} {Operator(binary.Kind)} {Expression(binary.Right)})",
             _ => throw new UnsupportedConstructException(expression.GetType().Name),
         };
     }

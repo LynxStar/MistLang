@@ -222,7 +222,7 @@ internal sealed class TemporaryFolding(List<CsStatement> output, Dictionary<CsLo
         };
     }
 
-    private static bool Constant(CsExpression expression)
+    internal static bool Constant(CsExpression expression)
     {
         return expression switch
         {

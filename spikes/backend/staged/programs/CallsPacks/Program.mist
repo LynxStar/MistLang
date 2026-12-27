@@ -1,0 +1,25 @@
+public class Program
+{
+    static int Sum(params int[] values)
+    {
+        var s = 0;
+        foreach(var n in values) { s += n; }
+        return s;
+    }
+
+    static (int, int) Pair()
+    {
+        Console.WriteLine("pair");
+        return (4, 5);
+    }
+
+    static int Difference(int a, int b) { return a - b; }
+
+    public static void Main()
+    {
+        var (a, b) = Pair();
+        Console.WriteLine($"{Sum()} {Sum(a, b)} {Difference(Pair()...)}");
+        var t = (a, b);
+        Console.WriteLine(t is (4, 5));
+    }
+}

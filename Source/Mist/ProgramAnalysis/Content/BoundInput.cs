@@ -50,3 +50,5 @@ internal enum CallPhase
 }
 
 internal readonly record struct InputAction(CallPhase Phase, int Index = -1, SlotCapture? Capture = null);
+
+internal sealed record InputPack(Parameter Formal, int Ordinal, IMistType Type, bool Whole);

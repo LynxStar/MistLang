@@ -11,6 +11,54 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
 
 internal sealed partial class BodyLowering
 {
+    private static bool Intrinsic(IMistType type)
+    {
+        return TypeClasses.IsPrimitive(ProgramFacts.Backing(type)?.Type ?? type);
+    }
+
+    private static MethodKey UnwrapKey(IMistType type, IMistType source)
+    {
+        return ProgramFacts.ToSource(type, source) ?? throw new UnsupportedConstructException("operator without a conversion to its intrinsic source");
+    }
+
+    private Operand Unwrapped(Operand operand, object? origin)
+    {
+        return ProgramFacts.Backing(operand.Type) is { } backing
+            ? Hold(CopyCall(UnwrapKey(operand.Type, backing.Type), operand, backing.Type, origin)) : operand;
+    }
+
+    private Operation Wrapped(Expression origin, IMistType type, Func<IMistType, Operation> operation)
+    {
+        if(ProgramFacts.Backing(type) is not { } backing)
+        {
+            return operation(type);
+        }
+
+        var key = ProgramFacts.Wrap(type) ?? throw new UnsupportedConstructException("operator without a conversion from its intrinsic source");
+        return CopyCall(key, Hold(operation(backing.Type)), type, origin);
+    }
+
+    private static bool NumericCast(IMistType type)
+    {
+        return TypeClasses.IsNumber(type) || TypeClasses.Is(type, ProgramModel.WellKnownTypes.Char);
+    }
+
+    private Operation CopyValue(CloneExpression clone, Operand value)
+    {
+        if(TypeClasses.FlatCopy(value.Type))
+        {
+            return new Clone(clone, value);
+        }
+
+        if(facts.Content.Of(clone).Runs is [{ Kind: RunKind.Clone, Member: Method { Body: not null } selected, Conditional: false }])
+        {
+            var target = ProgramFacts.Resolve(new MethodKey(selected, TypeClasses.Unaliased(value.Type), []), null);
+            return new Call(clone, target, value, [], TypeOf(clone));
+        }
+
+        throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
+    }
+
     private Call ConversionCall(Expression origin, IMistType slot)
     {
         if(facts.Content.Operator(origin) is not { Member: CastOperator { Body: not null } or CastOperator { CopiesClone: true } } plan)
@@ -62,7 +110,7 @@ internal sealed partial class BodyLowering
         }
 
         var fields = ProgramFacts.CopyFields(source.Type, delivered);
-        if(fields.Any(pair => pair.To.Modifiers.IsReadonly || Owned(pair.Type))
+        if(fields.Any(pair => pair.To is Field { Modifiers.IsReadonly: true } || Owned(pair.Type))
             || ValueClosings.Fields(source.Type).Any() || ValueClosings.Fields(delivered).Any())
         {
             throw new UnsupportedConstructException("newtype conversion with readonly, owned or dependent storage");
@@ -73,8 +121,8 @@ internal sealed partial class BodyLowering
             : new StorageDefault(conversion, delivered));
         foreach(var (from, to, type) in fields)
         {
-            var value = Capture(new Read(conversion, new MemberPlace(conversion, input, from, type)));
-            Emit(new Store(conversion, new MemberPlace(conversion, result, to, type), value));
+            var value = Capture(new Read(conversion, new MemberPlace(conversion, input, from, type) { Storage = true }));
+            Emit(new Store(conversion, new MemberPlace(conversion, result, to, type) { Storage = true }, value));
         }
 
         Emit(new Return(conversion, result));

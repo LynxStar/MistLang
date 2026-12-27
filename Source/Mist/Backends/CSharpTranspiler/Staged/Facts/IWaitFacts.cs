@@ -10,7 +10,7 @@ internal interface IWaitFacts
 
     ImmutableHashSet<IMistType> Types { get; }
 
-    bool Suspends(Operation operation);
+    bool Suspends(MethodKey owner, Operation operation);
 
     bool Waits(MethodKey owner, LoweredFunction function, IMistType? type);
 }

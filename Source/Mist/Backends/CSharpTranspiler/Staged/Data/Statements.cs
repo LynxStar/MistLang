@@ -19,6 +19,8 @@ internal sealed class Declare(object? origin, LoweredLocal local, Operation? ini
 
 internal sealed class Store(object? origin, Place target, Operand value) : LoweredStatement(origin)
 {
+    public bool Rebind { get; init; }
+
     public Place Target { get; } = target;
 
     public Operand Value { get; } = value;

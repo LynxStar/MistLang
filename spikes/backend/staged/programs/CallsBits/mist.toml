@@ -1,0 +1,4 @@
+name = "CallsBits"
+
+[global_usings]
+namespaces = ["Standard"]

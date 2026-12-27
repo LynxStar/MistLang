@@ -37,9 +37,9 @@ internal static class WaitAnalysis
             return step switch
             {
                 LoweredBlock block => Block(block),
-                Declare { Initial: { } initial } declare when waiting.Suspends(initial) => new Suspend(declare.Origin, initial, declare.Local),
+                Declare { Initial: { } initial } declare when waiting.Suspends(owner, initial) => new Suspend(declare.Origin, initial, declare.Local),
                 Declare { Initial: { } initial } declare => new Declare(declare.Origin, declare.Local, Made(initial)),
-                Evaluate evaluate when waiting.Suspends(evaluate.Operation) => new Suspend(evaluate.Origin, evaluate.Operation, null),
+                Evaluate evaluate when waiting.Suspends(owner, evaluate.Operation) => new Suspend(evaluate.Origin, evaluate.Operation, null),
                 Evaluate evaluate => new Evaluate(evaluate.Origin, Made(evaluate.Operation)),
                 Branch branch => new Branch(branch.Origin, branch.Condition, Block(branch.Then), branch.Otherwise is null ? null : Block(branch.Otherwise)),
                 Loop loop => new Loop(loop.Origin, Block(loop.Body)),

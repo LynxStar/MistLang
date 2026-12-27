@@ -1,0 +1,4 @@
+name = "CallsOperators"
+
+[global_usings]
+namespaces = ["Standard"]

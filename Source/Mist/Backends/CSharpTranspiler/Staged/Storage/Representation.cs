@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Data;
+using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Backends.CSharpTranspiler.Staged.Waits;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -158,7 +159,7 @@ internal sealed record Representation(
             var owner = typeOf(key.Owner);
             return new CsSignature(owner, name,
                 method is Constructor ? null : waits && !method.Modifiers.IsAsync ? TaskStorage.Of(result).Type : result,
-                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef)
+                method.Modifiers.IsStatic || method.DeclaringBlock is not null, [.. signature.Parameters.Select(typeOf).Select(Stored)], waits, method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)
             {
                 Attributes = external ? [] : [.. method.DeclaredAttributesList.Select(attribute => CsAttribute.Of(attribute, typeOf))],
                 TypeArguments = external ? [.. key.Arguments.Select(typeOf).Select(Stored)] : [],
@@ -193,7 +194,12 @@ internal sealed record Representation(
             return new CsNamed("System", "Object");
         }
 
-        if(type is ITupleType { ElementTypes.Count: >= 2 and <= 7 } tuple)
+        if(type is ITupleType { ElementTypes.Count: 0 })
+        {
+            return new CsNamed("System", "ValueTuple");
+        }
+
+        if(type is ITupleType { ElementTypes.Count: >= 1 and <= 7 } tuple)
         {
             return new CsConstructed(new CsNamed("System", "ValueTuple"), [.. tuple.ElementTypes.Select(represent).Select(Stored)]);
         }

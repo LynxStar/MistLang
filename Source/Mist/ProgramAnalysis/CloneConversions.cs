@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,13 +16,55 @@ internal static class CloneConversions
             ? clone.CastOperatorsList.Find(op => op.CopiesClone && op.IsImplicit) : null;
     }
 
+    public static bool WidensStorage(IMistType source, IMistType target)
+    {
+        if(source is not ConstructedType { Definition: StructType { BaseType: null, IsSupplied: false } declaration } from
+            || target is not ConstructedType to || to.Definition != declaration || from.Enclosing != to.Enclosing
+            || declaration.TypeParametersList.Count != from.TypeArguments.Count || from.TypeArguments.Count != to.TypeArguments.Count)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach(var (index, slot) in declaration.TypeParametersList.Index())
+        {
+            var left = from.TypeArguments[index];
+            var right = to.TypeArguments[index];
+            if(ContextKeys.Same(left, right))
+            {
+                continue;
+            }
+
+            if(!slot.IsDependent || slot.IsPack || left is not LiftedType { Value: long or ulong or bool or char }
+                || RuntimeValues.RuntimeDomain(right, slot) is null)
+            {
+                return false;
+            }
+
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    public static Parameter? Receiver(Method method)
+    {
+        return method is CastOperator { ClonesThrough: not null } conversion ? conversion.SourceParameter : null;
+    }
+
+    public static CastOperator? Wrap(IMistType result)
+    {
+        return Backing(result)?.DeclaringType is ConcreteType clone
+            ? clone.CastOperatorsList.Find(op => op.CopiesClone && !op.IsImplicit) : null;
+    }
+
     public static Field? Backing(IMistType type)
     {
         return PurityJudge.DefinitionOf(type) is ConcreteType { CloneSource.IsIntrinsic: true } clone
             ? clone.FieldsList.Find(field => field.Name == "Value" && !field.Modifiers.IsStatic) : null;
     }
 
-    public static IReadOnlyList<(Field From, Field To, IMistType Type)>? Fields(IMistType from, IMistType to)
+    public static IReadOnlyList<(object From, object To, IMistType Type)>? Fields(IMistType from, IMistType to)
     {
         var source = Storage(from);
         var target = Storage(to);
@@ -30,34 +73,38 @@ internal static class CloneConversions
             return null;
         }
 
-        var result = new List<(Field, Field, IMistType)>();
+        var result = new List<(object, object, IMistType)>();
         foreach(var (read, write) in source.Zip(target))
         {
-            if(read.Field.Name != write.Field.Name || !ContextKeys.Same(read.Type, write.Type))
+            if(read.Name != write.Name || read.Member.GetType() != write.Member.GetType() || !ContextKeys.Same(read.Type, write.Type))
             {
                 return null;
             }
 
-            result.Add((read.Field, write.Field, read.Type));
+            result.Add((read.Member, write.Member, read.Type));
         }
 
         return result;
     }
 
-    private static List<(Field Field, IMistType Type)>? Storage(IMistType owner)
+    private static List<(object Member, string Name, IMistType Type)>? Storage(IMistType owner)
     {
-        var result = new List<(Field, IMistType)>();
+        var result = new List<(object, string, IMistType)>();
         foreach(var (type, _, substitution) in ConformanceAnalyzer.ReceiverChain(owner).Reverse())
         {
-            if(type.IsSupplied || type.PropertiesList.Exists(property => !property.Modifiers.IsStatic
-                && (property.UsesBackingField || property.Getter is { IsAuto: true })))
+            if(type.IsSupplied)
             {
                 return null;
             }
 
             foreach(var field in type.FieldsList.Where(MemberInheritance.Inherited))
             {
-                result.Add((field, substitution.Apply(field.Type, interner: null)));
+                result.Add((field, field.Name, substitution.Apply(field.Type, interner: null)));
+            }
+
+            foreach(var property in FlowContent.BackingSlots(type).Where(property => !property.Modifiers.IsStatic))
+            {
+                result.Add((property, property.Name, substitution.Apply(property.Type, interner: null)));
             }
         }
 

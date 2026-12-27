@@ -1,0 +1,18 @@
+public class Program
+{
+    static ref int Pick(ref int x) { return ref x; }
+
+    public static void Main()
+    {
+        int a = 1;
+        int b = 2;
+        ref int slot = Pick(ref a);
+        slot = 3;
+        ref slot = ref b;
+        slot = 4;
+        readonly ref int view = b;
+        int result = 0;
+        int quotient = System.Math.DivRem(17, 5, ref result);
+        Console.WriteLine($"{a} {view} {quotient} {result}");
+    }
+}

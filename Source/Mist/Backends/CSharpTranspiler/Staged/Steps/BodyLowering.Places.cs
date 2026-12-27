@@ -30,7 +30,7 @@ internal sealed partial class BodyLowering
             case MemberAccessExpression or PropertyReferenceExpression or IndexExpression when plan.Access == Acquisition.Returned:
                 var alias = new LoweredLocal($"ref{++temporaries}", TypeOf(source), LoweredLocalKind.Temporary, source)
                 {
-                    Passing = ArgumentPassing.Reference,
+                    Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
                 Emit(new Declare(source, alias, AccessorRead(plan, alias.Type, opened)));
                 return new LocalPlace(source, alias);
@@ -38,7 +38,7 @@ internal sealed partial class BodyLowering
             case InvocationExpression call when plan.Access == Acquisition.Returned:
                 var reference = new LoweredLocal($"ref{++temporaries}", TypeOf(call), LoweredLocalKind.Temporary, call)
                 {
-                    Passing = ArgumentPassing.Reference,
+                    Passing = plan.IsReadonlyReference ? ArgumentPassing.ReadonlyReference : ArgumentPassing.Reference,
                 };
                 Emit(new Declare(call, reference, LowerInvocation(call)));
                 return new LocalPlace(call, reference);
@@ -50,7 +50,7 @@ internal sealed partial class BodyLowering
                     return whole;
                 }
 
-                return Opens(whole) is { } held && Same(held, TypeOf(source)) ? new PayloadPlace(source, whole, TypeOf(source)) : null;
+                throw new UnsupportedConstructException("a narrowed optional used by reference");
 
             case IndexExpression index when plan.Element
                 && TypeClasses.SequenceElement(TypeOf(index.Receiver)) is { } element:
@@ -63,6 +63,15 @@ internal sealed partial class BodyLowering
                 return ChosenPlaceOf(selection, plan);
 
             default:
+                if(plan.Hops is [.., { Member: Field or Property } aggregate, { Kind: HopKind.Pack, Position: { } position }]
+                    && !plan.StaticMember && plan.Conditional == (opened is not null) && SupportedAccess(plan.Site))
+                {
+                    var owner = opened ?? (plan.Receiver is { } target ? Holder(target, retain, plan.ReceiverStorage) : SelfHolder(source));
+                    var tuple = ProgramFacts.StorageType(owner.Type, aggregate.Member);
+                    var stored = new MemberPlace(source, owner, aggregate.Member, tuple) { Storage = aggregate.Kind == HopKind.Backing };
+                    return Projection(source, stored, position).Place;
+                }
+
                 if(!SupportedAccess(plan.Site) || (!plan.Tuple && !ProgramFacts.Stored(plan.Member!) && plan.Hops is not [.., { Kind: HopKind.Backing }])
                     || plan.Conditional != (opened is not null))
                 {
@@ -87,7 +96,7 @@ internal sealed partial class BodyLowering
                     };
                 }
 
-                if(plan.Tuple && (receiver is null || TypeOf(receiver) is not TupleType shape || !shape.PositionalFields.Contains((Field)member)))
+                if(plan.Tuple && (receiver is null || TypeClasses.Unaliased(TypeOf(receiver)) is not ITupleType))
                 {
                     return null;
                 }
@@ -138,7 +147,8 @@ internal sealed partial class BodyLowering
 
     private IMistType StaticHolder(MemberType declaring, Expression? named, string what)
     {
-        var holder = Holder(declaring);
+        var holder = self is { Kind: LoweredLocalKind.Parameter } && TypeClasses.Declaration(self.Type) == declaring
+            ? self.Type : Holder(declaring);
         var written = WrittenOwner(named) is { } source ? Close(source) : null;
         if(written is not null && ReferenceEquals(TypeClasses.Declaration(written), declaring))
         {
@@ -236,7 +246,7 @@ internal sealed partial class BodyLowering
 
     private static bool SupportedAccess(object site)
     {
-        return site is BackingFieldReferenceExpression or FieldReferenceExpression { Through: null } or PropertyReferenceExpression { Through: null }
+        return site is BackingFieldReferenceExpression or FieldReferenceExpression or PropertyReferenceExpression
             or MemberAccessExpression { MovesReceiver: false };
     }
 }

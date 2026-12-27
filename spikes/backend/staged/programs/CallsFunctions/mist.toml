@@ -1,0 +1,4 @@
+name = "CallsFunctions"
+
+[global_usings]
+namespaces = ["Standard"]

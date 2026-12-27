@@ -1,0 +1,12 @@
+public type Age = new int;
+
+public class Program
+{
+    public static void Main()
+    {
+        Age a = 3;
+        Age b = a + (Age)1;
+        long wide = b;
+        Console.WriteLine($"{b} {wide} {a < b} {a + 3}");
+    }
+}

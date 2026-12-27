@@ -96,6 +96,44 @@ public sealed class DeclaredMemberTests
     }
 
     [Fact]
+    public void WideningStorageInstallsLiteralSlotsOnlyInTheSameStruct()
+    {
+        var number = Struct("Int32");
+        var cell = Struct("Cell<>");
+        var slot = new TypeParameter("N", 0, new(null), cell) { IsDependent = true, Domain = number };
+        cell.TypeParametersList.Add(slot);
+        var literal = new ConstructedType(cell, [new LiftedType(number, 4L)]);
+        var varying = new ConstructedType(cell, [new UnknownValueType(number)]);
+
+        Assert.True(CloneConversions.WidensStorage(literal, varying));
+        Assert.False(CloneConversions.WidensStorage(varying, literal));
+        Assert.False(CloneConversions.WidensStorage(literal, new ConstructedType(cell, [new LiftedType(number, 5L)])));
+        Assert.False(CloneConversions.WidensStorage(literal, new ConstructedType(Struct("Other<>"), varying.TypeArguments)));
+    }
+
+    [Fact]
+    public void StorageCopyPairsOnlyMatchingInstanceBackingSlots()
+    {
+        var source = Class("Box");
+        var target = Class("Copy");
+        var held = Struct("Item");
+        var read = new Property("Value", held, default) { Getter = new() { IsAuto = true } };
+        var write = new Property("Value", held, default) { Getter = new() { IsAuto = true } };
+        source.PropertiesList.Add(read);
+        source.PropertiesList.Add(new Property("Total", held, new MemberModifiers { IsStatic = true }) { Getter = new() { IsAuto = true } });
+        target.PropertiesList.Add(write);
+
+        var pair = Assert.Single(CloneConversions.Fields(source, target)!);
+
+        Assert.Same(read, pair.From);
+        Assert.Same(write, pair.To);
+        Assert.Same(held, pair.Type);
+        target.PropertiesList.Clear();
+        target.FieldsList.Add(new Field("Value", held, default, default));
+        Assert.Null(CloneConversions.Fields(source, target));
+    }
+
+    [Fact]
     public void AutomaticPropertyStorageCannotBeSkippedByAFieldCopy()
     {
         var owner = Class("Box");

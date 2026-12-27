@@ -38,6 +38,11 @@ public sealed class FlowContentTests
             WrittenRef = [.. Enumerable.Repeat(false, width), byRef],
         };
         var run = Assert.Single(content.Of(call).Runs);
+        var binding = Assert.IsType<InputPack>(content.Pack(run));
+        Assert.Same(pack, binding.Formal);
+        Assert.Equal(0, binding.Ordinal);
+        Assert.False(binding.Whole);
+        Assert.Equal(width, Assert.IsType<TupleType>(binding.Type).ElementTypes.Count);
         var last = Assert.Single(run.For(suffix));
         Assert.Same(actual, last.Source);
         Assert.Equal(1, last.Ordinal);

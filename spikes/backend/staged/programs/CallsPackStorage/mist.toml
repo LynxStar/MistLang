@@ -1,0 +1,4 @@
+name = "CallsPackStorage"
+
+[global_usings]
+namespaces = ["Standard"]

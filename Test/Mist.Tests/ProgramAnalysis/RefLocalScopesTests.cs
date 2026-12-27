@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -15,6 +16,25 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class RefLocalScopesTests
 {
     private readonly FrameFragments frames = new();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefSuffixAfterAnExpandedPackRetainsTheScopeOfItsActual(bool nested)
+    {
+        var inner = FrameFragments.Local("value", frames.Integer);
+        var alias = FrameFragments.Local("alias", frames.Integer, isRef: true);
+        var declaration = FrameFragments.Declare(inner, HandBuiltModel.Literal(frames.Integer, 1L));
+        var actual = FrameFragments.Ref(inner);
+        var rebind = Rebind(alias, actual);
+        var body = nested
+            ? HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(declaration, rebind))
+            : HandBuiltModel.Block(AliasOfCallerStorage(alias), declaration, rebind);
+        var formal = new Parameter("end", frames.Integer, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var input = new BoundInput(InputRole.Argument, 3, actual, formal, 1, null, frames.Integer, true, InputMode.Writable);
+
+        Assert.Equal(nested, RefLocalScopes.Of(body).OutlivesInput(rebind, input));
+    }
 
     [Theory]
     [InlineData(true)]

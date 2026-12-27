@@ -41,6 +41,17 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("call: closing, spread or catch machinery");
         }
 
+        if(callee is { DeclaringType: null, DeclaringBlock: null, Body: not null })
+        {
+            var localTarget = FunctionTarget(invocation, callee);
+            return new Invoke(invocation, localTarget, Inputs(plan, null), TypeOf(invocation));
+        }
+
+        if(callee.IsDerivedClone && plan.ReceiverExpression is { } original && TypeClasses.FlatCopy(TypeOf(original)))
+        {
+            return new Clone(invocation, Snapshot(Value(original)));
+        }
+
         if(callee is { ClrReceiver: not null, SequenceLengthOperation: SequenceLengthOperation.Preserved, Name: "AsSpan" }
             && plan is { ReceiverExpression: { } source, Inputs.Length: 0, Conditional: false }
             && TypeClasses.SpanElement(TypeOf(invocation)) is not null)
@@ -61,7 +72,7 @@ internal sealed partial class BodyLowering
 
         var typeArguments = plan.TypeArguments.Select(Close).ToList();
         var holder = CheckCallee(callee, typeArguments, invocation.Receiver);
-        if(invocation.EmptySpreads.Count > 0 || invocation.CatchAdapter is not null)
+        if(invocation.CatchAdapter is not null)
         {
             Refuse("call: closing, spread or catch machinery");
         }
@@ -133,7 +144,8 @@ internal sealed partial class BodyLowering
 
     private bool OnSelf(Operand? receiver)
     {
-        return (receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self);
+        return self is { Kind: LoweredLocalKind.Self }
+            && ((receiver is LocalPlace place && place.Local == self) || (receiver is LocalValue value && value.Local == self));
     }
 
     private static bool Parameterized(Method callee)
@@ -173,11 +185,6 @@ internal sealed partial class BodyLowering
         if(callee.ReceiverBlock is not null || callee.ClosedBlock is not null)
         {
             Refuse("call: extension member");
-        }
-
-        if(callee.Modifiers.ReturnsReadonlyRef || (callee.ReturnedLoanParameter is not null && !callee.Modifiers.IsRef))
-        {
-            Refuse("call: returns a reference or a loan");
         }
 
         return holder;
@@ -223,18 +230,12 @@ internal sealed partial class BodyLowering
     {
         void validate()
         {
-            if(plan.Inputs.Length != parameters.Count || plan.Inputs.Any(input => input.Source is null or SpreadExpression)
-                || parameters.Any(parameter => parameter.IsFlattened))
+            if(plan.Inputs.Any(input => input.Mode == InputMode.Open))
             {
-                throw new UnsupportedConstructException("call: spread, variadic or defaulted arguments");
+                throw new UnsupportedConstructException("call: open argument slot");
             }
 
-            if(plan.Inputs.Any(input => input.Mode == InputMode.Output))
-            {
-                Refuse("call: output argument");
-            }
-
-            if(parameterized && plan.Inputs.Length > 0 && bound?.Count != plan.Inputs.Length)
+            if(parameterized && plan.Inputs.Length > 0 && bound?.Count != parameters.Count)
             {
                 throw new UnsupportedConstructException("call: parameters of a generic without the types they were bound against");
             }
@@ -247,6 +248,7 @@ internal sealed partial class BodyLowering
     {
         var inputs = new CallInput[plan.Inputs.Length];
         var passed = new List<LoweredArgument>();
+        var pack = facts.Content.Pack(plan);
         Action<SlotCapture, Operand?>? capture = null;
         void prepare()
         {
@@ -254,11 +256,21 @@ internal sealed partial class BodyLowering
             validate?.Invoke();
         }
 
-        plan.Follow(() => receive?.Invoke(), (i, input) => inputs[i] = ReadInput(input), (i, input) =>
+        plan.Follow(() => receive?.Invoke(), (i, input) => ReadArguments(plan, inputs, i, input), (i, input) =>
         {
+            if(input.Role == InputRole.Default)
+            {
+                return;
+            }
+
             var value = Transfer(inputs[i]);
             passed.Add(new LoweredArgument(value, ProgramFacts.Transport(input.Mode), input.Formal, inputs[i].Slot));
         }, (slot, i) => capture?.Invoke(slot, i < 0 ? null : inputs[i].Value), prepare);
+        if(pack is { Whole: false } && plan.Member is Method { IsSupplied: false, DeclaringType.Assembly.Kind: not MistAssemblyKind.Ambient })
+        {
+            CollectPack(plan, pack, passed);
+        }
+
         return passed;
     }
 
@@ -299,12 +311,12 @@ internal sealed partial class BodyLowering
             return input.Value;
         }
 
-        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)) || !TypeClasses.FlatCopy(input.Value.Type))
+        if(input.Value is Place || copy.CopiesOwnedFields || copy.IsLifted || !Same(input.Value.Type, TypeOf(copy)))
         {
             throw new UnsupportedConstructException("copy into an owned parameter with nontrivial storage");
         }
 
-        var value = Hold(AfterEvaluation(copy, new Clone(copy, input.Value)));
+        var value = Hold(AfterEvaluation(copy, CopyValue(copy, input.Value)));
         MarkOwnership(copy, atArgument: true);
         return value;
     }
@@ -324,12 +336,6 @@ internal sealed partial class BodyLowering
         }
 
         var content = facts.Content.Of(creation);
-        if(content.HasEntries && content.Construction.Any(action => action.Phase == ConstructionPhase.Entry
-            && action.Site is not ObjectInitializerAssignment { Add: null, IsTargetFailed: false, Member: PropertyResult or FieldResult }))
-        {
-            Refuse("construction: initializer block");
-        }
-
         var type = TypeOf(creation);
         if(TypeClasses.ArrayElement(type) is { } element)
         {
@@ -345,11 +351,6 @@ internal sealed partial class BodyLowering
         {
             var capture = (SlotCapture)action.Site;
             locals[capture] = Capture(Lower(capture.Initializer)).Local;
-        }
-
-        if(creation.EmptySpreads.Count > 0)
-        {
-            Refuse("construction: closing, spread or context machinery");
         }
 
         if(TypeClasses.Declaration(type) is not (ClassType or StructType))

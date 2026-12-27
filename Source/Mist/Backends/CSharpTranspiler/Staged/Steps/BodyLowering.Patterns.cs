@@ -195,6 +195,16 @@ internal sealed partial class BodyLowering
             case ListPattern list:
                 return Listed(list, subject);
 
+            case TuplePattern { TestedType: null, OpenPack: null, CorrelatedInput: null, Constituent: null, MovesScrutinee: false, Binding: null } tuple
+                when TypeClasses.Unaliased(subject.Type) is ITupleType shape && tuple.Elements.Count == shape.ElementTypes.Count:
+                var tests = new List<Func<Operand>>();
+                foreach(var (index, part) in facts.Content.Of(tuple).Pattern!.Parts.Index())
+                {
+                    tests.Add(() => Matches(part, Hold(Projection(pattern, subject, index)), reads?.Part(index)));
+                }
+
+                return All(pattern, tests, null);
+
             case TuplePattern:
                 throw new UnsupportedConstructException("pattern: tuple over a tuple value");
 

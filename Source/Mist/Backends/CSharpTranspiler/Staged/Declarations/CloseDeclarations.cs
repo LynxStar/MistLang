@@ -333,7 +333,7 @@ internal sealed partial class CloseDeclarations(
 
         var table = Table(type, declaration);
         var closed = new ClosedType(type, declaration, table, [], []);
-        if(type is ConstructedType construction && declaration is ClassType && construction.TypeArguments.Any(argument => argument is UnknownType))
+        if(type is ConstructedType viewType && declaration is ClassType && viewType.TypeArguments.Any(argument => argument is UnknownType))
         {
             if(table.Base is not null || !table.Contracts.IsEmpty)
             {

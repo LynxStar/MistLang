@@ -105,7 +105,7 @@ internal sealed partial class BodyLowering
     {
         var run = use.Get ?? use.Set!;
         var member = run.Member!;
-        if(member is Property && !SupportedAccess(plan.Site) || member is Indexer && plan.Site is not IndexExpression { Slice: null, Captures.Count: 0 })
+        if((member is Property && !SupportedAccess(plan.Site)) || (member is Indexer && plan.Site is not IndexExpression { Slice: null, Captures.Count: 0 }))
         {
             throw new UnsupportedConstructException("access: dependent captures");
         }

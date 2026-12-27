@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts.Provisional;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -295,6 +294,4 @@ internal sealed class ProgramFacts(Model model)
     {
         return new Conversions(clones).KnownTest(source, target, varies);
     }
-
-
 }

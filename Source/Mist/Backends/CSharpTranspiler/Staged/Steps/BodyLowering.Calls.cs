@@ -169,7 +169,8 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(facts.Content.Call(chain).Member is not Constructor target)
+        var plan = facts.Content.Call(chain);
+        if(plan.Member is not Constructor target)
         {
             throw new UnsupportedConstructException("unresolved constructor delegation");
         }
@@ -179,7 +180,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException("release: a parameter handed on by a constructor chain that also computes an argument");
         }
 
-        var arguments = LowerArguments(facts.Content.Call(chain), target.ParametersList, chain.ChainParameterTypes, false);
+        var arguments = LowerArguments(plan, target.ParametersList, chain.ChainParameterTypes, false);
         if(chain.ChainKind == ConstructorChainKind.This)
         {
             Emit(new DelegateConstruction(new MethodKey(target, self!.Type, []), arguments));

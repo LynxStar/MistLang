@@ -209,11 +209,12 @@ internal sealed partial class BodyLowering
     private Operation LowerBinary(BinaryExpression binary)
     {
         var type = TypeOf(binary);
-        if(binary is { Operator: { IsSupplied: false, Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op, AmbiguousOperators.Count: 0 })
+        if(binary.AmbiguousOperators.Count == 0 && facts.Content.Operator(binary) is
+            { Member: Operator { IsSupplied: false, Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } op } plan)
         {
-            var holder = binary.OperatorClosing.EnclosingInstantiation(owner, interner: null);
+            var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
             var key = new MethodKey(op, holder is null ? owner : Close(holder), []);
-            var arguments = LowerArguments(facts.Content.Call(binary), op.ParametersList, binary.ParameterTypes, Parameterized(op));
+            var arguments = LowerArguments(plan, op.ParametersList, binary.ParameterTypes, Parameterized(op));
             return new Call(binary, key, null, arguments, type);
         }
 

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Data;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Steps;
@@ -34,24 +35,26 @@ internal sealed partial class BodyLowering
 
     private Operation LowerGroup(FunctionReferenceExpression group)
     {
-        if(TypeOf(group) is not FunctionType type || group.Receiver is not { } receiver || group.Method.Modifiers.IsStatic
+        var plan = facts.Content.Call(group);
+        var method = (Method)plan.Member!;
+        if(TypeOf(group) is not FunctionType type || plan.Receiver is not { } receiver || method.Modifiers.IsStatic
             || group.Captures.Count != 0 || group.CatchAdapter is not null || group.TypeArguments.Count != 0
-            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || group.Method.ParametersList.Count != type.ParameterTypes.Count
-            || group.Method.ParametersList.Exists(parameter => Passing(parameter, Close(parameter.Type)) != ArgumentPassing.Value)
-            || group.Method.Modifiers.IsRef || group.Method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
+            || ClassOf(TypeOf(receiver)) != TypeClass.Reference || method.ParametersList.Count != type.ParameterTypes.Count
+            || plan.Inputs.Any(input => input.Passing != ArgumentPassing.Value)
+            || method.Modifiers.IsRef || method.Modifiers.IsAsync || group.ContextTypes.Count != 0)
         {
-            throw new UnsupportedConstructException($"method group {group.Method.Name}");
+            throw new UnsupportedConstructException($"method group {method.Name}");
         }
 
-        _ = CheckCallee(group.Method, [], group);
+        _ = CheckCallee(method, [], group);
         var held = Capture(Lower(receiver));
-        var target = ProgramFacts.Resolve(new MethodKey(group.Method, TypeClasses.Unaliased(held.Type), []), null);
+        var target = ProgramFacts.Resolve(new MethodKey(method, TypeClasses.Unaliased(held.Type), []), null);
         var parameters = type.ParameterTypes.Select((part, index) =>
             new LoweredLocal($"arg{index}", part, LoweredLocalKind.Parameter, group)).ToArray();
         var function = Function(group, parameters, type.ReturnType, () =>
         {
             var arguments = parameters.Select((local, index) =>
-                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, facts.Content.Call(group).Inputs[index].Parameter, local.Type)).ToArray();
+                new LoweredArgument(new LocalValue(group, local), ArgumentPassing.Value, plan.Inputs[index].Parameter, local.Type)).ToArray();
             var call = new Call(group, target, held, arguments, type.ReturnType);
             if(OptionalUnionIsUnit(type.ReturnType))
             {

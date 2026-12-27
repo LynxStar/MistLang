@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -61,7 +62,9 @@ internal sealed record MemberRun(object Site, RunKind Kind, object? Member, RunR
 
     public IEnumerable<BoundInput> For(Parameter formal)
     {
-        return Inputs.Where(input => ReferenceEquals(input.Formal, formal));
+        var declaration = (Member as Method)?.SourceDeclaration;
+        return Inputs.Where(input => ReferenceEquals(input.Formal, formal)
+            || input.Ordinal >= 0 && ReferenceEquals(declaration?.ParametersList.ElementAtOrDefault(input.Ordinal), formal));
     }
 }
 
@@ -80,10 +83,12 @@ internal sealed partial class FlowContent
     private readonly Dictionary<object, FlowStep> sites = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, object> owners = new(ReferenceEqualityComparer.Instance);
     private readonly TypeSubstitution closing;
+    private readonly CloneDerivation clones;
 
     public FlowContent(TypeSubstitution closing)
     {
         this.closing = closing;
+        clones = FlowGraphs.Shared.Clones;
     }
 
     public FlowContent(FlowGraph graph, TypeSubstitution? closing = null) : this(closing ?? TypeSubstitution.Empty)
@@ -97,7 +102,10 @@ internal sealed partial class FlowContent
         {
             if(step.Kind is FlowStepKind.Run or FlowStepKind.Evaluate)
             {
-                _ = sites.TryAdd(step.Node, step);
+                if(step.Kind == FlowStepKind.Run || !sites.ContainsKey(step.Node))
+                {
+                    sites[step.Node] = step;
+                }
             }
 
             switch(step)
@@ -199,74 +207,55 @@ internal sealed partial class FlowContent
 
     private IEnumerable<MemberRun> Run(object node)
     {
-        switch(node)
+        return node switch
         {
-            case NewExpression creation:
-                return [Construction(creation)];
-            case Constructor chain when PurityJudge.ChainedOf(chain) is { } target:
-                return [new MemberRun(chain, RunKind.Delegate, target, new(ReceiverKind.Self),
-                    Bind(chain.ChainedConstructor?.ParametersList ?? [], chain.ChainArgumentsList, chain.ChainParameterTypes, chain.ChainWrittenRef))];
-            case CompoundAssignmentExpression compound:
-                return Access(compound.Target);
-            case ForEachStatement loop:
-                return Enumeration(loop);
-            case PropertySubpattern sub when PatternCalls.GetterOf(sub) is { } property:
-                return [Getter(sub, property, Projection(sub))];
-            case ListPattern list when PatternCalls.CountOf(list) is { } count:
-                return [Getter(list, count, Projection(list))];
-            case ListPatternElement element when owners.GetValueOrDefault(element) is ListPattern parent:
-                return Element(parent, element);
-            default:
-                return [];
-        }
+            NewExpression creation => [Construction(creation)],
+            Constructor chain when PurityJudge.ChainedOf(chain) is { } target => [new MemberRun(chain, RunKind.Delegate, target, new(ReceiverKind.Self),
+                    Bind(chain.ChainedConstructor?.ParametersList ?? [], chain.ChainArgumentsList, chain.ChainParameterTypes, chain.ChainWrittenRef))
+                {
+                    Context = ContextBinding.TypesOf(target as Method, Close),
+                }],
+            CompoundAssignmentExpression compound => Access(compound.Target),
+            ForEachStatement loop => Enumeration(loop),
+            PropertySubpattern sub when PatternCalls.GetterOf(sub) is { } property => [Getter(sub, property, Projection(sub))],
+            ListPattern list when PatternCalls.CountOf(list) is { } count => [Getter(list, count, Projection(list))],
+            ListPatternElement element when owners.GetValueOrDefault(element) is ListPattern parent => Element(parent, element),
+            _ => [],
+        };
     }
 
     private IEnumerable<MemberRun> Evaluate(object node)
     {
-        switch(node)
+        return node switch
         {
-            case InvocationExpression call:
-                return Invocation(call);
-            case NewExpression { Initializer.Count: 0 } creation:
-                return [Construction(creation)];
-            case FunctionReferenceExpression reference:
-                return [new MemberRun(reference, RunKind.Deferred, reference.Method,
-                    Receiver(reference.Method, reference.Receiver), Generated(reference, reference.Method.ParametersList, InputRole.Forwarded))
+            InvocationExpression call => Invocation(call),
+            NewExpression { Initializer.Count: 0 } creation => [Construction(creation)],
+            FunctionReferenceExpression reference => [new MemberRun(reference, RunKind.Deferred, reference.Method,
+                    Receiver(reference.Method, reference.Receiver), Generated(reference, reference.Method.ParametersList, InputRole.Forwarded, reference.ClosedParameterTypes))
                 {
                     TypeArguments = reference.TypeArguments,
+                    Closing = TypeSubstitution.ForPath(reference.Receiver is { } source ? Close(source.Type) as ConstructedType : null, reference.ReceiverPath, interner)
+                        .Extend(reference.Method.BlockClosing).Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments))
+                        .CloseArguments(closing, interner),
                     Context = [.. reference.ContextTypes.Select(Close)],
-                }];
-            case ObjectInitializerAssignment entry when !entry.IsTargetFailed:
-                return Initializer(entry);
-            case DefaultExpression fallback when PurityJudge.DefinitionOf(Close(fallback.Type)) is ConcreteType { DefaultBlock: { } block }:
-                return [new MemberRun(fallback, RunKind.Construct, block, new(ReceiverKind.Fresh, fallback), [])];
-            case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } binary:
-                return [Operator(binary, op, [binary.Left, binary.Right], binary.ParameterTypes, binary.OperatorClosing)];
-            case UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } unary:
-                return [Operator(unary, op, [unary.Operand], unary.ParameterTypes, unary.OperatorClosing)];
-            case CastExpression { Operator: { Modifiers.IsIntrinsic: false } op } cast:
-                return [Operator(cast, op, [cast.Operand], cast.ParameterType is { } slot ? [slot] : null, cast.OperatorClosing)
-                    with { Conditional = cast.IsConditional }];
-            case ImplicitConversionExpression conversion:
-                return Conversion(conversion);
-            case AssignmentExpression assignment:
-                return Access(assignment.Target, assignment.Value);
-            case CompoundAssignmentExpression compound:
-                return Compound(compound);
-            case ReplaceExpression replace:
-                return Access(replace.Slot).Concat(Access(replace.Slot, replace.Value, true));
-            case SwapExpression swap:
-                return Access(swap.Left).Concat(Access(swap.Right))
-                    .Concat(Access(swap.Left, swap.Right, true)).Concat(Access(swap.Right, swap.Left, true));
-            case CloneExpression clone:
-                return Copies(clone);
-            case BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole:
-                return Callbacks(node);
-            case MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression:
-                return Access((Expression)node);
-            default:
-                return [];
-        }
+                }],
+            ObjectInitializerAssignment entry when !entry.IsTargetFailed => Initializer(entry),
+            DefaultExpression fallback => Default(fallback),
+            BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } binary => [Operator(binary, op, [binary.Left, binary.Right], binary.ParameterTypes, binary.OperatorClosing)],
+            UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } op } unary => [Operator(unary, op, [unary.Operand], unary.ParameterTypes, unary.OperatorClosing)],
+            CastExpression { Operator: { Modifiers.IsIntrinsic: false } op } cast => [Operator(cast, op, [cast.Operand], cast.ParameterType is { } slot ? [slot] : null, cast.OperatorClosing)
+                    with { Conditional = cast.IsConditional }],
+            ImplicitConversionExpression conversion => Conversion(conversion),
+            AssignmentExpression assignment => Access(assignment.Target, assignment.Value, assignment.IsCoalescing),
+            CompoundAssignmentExpression compound => Compound(compound),
+            ReplaceExpression replace => Access(replace.Slot).Concat(Access(replace.Slot, replace.Value, true)),
+            SwapExpression swap => Access(swap.Left).Concat(Access(swap.Right))
+                    .Concat(Access(swap.Left, swap.Right, true)).Concat(Access(swap.Right, swap.Left, true)),
+            CloneExpression clone => Copies(clone),
+            BinaryExpression or InterpolatedStringExpression or InterpolatedStringHole => Callbacks(node),
+            MemberAccessExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression => Access((Expression)node),
+            _ => [],
+        };
     }
 
     private IEnumerable<MemberRun> Invocation(InvocationExpression call)
@@ -303,7 +292,7 @@ internal sealed partial class FlowContent
             Bind(parameters, call.Arguments, targets, call.WrittenRef, call.EmptySpreads))
         {
             Context = [.. call.ContextTypes.Select(Close)],
-            Closing = substitution,
+            Closing = substitution.CloseArguments(closing, interner),
             Implementation = method is { DeclaringType: AbstractType } && owner is not null && PurityJudge.DefinitionOf(owner) is ConcreteType concrete
                 ? SlotFillers.Answers(concrete, SlotFillers.IsDispatched).FirstOrDefault(pair => pair.Slot == (method.SourceDeclaration ?? method)).Filler
                     ?? (method.Body is null ? null : method)
@@ -318,13 +307,41 @@ internal sealed partial class FlowContent
         }
     }
 
+    private IEnumerable<MemberRun> Default(DefaultExpression fallback)
+    {
+        var type = Close(fallback.Type);
+        if(PurityJudge.DefinitionOf(type) is ConcreteType { DefaultBlock: { } block })
+        {
+            yield return new MemberRun(fallback, RunKind.Construct, block, new(ReceiverKind.Fresh, fallback), [])
+            {
+                Closing = TypeSubstitution.ForReceiver(type as ConstructedType),
+            };
+        }
+        else if(type is TypeParameter && PurityJudge.DefaultsTypeParameter(fallback))
+        {
+            yield return new MemberRun(fallback, RunKind.Construct, type, new(ReceiverKind.Fresh, fallback), []);
+        }
+    }
+
     private MemberRun Construction(NewExpression creation)
     {
-        return new MemberRun(creation, RunKind.Construct, PurityJudge.ConstructorOf(creation), new(ReceiverKind.Fresh, creation),
-            Bind(creation.Constructor?.ParametersList ?? [], creation.Arguments, creation.ParameterTypes, creation.WrittenRef, creation.EmptySpreads))
+        var type = Close(creation.Type);
+        var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+        var selected = PurityJudge.ConstructorOf(creation);
+        if(PurityJudge.DefinitionOf(creation.Type) is TypeParameter
+            && PurityJudge.DefinitionOf(type) is ConcreteType concrete
+            && (creation.ParameterTypes is not null || creation.Arguments.Count == 0))
+        {
+            selected = ConstructorConstraintSelection.Find(concrete, substitution, [.. (creation.ParameterTypes ?? []).Select(Close)], interner)
+                ?? (creation.Arguments.Count == 0 ? (object)concrete : selected);
+        }
+
+        var constructor = selected as Constructor;
+        return new MemberRun(creation, RunKind.Construct, selected, new(ReceiverKind.Fresh, creation),
+            Bind(constructor?.ParametersList ?? [], creation.Arguments, creation.ParameterTypes, creation.WrittenRef, creation.EmptySpreads))
         {
             Context = [.. creation.ContextTypes.Select(Close)],
-            Closing = TypeSubstitution.ForReceiver(Close(creation.Type) as ConstructedType),
+            Closing = substitution,
         };
     }
 

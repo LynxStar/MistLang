@@ -101,5 +101,4 @@ internal static class Dispatch
 
         return table;
     }
-
 }

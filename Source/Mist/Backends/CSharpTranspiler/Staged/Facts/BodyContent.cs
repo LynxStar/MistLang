@@ -75,6 +75,11 @@ internal sealed class BodyContent(FlowContent content)
         return plan;
     }
 
+    public CallPlan? Operator(Expression site)
+    {
+        return content.Of(site).Runs is [{ Kind: RunKind.Operator or RunKind.Conversion }, ..] ? Call(site) : null;
+    }
+
     public Property? Getter(object site)
     {
         return content.Of(site).Runs.FirstOrDefault(run => run.Kind == RunKind.Get)?.Member as Property;

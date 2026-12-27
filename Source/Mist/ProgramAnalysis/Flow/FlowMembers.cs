@@ -1,7 +1,7 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -80,6 +80,11 @@ internal sealed partial class FlowContent
 
     private IEnumerable<MemberRun> Access(Expression target, Expression? value = null, bool saved = false)
     {
+        if(target is TupleLiteralExpression tuple)
+        {
+            return tuple.Elements.SelectMany(element => Access(element, value, saved));
+        }
+
         var conditional = target is MemberAccessExpression { IsConditional: true };
         if(target is IndexExpression index)
         {
@@ -100,18 +105,20 @@ internal sealed partial class FlowContent
 
         var receiver = property.Modifiers.IsStatic ? default : source is null ? new RunReceiver(ReceiverKind.Self) : new(ReceiverKind.Explicit, source);
         var substitution = target is ExtensionPropertyAccessExpression extended ? extended.BlockClosing ?? TypeSubstitution.Empty
-            : TypeSubstitution.ForReceiver(source is null ? null : Close(source.Type) as ConstructedType);
+            : target is MemberAccessExpression { Member: PropertyResult resolved }
+                ? TypeSubstitution.ForMember(source is null ? null : Close(source.Type) as ConstructedType, resolved, interner)
+                : TypeSubstitution.ForReceiver(source is null ? null : Close(source.Type) as ConstructedType);
         if(value is null)
         {
             return property.Getter is null ? [] : [Getter(target, property, receiver) with
             {
-                Closing = substitution,
+                Closing = substitution.CloseArguments(closing, interner),
                 Conditional = conditional,
             }];
         }
 
         return property.Setter is null || property.Modifiers.IsRef ? []
-            : [new MemberRun(target, RunKind.Set, property, receiver, [SetterValue(property, value, target.Type, 0)]) { Closing = substitution }];
+            : [new MemberRun(target, RunKind.Set, property, receiver, [SetterValue(property, value, target.Type, 0)]) { Closing = substitution.CloseArguments(closing, interner) }];
     }
 
     private IEnumerable<MemberRun> Indexed(IndexExpression index, Expression? value, bool saved)
@@ -204,14 +211,38 @@ internal sealed partial class FlowContent
     {
         if(clone.CopiesOwnedFields)
         {
-            foreach(var (type, method) in CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones))
+            foreach(var run in FieldCopies(clone, OwnedStructCopies.Of(Close(clone.Type), clones), clone.Source))
             {
-                yield return new MemberRun(clone, RunKind.Clone, method, new(ReceiverKind.Projection, (clone.Source, type)), []);
+                yield return run;
             }
         }
         else if(PurityJudge.CloneOf(Close(OptionalUnion.InnerType(clone.Type) ?? clone.Type)) is { } method)
         {
             yield return new MemberRun(clone, RunKind.Clone, method, new(ReceiverKind.Explicit, clone.Source), []) { Conditional = clone.IsLifted };
+        }
+    }
+
+    private static IEnumerable<MemberRun> FieldCopies(CloneExpression clone, OwnedCopy copy, object path)
+    {
+        if(copy is { Kind: OwnedCopyKind.Clone, Refusal: null })
+        {
+            yield return new MemberRun(clone, RunKind.Clone, PurityJudge.CloneOf(copy.Type), new(ReceiverKind.Projection, path), []);
+        }
+
+        foreach(var slot in copy.Slots)
+        {
+            foreach(var run in FieldCopies(clone, slot.Copy, new SubjectPath(path, slot.Storage)))
+            {
+                yield return run;
+            }
+        }
+
+        foreach(var (position, element) in copy.Elements.Index())
+        {
+            foreach(var run in FieldCopies(clone, element, new SubjectPath(path, position)))
+            {
+                yield return run with { Conditional = run.Conditional || copy.Kind == OwnedCopyKind.Union };
+            }
         }
     }
 

@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Staged.Data;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,13 +11,8 @@ internal sealed partial class BodyLowering
 {
     private Call ConversionCall(Expression origin, IMistType slot)
     {
-        if(origin is CastExpression { Operator.Modifiers.IsIntrinsic: true } or ImplicitConversionExpression { Operator.Modifiers.IsIntrinsic: true })
-        {
-            throw new UnsupportedConstructException("conversion without a declared body");
-        }
-
-        var plan = facts.Content.Call(origin);
-        if(plan.Member is not CastOperator { Modifiers.IsStatic: true, Body: not null, DeclaringType: ConcreteType owner } op)
+        if(facts.Content.Operator(origin) is not
+            { Member: CastOperator { Modifiers.IsStatic: true, Body: not null, DeclaringType: ConcreteType owner } op } plan)
         {
             throw new UnsupportedConstructException("conversion without a declared body");
         }

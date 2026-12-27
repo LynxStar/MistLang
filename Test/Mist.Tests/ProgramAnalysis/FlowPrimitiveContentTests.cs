@@ -19,7 +19,7 @@ public sealed class FlowPrimitiveContentTests
     public void StructuralAndRecoveryNodesNeverRepeatAChildCall()
     {
         var type = Class("Item");
-        var flags = Helpers.HandBuiltModel.Enum("Bits", type);
+        var flags = Enum("Bits", type);
         var method = new Method("Make", type, [], new MemberModifiers { IsStatic = true }) { Body = Block() };
         var reference = new MethodReferenceExpression(Node(), method);
         var child = new InvocationExpression(Node(), reference, [], type, method, []);

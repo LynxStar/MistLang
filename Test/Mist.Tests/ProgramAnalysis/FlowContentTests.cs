@@ -263,7 +263,7 @@ public sealed class FlowContentTests
         var attempt = Assert.Single(content.Of(caught).Runs);
         Assert.Equal(RunKind.Caught, attempt.Kind);
         Assert.Same(reference, attempt.Receiver.Source);
-        Assert.Single(attempt.Inputs);
+        _ = Assert.Single(attempt.Inputs);
     }
 
     [Fact]
@@ -284,5 +284,154 @@ public sealed class FlowContentTests
         var scope = new WithBlockStatement(collection, Block());
         Assert.Same(type, content.Of(scope).ContextKey);
         Assert.Same(collection, content.Of(scope).Source);
+    }
+
+    [Fact]
+    public void AClosedConstrainedReceiverSelectsTheFillerAndKeepsTheSlot()
+    {
+        var contract = new AbstractType("Read", "Probe", new Scope(null), null, null);
+        var slot = new Method("Get", type, [], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        type.BaseAbstractTypes.Add(contract);
+        var method = new Method("Get", type, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = type, Body = Block() };
+        type.MethodsList.Add(method);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var receiver = new MemberAccessExpression(Node(), Literal(parameter), "Get", type);
+        var call = new InvocationExpression(Node(), receiver, [], type, slot, []);
+        var graph = FlowGraphBuilder.Build(call);
+        var closed = new FlowContent(graph, TypeSubstitution.ForParameters([parameter], [type]));
+        var run = Assert.Single(closed.Of(call).Runs);
+        Assert.Same(slot, run.Member);
+        Assert.Same(method, run.Implementation);
+        Assert.Same(slot, new FlowContent(graph).Of(call).Runs[0].Member);
+    }
+
+    [Fact]
+    public void ADependentReadFollowsItsConvertedCarrierBeforeAnyLaterInput()
+    {
+        var carrier = Literal(type);
+        var slot = new TypeParameter("N", 0, new Scope(null), null);
+        var read = new MemberAccessExpression(Node(), carrier, "N", type, member: new TypeResult(slot));
+        var inferred = new SlotCapture("N", type, type, read, 0);
+        var stated = new SlotCapture("M", type, type, Literal(type), 1);
+        var method = new Method("Read", type, [new Parameter("a", type), new Parameter("b", type)], new MemberModifiers { IsStatic = true });
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
+            [new ImplicitConversionExpression(Node(), carrier, type, []), Literal(type)], type, method, [type, type])
+        {
+            Captures = [inferred, stated],
+            ContextTypes = [type],
+        };
+        var run = Assert.Single(content.Of(call).Runs);
+        Assert.Same(type, Assert.Single(run.Context));
+        Assert.Equal(ReceiverKind.None, run.Receiver.Kind);
+        Assert.Equal([CallPhase.Arguments, CallPhase.Capture, CallPhase.Read, CallPhase.Capture, CallPhase.Read,
+            CallPhase.Transfer, CallPhase.Transfer, CallPhase.Invoke], run.Order.Select(action => action.Phase));
+        Assert.Same(stated, run.Order[1].Capture);
+        Assert.Same(inferred, run.Order[3].Capture);
+        Assert.Equal(0, run.Order[3].Index);
+    }
+
+    [Fact]
+    public void ReferenceOutputAndReadonlyAreDistinctAndRetainTheWrittenMarkers()
+    {
+        var method = new Method("Use", type,
+            [new Parameter("input", type, new ParameterModifier(true, true, default, ByRefDirection.In)),
+            new Parameter("output", type, new ParameterModifier(false, true, default, ByRefDirection.Out)),
+            new Parameter("both", type, new ParameterModifier(false, true, default, ByRefDirection.Ref))], default);
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method),
+            [Literal(type), Literal(type), Literal(type)], type, method, [type, type, type])
+        { WrittenRef = [false, true, true] };
+        var run = Assert.Single(content.Of(call).Runs);
+        Assert.Equal([InputMode.Readonly, InputMode.Output, InputMode.Writable], run.Inputs.Select(input => input.Mode));
+        Assert.Equal([false, true, true], run.Inputs.Select(input => input.WrittenRef!.Value));
+    }
+
+    [Fact]
+    public void RefGetterProvidesAnAddressAndNoSetterEvenWhenTheIndexWasWritten()
+    {
+        var parameter = new Parameter("index", type);
+        var getter = new Indexer(type, [parameter], new MemberModifiers { IsRef = true }) { Getter = new() };
+        var index = new IndexExpression(Node(), Literal(type), Literal(type), type) { Indexer = getter, ParameterType = type };
+        var assignment = new AssignmentExpression(Node(), index, Literal(type), type);
+        var graph = FlowGraphBuilder.Build(assignment);
+        var view = new FlowContent(graph);
+        var run = Assert.Single(graph.Entry.Steps.SelectMany(step => step.Content(view).Runs));
+        Assert.Equal(RunKind.Get, run.Kind);
+        Assert.Same(getter, run.Member);
+        Assert.Same(index.Index, Assert.Single(run.For(parameter)).Source);
+    }
+
+    [Fact]
+    public void ACloneAndAnExitDropHaveTheirOwnReceivers()
+    {
+        var source = Literal(type);
+        var copy = new Method("Clone", type, [], default) { DeclaringType = type };
+        var drop = new Method("Drop", type, [], default) { DeclaringType = type };
+        type.MethodsList.AddRange([copy, drop]);
+        var run = Assert.Single(content.Of(new CloneExpression(Node(), source)).Runs);
+        Assert.Same(copy, run.Member);
+        Assert.Same(source, run.Receiver.Source);
+        var loop = new ForEachStatement(new LocalVariable("item", type), source, Block())
+        {
+            GetEnumerator = new Method("GetEnumerator", type, [], default),
+        };
+        var release = Assert.Single(new FlowStep(FlowStepKind.End, loop).Content(content).Runs);
+        Assert.Same(drop, release.Member);
+        Assert.Equal(ReceiverKind.Enumerator, release.Receiver.Kind);
+    }
+
+    [Fact]
+    public void ConstructionUsesTheConstraintSignatureAndTheClosedDefaultUsesItsOwnBlock()
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = Literal(type);
+        var parameter = new Parameter("item", type);
+        var constructor = new Constructor("Box", type, [parameter], new MemberModifiers { Accessibility = Accessibility.Public });
+        type.ConstructorsList.Add(constructor);
+        type.DefaultBlock = new DefaultBlock([], new Mist.Generated.DefaultBlockDeclarationNode());
+        var create = new NewExpression(Node(), open, [argument], null, [], [type]);
+        var fallback = new DefaultExpression(Node(), open);
+        var graph = FlowGraphBuilder.Build(Block(new ExpressionStatement(create), new ExpressionStatement(fallback)));
+        var closed = new FlowContent(graph, TypeSubstitution.ForParameters([open], [type]));
+        var run = Assert.Single(closed.Of(create).Runs);
+        Assert.Same(constructor, run.Member);
+        Assert.Same(argument, Assert.Single(run.For(parameter)).Source);
+        Assert.Same(type.DefaultBlock, Assert.Single(closed.Of(fallback).Runs).Member);
+        Assert.Null(Assert.Single(new FlowContent(graph).Of(create).Runs).Member);
+    }
+
+    [Fact]
+    public void SpecializationKeepsTheOriginalAndSelectedFormalAndClosesContext()
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var original = new Parameter("item", open);
+        var source = new Method("Send", open, [original], default);
+        var selected = new Parameter("item", type);
+        var method = new Method("Send", type, [selected], default) { SourceDeclaration = source };
+        method.ContextBindingsList.Add(new ContextBinding(open, "recipient"));
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [Literal(type)], type, method, [type]);
+        var view = new FlowContent(FlowGraphBuilder.Build(call), TypeSubstitution.ForParameters([open], [type]));
+        var run = Assert.Single(view.Of(call).Runs);
+        Assert.Same(Assert.Single(run.For(original)), Assert.Single(run.For(selected)));
+        Assert.Same(type, Assert.Single(run.Context));
+    }
+
+    [Fact]
+    public void AFormattingHoleSuppliesTheProjectedReceiverAndGeneratedArguments()
+    {
+        var contract = new AbstractType("IFormattable", "System", new Scope(null), null, null);
+        var method = new Method("ToString", type, [new Parameter("format", type), new Parameter("provider", type)], default)
+        {
+            DeclaringType = contract,
+        };
+        contract.MethodsList.Add(method);
+        var value = Literal(contract);
+        var hole = new InterpolatedStringHole(value);
+        var text = new InterpolatedStringExpression(Node(), [hole], type);
+        var run = Assert.Single(content.Of(text).Runs);
+        Assert.Same(method, run.Member);
+        Assert.Same(value, run.Receiver.Source);
+        Assert.Equal([InputRole.Generated, InputRole.Generated], run.Inputs.Select(input => input.Role));
+        Assert.Same(method, Assert.Single(content.Of(hole).Runs).Member);
     }
 }

@@ -10,7 +10,7 @@ internal sealed partial class BodyLowering
 {
     private Attempt LowerAttempt(InvocationExpression invocation, CallPlan plan)
     {
-        if(invocation.Arguments is not [var operation, ..] || TypeOf(operation) is not FunctionType type
+        if(!plan.Caught || plan.Receiver is not { } operation || TypeOf(operation) is not FunctionType type
             || type.ParameterTypes.Count != invocation.Arguments.Count - 1 || invocation.WrittenRef.Any(written => written))
         {
             throw new UnsupportedConstructException("catch without a fixed function signature");
@@ -23,7 +23,8 @@ internal sealed partial class BodyLowering
 
     private MakeFunction LowerReference(FunctionReferenceExpression reference)
     {
-        var method = (Method)facts.Content.Call(reference).Member!;
+        var plan = facts.Content.Call(reference);
+        var method = (Method)plan.Member!;
         if(!method.Modifiers.IsStatic || reference.CatchAdapter is not null || reference.Captures.Count > 0
             || reference.TypeArguments.Count > 0 || TypeOf(reference) is not FunctionType signature
             || signature.ParameterTypes.Count != method.ParametersList.Count || !Same(signature.ReturnType, Close(method.ReturnType)))
@@ -35,10 +36,11 @@ internal sealed partial class BodyLowering
         var target = new MethodKey(method, owner, []);
         var parameters = new List<LoweredLocal>();
         var passed = new List<LoweredArgument>();
-        foreach(var (index, parameter) in method.ParametersList.Index())
+        foreach(var (index, input) in plan.Inputs.Index())
         {
+            var parameter = input.Parameter!;
             var type = signature.ParameterTypes[index];
-            if(!Same(type, Close(parameter.Type)) || Passing(parameter, type) != ArgumentPassing.Value || parameter.IsFlattened)
+            if(!Same(type, Close(parameter.Type)) || input.Passing != ArgumentPassing.Value || parameter.IsFlattened)
             {
                 throw new UnsupportedConstructException("function reference requiring argument adaptation");
             }

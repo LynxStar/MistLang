@@ -141,7 +141,7 @@ internal sealed partial class FlowContent
             }
         }
 
-        foreach(var ordinal in Enumerable.Range(arguments.Count, ValuePack.OmittedDefaults(parameters, arguments.Count)))
+        foreach(var ordinal in Enumerable.Range(arguments.Count, Math.Max(0, ValuePack.OmittedDefaults(parameters, arguments.Count))))
         {
             var parameter = parameters[ordinal];
             if(parameter.HasNativeDefault)
@@ -154,11 +154,12 @@ internal sealed partial class FlowContent
         return result.ToImmutable();
     }
 
-    private ImmutableArray<BoundInput> Generated(object source, IReadOnlyList<Parameter> parameters, InputRole role = InputRole.Generated)
+    private ImmutableArray<BoundInput> Generated(object source, IReadOnlyList<Parameter> parameters, InputRole role = InputRole.Generated,
+        IReadOnlyList<IMistType>? targets = null)
     {
         return [.. parameters.Select((parameter, index) =>
         {
-            var type = Close(parameter.Type);
+            var type = Close(targets?.ElementAtOrDefault(index) ?? parameter.Type);
             return new BoundInput(role, index, null, parameter, index, null, type, null, BoundInput.Passing(parameter, type))
             {
                 GeneratedBy = source,

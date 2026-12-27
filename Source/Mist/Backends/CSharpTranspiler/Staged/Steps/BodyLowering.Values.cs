@@ -84,13 +84,11 @@ internal sealed partial class BodyLowering
 
                 value = new LocalValue(initial, local);
             }
-            else if(argument is TypeParameter parameter)
-            {
-                value = Hold(ReadParameter(call, parameter));
-            }
             else
             {
-                throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
+                value = argument is TypeParameter parameter
+                    ? Hold(ReadParameter(call, parameter))
+                    : throw new UnsupportedConstructException($"call: missing carrier for {slot.Name}");
             }
 
             extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));

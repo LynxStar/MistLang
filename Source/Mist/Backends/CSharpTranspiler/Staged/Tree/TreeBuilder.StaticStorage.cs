@@ -18,7 +18,7 @@ internal sealed partial class TreeBuilder
     private static CsMember Stored(CsNamed owner, string field, IEnumerable<CsExpression> keys)
     {
         var lookup = new CsMember(new CsTypeName(StoreType(owner)), "ForClosing");
-        return new CsMember(new CsCall(lookup, [.. keys]), field);
+        return new CsMember(new CsCall(lookup, [.. keys]), $"value_{field}");
     }
 
     private CsFile StoreFile(ClosedType type)
@@ -42,12 +42,13 @@ internal sealed partial class TreeBuilder
         foreach(var field in type.Fields.Where(field => field.Declaration.Modifiers.IsStatic))
         {
             var member = field.Declaration;
+            var storage = $"value_{member.Name}";
             fields.Add(new CsField(Accessibility.Internal, false, member.Modifiers.IsReadonly, representation.Types[field.Type],
-                member.Name, EnumInitializer(field.Type)));
+                storage, EnumInitializer(field.Type)));
             if(field.Initializer is { } initializer)
             {
                 var value = new CsCall(Target(initializer, null), arguments);
-                body.Add(new CsAssign(new CsMember(new CsThis(), member.Name), value));
+                body.Add(new CsAssign(new CsMember(new CsThis(), storage), value));
             }
         }
 

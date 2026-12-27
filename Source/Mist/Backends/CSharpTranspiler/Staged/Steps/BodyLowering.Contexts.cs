@@ -46,7 +46,7 @@ internal sealed partial class BodyLowering
             Emit(new Declare(scope, local, null));
             if(release.IsOwed)
             {
-                HoldUntilExit(scope, owner, place, guarded: true, acquired: false);
+                HoldUntilExit(scope, owner, place, release.IsGuarded, acquired: false);
             }
 
             WithLoans(scope.Value, loans, () =>

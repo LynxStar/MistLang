@@ -469,7 +469,7 @@ internal sealed partial class BodyPaths
 
         foreach(var declare in declarations)
         {
-            if(declare.Local is { Origin: WithBlockStatement scope } installed && duties.Installation(scope).Release.IsOwed && !held.ContainsKey(installed))
+            if(declare.Local is { Kind: LoweredLocalKind.Declared, Origin: WithBlockStatement scope } installed && duties.Installation(scope).Release.IsOwed && !held.ContainsKey(installed))
             {
                 report(BodyRule.ReleasedExactlyOnce, $"{installed.Name} is never released");
             }

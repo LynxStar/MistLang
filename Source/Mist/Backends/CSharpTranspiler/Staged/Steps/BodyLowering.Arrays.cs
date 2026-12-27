@@ -37,7 +37,7 @@ internal sealed partial class BodyLowering
 
     private void ReadCaptures(StepContent plan)
     {
-        foreach(var action in plan.Operands)
+        foreach(var action in plan.Operands.Where(action => action.Use == OperandUse.Capture))
         {
             var capture = (SlotCapture)action.Source;
             locals[capture] = Capture(Lower(capture.Initializer)).Local;

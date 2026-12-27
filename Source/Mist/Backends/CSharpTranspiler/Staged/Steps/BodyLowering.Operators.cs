@@ -29,6 +29,11 @@ internal sealed partial class BodyLowering
         }
 
         var holder = plan.Closing.EnclosingInstantiation(owner, interner: null);
+        if(holder is not null && ValueClosings.Fields(Close(holder)).Any())
+        {
+            throw new UnsupportedConstructException("operator on a run-time closing");
+        }
+
         var types = op.TypeParametersList.Select(parameter => Close(plan.Closing.Apply(parameter, interner: null)));
         return new MethodKey(op, holder is null ? owner : Close(holder), [.. types]);
     }

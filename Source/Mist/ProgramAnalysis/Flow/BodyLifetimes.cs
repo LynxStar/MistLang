@@ -77,7 +77,9 @@ internal sealed class BodyLifetimes(
 
     public (object Owner, LifetimeRelease Release) Installation(WithBlockStatement scope)
     {
-        return Installation(scope, Close(scope.KeyType), plan, synthesizes);
+        var (owner, release) = Installation(scope, Close(scope.KeyType), plan, synthesizes);
+        var late = release != LifetimeRelease.None && Loans.At(scope.Value).Evaluation.Count > 0;
+        return (owner, late ? LifetimeRelease.Guarded : release);
     }
 
     public LocalHold Local(LocalDeclarationStatement declaration)

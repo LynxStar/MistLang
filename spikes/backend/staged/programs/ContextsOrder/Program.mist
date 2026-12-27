@@ -1,0 +1,30 @@
+public class Source
+{
+    public string Trace = "";
+    public ZeroOrPositiveInt Size { get { Trace = Trace + "s"; return 3; } }
+    public int Argument() { Trace = Trace + "a"; return 5; }
+}
+
+public class Box<N:ZeroOrPositiveInt>
+{
+    public static int Hits;
+    public int Total;
+    public Box(int value) { Total = N + value; }
+    public static int Add(int value) { return N + value; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var source = new Source();
+        Box<source.Size>.Hits = source.Argument();
+        Console.WriteLine(source.Trace);
+        source.Trace = "";
+        var answer = Box<source.Size>.Add(source.Argument());
+        Console.WriteLine($"{source.Trace} {answer}");
+        source.Trace = "";
+        with Box<source.Size> box = new Box<source.Size>(source.Argument());
+        Console.WriteLine($"{source.Trace} {box.Total}");
+    }
+}

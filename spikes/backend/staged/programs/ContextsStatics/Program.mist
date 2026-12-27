@@ -1,6 +1,6 @@
 public class Counter<N:ZeroOrPositiveInt>
 {
-    public static int Hits;
+    public static int Hits { get; set; }
     public static int[N] Data = new int[N];
     public static int Next() { Hits = Hits + 1; return Hits; }
     public int Read() { return Hits; }

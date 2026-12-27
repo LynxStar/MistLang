@@ -1,0 +1,43 @@
+using Standard;
+
+public class Box<T>
+{
+    public string Tag;
+
+    public Box(string tag)
+    {
+        Tag = tag;
+    }
+}
+
+public abstract Sink
+{
+    void Inspect<T>(Box<T> value);
+}
+
+public class Receiver : Sink
+{
+    public void Inspect<T>(Box<T> value)
+    {
+        Console.WriteLine(value.Tag);
+    }
+}
+
+public class Program
+{
+    static Box<T> Make<T>(string tag)
+    {
+        return new Box<T>(tag);
+    }
+
+    public static void Main(string[] args)
+    {
+        Sink receiver = new Receiver();
+        Box<unknown> original = Make<unknown>("nominal");
+        Box<unknown> second = Make<int>("other closing");
+        ref Box<unknown> alias = original;
+        ref alias = ref original;
+        alias = second;
+        receiver.Inspect<unknown>(original);
+    }
+}

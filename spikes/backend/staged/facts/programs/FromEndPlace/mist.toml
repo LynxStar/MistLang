@@ -1,0 +1,4 @@
+name = "FromEndPlace"
+
+[global_usings]
+namespaces = ["Standard"]

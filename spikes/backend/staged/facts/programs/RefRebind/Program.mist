@@ -1,0 +1,14 @@
+using Standard;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int first = 1;
+        int second = 2;
+        ref int slot = first;
+        ref slot = ref second;
+        slot = 9;
+        Console.WriteLine($"{first} {second}");
+    }
+}

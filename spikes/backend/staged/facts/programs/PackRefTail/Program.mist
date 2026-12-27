@@ -1,0 +1,28 @@
+using Standard;
+
+type Zero = int >= 0 and <= 0;
+
+public class Program
+{
+    static void Change<params TArgs>(params TArgs ignored, ref int result)
+    {
+        result = 9;
+    }
+
+    static void NeedZero(Zero value)
+    {
+        Console.WriteLine(value);
+    }
+
+    public static void Main(string[] args)
+    {
+        int value = 0;
+        void ChangeCaptured()
+        {
+            Change(1, 2, ref value);
+        }
+
+        ChangeCaptured();
+        NeedZero(value);
+    }
+}

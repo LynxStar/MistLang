@@ -1,0 +1,4 @@
+name = "CompoundReceiverAlias"
+
+[global_usings]
+namespaces = ["Standard"]

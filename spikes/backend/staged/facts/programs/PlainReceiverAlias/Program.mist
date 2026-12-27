@@ -1,0 +1,35 @@
+using Standard;
+
+type Zero = int >= 0 and <= 0;
+
+public class Cell
+{
+    public int Value;
+
+    public static Cell operator +(Cell left, Cell right)
+    {
+        return right;
+    }
+
+    public void Probe()
+    {
+        var slot = new Cell();
+        slot = slot + this;
+        Value = 0;
+        slot.Value = 9;
+        NeedZero(Value);
+    }
+
+    static void NeedZero(Zero value)
+    {
+        Console.WriteLine(value);
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        new Cell().Probe();
+    }
+}

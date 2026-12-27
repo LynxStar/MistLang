@@ -1,0 +1,34 @@
+using Standard;
+
+type Zero = int >= 0 and <= 0;
+
+public class Cell
+{
+    public int Value;
+
+    static ref int Pick<params TArgs>(params TArgs ignored, Cell source)
+    {
+        return ref source.Value;
+    }
+
+    public void Probe()
+    {
+        ref int slot = Pick(0, new Cell(), this);
+        Value = 0;
+        slot = 9;
+        NeedZero(Value);
+    }
+
+    static void NeedZero(Zero value)
+    {
+        Console.WriteLine(value);
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        new Cell().Probe();
+    }
+}

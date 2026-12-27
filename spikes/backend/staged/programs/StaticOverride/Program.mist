@@ -6,9 +6,16 @@ public struct Reading
     default { Value = 9 }
 }
 
+public struct Dependent
+{
+    public int Value = Program.Limit;
+}
+
 public class Program
 {
-    public static readonly int Limit = Item.Value + 1;
+    public static Dependent Other;
+    public static readonly int First = Item.Value;
+    public static readonly int Limit = First + 1;
     public static Reading Item;
-    public static void Main() { Console.WriteLine($"{Item.Value} {Limit}"); }
+    public static void Main() { Console.WriteLine($"{Item.Value} {First} {Limit} {Other.Value}"); }
 }

@@ -26,51 +26,61 @@ internal static class StaticStorage
     {
         var all = fields.ToArray();
         var statics = all.Where(field => field.Declaration.Modifiers.IsStatic).ToArray();
-        var pending = statics.Where(field => field is { Declaration.Initializer: null, Initializer: not null }).ToArray();
-        if(pending.Length == 0)
+        var pending = statics.Where(field => field is { Declaration.Initializer: null, Initializer: not null }).ToList();
+        if(pending.Count == 0)
         {
             return all;
         }
 
-        var byName = statics.ToDictionary(field => field.Declaration.Name);
-        var seen = new HashSet<Field>();
-        var ordered = new Queue<ClosedField>();
-        foreach(var field in pending.Concat(statics))
+        var dependencies = pending.ToDictionary(field => field.Declaration, Dependencies);
+        var written = new Queue<ClosedField>(statics.Where(field => !dependencies.ContainsKey(field.Declaration)));
+        var remaining = statics.Select(field => field.Declaration.Name).ToHashSet();
+        for(var index = 0; index < all.Length; index++)
         {
-            visit(field);
-        }
-
-        return all.Select(field => field.Declaration.Modifiers.IsStatic ? ordered.Dequeue() : field).ToArray();
-
-        void visit(ClosedField field)
-        {
-            if(!seen.Add(field.Declaration))
+            if(!all[index].Declaration.Modifiers.IsStatic)
             {
-                return;
+                continue;
             }
 
-            if(field is { Declaration.Initializer: null, Initializer: not null })
+            var ready = pending.FindIndex(field => !dependencies[field.Declaration].Overlaps(remaining));
+            if(ready < 0 && written.TryDequeue(out var next))
             {
-                foreach(var node in Inputs(DefaultValues.Of(field.Type)).SelectMany(BodyWalker.DescendantsAndSelf))
-                {
-                    var owner = field.Declaration.DeclaringType;
-                    var name = node switch
-                    {
-                        FieldReferenceExpression read when read.Field.DeclaringType == owner => read.Field.Name,
-                        MemberAccessExpression { Member: FieldResult read } when read.Field.DeclaringType == owner => read.Field.Name,
-                        PropertyReferenceExpression read when read.Property.DeclaringType == owner => read.Property.Name,
-                        MemberAccessExpression { Member: PropertyResult read } when read.Property.DeclaringType == owner => read.Property.Name,
-                        _ => null,
-                    };
-                    if(name is not null && byName.TryGetValue(name, out var dependency))
-                    {
-                        visit(dependency);
-                    }
-                }
+                all[index] = next;
+            }
+            else
+            {
+                var position = Math.Max(ready, 0);
+                all[index] = pending[position];
+                pending.RemoveAt(position);
             }
 
-            ordered.Enqueue(field);
+            remaining.Remove(all[index].Declaration.Name);
         }
+
+        return all;
+    }
+
+    private static HashSet<string> Dependencies(ClosedField field)
+    {
+        var owner = field.Declaration.DeclaringType;
+        var names = new HashSet<string>();
+        foreach(var node in Inputs(DefaultValues.Of(field.Type)).SelectMany(BodyWalker.DescendantsAndSelf))
+        {
+            var name = node switch
+            {
+                FieldReferenceExpression read when read.Field.DeclaringType == owner => read.Field.Name,
+                MemberAccessExpression { Member: FieldResult read } when read.Field.DeclaringType == owner => read.Field.Name,
+                PropertyReferenceExpression read when read.Property.DeclaringType == owner => read.Property.Name,
+                MemberAccessExpression { Member: PropertyResult read } when read.Property.DeclaringType == owner => read.Property.Name,
+                _ => null,
+            };
+            if(name is not null)
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
     }
 
     private static IEnumerable<Expression> Inputs(DefaultValue plan)

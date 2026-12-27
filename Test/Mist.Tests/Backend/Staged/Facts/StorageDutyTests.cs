@@ -51,7 +51,12 @@ public sealed class StorageDutyTests
         owner.Assembly = reading.Assembly = new MistAssembly("Project", MistAssemblyKind.Self);
         var integer = new HandBuiltModel().Type("Int32");
         var modifiers = new MemberModifiers { IsStatic = true };
-        var limit = new Field("Limit", integer, default, modifiers) { DeclaringType = owner, Initializer = HandBuiltModel.Literal(integer, 6) };
+        var first = new Field("First", integer, default, modifiers) { DeclaringType = owner, Initializer = HandBuiltModel.Literal(integer, 6) };
+        var limit = new Field("Limit", integer, default, modifiers)
+        {
+            DeclaringType = owner,
+            Initializer = new FieldReferenceExpression(HandBuiltModel.Node(), first),
+        };
         var item = new Field("Item", reading, default, modifiers) { DeclaringType = owner };
         var read = new FieldReferenceExpression(HandBuiltModel.Node(), limit);
         var field = new Field("N", integer, default, default) { DeclaringType = reading, Initializer = read };
@@ -61,11 +66,11 @@ public sealed class StorageDutyTests
             reading.DefaultBlock = new DefaultBlock([new DefaultValueEntry("N", HandBuiltModel.Literal(integer, 9))], new DefaultBlockDeclarationNode());
         }
 
-        owner.FieldsList.AddRange(replaced ? [limit, item] : new[] { item, limit });
+        owner.FieldsList.AddRange([first, item, limit]);
 
         var fields = MemberTable.Create(owner, owner, null, []).Fields;
 
-        Assert.Equal(replaced ? [item, limit] : new[] { limit, item }, fields.Select(closed => closed.Declaration));
+        Assert.Equal(replaced ? [item, first, limit] : new[] { first, limit, item }, fields.Select(closed => closed.Declaration));
         Assert.All(fields, closed => Assert.NotNull(closed.Initializer));
         Assert.Same(read, field.Initializer);
     }

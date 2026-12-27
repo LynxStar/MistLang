@@ -26,6 +26,10 @@ internal abstract record ValueEnding
 {
     public sealed record Present(IMistType Payload) : ValueEnding;
 
+    public sealed record Alternatives(IReadOnlyList<IMistType> Payloads) : ValueEnding;
+
+    public sealed record ResultPayload(IMistType? Success, IMistType? Failure) : ValueEnding;
+
     public sealed record Await(IMistType Result, bool EndResult) : ValueEnding;
 
     public sealed record Call(Method Drop, IMistType Result, bool EndResult, bool Recursive) : ValueEnding;

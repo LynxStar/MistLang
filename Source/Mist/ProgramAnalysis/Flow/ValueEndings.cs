@@ -42,6 +42,17 @@ internal static class ValueEndings
             return new ValueEnding.Present(payload);
         }
 
+        if(value is UnionType union)
+        {
+            return new ValueEnding.Alternatives([.. union.Constituents.Where(Releases)]);
+        }
+
+        if(ResultTypes.Of(value) is { } resultType)
+        {
+            return new ValueEnding.ResultPayload(Releases(resultType.Success) ? resultType.Success : null,
+                Releases(resultType.Error) ? resultType.Error : null);
+        }
+
         if(TaskResult.Of(value) is { } awaited)
         {
             return new ValueEnding.Await(awaited, Releases(awaited));

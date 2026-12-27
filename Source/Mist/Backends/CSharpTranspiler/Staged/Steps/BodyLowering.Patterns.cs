@@ -198,6 +198,9 @@ internal sealed partial class BodyLowering
             case TuplePattern:
                 throw new UnsupportedConstructException("pattern: tuple over a tuple value");
 
+            case TypeTestPattern { MovesScrutinee: true }:
+                throw new UnsupportedConstructException("pattern: moving an owned scrutinee");
+
             case TypeTestPattern:
                 throw new UnsupportedConstructException("pattern: type test through a union, a refinement or dependent captures");
 
@@ -233,7 +236,7 @@ internal sealed partial class BodyLowering
             return;
         }
 
-        if(Owned(Close(binding.Type)))
+        if(Owned(Close(binding.Type)) && ClassOf(Close(binding.Type)) != TypeClass.Reference)
         {
             throw new UnsupportedConstructException("pattern: binding of an owned value");
         }
@@ -275,12 +278,12 @@ internal sealed partial class BodyLowering
         return Hold(new BinaryOperation(comparison, kind, subject, against, Truth));
     }
 
-    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject, bool opened = false)
+    private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) Tested(TypeTestPattern typed, Operand subject)
     {
         var match = facts.Content.Match(typed, subject.Type);
-        if(!opened && typed.Refinement is { } predicate)
+        if(typed.Refinement is { } predicate)
         {
-            var (guard, route) = TestedCore(typed, subject, match with { Binding = null }, opened);
+            var (guard, route) = TestedCore(typed, subject, match with { Binding = null }, opened: false);
             var value = subject;
             var test = All(typed, [() => guard, () =>
             {
@@ -290,7 +293,7 @@ internal sealed partial class BodyLowering
             return (test, route);
         }
 
-        return TestedCore(typed, subject, match, opened);
+        return TestedCore(typed, subject, match, opened: false);
     }
 
     private (Operand Test, List<(ConvertKind Kind, IMistType To)>? Narrows) TestedCore(

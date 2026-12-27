@@ -1,0 +1,33 @@
+public linear class Ticket
+{
+    public int Id;
+
+    public Ticket(int id)
+    {
+        Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"end {Id}");
+    }
+}
+
+public class Program
+{
+    public static void Hold(owned Ticket? value)
+    {
+        if (value is Ticket ticket)
+        {
+            Console.WriteLine($"hold {ticket.Id}");
+        }
+    }
+
+    public static void Main()
+    {
+        Hold(void);
+        Hold(new Ticket(1));
+        owned Ticket | string | int next = new Ticket(2);
+        Console.WriteLine("leave");
+    }
+}

@@ -1,0 +1,13 @@
+using Standard;
+using System.Linq;
+
+public class Program
+{
+    public static void Main()
+    {
+        int[3] data = [2, 5, 7];
+        var minimum = 4;
+        var filtered = Queryable.AsQueryable<int>(data).Where(n => n > minimum).Where(m => m < 7);
+        Console.WriteLine($"{filtered.Count()} {filtered.ToString().Contains("Where(n => ")}");
+    }
+}

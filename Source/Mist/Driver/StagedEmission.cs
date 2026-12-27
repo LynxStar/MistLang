@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Backends.Contracts;
 using Mist.Backends.CSharpTranspiler;
 using Mist.Backends.CSharpTranspiler.Staged;
@@ -45,7 +46,16 @@ internal static class StagedEmission
 
             var representation = Representation.Choose(analyzed);
             var safe = WaitSafety.Check(representation);
-            var tree = TreeBuilder.Build(safe);
+            var units = model.SelfAssembly!.CompilationUnits;
+            var paths = units.SelectMany(unit => unit.Types.Select(type => (type, unit.SourcePath)))
+                .ToDictionary(pair => pair.type, pair => pair.SourcePath);
+            if(closed.Entry is { Declaration: { IsTopLevelProgram: true, DeclaringType: { } entry } }
+                && units.FirstOrDefault(unit => unit.HasTopLevelStatements) is { } topLevel)
+            {
+                paths[entry] = topLevel.SourcePath;
+            }
+
+            var tree = TreeBuilder.Build(safe, paths);
             var cleaned = TreeCleanup.Run(tree);
             var sources = SourcePrinter.Print(cleaned);
             return Compile(sources, input, model.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0));
@@ -75,6 +85,9 @@ internal static class StagedEmission
         var output = new CSharpOutput(options, input.ResolvedAssemblyPaths, input.Diagnostics,
             input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets);
         var result = output.Compile(sources.MainType, origins, out var deployed);
-        return new Emission(result, origins.Count, deployed);
+        var files = sources.Files.Where(file => file.Origin.SourcePath is not null)
+            .GroupBy(file => file.Origin.SourcePath!, file => Path.Combine(directory, file.Name))
+            .ToImmutableDictionary(group => group.Key, group => group.ToImmutableArray());
+        return new Emission(result with { EmittedPathsBySource = files }, origins.Count, deployed);
     }
 }

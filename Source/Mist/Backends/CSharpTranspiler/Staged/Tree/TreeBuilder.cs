@@ -71,7 +71,7 @@ internal sealed partial class TreeBuilder(Representation representation)
             or { IsDerivedClone: true } or { DeclaringType.DeclaringType: not null };
     }
 
-    public static CsProgram Build(WaitSafeProgram safe)
+    public static CsProgram Build(WaitSafeProgram safe, IReadOnlyDictionary<DeclaredType, string> sources)
     {
         var layout = safe.Representation;
         var builder = new TreeBuilder(layout);
@@ -80,7 +80,16 @@ internal sealed partial class TreeBuilder(Representation representation)
         var definitions = new HashSet<DeclaredType>();
         var files = program.Declarations
             .Where(type => layout.Types[type.Type] is not CsConstructed || definitions.Add(type.Declaration))
-            .SelectMany(builder.FilesOf).ToList();
+            .SelectMany(type => builder.FilesOf(type).Select(file =>
+            {
+                var root = type.Declaration;
+                while(root.DeclaringType is DeclaredType parent)
+                {
+                    root = parent;
+                }
+
+                return sources.TryGetValue(root, out var path) ? file with { Origin = file.Origin with { SourcePath = path } } : file;
+            })).ToList();
         var exchanges = program.Supplied.Select(item => layout.Signatures[item.Key]).Where(signature => signature.ExchangeBridge).ToArray();
         if(exchanges.Length > 0)
         {

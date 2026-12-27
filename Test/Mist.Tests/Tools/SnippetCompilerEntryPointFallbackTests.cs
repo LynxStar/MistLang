@@ -30,6 +30,27 @@ public sealed class SnippetCompilerEntryPointFallbackTests : IDisposable
     }
 
     [Fact]
+    public void SourceMappingIncludesTheEntryAndAllCopiesButNoCompanion()
+    {
+        var driver = new ScriptedDriver(options =>
+        {
+            var directory = options.OutputDirectory;
+            _ = Directory.CreateDirectory(directory);
+            var entry = Path.Combine(directory, "__MistEntry.g.cs");
+            var copy = Path.Combine(directory, "Box_Of_Int32.g.cs");
+            File.WriteAllText(entry, "entry");
+            File.WriteAllText(copy, "copy");
+            File.WriteAllText(Path.Combine(directory, "ACompanion.g.cs"), "other");
+            var result = new CompilerResult(true, null, []);
+            return result with { EmittedPathsBySource = result.EmittedPathsBySource.Add(options.SourcePaths[0], [copy, entry]) };
+        });
+
+        var result = Compile("Boxes.mist", driver);
+
+        Assert.Equal($"copy{Environment.NewLine}entry", result.Emitted);
+    }
+
+    [Fact]
     public void FirstSuccessIsNotRetried()
     {
         var driver = new ScriptedDriver(options => Succeeded(options, "Program.cs", "// executable"));

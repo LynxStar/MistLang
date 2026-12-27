@@ -12,10 +12,7 @@ abstract IMapper<TIn>
     Mapped<TOut> GetMapper<TOut>();
 }
 
-class Mapping
+abstract IIntMapper : IMapper<int>
 {
-    public static string Format(IMapper<int> mapper, int value)
-    {
-        return mapper.GetMapper<string>().Transform(value);
-    }
+    ITransform<int, string> Formatter();
 }

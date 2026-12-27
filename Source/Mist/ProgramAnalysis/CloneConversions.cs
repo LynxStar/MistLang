@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -16,9 +17,14 @@ internal static class CloneConversions
             ? clone.CastOperatorsList.Find(op => op.CopiesClone && op.IsImplicit) : null;
     }
 
+    public static bool StorageChange(IMistType source, IMistType target)
+    {
+        return WidensStorage(source, target) || WidensStorage(target, source);
+    }
+
     public static bool WidensStorage(IMistType source, IMistType target)
     {
-        if(source is not ConstructedType { Definition: StructType { BaseType: null, IsSupplied: false } declaration } from
+        if(source is not ConstructedType { Definition: StructType { IsSupplied: false } declaration } from
             || target is not ConstructedType to || to.Definition != declaration || from.Enclosing != to.Enclosing
             || declaration.TypeParametersList.Count != from.TypeArguments.Count || from.TypeArguments.Count != to.TypeArguments.Count)
         {
@@ -47,6 +53,17 @@ internal static class CloneConversions
         return changed;
     }
 
+    public static bool Shares(IMistType type, CloneDerivation clones)
+    {
+        return CloneDerivation.Copied(type).All(part => clones.Judge(part).Kind == CloneKind.Unchangeable);
+    }
+
+    public static bool NeedsDispatch(IMistType type, CloneDerivation clones)
+    {
+        return PurityJudge.DefinitionOf(type) is ClassType owner && clones.SubclassesOf(owner)
+            .Any(child => InstanceStorage.Of(child).Any(slot => !Shares(slot.Type, clones)));
+    }
+
     public static Parameter? Receiver(Method method)
     {
         return method is CastOperator { ClonesThrough: not null } conversion ? conversion.SourceParameter : null;
@@ -64,7 +81,7 @@ internal static class CloneConversions
             ? clone.FieldsList.Find(field => field.Name == "Value" && !field.Modifiers.IsStatic) : null;
     }
 
-    public static IReadOnlyList<(object From, object To, IMistType Type)>? Fields(IMistType from, IMistType to)
+    public static IReadOnlyList<(object From, object To, IMistType Type, IMistType Destination)>? Fields(IMistType from, IMistType to)
     {
         var source = Storage(from);
         var target = Storage(to);
@@ -73,15 +90,16 @@ internal static class CloneConversions
             return null;
         }
 
-        var result = new List<(object, object, IMistType)>();
+        var result = new List<(object, object, IMistType, IMistType)>();
         foreach(var (read, write) in source.Zip(target))
         {
-            if(read.Name != write.Name || read.Member.GetType() != write.Member.GetType() || !ContextKeys.Same(read.Type, write.Type))
+            if(read.Name != write.Name || read.Member.GetType() != write.Member.GetType()
+                || (read.Member != write.Member && !ContextKeys.Same(read.Type, write.Type)))
             {
                 return null;
             }
 
-            result.Add((read.Member, write.Member, read.Type));
+            result.Add((read.Member, write.Member, read.Type, write.Type));
         }
 
         return result;

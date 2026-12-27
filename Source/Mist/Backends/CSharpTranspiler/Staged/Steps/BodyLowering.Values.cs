@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -56,17 +57,17 @@ internal sealed partial class BodyLowering
         throw new UnsupportedConstructException($"read of {slot.Name} on {owner.Name}");
     }
 
-    private Action<SlotCapture, Operand?>? ValueArguments(StepScope frame, InvocationExpression call, IReadOnlyList<IMistType> written,
+    private Action<SlotCapture, Operand?>? ValueArguments(StepScope frame, Expression call, IReadOnlyList<IMistType> written,
         Method method, IReadOnlyList<IMistType> arguments, List<LoweredArgument> extra)
     {
-        var reads = call.Captures.ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
+        var reads = SlotCapture.Of(call).ToDictionary(capture => capture, capture => Temporary(Close(capture.Type), capture));
         var closing = TypeSubstitution.ForMethod(method, arguments);
         foreach(var slot in ProgramFacts.Parameters(method, closing))
         {
             var argument = written[slot.Ordinal];
             var domain = ProgramFacts.Domain(slot);
             Operand value;
-            if(argument is CapturedValue captured && call.Captures.Contains(captured.Capture))
+            if(argument is CapturedValue captured && SlotCapture.Of(call).Contains(captured.Capture))
             {
                 var initial = captured.Capture.Initializer;
                 value = new LocalValue(initial, reads[captured.Capture]);
@@ -102,7 +103,7 @@ internal sealed partial class BodyLowering
         var elements = new List<Operand>();
         foreach(var input in facts.Content.Of(tuple).Operands)
         {
-            elements.Add(Snapshot(Hold(Entering(frame, (Expression)input.Source, input.Target!))));
+            elements.Add(Snapshot(Hold(Entering(frame, (Expression)input.Source, facts.Values.Canonical(input.Target!)))));
         }
 
         return elements;
@@ -164,15 +165,23 @@ internal sealed partial class BodyLowering
 
     private void InstallFields(Constructor constructor)
     {
-        if(Self is null || facts.Writer is not { } table || !ValueClosings.Fields(Self.Type).Any())
+        if(Self is null || facts.Writer is not { } table || constructor.DeclaringType is not ConcreteType owner
+            || constructor.ChainKind == ConstructorChainKind.This)
         {
             return;
         }
 
-        if(constructor.DeclaringType is not ConcreteType owner || constructor.ChainedConstructor is not null
-            || (owner is ClassType && table.Base is { } parent && ValueClosings.Fields(parent.Owner).Any()))
+        if(constructor.ChainKind == ConstructorChainKind.None && owner is ClassType child && table.Base is { } parent
+            && ValueClosings.Fields(parent.Owner).Any())
         {
-            throw new UnsupportedConstructException("delegation on a run-time closing");
+            var target = ProgramFacts.ImplicitBase(child, facts.Values);
+            var arguments = ClosingArguments(constructor, parent.Owner, child.BaseType);
+            Emit(new DelegateConstruction(new MethodKey(target, parent.Owner, []), arguments));
+        }
+
+        if(!ValueClosings.Fields(Self.Type).Any())
+        {
+            return;
         }
 
         Operand value(TypeParameter slot)

@@ -128,6 +128,10 @@ internal sealed partial class BodyLowering
             {
                 lowering.CopyStorage(conversion, parameters[0], frame.Result);
             }
+            else if(method.IsDerivedClone)
+            {
+                lowering.DerivedCopy(method, frame.Result);
+            }
             else if(method is Constructor constructor)
             {
                 request.Content.Of(constructor).Enter(

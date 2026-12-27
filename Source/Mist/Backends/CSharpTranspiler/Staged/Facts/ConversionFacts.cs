@@ -4,52 +4,30 @@ using Mist.ProgramAnalysis.Content;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Facts;
 
 internal static class ConversionFacts
 {
-    public static bool IntegerLiteral(object? source, IMistType from, IMistType to)
+    public static List<(ValueConversion Kind, IMistType To)> Route(CloneDerivation clones, IMistType from, IMistType to,
+        object? origin, bool explicitCast)
     {
-        return source is LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression }
-            && TypeClasses.IsInteger(from) && TypeClasses.IsInteger(to)
-            && (ValueConversions.Direct(from, to) is ValueConversion.Retype or ValueConversion.Widen
-                || (ConstantConversion.IntegerConstant((Expression)source) is { } number && ConstantConversion.Fits(number, from, to)));
-    }
-
-    public static List<(ConvertKind Kind, IMistType To)>? Route(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        var route = ValueConversions.Route(from, to);
-        if(route is null)
+        var route = ValueConversions.Route(from, to, origin, explicitCast)
+            ?? throw new UnsupportedConstructException("conversion: analysis gives no route");
+        foreach(var step in route)
         {
-            return null;
+            if(TypeClasses.Of(step.To, clones, owned: true).Refusal is { } refusal)
+            {
+                throw new UnsupportedConstructException($"conversion: {step.Kind} with unsupported storage ({refusal})");
+            }
         }
 
-        if(route[^1].Kind is ValueConversion.Enter or ValueConversion.Present or ValueConversion.Spread
-            && (Unsupported(from, clones) || Unsupported(to, clones)))
-        {
-            return null;
-        }
-
-        if(TypeClasses.Unaliased(to) is UnknownType && Unsupported(from, clones))
-        {
-            return null;
-        }
-
-        return route.ConvertAll(step => (Kind(step.Kind), step.To));
+        return route;
     }
 
-    private static bool Unsupported(IMistType type, CloneDerivation clones)
+    public static IMistType? GuardedPayload(IMistType type)
     {
-        return TypeClasses.Of(type, clones, owned: true).Class == TypeClass.Unsupported;
-    }
-
-    public static IMistType? PresentSource(CloneDerivation clones, IMistType from, IMistType to)
-    {
-        return ValueConversions.PresentSource(from, to) is { } payload && !Unsupported(from, clones) && !Unsupported(to, clones)
-            ? payload : null;
+        return ValueConversions.GuardedPayload(type);
     }
 
     public static bool Forwards(MethodKey target, MethodKey slot)
@@ -85,10 +63,11 @@ internal static class ConversionFacts
         return ValueConversions.KnownTest(source, target, varies);
     }
 
-    private static ConvertKind Kind(ValueConversion conversion)
+    public static ConvertKind Kind(ValueConversion conversion)
     {
         return conversion switch
         {
+            ValueConversion.Number => ConvertKind.Number,
             ValueConversion.UnitType => ConvertKind.UnitType,
             ValueConversion.EnumValue => ConvertKind.EnumValue,
             ValueConversion.EnumCopy => ConvertKind.EnumBits,
@@ -98,7 +77,7 @@ internal static class ConversionFacts
             ValueConversion.Present => ConvertKind.Present,
             ValueConversion.Enter => ConvertKind.Enter,
             ValueConversion.Spread => ConvertKind.Spread,
-            _ => throw new ArgumentOutOfRangeException(nameof(conversion)),
+            _ => throw new UnsupportedConstructException($"conversion: {conversion}"),
         };
     }
 }

@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Content;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -17,6 +18,36 @@ internal static class RuntimeValues
             or MemberAccessExpression { Member: TypeResult { Type: not TypeParameter { IsDependent: true }, Slot: null } };
     }
 
+    public static IEnumerable<AbstractType> ForwardedContracts(IEnumerable<ConcreteType> declarations)
+    {
+        var contracts = declarations.SelectMany(owner => MemberInheritance.Contracts(owner).OfType<ConstructedType>()
+            .Where(contract => contract.Definition is AbstractType { IsSupplied: false })
+            .Select(contract => (Owner: owner, Contract: contract)));
+        foreach(var group in contracts.GroupBy(pair => (AbstractType)pair.Contract.Definition))
+        {
+            var slots = group.Key.TypeParametersList.Where(slot => slot.IsDependent && !slot.IsPack).ToArray();
+            if(slots.Length > 0 && group.All(pair => pair.Owner is ClassType && slots.All(slot =>
+                pair.Contract.TypeArguments.ElementAtOrDefault(slot.Ordinal) is TypeParameter { IsDependent: true })))
+            {
+                yield return group.Key;
+            }
+        }
+    }
+
+    public static int? OperatorCarrier(Method method, TypeParameter slot)
+    {
+        foreach(var (index, parameter) in method.ParametersList.Index())
+        {
+            if(Requirement.Unrefined(parameter.Type) is ConstructedType owner && owner.Definition == slot.DeclaringType
+                && owner.TypeArguments.ElementAtOrDefault(slot.Ordinal) == slot)
+            {
+                return index;
+            }
+        }
+
+        return null;
+    }
+
     public static IMistType? ClosingArgument(IMistType? written, TypeParameter slot)
     {
         var source = written is ConstructedType construction ? construction.TypeArguments[slot.Ordinal] : slot;
@@ -28,7 +59,8 @@ internal static class RuntimeValues
     {
         if(Requirement.Unrefined(subject) is not ConstructedType input || target is not ConstructedType { Definition: ConcreteType declared } tested
             || input.Definition != declared || input.TypeArguments.Count != declared.TypeParametersList.Count
-            || tested.TypeArguments.Count != declared.TypeParametersList.Count || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument))
+            || tested.TypeArguments.Count != declared.TypeParametersList.Count
+            || !tested.TypeArguments.Any(argument => argument is CapturedValue or RefinementArgument || (declared is ClassType { IsSupplied: false } && argument is LiftedType)))
         {
             return null;
         }
@@ -46,6 +78,11 @@ internal static class RuntimeValues
                 }
 
                 tests.Add(new(slot, [.. values.Intervals.Select(range => new SlotInterval(range.Low, range.High))]));
+            }
+            else if(declared is ClassType { IsSupplied: false } && slot.IsDependent && !slot.IsPack
+                && argument is LiftedType literal && SlotReads.Constant(literal) is { } single)
+            {
+                tests.Add(new(slot, [new SlotInterval(single, single)]));
             }
             else if(!TypeIdentity.Same(supplied, argument))
             {

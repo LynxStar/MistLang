@@ -1,0 +1,29 @@
+public owned class Leaf
+{
+    public int Value;
+    public Leaf(int value) { Value = value; }
+}
+
+public owned class Tree
+{
+    public Leaf Root;
+    public Leaf? Extra;
+    public Tree()
+    {
+        Root = new Leaf(2);
+        Extra = new Leaf(3);
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        owned var first = new Tree();
+        owned var second = first.Clone();
+        second.Root.Value = 7;
+        if (second.Extra is Leaf leaf) { leaf.Value = 9; }
+        Console.WriteLine($"{first.Root.Value} {second.Root.Value}");
+        Console.WriteLine($"{first.Extra?.Value} {second.Extra?.Value}");
+    }
+}

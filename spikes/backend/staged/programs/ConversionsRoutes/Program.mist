@@ -1,0 +1,27 @@
+using System;
+
+public class Program
+{
+    static (int, string) Read()
+    {
+        Console.WriteLine("read");
+        return (7, "ok");
+    }
+
+    static void Show(int? value)
+    {
+        long? wider = value;
+        long | string | void alternative = wider;
+        Console.WriteLine(alternative is long);
+        Console.WriteLine(wider ?? 99);
+    }
+
+    public static void Main()
+    {
+        (long, unknown) pair = Read();
+        Object boxed = pair;
+        Console.WriteLine(boxed);
+        Show(3);
+        Show(void);
+    }
+}

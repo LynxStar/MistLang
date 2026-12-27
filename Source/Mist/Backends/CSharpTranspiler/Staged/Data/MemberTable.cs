@@ -37,6 +37,12 @@ internal sealed record MemberTable(
         var inherited = InheritedMembers.InheritedMethods(flattened, owner);
         var own = declaration.EnumerateDelegates().Where(method => method.TypeParametersList.Count == 0)
             .Select(method => new MethodKey(method, owner, []));
+        if(values is not null && declaration is ClassType && parent is not null && ValueClosings.Fields(parent.Owner).Any()
+            && !declaration.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic))
+        {
+            own = own.Append(new MethodKey(values.Implicit(declaration), owner, []));
+        }
+
         var accessors = Accessors(owner, declaration, census, unit);
         var bindings = InheritedMembers.Bindings(parent, owner, answers);
         var methods = inherited.Concat(own).Concat(accessors).Concat(bindings.Where(binding => binding.Slot.Declaration.TypeParametersList.Count == 0).Select(binding => binding.Target)).Distinct();

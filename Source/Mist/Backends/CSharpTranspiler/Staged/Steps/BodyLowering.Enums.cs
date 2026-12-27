@@ -22,14 +22,6 @@ internal sealed partial class BodyLowering
         return EnumFacts.Default(type) is { } member ? EnumRead(origin, type, member) : new StorageDefault(origin, type);
     }
 
-    private Operation EnumConversion(StepScope frame, CastExpression cast, IMistType type)
-    {
-        var from = TypeOf(cast.Operand);
-        return TypeClasses.IsNumber(type) && ConversionFacts.Route(facts.Clones, from, type) is null
-            ? new Convert(cast, ConvertKind.Number, Payload(cast, Value(frame, cast.Operand)), type)
-            : Entering(frame, cast.Operand, type);
-    }
-
     private Operation EnumCast(StepScope frame, CastExpression cast, EnumType target, IMistType result)
     {
         if(cast.LookupParameterType is not { } parameter)

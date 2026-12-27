@@ -119,7 +119,7 @@ internal sealed partial class BodyLowering
 
         return Opens(read) is { } payload && Same(payload, type)
             ? new Convert(narrowed, ConvertKind.Unwrap, read, type)
-            : throw new UnsupportedConstructException($"local: narrowed read of {Describe(read.Type)} as {Describe(type)}");
+            : Conversion(new Copy(narrowed, read), read.Type, type, narrowed);
     }
 
     private Operand TextOfOptional(GuardedValue choice, Operand value, IMistType payload, Expression origin, IMistType text)
@@ -147,16 +147,15 @@ internal sealed partial class BodyLowering
     {
         var type = TypeOf(coalesce);
         var choice = facts.Content.Of(coalesce).Choice!;
-        var left = TypeOf(choice.Guard);
         if(choice.AlwaysPresent)
         {
             return Entering(frame, choice.Guard, type);
         }
 
         var subject = Value(frame, choice.Guard);
-        if(Opens(subject) is not { } payload)
+        if(ConversionFacts.GuardedPayload(subject.Type) is not { } payload)
         {
-            throw new UnsupportedConstructException($"coalescing: over {Describe(left)}");
+            throw new UnsupportedConstructException($"coalescing: over {Describe(subject.Type)}");
         }
 
         var result = Temporary(type, coalesce);
@@ -229,7 +228,7 @@ internal sealed partial class BodyLowering
         }
 
         var subject = stored is null ? Value(frame, receiver) : Hold(new Read(receiver, stored));
-        if(Opens(subject) is not { } payload)
+        if(ConversionFacts.GuardedPayload(subject.Type) is not { } payload)
         {
             throw new UnsupportedConstructException($"access: conditional through {Describe(subject.Type)}");
         }

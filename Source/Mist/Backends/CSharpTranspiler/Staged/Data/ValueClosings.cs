@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Staged.Facts;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
@@ -9,7 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Staged.Data;
 
-internal sealed class ValueClosings
+internal sealed class ValueClosings(ImmutableHashSet<AbstractType>? forwarded = null)
 {
     private readonly TypeInterner types = new();
 
@@ -39,6 +40,37 @@ internal sealed class ValueClosings
 
     private IMistType Canonical(IMistType type, TypeParameter? slot)
     {
+        if(type is UnionType union)
+        {
+            var parts = union.Constituents.Select(Canonical).ToArray();
+            if(parts.SequenceEqual(union.Constituents))
+            {
+                return type;
+            }
+
+            var result = types.GetOrCreateUnionType(parts);
+            return result is UnionType closed && closed.Constituents.Count == parts.Length ? result
+                : throw new UnsupportedConstructException("union alternatives sharing a value closing");
+        }
+
+        if(type is ITupleType tuple)
+        {
+            var parts = tuple.ElementTypes.Select(Canonical).ToArray();
+            if(parts.SequenceEqual(tuple.ElementTypes))
+            {
+                return type;
+            }
+
+            var result = types.GetOrCreateTupleType(parts);
+            return tuple is NamedTupleType named ? new NamedTupleType(result, named.ElementNames) : result;
+        }
+
+        if(type is QualifiedType qualified)
+        {
+            var referent = Canonical(qualified.ReferentType);
+            return referent == qualified.ReferentType ? type : types.GetOrCreateQualifiedType(referent, qualified.Ownership);
+        }
+
         if(type is FunctionType function)
         {
             var parameters = function.ParameterTypes.Select(Canonical).ToArray();
@@ -50,17 +82,19 @@ internal sealed class ValueClosings
         if(type is ConstructedType construction)
         {
             var parameters = (construction.Definition as MemberType)?.TypeParametersList;
-            var keyed = construction.Definition is ConcreteType { IsSupplied: false } declared
-                && (declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
-                    || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage));
+            var keyed = (construction.Definition is AbstractType contract && forwarded?.Contains(contract) == true)
+                || (construction.Definition is ConcreteType { IsSupplied: false } declared
+                && (declared is ClassType || declared.FieldsList.Exists(field => field.Modifiers.IsStatic)
+                    || declared.PropertiesList.Exists(property => property.Modifiers.IsStatic && property.HasBackingStorage)));
             var arguments = construction.TypeArguments.Select((argument, i) =>
             {
                 var parameter = parameters?.ElementAtOrDefault(i);
                 return keyed && argument is LiftedType && parameter is { IsDependent: true, IsPack: false }
                     ? types.GetOrCreateUnknownValue(ProgramFacts.Domain(parameter)) : Canonical(argument, parameter);
             }).ToArray();
-            return arguments.SequenceEqual(construction.TypeArguments) ? type
-                : new ConstructedType(construction.Definition, arguments, construction.Enclosing, construction.ClrNonVectorArrayRank);
+            var enclosing = construction.Enclosing is { } outer ? (ConstructedType)Canonical(outer) : null;
+            return enclosing == construction.Enclosing && arguments.SequenceEqual(construction.TypeArguments) ? type
+                : new ConstructedType(construction.Definition, arguments, enclosing, construction.ClrNonVectorArrayRank);
         }
 
         return ProgramFacts.RuntimeDomain(type, slot) is { } domain ? types.GetOrCreateUnknownValue(domain) : type;

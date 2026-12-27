@@ -202,6 +202,26 @@ public sealed class RuntimeValueTests
     }
 
     [Fact]
+    public void ClassClosingsShareStorageAcrossValuesButKeepTheirTypeArguments()
+    {
+        var values = new ValueClosings();
+        var cell = Class("Cell<,>");
+        var size = new TypeParameter("N", 1, new(null), cell) { IsDependent = true, Domain = integer };
+        cell.TypeParametersList.AddRange([new TypeParameter("T", 0, new(null), cell), size]);
+        var literal = new ConstructedType(cell, [integer, new LiftedType(integer, 5L)]);
+        var runtime = new ConstructedType(cell, [integer, new UnknownValueType(integer)]);
+        var other = new ConstructedType(cell, [owner, new LiftedType(integer, 5L)]);
+        var canonical = values.Canonical(literal);
+
+        Assert.Equal(new MethodKey(read, canonical, []), new MethodKey(read, values.Canonical(runtime), []));
+        Assert.NotEqual(new MethodKey(read, canonical, []), new MethodKey(read, values.Canonical(other), []));
+        Assert.Same(size, Assert.Single(ValueClosings.Fields(canonical)).Slot);
+        var optional = new UnionType([literal, model.Type("Void")]);
+        Assert.Contains(Assert.IsType<UnionType>(values.Canonical(optional)).Constituents,
+            part => TypeIdentity.Same(part, canonical));
+    }
+
+    [Fact]
     public void OnlyTheRuntimeSlotOfAClosedTypeHasAField()
     {
         var cell = Struct("Cell<,>");

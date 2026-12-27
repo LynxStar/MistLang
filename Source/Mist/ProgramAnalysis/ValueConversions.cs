@@ -78,7 +78,7 @@ internal static class ValueConversions
                 target is QualifiedType output ? output.ReferentType : target);
         }
 
-        if(target is UnknownType && !OptionalUnion.IsVoid(source))
+        if((target is UnknownType && !OptionalUnion.IsVoid(source)) || ConversionRelation.WidensToUnknownArguments(source, target))
         {
             return ValueConversion.Upcast;
         }

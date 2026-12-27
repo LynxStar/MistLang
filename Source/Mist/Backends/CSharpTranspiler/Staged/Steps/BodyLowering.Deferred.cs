@@ -89,7 +89,7 @@ internal sealed partial class BodyLowering
     {
         if(TypeOf(lambda) is not FunctionType type || lambda.IsAsync)
         {
-            throw new UnsupportedConstructException("function value: declared async");
+            throw new UnsupportedConstructException("function value: declared async or carried as a union");
         }
 
         var parameters = new List<LoweredLocal>();

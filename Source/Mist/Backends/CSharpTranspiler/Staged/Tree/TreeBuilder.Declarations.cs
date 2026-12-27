@@ -8,6 +8,20 @@ namespace Mist.Backends.CSharpTranspiler.Staged.Tree;
 
 internal sealed partial class TreeBuilder
 {
+    private IEnumerable<CsMethod> ViewFields(ClosedType view, CsNamed? implementation)
+    {
+        var contract = (CsNamed)representation.Types[view.Type];
+        foreach(var field in view.Fields.Where(field => !field.Declaration.Modifiers.IsStatic
+            && field.Declaration.Modifiers.Accessibility == Accessibility.Public))
+        {
+            var name = field.Declaration.Name;
+            var signature = new CsSignature(contract, name, Representation.Stored(representation.Types[field.Type]), false, []);
+            var body = new CsBlock([new CsReturn(new CsMember(new CsThis(), name))]);
+            yield return new CsMethod(Accessibility.Public, signature, [], null, body, Getter: true,
+                Bodyless: implementation is null, Implements: implementation is null ? null : contract);
+        }
+    }
+
     private CsMethod SignatureOf(SignatureOnly member)
     {
         var key = member.Signature.Key;

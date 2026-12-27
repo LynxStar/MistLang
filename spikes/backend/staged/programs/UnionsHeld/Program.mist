@@ -33,7 +33,10 @@ public class Program
         {
             Console.WriteLine($"zero {number}");
         }
-        unknown other = new Box<string>("text");
+        var original = new Box<string>("text");
+        Box<unknown> view = original;
+        Console.WriteLine(view.Item as string ?? "missing");
+        unknown other = view;
         if (other is Box<string> box)
         {
             Console.WriteLine(box.Item);

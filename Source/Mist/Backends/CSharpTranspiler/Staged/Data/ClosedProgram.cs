@@ -15,6 +15,10 @@ internal sealed record SignatureOnly(ClosedSignature Signature, MethodKey? Initi
 internal sealed record ClosedType(IMistType Type, DeclaredType Declaration, MemberTable Table,
     ImmutableArray<ClosedMember> Members, ImmutableArray<SignatureOnly> Signatures)
 {
+    public bool IsView { get; init; }
+
+    public ImmutableArray<ClosedType> Views { get; init; } = [];
+
     public EnumDefinition? Enumeration { get; init; }
 
     public ImmutableHashSet<Method> Overrides { get; init; } = [];

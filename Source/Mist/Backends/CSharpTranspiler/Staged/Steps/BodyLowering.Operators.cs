@@ -95,7 +95,7 @@ internal sealed partial class BodyLowering
         foreach(var field in ValueClosings.Fields(target.Owner))
         {
             var slot = field.Slot!;
-            var value = ProgramFacts.OperatorCarrier(target.Declaration, slot) is { } index
+            var value = ProgramFacts.OperatorCarrier(target, slot) is { } index
                 ? Hold(ReadSlot(origin, arguments[index].Value, slot))
                 : plan is not null ? SlotValue(plan.Site, plan.Closing.Apply(slot, null))
                 : throw new UnsupportedConstructException("conversion: missing dependent argument");

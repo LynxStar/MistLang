@@ -136,12 +136,14 @@ internal sealed partial class FlowContent
 
                 yield return new(OperandUse.Read, size);
                 yield return new(OperandUse.Allocate, site);
-                if(Ancestry.Unwrap(Close(elementType)) is ConstructedType { Definition: StructType definition } closed
-                    && Ancestry.Unwrap(elementType) is ConstructedType written)
+                if(Ancestry.Unwrap(Close(elementType)) is ConstructedType { Definition: StructType definition } closed)
                 {
-                    foreach(var slot in definition.TypeParametersList.Where(slot => slot.IsDependent && !slot.IsPack))
+                    var written = Ancestry.Unwrap(elementType) as ConstructedType;
+                    var slots = written is null ? RuntimeValues.StoredSlots(definition, closed)
+                        : definition.TypeParametersList.Where(slot => slot.IsDependent && !slot.IsPack);
+                    foreach(var slot in slots)
                     {
-                        yield return new(OperandUse.Stamp, written.TypeArguments[slot.Ordinal], slot);
+                        yield return new(OperandUse.Stamp, written?.TypeArguments[slot.Ordinal] ?? slot, slot);
                     }
                 }
 

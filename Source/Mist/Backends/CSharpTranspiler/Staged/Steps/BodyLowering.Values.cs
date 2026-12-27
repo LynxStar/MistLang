@@ -110,7 +110,7 @@ internal sealed partial class BodyLowering
             }
             else
             {
-                value = argument is UnknownType or UnknownValueType ? Hold(new StorageDefault(call, domain)) : SlotValue(call, argument);
+                value = ArgumentValue(call, argument, domain);
             }
 
             extra.Add(new LoweredArgument(value, ArgumentPassing.Value, null, domain));
@@ -176,13 +176,17 @@ internal sealed partial class BodyLowering
         return new Copy(array, result!);
     }
 
+    private Operand ArgumentValue(object site, IMistType? argument, IMistType domain)
+    {
+        return argument is null or UnknownType or UnknownValueType ? Hold(new StorageDefault(site, domain)) : SlotValue(site, argument);
+    }
+
     private List<LoweredArgument> ClosingArguments(object site, IMistType owner, IMistType? written)
     {
         var arguments = new List<LoweredArgument>();
         foreach(var field in ValueClosings.Fields(owner))
         {
-            var value = ProgramFacts.ClosingArgument(written, field.Slot!) is { } source and not (UnknownValueType or UnknownType)
-                ? SlotValue(site, source) : Hold(new StorageDefault(site, field.Type));
+            var value = ArgumentValue(site, ProgramFacts.ClosingArgument(written, field.Slot!), field.Type);
             arguments.Add(new LoweredArgument(value, ArgumentPassing.Value, null, field.Type));
         }
 

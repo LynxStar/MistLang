@@ -50,11 +50,7 @@ internal sealed partial class BodyLowering
                 ValueConversion.Absent => new Copy(origin, new Constant(origin, null, target, ConstantKind.Absent)),
                 ValueConversion.MapPresent => MapPresent(origin, value, target),
                 ValueConversion.MapUnion => MapUnion(origin, value, target),
-                ValueConversion.Enter when origin is Expression expression && TypeClasses.Unaliased(value.Type) is FunctionType =>
-                    new Convert(origin, ConvertKind.Enter, value, target)
-                    {
-                        Entry = TypeClasses.Unaliased(facts.Closing.Apply(expression.Type, null)) as FunctionType,
-                    },
+                ValueConversion.Enter => new Convert(origin, ConvertKind.Enter, value, target) { Entry = facts.Content.Entry(origin, value.Type) },
                 _ => new Convert(origin, ConversionFacts.Kind(kind), value, target),
             };
         }

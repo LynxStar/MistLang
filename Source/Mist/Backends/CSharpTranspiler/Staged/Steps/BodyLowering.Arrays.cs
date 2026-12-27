@@ -101,14 +101,6 @@ internal sealed partial class BodyLowering
             throw new InvalidOperationException("Missing allocation action.");
         }
 
-        if(slots.Count == 0 && TypeClasses.Declaration(element) is StructType)
-        {
-            foreach(var field in ValueClosings.Fields(element))
-            {
-                slots.Add((field, SlotValue(site, field.Slot!)));
-            }
-        }
-
         var initial = slots.Count == 0 ? ProgramFacts.Default(element, stamp: true) : null;
         if(initial?.Kind == DefaultKind.Zero)
         {

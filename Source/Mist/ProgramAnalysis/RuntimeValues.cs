@@ -75,15 +75,19 @@ internal static class RuntimeValues
             return true;
         }
 
-        return candidates.Where(fits).Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [ConstructedType only] ? only : null;
+        var fixedClosings = candidates.Where(candidate => candidate.Definition == contract).ToArray();
+        return fixedClosings.All(type => type.TypeArguments.All(argument => argument is not TypeParameter))
+            && fixedClosings.Where(fits).Distinct(Defaultability.ClosingComparer).Take(2).ToArray() is [ConstructedType only] ? only : null;
     }
 
-    public static int? OperatorCarrier(Method method, TypeParameter slot)
+    public static int? OperatorCarrier(Method method, IMistType receiver, TypeParameter slot)
     {
         foreach(var (index, parameter) in method.ParametersList.Index())
         {
-            if(Requirement.Unrefined(parameter.Type) is ConstructedType owner && (owner.Definition == slot.DeclaringType
-                && owner.TypeArguments.ElementAtOrDefault(slot.Ordinal) == slot || owner.TypeArguments.Any(arg => arg is TypeParameter { IsDependent: false })))
+            if(Requirement.Unrefined(parameter.Type) is ConstructedType owner &&
+                ((owner.Definition == slot.DeclaringType && owner.TypeArguments.ElementAtOrDefault(slot.Ordinal) == slot)
+                || (receiver is ConstructedType closed && owner.Definition == closed.Definition
+                    && Witnesses(closed).Any(pair => pair.Slot == slot))))
             {
                 return index;
             }
@@ -99,9 +103,10 @@ internal static class RuntimeValues
             yield break;
         }
 
+        var closing = TypeSubstitution.ForReceiver(construction);
         foreach(var slot in Enclosing(owner))
         {
-            var argument = TypeSubstitution.ForReceiver(construction).Apply(slot, null);
+            var argument = closing.Apply(slot, null);
             if(slot.IsDependent && !slot.IsPack)
             {
                 yield return (slot, argument);
@@ -120,6 +125,13 @@ internal static class RuntimeValues
     {
         return method.TypeParametersList.Contains(slot) ? written[slot.Ordinal]
             : written.SelectMany(Witnesses).FirstOrDefault(pair => pair.Slot == slot).Argument ?? slot;
+    }
+
+    public static IReadOnlyList<SlotTest>? PatternTests(IMistType carrier, IMistType target, IMistType written, SlotRefinements? refinements)
+    {
+        return Tests(carrier, target, refinements)
+            ?? (TypeParameterOccurrences.In(written).Count > 0 || target is ConstructedType { Enclosing: not null }
+                ? [.. WitnessTests(target, written)] : null);
     }
 
     public static IEnumerable<SlotTest> WitnessTests(IMistType target, IMistType written)

@@ -187,7 +187,28 @@ I reran it: every program prints what it printed before, and 39,511 tests pass.
 
 Because this is the one stage where a mistake gives a wrong program, four reviewers then read the rule and wrote 20 programs meant to make folding change an answer. None found a hole by reading. 17 of the 20 run on the new emitter, and all 17 print the same before and after folding.
 
-One of those programs found a defect somewhere else. A struct member that passes itself by value and then changes itself, `Join(this, Bump())`, prints 55 on the new emitter where 45 is right. The lowering copies a local at the moment it is read, but its list of what to copy left out a struct's own `this`. The design's claim is that this list is short and closed where the old emitter's lists are open. The list was still incomplete, and nothing in the code made the gap visible. A task is running to make the list total, so that a kind nobody decided about fails loudly (MIST-4592).
+One of those programs found a defect somewhere else. A struct member that passes itself by value and then changes itself, `Join(this, Bump())`, prints 55 on the new emitter where 45 is right. The lowering copies a local at the moment it is read, but its list of what to copy left out a struct's own `this`. The design's claim is that this list is short and closed where the old emitter's lists are open. The list was still incomplete, and nothing in the code made the gap visible.
+
+### Every kind of read decided
+
+The next task (MIST-4592) made that list total. One 77-line file, `Reads.cs`, gives the answer for every kind of thing a body can read: already fixed, must be copied, or keeps its identity as a place. A kind with no stated answer stops the compiler. `spike/staged-emitter` holds it at `2fad689db`, and I reran it: every program as expected, 39,568 tests pass.
+
+Writing the list out found three more wrong reads besides the struct's `this`:
+
+| Read | Before | Now |
+|---|---|---|
+| A struct's own `this`, in five positions | Saw the later change | Right |
+| A struct's `this` as a switch subject with a guard | Read after the guard | Right |
+| The holder of a swapped field | The swap wrote to the wrong object | Right |
+| An owned struct lent to a `borrowed` parameter | The callee changed a copy | The callee gets the lender's storage, as ruled on December 12 |
+
+Four constructs that had given wrong output or C# that did not compile are now refused by name. The cost was 160 lines, and 46 of the 47 existing programs emit C# of the same size as before. Five bodies of `AllFeaturesV2` that used to lower are now refused because what they lowered to was wrong: 1,486 of 2,148 lower.
+
+One case is unexplained. A function value inside a struct member that reads `this` prints, on the standard pipeline, the value after a later change. Nobody has worked out whether that is an old defect or a language question. The new emitter refuses it for now.
+
+### Build time
+
+On four small programs the new emitter builds in about 2.0 seconds against 2.7 for the standard pipeline, with the check on. It writes far less C#, since Standard is emitted only where reached. Nothing larger can be timed until a whole sample runs.
 
 ### What it does not show
 

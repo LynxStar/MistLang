@@ -153,11 +153,7 @@ internal sealed partial class BodyLowering
             throw new UnsupportedConstructException($"dependent default block on {type.Name}");
         }
 
-        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
-        {
-            var source = (SlotCapture)action.Site;
-            locals[source] = Capture(Lower(frame, source.Initializer)).Local;
-        }
+        ReadConstructionCaptures(frame, content, SaveCapture);
 
         var creation = site as NewExpression;
         var target = creation?.Constructor ?? facts.Values.Implicit(owner);

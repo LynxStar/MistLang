@@ -343,11 +343,7 @@ internal sealed partial class BodyLowering
             return InitializeSlots(frame, creation, type);
         }
 
-        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
-        {
-            var capture = (SlotCapture)action.Site;
-            locals[capture] = Capture(Lower(frame, capture.Initializer)).Local;
-        }
+        ReadConstructionCaptures(frame, content, SaveCapture);
 
         if(TypeClasses.Declaration(type) is not (ClassType or StructType))
         {

@@ -40,7 +40,21 @@ internal sealed partial class BodyLowering
         foreach(var action in plan.Operands.Where(action => action.Use == OperandUse.Capture))
         {
             var capture = (SlotCapture)action.Source;
-            locals[capture] = Capture(Lower(frame, capture.Initializer)).Local;
+            SaveCapture(capture, Capture(Lower(frame, capture.Initializer)));
+        }
+    }
+
+    private void SaveCapture(SlotCapture capture, LocalValue value)
+    {
+        locals[capture] = value.Local;
+    }
+
+    private void ReadConstructionCaptures(StepScope frame, StepContent content, Action<SlotCapture, LocalValue> save)
+    {
+        foreach(var action in content.Construction.Where(action => action.Phase == ConstructionPhase.Capture))
+        {
+            var capture = (SlotCapture)action.Site;
+            save(capture, Capture(Lower(frame, capture.Initializer)));
         }
     }
 
@@ -113,11 +127,7 @@ internal sealed partial class BodyLowering
         var content = facts.Content.Of(creation);
         var fill = content.Construction.FirstOrDefault(step => step.Phase == ConstructionPhase.FillElements) ?? throw new UnsupportedConstructException("array constructor without a length and initializer");
         var captures = new Dictionary<SlotCapture, Operand>();
-        foreach(var action in content.Construction.Where(step => step.Phase == ConstructionPhase.Capture))
-        {
-            var capture = (SlotCapture)action.Site;
-            captures.Add(capture, Capture(Lower(frame, capture.Initializer)));
-        }
+        ReadConstructionCaptures(frame, content, captures.Add);
 
         var length = fill.Argument switch
         {

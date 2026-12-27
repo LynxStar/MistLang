@@ -208,7 +208,7 @@ internal static class RuntimeValues
 
         var open = new ConstructedType(owner, owner.TypeParametersList);
         return MemberInheritance.StaticReceiver(open, slot.DeclaringType as MemberType) is ConstructedType inherited
-            ? inherited.TypeArguments[slot.Ordinal] : slot;
+            ? inherited.TypeArguments.ElementAtOrDefault(slot.Ordinal) ?? slot : slot;
     }
 
     private static IEnumerable<TypeParameter> Enclosing(MemberType declaration)
